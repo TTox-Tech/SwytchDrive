@@ -154,7 +154,7 @@ with `current_dir = <data>/swy-project`, `SWYTCHCODE_NO_TELEMETRY=1` and, if sav
 1. `connect_link(role)` runs `swy auth connect google-drive --tenant <role> --json` and finds the first `https://` URL in the output.
 2. `open_in_browser` accepts only `https://` URLs and uses `xdg-open`, `open` or `rundll32 url.dll`. The link is also shown in the window in case no browser opens.
 3. `confirm(role, typed)` calls `about.get` as that tenant and compares emails, ignoring letter case. On a mismatch it disconnects and returns "you typed X but signed in as Y".
-4. For `Dest`, it writes the email to `.swytchcode/lists/dest_accounts.txt`. The `sd-share-only-to-destination` rule reads that list.
+4. For `Dest`, it writes the email to `.swytchcode/integrations/lists/dest_accounts.txt`. The `sd-share-only-to-destination` rule reads that list.
 
 ## 8. Assistant client
 

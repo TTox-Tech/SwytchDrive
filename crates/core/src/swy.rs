@@ -30,6 +30,9 @@ impl std::fmt::Display for SwyError {
 }
 impl std::error::Error for SwyError {}
 
+/// List files the policy pack reads (paths relative to the policies.json folder).
+pub const LIST_FILES: &[&str] = &["lists/dest_accounts.txt"];
+
 pub struct Swy {
     pub bin: PathBuf,
     /// Swytchcode project folder owned by SwytchDrive (tooling.json, policies.json).
@@ -141,15 +144,25 @@ impl Swy {
             self.run(&["init", "--non-interactive", "--mode", "production", "--editor", "none", "--project", &dir])?;
         }
         let _ = self.run(&["get", provider]);
-        let pol = self.project.join(".swytchcode").join("policies.json");
-        std::fs::create_dir_all(pol.parent().unwrap())?;
+        // swy reads .swytchcode/integrations/policies.json; list files resolve next to it.
+        let pol = self.policy_file("policies.json");
+        std::fs::create_dir_all(self.policy_file("lists"))?;
         // This project belongs to SwytchDrive: rewrite the pack each setup so it tracks methods.toml.
         std::fs::write(&pol, policies)?;
+        // A list file that can't be read stops every call, so each one exists from the start.
+        // Empty means "nobody yet": no destination connected, no plan approved.
+        for list in LIST_FILES {
+            let p = self.policy_file(list);
+            if !p.exists() {
+                std::fs::write(p, "")?;
+            }
+        }
         Ok(())
     }
 
-    pub fn project_file(&self, rel: &str) -> PathBuf {
-        self.project.join(".swytchcode").join(rel)
+    /// A file in the folder swy loads policies from (`.swytchcode/integrations/`).
+    pub fn policy_file(&self, rel: &str) -> PathBuf {
+        self.project.join(".swytchcode").join("integrations").join(rel)
     }
 }
 
@@ -186,6 +199,18 @@ fn first_message(stdout: &str, stderr: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pack_lists_are_all_created() {
+        // Every { "file": ... } list in the shipped pack must be one setup creates,
+        // or swy stops every call when the file is missing.
+        let pack: Value = serde_json::from_str(crate::POLICIES).unwrap();
+        for (name, list) in pack["lists"].as_object().unwrap() {
+            if let Some(f) = list.get("file").and_then(Value::as_str) {
+                assert!(LIST_FILES.contains(&f), "list {name} reads {f}, which setup does not create");
+            }
+        }
+    }
     #[test]
     fn unwraps_common_shapes() {
         assert_eq!(parse_response(r#"{"status_code":200,"data":{"a":1}}"#).unwrap()["a"], 1);

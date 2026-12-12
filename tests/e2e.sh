@@ -14,7 +14,7 @@ t, g = sys.argv[1], int(sys.argv[2])
 f = lambda name, mime, parent, size, md5: {"name": name, "mime": mime, "parents": [parent], "size": size, "md5": md5, "owner": "a@example.com", "perms": {}, "pending": None}
 D = "application/vnd.google-apps.folder"
 json.dump({"connected": {}, "methods": [], "limits": {"a@example.com": 15*g, "b@example.com": 20*g},
-  "dest_list": f"{t}/home/swy-project/.swytchcode/lists/dest_accounts.txt",
+  "dest_list": f"{t}/home/swy-project/.swytchcode/integrations/lists/dest_accounts.txt",
   "files": {"F": f("Photos", D, "rootA", 0, None), "f1": f("a.jpg", "image/jpeg", "F", 3*g, "m1"),
             "G": f("2024", D, "F", 0, None), "f2": f("b.jpg", "image/jpeg", "G", 2*g, "m2"),
             "f3": f("notes.txt", "text/plain", "rootA", 1000, "m3")}}, open(f"{t}/state.json", "w"))
@@ -62,7 +62,7 @@ ok "plan refuses when B is too small"
 # Policy gate: if the destination allowlist doesn't match, Swytchcode blocks the share and we report it.
 python3 -I -c "import json,sys;p=sys.argv[1];s=json.load(open(p));s['limits']['b@example.com']=20*(1<<30);json.dump(s,open(p,'w'))" "$FAKE_STATE"
 $BIN plan >/dev/null
-echo "attacker@example.com" > "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/lists/dest_accounts.txt"
+echo "attacker@example.com" > "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/dest_accounts.txt"
 $BIN move > "$T/blocked.txt" 2>/dev/null || true
 grep -q "blocked by Swytchcode policy: Files can only be shared with the destination account" "$T/blocked.txt"
 grep -q "3 failed" "$T/blocked.txt"; ok "policy block is shown and nothing moves"
