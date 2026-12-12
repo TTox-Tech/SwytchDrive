@@ -3,7 +3,7 @@
 
 use crate::drive::{Drive, Item, Role};
 use crate::plan::{Action, Plan};
-use crate::swy::SwyError;
+use crate::swy::{SwyError, JOB_FILES};
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -109,8 +109,28 @@ impl Job {
         p
     }
 
+    /// Source file ids this job may still write to: every planned transfer or copy not yet done.
+    /// Swytchcode blocks writes to any other file id while the job runs (`sd-only-planned-files`).
+    pub fn allowed_ids(&self) -> Vec<&str> {
+        self.entries
+            .iter()
+            .filter(|e| matches!(e.action, Action::Transfer | Action::Copy))
+            .filter(|e| !matches!(e.status, Status::Verified | Status::Skipped))
+            .map(|e| e.item.id.as_str())
+            .collect()
+    }
+
     /// Run (or resume) the move. Stops cleanly when `stop` is set. Safe to call again.
-    pub fn run(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, mut on_progress: impl FnMut(&Progress)) -> Result<()> {
+    /// The plan's file ids are open for writing only while this runs.
+    pub fn run(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, on_progress: impl FnMut(&Progress)) -> Result<()> {
+        d.swy.set_list(JOB_FILES, &self.allowed_ids())?;
+        let result = self.run_open(d, dir, stop, on_progress);
+        // No job, no writes: close the list even when the run failed.
+        let closed = d.swy.set_list(JOB_FILES, &[]);
+        result.and(closed)
+    }
+
+    fn run_open(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, mut on_progress: impl FnMut(&Progress)) -> Result<()> {
         if self.dest_root.is_none() {
             let id = d.create_folder(Role::Dest, &format!("From {}", self.source_email), None).map_err(|e| anyhow!("{e}"))?;
             self.dest_root = Some(id);
@@ -229,5 +249,32 @@ impl Job {
         }
         self.save(dir)?;
         Ok(self.progress())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan::PlanItem;
+
+    fn item(id: &str, mime: &str) -> Item {
+        Item { id: id.into(), name: id.into(), mime: mime.into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true }
+    }
+
+    #[test]
+    fn only_unfinished_files_are_open_for_writes() {
+        let plan = Plan {
+            mode: crate::plan::Mode::Transfer,
+            items: vec![
+                PlanItem { item: item("folder", crate::drive::FOLDER), action: Action::Folder, path: "f".into() },
+                PlanItem { item: item("a", "text/plain"), action: Action::Transfer, path: "f/a".into() },
+                PlanItem { item: item("b", "text/plain"), action: Action::Copy, path: "f/b".into() },
+                PlanItem { item: item("c", "text/plain"), action: Action::Skip("shortcut".into()), path: "f/c".into() },
+                PlanItem { item: item("d", "text/plain"), action: Action::Transfer, path: "f/d".into() },
+            ],
+        };
+        let mut job = Job::new(&plan, "a@x", "b@x");
+        job.entries[4].status = Status::Verified;
+        assert_eq!(job.allowed_ids(), vec!["a", "b"]);
     }
 }

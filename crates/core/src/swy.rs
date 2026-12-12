@@ -31,7 +31,9 @@ impl std::fmt::Display for SwyError {
 impl std::error::Error for SwyError {}
 
 /// List files the policy pack reads (paths relative to the policies.json folder).
-pub const LIST_FILES: &[&str] = &["lists/dest_accounts.txt"];
+pub const LIST_FILES: &[&str] = &["lists/dest_accounts.txt", JOB_FILES];
+/// The file ids the approved plan may write to. Empty when no job is running.
+pub const JOB_FILES: &str = "lists/job_files.txt";
 
 pub struct Swy {
     pub bin: PathBuf,
@@ -157,6 +159,21 @@ impl Swy {
                 std::fs::write(p, "")?;
             }
         }
+        Ok(())
+    }
+
+    /// Replace a policy list file in one step (write a temp file, then rename), so swy never
+    /// reads half a list.
+    pub fn set_list(&self, rel: &str, values: &[&str]) -> Result<()> {
+        let p = self.policy_file(rel);
+        std::fs::create_dir_all(p.parent().unwrap())?;
+        let tmp = p.with_extension("tmp");
+        let mut body = values.join("\n");
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        std::fs::write(&tmp, body)?;
+        std::fs::rename(tmp, p)?;
         Ok(())
     }
 
