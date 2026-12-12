@@ -1,5 +1,10 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/logos/lockup-light.svg">
+  <img src="assets/brand/logos/lockup.svg" alt="SwytchDrive" width="291" height="64">
+</picture>
+
 # swytch/drive
 
 **Move your files from one cloud account to another. You pick what moves, and every call is checked by [Swytchcode](https://swytchcode.com).**
