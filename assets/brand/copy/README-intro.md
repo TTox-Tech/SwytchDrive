@@ -1,0 +1,1 @@
+SwytchDrive is an open source desktop app and CLI by TTox.Tech. It moves Google Drive files and Gmail messages between personal Google accounts. Review the plan locally, approve deletions, and verify every file. Swytchcode checks each API call against your rules. An audit log records the outcome of each transfer.

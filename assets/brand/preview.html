@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SwytchDrive • Component specimens</title>
+<link rel="stylesheet" href="tokens/components.css">
+<style>
+*{box-sizing:border-box}body{margin:0}main{max-width:800px;margin:auto;padding:var(--sd-space-6)}main,section,header{display:grid;gap:var(--sd-space-4)}header,section{padding-block:var(--sd-space-4)}img{max-width:100%;height:auto}section>div{display:flex;gap:var(--sd-space-4);flex-wrap:wrap;align-items:center}hr{border:0;border-top:var(--sd-border-default);width:100%}code{overflow-wrap:anywhere}
+</style>
+<body class="sd"><main><header><img width="260" src="logos/lockup.svg" alt="SwytchDrive"><small>Local interface specimen • Sample data only</small></header>
+<h1>Review transfer</h1>
+<section class="panel"><span class="label">PERSONAL GOOGLE ACCOUNTS</span><h2>Drive and Gmail</h2>
+<code>Source &nbsp; alex@example.com<br>Target &nbsp; sam@example.com</code><hr>
+<div><span data-state="allow">✓ ALLOW</span>Copy 128 files to Sam’s Drive</div>
+<div><span data-state="block">× BLOCK</span>Copy restricted mail</div>
+<div><span data-state="pending">… APPROVE</span>Delete 12 source files after verification</div>
+<div><span data-state="info">i INFO</span>Source files stay in place until you approve deletion.</div>
+</section><section class="panel"><h3>Review source deletion</h3><p>Delete 12 verified files from alex@example.com? The copies in sam@example.com will stay there.</p>
+<div><button type="button" class="keep" autofocus>Keep originals</button><button type="button" id="remove">Delete 12 source files</button></div><small role="status" id="out">Preview only. No account is connected.</small></section>
+<section><div><button type="button" class="primary" id="again">Review plan</button><button type="button" disabled>Start transfer</button></div><a href="BRAND.md">Open contributor guide</a></section></main>
+<script>
+const out=document.querySelector('#out');
+document.querySelector('button.keep').onclick=()=>out.textContent='Preview only. Originals kept.';
+document.querySelector('#remove').onclick=()=>out.textContent='Preview only. Deletion approved for 12 files. No data changed.';
+document.querySelector('#again').onclick=()=>{out.textContent='Preview reset. No account is connected.';document.querySelector('h1').scrollIntoView()};
+</script></body></html>
