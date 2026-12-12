@@ -3,7 +3,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BIN=${BIN:-$ROOT/target/debug/swytchdrive}
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d); TG_PID=""; trap '[ -n "$TG_PID" ] && kill "$TG_PID"; rm -rf "$T"' EXIT
 export SWYTCHDRIVE_HOME=$T/home SWYTCHDRIVE_PASSPHRASE=test-pass FAKE_STATE=$T/state.json
 printf '#!/bin/sh\nexec python3 -I %s "$@"\n' "$ROOT/tests/fake_swy.py" > "$T/swy"; chmod +x "$T/swy"
 export SWYTCHDRIVE_SWY=$T/swy
@@ -29,6 +29,26 @@ $BIN connect dest --email B@Example.com >/dev/null; ok "connect B (email check i
 $BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows plan from limit"
 FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging, smaller pages when a response is cut"
 $BIN plan > "$T/plan.txt"; grep -q "2 folders, 3 to transfer" "$T/plan.txt" && ok plan
+
+# Approvals on a phone (fake Telegram): bind with a one-time code, then Deny, then Approve.
+python3 -I "$ROOT/tests/fake_telegram.py" > "$T/tg.port" & TG_PID=$!
+for _ in $(seq 50); do [ -s "$T/tg.port" ] && break; sleep 0.1; done
+TG="http://127.0.0.1:$(cat "$T/tg.port")"; export SWYTCHDRIVE_TELEGRAM_API=$TG
+echo "123:fake" | $BIN approvals telegram > "$T/bind.txt" 2> "$T/bind.err" & BIND=$!
+for _ in $(seq 50); do grep -q "/start " "$T/bind.err" 2>/dev/null && break; sleep 0.1; done
+curl -fsS "$TG/ctl/say?text=$(grep -o '/start [0-9a-f]*' "$T/bind.err" | sed 's/ /%20/')" >/dev/null
+wait $BIND; grep -q "Approvals on" "$T/bind.txt"; ok "approvals: bind with a one-time code"
+curl -fsS "$TG/ctl/tap?mode=no" >/dev/null
+if $BIN move > "$T/deny.txt" 2>&1; then false; fi
+grep -q "not approved" "$T/deny.txt"
+python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]));assert all(x['owner']=='a@example.com' for x in s['files'].values()),'moved without approval'" "$FAKE_STATE"
+ok "approvals: Deny moves nothing"
+curl -fsS "$TG/ctl/tap?mode=stranger-then-ok" >/dev/null
+FAKE_CRASH_EVERY=4 $BIN move > /dev/null 2> "$T/ok.txt" || true
+grep -q "Approved" "$T/ok.txt"
+curl -fsS "$TG/ctl/log" | python3 -I -c "import json,sys;l=json.load(sys.stdin);assert any(m.endswith('Approved.') for m in l) and any(m.endswith('Denied.') for m in l),l"
+ok "approvals: Approve lets the move run"
+$BIN approvals off >/dev/null; unset SWYTCHDRIVE_TELEGRAM_API; ok "approvals off"
 
 # Interrupted runs: every 4th call fails, every 2nd folder answer is lost and every 2nd ownership
 # offer is withdrawn; re-run like a user would.

@@ -6,7 +6,7 @@ use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use swytchdrive_core::{
-    agent, drive::{AccountInfo, Item, Role}, human_bytes, job::Job, plan::{Action, Mode, Plan}, vault, Ctx,
+    agent, approve, drive::{AccountInfo, Item, Role}, human_bytes, job::Job, plan::{Action, Mode, Plan}, vault, Ctx,
 };
 
 #[derive(Parser)]
@@ -75,6 +75,14 @@ enum Cmd {
     Methods,
     /// Log out of a Google account (or both) and forget it.
     Disconnect { side: Option<Side> },
+    /// Ask on your phone before every move: `approvals telegram` (bot token from stdin) or `approvals off`.
+    Approvals { how: ApprovalArg },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ApprovalArg {
+    Telegram,
+    Off,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -238,6 +246,22 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Move => {
             let mut job = Job::load(&ctx.data_dir)?.context("no plan; run `swytchdrive plan` first")?;
+            if let Some(tg) = approve::Telegram::load()? {
+                let p = job.progress();
+                let summary = format!(
+                    "SwytchDrive wants to move {} items ({} left) from {} to {}.",
+                    p.total,
+                    p.total - p.done,
+                    job.source_email,
+                    job.dest_email
+                );
+                let fp = approve::fingerprint(&job);
+                eprintln!("Waiting for Approve on Telegram (plan {fp}, 10 min)...");
+                match tg.ask(&summary, &fp, std::time::Duration::from_secs(600))? {
+                    approve::Decision::Approved => eprintln!("Approved."),
+                    d => bail!("not approved ({d:?}); nothing was moved"),
+                }
+            }
             let stop = Arc::new(AtomicBool::new(false));
             let s2 = stop.clone();
             ctrlc::set_handler(move || {
@@ -279,6 +303,15 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Unseal { file } => {
             let secret = vault::secret_get("recipient-secret")?.context("no key; run `swytchdrive keygen` on this machine")?;
             std::io::stdout().write_all(&vault::open(&secret, &std::fs::read(file)?)?)?;
+        }
+        Cmd::Approvals { how: ApprovalArg::Telegram } => {
+            let token = read_stdin_secret("Telegram bot token (from @BotFather, a bot used only for this): ")?;
+            approve::Telegram::bind(&token, |line| eprintln!("{line}"))?;
+            println!("Approvals on. `swytchdrive move` now waits for Approve on your phone.");
+        }
+        Cmd::Approvals { how: ApprovalArg::Off } => {
+            approve::Telegram::forget()?;
+            println!("Approvals off.");
         }
         Cmd::AgentKey { agent: name } => {
             let a = agent::Agent::parse(&name)?;
