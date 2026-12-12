@@ -1,0 +1,87 @@
+# DevSecOps: how we keep vulnerable code out
+
+Red team says how it breaks. Blue team says what stops it. DevSecOps makes the check run on every push, so nobody has to remember.
+
+## Contents
+
+- [1. The rule](#1-the-rule)
+- [2. Red team: how someone would attack us](#2-red-team-how-someone-would-attack-us)
+- [3. Blue team: what stops each attack](#3-blue-team-what-stops-each-attack)
+- [4. The gate: five vulnerability sources](#4-the-gate-five-vulnerability-sources)
+- [5. When the gate runs](#5-when-the-gate-runs)
+- [6. When the gate fails](#6-when-the-gate-fails)
+- [7. Commits](#7-commits)
+- [8. Known gaps](#8-known-gaps)
+
+## 1. The rule
+
+Nothing merges and nothing ships while any of our sources knows a fixed vulnerability in what we build. A known advisory with no fix yet is written down in [section 8](#8-known-gaps) with a date to look again, never silently ignored.
+
+## 2. Red team: how someone would attack us
+
+| # | Attack | What they'd get |
+|---|---|---|
+| A1 | A crate we depend on ships a bug that is already public (RUSTSEC / CVE) | Code running inside the mover, with the user's Google session |
+| A2 | The Swytchcode binary we bundle is built with a vulnerable Go standard library | Same as A1, inside the process that holds the tokens |
+| A3 | The container base image has an unpatched OS package (openssl, glibc) | A way into the demo server |
+| A4 | A GitHub Action we use gets a new malicious release under the same tag | Our CI token and every release we publish |
+| A5 | Someone commits a token or key | Direct access to an account |
+| A6 | A typo-squatted or yanked crate, or a crate from an unknown git repo | Code we never reviewed |
+| A7 | A pull request quietly loosens a Swytchcode rule | The guardrail stops guarding |
+| A8 | A tampered Swytchcode download from npm | A fake `swy` that sees every call |
+| A9 | Prompt injection in a file name makes the assistant pick files | Files the user never chose get moved |
+
+## 3. Blue team: what stops each attack
+
+| Attack | Control | Where |
+|---|---|---|
+| A1 | `cargo-deny` against RustSec, OSV.dev scan of `Cargo.lock`, GitHub dependency review | [security.yml](../.github/workflows/security.yml) |
+| A2 | `govulncheck -mode=binary` on all four `swy` builds | security.yml, `sidecar` job |
+| A3 | Trivy image scan, fixable HIGH/CRITICAL fail the build; Debian slim base; runs as uid 10001 | [container.yml](../.github/workflows/container.yml) |
+| A4 | Every action pinned to a full commit SHA; checkout keeps no credentials; workflows get read-only tokens by default | all workflows |
+| A5 | TruffleHog on the whole history (verified and unknown findings fail) | security.yml, `secrets` job |
+| A6 | `cargo-deny` bans wildcards, yanked crates and any source other than crates.io; licences on an allow list | [deny.toml](../deny.toml) |
+| A7 | Policy pack is compiled into the binary; rule changes need review (roadmap: CI fails if a PR loosens a rule) | `policies/` |
+| A8 | `fetch-swy.mjs` checks npm's sha512 before using the binary; version pinned | [scripts/fetch-swy.mjs](../scripts/fetch-swy.mjs) |
+| A9 | The assistant only returns ids; ids are checked against the scan; nothing moves without the user's click | [THREAT-MODEL.md](THREAT-MODEL.md) |
+
+## 4. The gate: five vulnerability sources
+
+Each source is maintained by a different team, so one missing an advisory doesn't let it through.
+
+| Source | Maintained by | What it checks | Tool |
+|---|---|---|---|
+| RustSec Advisory DB | Rust Secure Code WG | Rust crates in `Cargo.lock` | cargo-deny |
+| OSV.dev | Google, aggregating GHSA, RustSec, Debian and others | `Cargo.lock` | osv-scanner |
+| GitHub Advisory Database | GitHub security lab, reviewed | Dependency changes in each PR | dependency-review-action |
+| Go vulnerability DB | Go security team | Go code compiled into `swy` | govulncheck |
+| NVD + Debian security tracker | NIST, Debian | OS packages and binaries in the image | Trivy |
+
+All lookups fail closed: if a database can't be reached, the job fails instead of passing.
+
+## 5. When the gate runs
+
+| Event | What runs |
+|---|---|
+| Every push and pull request | All of section 4, plus tests, clippy, e2e and the four platform builds |
+| Every night (02:17 and 02:41 UTC) | The same scans on `main`, because new CVEs appear for code that didn't change |
+| Push to `main` or a `v*` tag | The container is published to ghcr.io only after its scan passed |
+
+## 6. When the gate fails
+
+1. Read which source flagged what. Check the advisory, not just the ID.
+2. Upgrade the dependency. That's the fix nine times out of ten.
+3. If there is no fixed version: replace the dependency, or prove the vulnerable path isn't reachable and add a dated ignore with the reason in `deny.toml` and a line in section 8.
+4. If a published release is affected: follow [SECURITY.md](../SECURITY.md), publish a fixed release, say what users should do.
+
+## 7. Commits
+
+One change per commit: `feat`, `fix`, `security`, `test`, `ci`, `build`, `docs`, `ops`. A security fix never rides along with a feature, so it can be reviewed, reverted and backported on its own.
+
+## 8. Known gaps
+
+| Gap | Why | Next step |
+|---|---|---|
+| Releases aren't signed yet | Needs a release pipeline | Sigstore keyless signing + SBOM, see [ROADMAP](ROADMAP.md) |
+| Base images pinned by tag, not digest | Tag pinning keeps OS fixes flowing; the nightly Trivy scan catches regressions | Revisit with Renovate digest pins |
+| Rule-loosening check (A7) is manual | Needs a policy diff tool | Day 6 of the pilot plan |
