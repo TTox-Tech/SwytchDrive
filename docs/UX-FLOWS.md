@@ -1,6 +1,6 @@
 # UX: flows, wireframes and copy rules
 
-Visual direction and mockups: [design canvas](https://claude.ai/artifact/1rdEEuUT9FyTQQ7uoAamgZ) (dark only, Swytchcode-style black and orange). This page covers what each screen does and how they connect.
+Visual direction: dark only, using the Swytchcode palette (`#161614` ground, `#EFECE7` text, `#F29424` actions). This page covers what each screen does and how they connect.
 
 ## Contents
 
