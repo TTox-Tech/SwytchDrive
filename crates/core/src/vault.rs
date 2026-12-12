@@ -280,6 +280,10 @@ pub fn open(secret_b64: &str, data: &[u8]) -> Result<Vec<u8>> {
     unaead(&key, nonce, body)
 }
 
+/// Tests that set SWYTCHDRIVE_* variables hold this, so they don't race each other.
+#[cfg(test)]
+pub(crate) static TEST_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,6 +305,7 @@ mod tests {
 
     #[test]
     fn passphrase_lock_round_trip() {
+        let _env = TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
         let locked = lock(b"state").unwrap();
         assert_eq!(unlock(&locked).unwrap(), b"state");
