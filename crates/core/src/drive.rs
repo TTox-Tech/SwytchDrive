@@ -78,6 +78,16 @@ impl Item {
 pub const SRC_TAG: &str = "swytchdrive_src";
 pub const JOB_TAG: &str = "swytchdrive_job";
 
+fn slow_down(code: u16, msg: &str) -> bool {
+    code == 429 || (code == 403 && (msg.contains("rateLimitExceeded") || msg.contains("userRateLimitExceeded")))
+}
+
+/// Up to `max` ms, so parallel workers that were told to wait don't all come back at once.
+fn jitter(max: u64) -> u64 {
+    use rand_core::RngCore;
+    rand_core::OsRng.next_u64() % max.max(1)
+}
+
 fn tags(file: &str, job: &str) -> Value {
     json!({ SRC_TAG: file, JOB_TAG: job })
 }
@@ -110,8 +120,21 @@ fn n(v: &Value, k: &str) -> u64 {
 }
 
 impl<'a> Drive<'a> {
+    /// One call. When Google says "slow down" (429, or 403 with a rate-limit reason) the request
+    /// was refused, not run, so it is safe to send again: wait 1, 2, 4... seconds plus jitter,
+    /// as Google's Drive API docs ask, up to 6 times. Other errors go straight back.
     fn exec(&self, tool: &str, role: Role, call: Call) -> std::result::Result<Value, SwyError> {
-        self.swy.exec(tool, role.tenant(), &call)
+        let mut wait_ms: u64 = 1000;
+        for attempt in 0.. {
+            match self.swy.exec(tool, role.tenant(), &call) {
+                Err(SwyError::Http(code, msg)) if attempt < 6 && slow_down(code, &msg) => {
+                    std::thread::sleep(std::time::Duration::from_millis(wait_ms + jitter(wait_ms)));
+                    wait_ms = (wait_ms * 2).min(32_000);
+                }
+                r => return r,
+            }
+        }
+        unreachable!()
     }
 
     pub fn account(&self, role: Role) -> Result<AccountInfo> {
@@ -297,5 +320,13 @@ mod tests {
         assert!(query_safe("1aB-_x9").is_ok());
         assert!(query_safe("x' or name contains 'a").is_err());
         assert!(query_safe("").is_err());
+    }
+
+    #[test]
+    fn only_rate_limits_are_retried() {
+        assert!(slow_down(429, ""));
+        assert!(slow_down(403, r#"{"reason":"userRateLimitExceeded"}"#));
+        assert!(!slow_down(403, r#"{"reason":"insufficientFilePermissions"}"#));
+        assert!(!slow_down(500, ""));
     }
 }

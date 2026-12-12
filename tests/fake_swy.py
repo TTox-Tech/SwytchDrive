@@ -4,7 +4,8 @@
 State lives in $FAKE_STATE (JSON). It mimics the parts of Swytchcode SwytchDrive uses:
 tenants, exit code 6 (policy blocked) and 7 (approval), and the Drive v3 calls.
 Knobs: FAKE_CRASH_EVERY=N fails every Nth exec with a network error;
-FAKE_LOSE_CREATE_REPLY_EVERY / FAKE_LOSE_COPY_REPLY_EVERY make the call but lose its answer.
+FAKE_LOSE_CREATE_REPLY_EVERY / FAKE_LOSE_COPY_REPLY_EVERY make the call but lose its answer;
+FAKE_SLOW_DOWN_EVERY=N answers every Nth exec with HTTP 429.
 """
 import fcntl, hashlib, json, os, sys
 
@@ -85,6 +86,11 @@ def main():
         save(s)
         print("dial tcp: network is unreachable", file=sys.stderr)
         sys.exit(1)
+
+    slow = int(os.environ.get("FAKE_SLOW_DOWN_EVERY", "0"))
+    if slow and s["calls"] % slow == 0:
+        save(s)
+        out({"status_code": 429, "message": "Rate Limit Exceeded"}, 4)  # refused, nothing done
 
     files = s["files"]
     action = tool.split(".", 1)[1]
