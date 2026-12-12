@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""A fake `swy` + Google Drive, for end-to-end tests without real accounts.
+
+State lives in $FAKE_STATE (JSON). It mimics the parts of Swytchcode SwytchDrive uses:
+tenants, exit code 6 (policy blocked) and 7 (approval), and the Drive v3 calls.
+Knobs: FAKE_CRASH_EVERY=N fails every Nth exec with a network error.
+"""
+import json, os, sys, hashlib
+
+STATE = os.environ["FAKE_STATE"]
+EMAILS = {"swytchdrive-source": os.environ.get("FAKE_A", "a@example.com"),
+          "swytchdrive-dest": os.environ.get("FAKE_B", "b@example.com")}
+
+
+def load():
+    with open(STATE) as f:
+        return json.load(f)
+
+
+def save(s):
+    with open(STATE, "w") as f:
+        json.dump(s, f)
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def flags(argv):
+    d = {"input": {}, "param": {}, "body": None, "tenant": None}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("--input", "--param"):
+            k, v = argv[i + 1].split("=", 1)
+            d[a[2:]][k] = v
+            i += 2
+        elif a in ("--body", "--tenant", "--project", "--mode", "--editor"):
+            d[a[2:]] = argv[i + 1]
+            i += 2
+        else:
+            i += 1
+    if d["body"]:
+        d["body"] = json.loads(d["body"])
+    return d
+
+
+def main():
+    argv = sys.argv[1:]
+    s = load()
+    if argv[:2] == ["auth", "connect"]:
+        t = flags(argv)["tenant"]
+        s["connected"][t] = EMAILS[t]
+        save(s)
+        out({"url": f"https://fake.test/connect/{t}"})
+    if argv[:2] == ["auth", "disconnect"]:
+        s["connected"].pop(flags(argv)["tenant"], None)
+        save(s)
+        out({"ok": True})
+    if argv[:2] == ["list", "methods"]:
+        print("\n".join(s["methods"]))
+        sys.exit(0)
+    if argv[0] in ("init", "get"):
+        sys.exit(0)
+    if argv[0] != "exec":
+        sys.exit(2)
+
+    tool = argv[1]
+    f = flags(argv[2:])
+    t = f["tenant"]
+    me = s["connected"].get(t)
+    if not me:
+        out({"error": "tenant_not_connected"}, 1)
+
+    s["calls"] = s.get("calls", 0) + 1
+    every = int(os.environ.get("FAKE_CRASH_EVERY", "0"))
+    if every and s["calls"] % every == 0:
+        save(s)
+        print("dial tcp: network is unreachable", file=sys.stderr)
+        sys.exit(1)
+
+    files = s["files"]
+    action = tool.split(".", 1)[1]
+    fid = f["input"].get("fileId")
+    body = f["body"] or {}
+
+    def can_see(x):
+        return x["owner"] == me or me in x["perms"].values()
+
+    if action == "about.get":
+        used = sum(x["size"] for x in files.values() if x["owner"] == me)
+        out({"data": {"user": {"emailAddress": me},
+                      "storageQuota": {"limit": str(s["limits"][me]), "usage": str(used), "usageInDrive": str(used), "usageInDriveTrash": "0"}}})
+    if action == "files.list":
+        mine = [k for k, x in files.items() if x["owner"] == me]
+        start = int(f["param"].get("pageToken", "0"))
+        page = mine[start:start + 2]  # tiny pages to exercise paging
+        res = {"files": [{"id": k, "name": files[k]["name"], "mimeType": files[k]["mime"], "parents": files[k]["parents"],
+                          "quotaBytesUsed": str(files[k]["size"]), "md5Checksum": files[k]["md5"], "ownedByMe": True,
+                          "capabilities": {"canCopy": True}} for k in page]}
+        if start + 2 < len(mine):
+            res["nextPageToken"] = str(start + 2)
+        out({"status_code": 200, "data": res})
+    if action == "files.create":
+        k = f"n{len(files)}"
+        files[k] = {"name": body["name"], "mime": body["mimeType"], "parents": body.get("parents", ["rootB"]), "size": 0,
+                    "md5": None, "owner": me, "perms": {}, "pending": None}
+        save(s)
+        out({"data": {"id": k}})
+    if action == "permissions.create":
+        x = files[fid]
+        if x["owner"] != me:
+            out({"message": "forbidden"}, 4)
+        if body.get("type") != "user":
+            out({"message": "Public or group sharing is not part of a migration"}, 6)
+        allowed = open(s["dest_list"]).read().split()
+        if body.get("emailAddress", "").lower() not in allowed:
+            out({"message": "Files can only be shared with the destination account"}, 6)
+        pid = "p-" + hashlib.sha1(body["emailAddress"].encode()).hexdigest()[:6]
+        x["perms"][pid] = body["emailAddress"]
+        if body.get("pendingOwner"):
+            x["pending"] = body["emailAddress"]
+        save(s)
+        out({"data": {"id": pid}})
+    if action == "permissions.update":
+        x = files[fid]
+        if f["param"].get("transferOwnership") == "true" and x["pending"] == me and x["perms"].get(f["input"]["permissionId"]) == me:
+            old = x["owner"]
+            x["owner"], x["pending"] = me, None
+            x["perms"] = {"p-old": old}
+            save(s)
+            out({"data": {"id": f["input"]["permissionId"]}})
+        out({"message": "not pending owner"}, 4)
+    if action == "files.update":
+        x = files[fid]
+        if not can_see(x):
+            out({"message": "not found"}, 4)
+        if "addParents" in f["param"]:
+            x["parents"] = [f["param"]["addParents"]]
+        save(s)
+        out({"data": {"id": fid}})
+    if action == "files.copy":
+        x = files[fid]
+        if not can_see(x):
+            out({"message": "not found"}, 4)
+        k = f"c{len(files)}"
+        files[k] = dict(x, name=body["name"], parents=body["parents"], owner=me, perms={}, pending=None)
+        save(s)
+        out({"data": {"id": k}})
+    if action == "files.get":
+        x = files[fid]
+        out({"data": {"id": fid, "name": x["name"], "md5Checksum": x["md5"], "ownedByMe": x["owner"] == me, "parents": x["parents"]}})
+    out({"message": f"unknown tool {tool}"}, 1)
+
+
+main()

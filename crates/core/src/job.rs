@@ -1,0 +1,233 @@
+//! A move job: the manifest (what to do, what's done), the mover and the checker.
+//! The manifest is saved encrypted after every step, so a job survives crashes and restarts.
+
+use crate::drive::{Drive, Item, Role};
+use crate::plan::{Action, Plan};
+use crate::swy::SwyError;
+use anyhow::{anyhow, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Pending,
+    /// A offered ownership / shared to B.
+    Shared,
+    /// B owns it (transfer) or has its copy (copy).
+    Moved,
+    /// Filed under the rebuilt folder in B.
+    Placed,
+    Verified,
+    Skipped,
+    Failed,
+    /// Held by a Swytchcode approval policy.
+    Waiting,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Entry {
+    pub item: Item,
+    pub path: String,
+    pub action: Action,
+    pub status: Status,
+    pub dest_id: Option<String>,
+    pub permission_id: Option<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Job {
+    pub source_email: String,
+    pub dest_email: String,
+    /// Folder in B that holds everything ("From a@gmail.com").
+    pub dest_root: Option<String>,
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct Progress {
+    pub done: usize,
+    pub total: usize,
+    pub failed: usize,
+    pub waiting: usize,
+    pub current: String,
+}
+
+impl Job {
+    pub fn new(plan: &Plan, source_email: &str, dest_email: &str) -> Job {
+        let entries = plan
+            .items
+            .iter()
+            .map(|p| Entry {
+                item: p.item.clone(),
+                path: p.path.clone(),
+                action: p.action.clone(),
+                status: if matches!(p.action, Action::Skip(_)) { Status::Skipped } else { Status::Pending },
+                dest_id: None,
+                permission_id: None,
+                note: if let Action::Skip(r) = &p.action { Some(r.clone()) } else { None },
+            })
+            .collect();
+        Job { source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries }
+    }
+
+    pub fn path(dir: &Path) -> PathBuf {
+        dir.join("job.sdv")
+    }
+
+    pub fn save(&self, dir: &Path) -> Result<()> {
+        let data = crate::vault::lock(&serde_json::to_vec(self)?)?;
+        let tmp = dir.join("job.sdv.tmp");
+        std::fs::write(&tmp, data)?;
+        std::fs::rename(tmp, Self::path(dir))?; // atomic replace: never a half-written job
+        Ok(())
+    }
+
+    pub fn load(dir: &Path) -> Result<Option<Job>> {
+        let p = Self::path(dir);
+        if !p.exists() {
+            return Ok(None);
+        }
+        Ok(Some(serde_json::from_slice(&crate::vault::unlock(&std::fs::read(p)?)?)?))
+    }
+
+    pub fn progress(&self) -> Progress {
+        let work = self.entries.iter().filter(|e| e.status != Status::Skipped);
+        let mut p = Progress::default();
+        for e in work {
+            p.total += 1;
+            match e.status {
+                Status::Placed | Status::Verified => p.done += 1,
+                Status::Failed => p.failed += 1,
+                Status::Waiting => p.waiting += 1,
+                _ => {}
+            }
+        }
+        p
+    }
+
+    /// Run (or resume) the move. Stops cleanly when `stop` is set. Safe to call again.
+    pub fn run(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, mut on_progress: impl FnMut(&Progress)) -> Result<()> {
+        if self.dest_root.is_none() {
+            let id = d.create_folder(Role::Dest, &format!("From {}", self.source_email), None).map_err(|e| anyhow!("{e}"))?;
+            self.dest_root = Some(id);
+            self.save(dir)?;
+        }
+        let root = self.dest_root.clone().unwrap();
+
+        for i in 0..self.entries.len() {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let e = &self.entries[i];
+            if matches!(e.status, Status::Placed | Status::Verified | Status::Skipped) {
+                continue;
+            }
+            // Folder map from what's already done (rebuilt each step; cheap and always correct).
+            let folders: HashMap<String, String> = self
+                .entries
+                .iter()
+                .filter(|x| x.action == Action::Folder)
+                .filter_map(|x| x.dest_id.clone().map(|d| (x.item.id.clone(), d)))
+                .collect();
+            let parent = e.item.parents.iter().find_map(|p| folders.get(p)).cloned().unwrap_or_else(|| root.clone());
+
+            let mut p = self.progress();
+            p.current = e.path.clone();
+            on_progress(&p);
+
+            let result = self.step(i, d, &parent);
+            let e = &mut self.entries[i];
+            match result {
+                Ok(()) => e.note = None,
+                Err(SwyError::NeedsApproval(m)) => {
+                    e.status = Status::Waiting;
+                    e.note = Some(m);
+                }
+                Err(err) => {
+                    e.status = Status::Failed;
+                    e.note = Some(err.to_string());
+                }
+            }
+            self.save(dir)?;
+        }
+        on_progress(&self.progress());
+        Ok(())
+    }
+
+    /// Advance one entry as far as it can go. Each sub-step is recorded, so a retry resumes there.
+    fn step(&mut self, i: usize, d: &Drive, parent: &str) -> std::result::Result<(), SwyError> {
+        let dest = self.dest_email.clone();
+        let e = &mut self.entries[i];
+        if e.status == Status::Failed || e.status == Status::Waiting {
+            // retry from the last good point
+            e.status = if e.dest_id.is_some() { Status::Moved } else if e.permission_id.is_some() { Status::Shared } else { Status::Pending };
+        }
+        match e.action.clone() {
+            Action::Skip(_) => {}
+            Action::Folder => {
+                if e.dest_id.is_none() {
+                    e.dest_id = Some(d.create_folder(Role::Dest, &e.item.name, Some(parent))?);
+                }
+                e.status = Status::Placed;
+            }
+            Action::Transfer => {
+                if e.status == Status::Pending {
+                    e.permission_id = Some(d.share_with(&e.item.id, &dest, "writer", true)?);
+                    e.status = Status::Shared;
+                }
+                if e.status == Status::Shared {
+                    d.accept_ownership(&e.item.id, e.permission_id.as_deref().unwrap_or_default())?;
+                    e.dest_id = Some(e.item.id.clone()); // same file, new owner
+                    e.status = Status::Moved;
+                }
+                if e.status == Status::Moved {
+                    d.place(&e.item.id, parent)?;
+                    e.status = Status::Placed;
+                }
+            }
+            Action::Copy => {
+                if e.status == Status::Pending {
+                    if e.item.owned_by_me {
+                        e.permission_id = Some(d.share_with(&e.item.id, &dest, "reader", false)?);
+                    }
+                    e.status = Status::Shared;
+                }
+                if e.status == Status::Shared {
+                    e.dest_id = Some(d.copy_into(&e.item.id, &e.item.name, parent)?);
+                    e.status = Status::Placed;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Compare B against the manifest: ownership for transfers, checksum for copies.
+    pub fn verify(&mut self, d: &Drive, dir: &Path) -> Result<Progress> {
+        for e in self.entries.iter_mut().filter(|e| e.status == Status::Placed) {
+            let Some(id) = e.dest_id.clone() else { continue };
+            match d.get(Role::Dest, &id) {
+                Ok(v) => {
+                    let owned = v["ownedByMe"].as_bool().unwrap_or(false);
+                    let md5_ok = e.item.md5.is_none() || v["md5Checksum"].as_str() == e.item.md5.as_deref();
+                    let ok = match e.action {
+                        Action::Transfer => owned,
+                        Action::Copy => owned && md5_ok,
+                        _ => true,
+                    };
+                    if ok {
+                        e.status = Status::Verified;
+                    } else {
+                        e.note = Some(if !owned { "B is not the owner yet".into() } else { "checksum differs".into() });
+                    }
+                }
+                Err(err) => e.note = Some(err.to_string()),
+            }
+        }
+        self.save(dir)?;
+        Ok(self.progress())
+    }
+}

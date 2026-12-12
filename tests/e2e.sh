@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# End-to-end test of the CLI against tests/fake_swy.py (no real Google or Swytchcode needed).
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+BIN=${BIN:-$ROOT/target/debug/swytchdrive}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export SWYTCHDRIVE_HOME=$T/home SWYTCHDRIVE_PASSPHRASE=test-pass FAKE_STATE=$T/state.json
+printf '#!/bin/sh\nexec python3 -I %s "$@"\n' "$ROOT/tests/fake_swy.py" > "$T/swy"; chmod +x "$T/swy"
+export SWYTCHDRIVE_SWY=$T/swy
+G=$((1<<30))
+python3 -I - "$T" "$G" <<'PY'
+import json, sys
+t, g = sys.argv[1], int(sys.argv[2])
+f = lambda name, mime, parent, size, md5: {"name": name, "mime": mime, "parents": [parent], "size": size, "md5": md5, "owner": "a@example.com", "perms": {}, "pending": None}
+D = "application/vnd.google-apps.folder"
+json.dump({"connected": {}, "methods": [], "limits": {"a@example.com": 15*g, "b@example.com": 20*g},
+  "dest_list": f"{t}/home/swy-project/.swytchcode/lists/dest_accounts.txt",
+  "files": {"F": f("Photos", D, "rootA", 0, None), "f1": f("a.jpg", "image/jpeg", "F", 3*g, "m1"),
+            "G": f("2024", D, "F", 0, None), "f2": f("b.jpg", "image/jpeg", "G", 2*g, "m2"),
+            "f3": f("notes.txt", "text/plain", "rootA", 1000, "m3")}}, open(f"{t}/state.json", "w"))
+PY
+ok() { echo "ok - $*"; }
+
+$BIN setup >/dev/null; ok setup
+if $BIN connect dest --email someone-else@example.com >/dev/null 2>&1; then echo "FAIL: wrong email accepted"; exit 1; fi
+ok "wrong account is refused"
+$BIN connect source --email a@example.com >/dev/null; ok "connect A"
+$BIN connect dest --email B@Example.com >/dev/null; ok "connect B (email check ignores case)"
+$BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows plan from limit"
+$BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging"
+$BIN plan > "$T/plan.txt"; grep -q "2 folders, 3 to transfer" "$T/plan.txt" && ok plan
+
+# Interrupted runs: every 4th call fails; keep re-running like a user would.
+for i in $(seq 1 15); do
+  FAKE_CRASH_EVERY=4 $BIN move > "$T/move.txt" 2>/dev/null || true
+  grep -q "^5 of 5 done" "$T/move.txt" && break
+done
+grep -q "^5 of 5 done" "$T/move.txt"; ok "move finishes across interruptions"
+$BIN verify > "$T/v.txt"; grep -q "^5 of 5 items verified" "$T/v.txt"; ok verify
+
+python3 -I - "$T" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1] + "/state.json"))
+fl = s["files"]
+for k in ("f1", "f2", "f3"):
+    assert fl[k]["owner"] == "b@example.com", (k, fl[k])
+root = [k for k, x in fl.items() if x["name"] == "From a@example.com"][0]
+photos = [k for k, x in fl.items() if x["name"] == "Photos" and x["owner"] == "b@example.com"][0]
+year = [k for k, x in fl.items() if x["name"] == "2024" and x["owner"] == "b@example.com"][0]
+assert fl[photos]["parents"] == [root] and fl["f1"]["parents"] == [photos]
+assert fl[year]["parents"] == [photos] and fl["f2"]["parents"] == [year] and fl["f3"]["parents"] == [root]
+assert sum(1 for x in fl.values() if x["name"] == "Photos") == 2, "folders must not be duplicated by retries"
+print("ok - B owns everything, in the same folder structure, no duplicates")
+PY
+
+# Space check: a 2 GB destination can't take 5 GB.
+python3 -I -c "import json,sys;p=sys.argv[1];s=json.load(open(p));s['limits']['b@example.com']=2*(1<<30);[x.update(owner='a@example.com') for k,x in s['files'].items() if k in('f1','f2','f3')];json.dump(s,open(p,'w'))" "$FAKE_STATE"
+rm -f "$SWYTCHDRIVE_HOME/job.sdv"
+if $BIN plan >/dev/null 2>&1; then echo "FAIL: plan ignored space"; exit 1; fi
+ok "plan refuses when B is too small"
+
+# Policy gate: if the destination allowlist doesn't match, Swytchcode blocks the share and we report it.
+python3 -I -c "import json,sys;p=sys.argv[1];s=json.load(open(p));s['limits']['b@example.com']=20*(1<<30);json.dump(s,open(p,'w'))" "$FAKE_STATE"
+$BIN plan >/dev/null
+echo "attacker@example.com" > "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/lists/dest_accounts.txt"
+$BIN move > "$T/blocked.txt" 2>/dev/null || true
+grep -q "blocked by Swytchcode policy: Files can only be shared with the destination account" "$T/blocked.txt"
+grep -q "3 failed" "$T/blocked.txt"; ok "policy block is shown and nothing moves"
+
+# State on disk is encrypted.
+if grep -aq "a.jpg" "$SWYTCHDRIVE_HOME/scan.sdv"; then echo "FAIL: scan stored in clear"; exit 1; fi
+ok "local state is encrypted"
+echo "all e2e tests passed"

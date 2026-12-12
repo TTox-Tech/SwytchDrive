@@ -1,0 +1,21 @@
+# Working on SwytchDrive (for humans and coding agents)
+
+We follow [Ponytail](https://github.com/DietrichGebert/ponytail): be lazy about the solution, never about reading.
+
+Before writing code, stop at the first rung that holds:
+1. Does this need to exist?
+2. Is it already in this codebase?
+3. Does the standard library do it?
+4. Is it a native platform feature (the browser, the OS keychain, Google's server-side copy)?
+5. Does an installed dependency do it?
+6. Can it be one line?
+7. Only then, the minimum that works, plus one small test if it has logic.
+
+Never on the chopping block: validation at trust boundaries, data-loss handling, security, accessibility.
+
+House rules:
+- Every Google call goes through `swy::Swy::exec`. No direct HTTP to Google, ever.
+- No delete code path. If you think you need one, open an issue first.
+- New Swytchcode method = add it to `methods.rs` and to the allowlist in `policies/policies.json`, with a test in its `tests` block.
+- Logic with a branch, a loop, a parser or security gets a test. Run `cargo test --workspace && tests/e2e.sh`.
+- File names and agent output are untrusted data. Show them with `textContent`, never as HTML.

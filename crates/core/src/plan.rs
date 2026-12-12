@@ -1,0 +1,161 @@
+//! Turn a scan + a selection into a plan, and check it fits in B.
+
+use crate::drive::{AccountInfo, Item};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Hand ownership to B: keeps history, comments, sharing. Default.
+    Transfer,
+    /// B makes its own copy; A keeps the original.
+    Copy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind", content = "reason")]
+pub enum Action {
+    Folder,
+    Transfer,
+    Copy,
+    Skip(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlanItem {
+    pub item: Item,
+    pub action: Action,
+    /// Path inside the selection, for display ("Photos/2024/a.jpg").
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Plan {
+    pub mode: Mode,
+    pub items: Vec<PlanItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Fit {
+    pub needed: u64,
+    pub free: Option<u64>,
+    pub margin: u64,
+    pub fits: bool,
+}
+
+impl Plan {
+    /// `roots` = ids the user ticked; empty = everything A owns.
+    pub fn build(items: &[Item], roots: &[String], mode: Mode) -> Plan {
+        let by_id: HashMap<&str, &Item> = items.iter().map(|i| (i.id.as_str(), i)).collect();
+        let mut kids: HashMap<&str, Vec<&Item>> = HashMap::new();
+        for i in items {
+            for p in &i.parents {
+                kids.entry(p.as_str()).or_default().push(i);
+            }
+        }
+        // Top level = items whose parent isn't in the scan (My Drive root).
+        let start: Vec<&Item> = if roots.is_empty() {
+            items.iter().filter(|i| !i.parents.iter().any(|p| by_id.contains_key(p.as_str()))).collect()
+        } else {
+            roots.iter().filter_map(|r| by_id.get(r.as_str()).copied()).collect()
+        };
+
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        // Depth-first so a folder always comes before what's inside it.
+        let mut stack: Vec<(&Item, String)> = start.into_iter().rev().map(|i| (i, i.name.clone())).collect();
+        while let Some((item, path)) = stack.pop() {
+            if !seen.insert(item.id.as_str()) {
+                continue; // an item with two parents is moved once
+            }
+            let action = decide(item, mode);
+            if item.is_folder() {
+                if let Some(children) = kids.get(item.id.as_str()) {
+                    for c in children.iter().rev() {
+                        stack.push((c, format!("{path}/{}", c.name)));
+                    }
+                }
+            }
+            out.push(PlanItem { item: item.clone(), action, path });
+        }
+        Plan { mode, items: out }
+    }
+
+    /// Bytes that will land on B's quota.
+    pub fn bytes(&self) -> u64 {
+        self.items.iter().filter(|p| matches!(p.action, Action::Transfer | Action::Copy)).map(|p| p.item.bytes).sum()
+    }
+
+    pub fn count(&self, pred: impl Fn(&Action) -> bool) -> usize {
+        self.items.iter().filter(|p| pred(&p.action)).count()
+    }
+
+    /// Fits if B keeps a 5% (min 1 GiB) safety margin after the move.
+    pub fn fit(&self, dest: &AccountInfo) -> Fit {
+        let needed = self.bytes();
+        let margin = dest.limit.map(|l| (l / 20).max(1 << 30)).unwrap_or(0);
+        let free = dest.free();
+        Fit { needed, free, margin, fits: free.is_none_or(|f| f >= needed.saturating_add(margin)) }
+    }
+}
+
+fn decide(item: &Item, mode: Mode) -> Action {
+    if item.is_folder() {
+        return Action::Folder;
+    }
+    if item.mime == crate::drive::SHORTCUT {
+        return Action::Skip("shortcut (points to another file)".into());
+    }
+    if !item.owned_by_me {
+        return if item.can_copy { Action::Copy } else { Action::Skip("owned by someone else and copying is blocked".into()) };
+    }
+    match mode {
+        Mode::Transfer => Action::Transfer,
+        Mode::Copy if item.can_copy => Action::Copy,
+        Mode::Copy => Action::Skip("copying is blocked for this file".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn it(id: &str, parent: &str, folder: bool, bytes: u64, owned: bool) -> Item {
+        Item {
+            id: id.into(),
+            name: id.into(),
+            mime: if folder { crate::drive::FOLDER.into() } else { "image/jpeg".into() },
+            parents: vec![parent.into()],
+            bytes,
+            md5: None,
+            owned_by_me: owned,
+            can_copy: true,
+        }
+    }
+
+    #[test]
+    fn folders_come_before_children_and_selection_is_respected() {
+        let items = vec![it("f", "root", true, 0, true), it("a", "f", false, 10, true), it("b", "root", false, 5, true)];
+        let all = Plan::build(&items, &[], Mode::Transfer);
+        let order: Vec<_> = all.items.iter().map(|p| p.item.id.as_str()).collect();
+        assert_eq!(order, ["f", "a", "b"]);
+        assert_eq!(all.items[1].path, "f/a");
+        assert_eq!(all.bytes(), 15);
+
+        let some = Plan::build(&items, &["f".into()], Mode::Transfer);
+        assert_eq!(some.items.len(), 2);
+        assert_eq!(some.bytes(), 10);
+    }
+
+    #[test]
+    fn not_owned_is_copied_and_fit_keeps_margin() {
+        let items = vec![it("x", "root", false, 100, false)];
+        let p = Plan::build(&items, &[], Mode::Transfer);
+        assert_eq!(p.items[0].action, Action::Copy);
+        let gib = 1u64 << 30;
+        let dest = AccountInfo { email: "b@x".into(), limit: Some(20 * gib), usage: 20 * gib - (gib + 50), usage_in_drive: 0, usage_in_trash: 0 };
+        assert!(!p.fit(&dest).fits, "1 GiB margin must hold");
+        let roomy = AccountInfo { usage: 0, ..dest };
+        assert!(p.fit(&roomy).fits);
+    }
+}

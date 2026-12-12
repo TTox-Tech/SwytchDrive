@@ -1,0 +1,238 @@
+//! Local secrets and encryption.
+//!
+//! * At rest: the move manifest (file names, ids, emails) is sealed with XChaCha20-Poly1305
+//!   under a 256-bit key kept in the OS keychain (Secret Service / Windows Credential Manager /
+//!   macOS Keychain). 256-bit symmetric keys stay strong against quantum attacks.
+//! * Leaving this machine: `seal`/`open` use a hybrid post-quantum KEM, X25519 + ML-KEM-768
+//!   (FIPS 203), combined with HKDF-SHA256. Both would have to break to read the data, so a
+//!   recorded file can't be "harvested now, decrypted later".
+//! * Headless machines without a keychain: set SWYTCHDRIVE_PASSPHRASE; the key is derived with
+//!   Argon2id instead.
+
+use anyhow::{anyhow, bail, Context, Result};
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use chacha20poly1305::{aead::Aead, KeyInit, XChaCha20Poly1305, XNonce};
+use hkdf::Hkdf;
+use ml_kem::kem::{Decapsulate, Encapsulate};
+use ml_kem::{EncodedSizeUser, KemCore, MlKem768};
+use rand_core::{OsRng, RngCore};
+use sha2::Sha256;
+use zeroize::Zeroizing;
+
+const SERVICE: &str = "swytchdrive";
+const MAGIC_LOCAL: &[u8; 4] = b"SDV1";
+const MAGIC_SEAL: &[u8; 4] = b"SDS1";
+const EK_LEN: usize = 1184; // ML-KEM-768 encapsulation key
+const CT_LEN: usize = 1088; // ML-KEM-768 ciphertext
+
+type Key = Zeroizing<[u8; 32]>;
+
+fn rand_bytes<const N: usize>() -> [u8; N] {
+    let mut b = [0u8; N];
+    OsRng.fill_bytes(&mut b);
+    b
+}
+
+// ---------- keychain ----------
+
+pub fn secret_get(name: &str) -> Result<Option<String>> {
+    match keyring::Entry::new(SERVICE, name)?.get_password() {
+        Ok(s) => Ok(Some(s)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(anyhow!("keychain: {e}")),
+    }
+}
+
+pub fn secret_set(name: &str, value: &str) -> Result<()> {
+    keyring::Entry::new(SERVICE, name)?.set_password(value).map_err(|e| anyhow!("keychain: {e}"))
+}
+
+pub fn secret_delete(name: &str) -> Result<()> {
+    match keyring::Entry::new(SERVICE, name)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(anyhow!("keychain: {e}")),
+    }
+}
+
+// ---------- at rest ----------
+
+fn passphrase_key(pass: &str, salt: &[u8; 16]) -> Result<Key> {
+    let mut k = Zeroizing::new([0u8; 32]);
+    argon2::Argon2::default().hash_password_into(pass.as_bytes(), salt, &mut *k).map_err(|e| anyhow!("argon2: {e}"))?;
+    Ok(k)
+}
+
+fn keychain_key() -> Result<Key> {
+    if let Some(b) = secret_get("state-key")? {
+        let v = B64.decode(b)?;
+        let mut k = Zeroizing::new([0u8; 32]);
+        k.copy_from_slice(v.get(..32).ok_or_else(|| anyhow!("bad state key"))?);
+        return Ok(k);
+    }
+    let k = Zeroizing::new(rand_bytes::<32>());
+    secret_set("state-key", &B64.encode(*k))?;
+    Ok(k)
+}
+
+fn aead(key: &[u8; 32], plain: &[u8]) -> Result<(Vec<u8>, [u8; 24])> {
+    let nonce = rand_bytes::<24>();
+    let ct = XChaCha20Poly1305::new(key.into()).encrypt(XNonce::from_slice(&nonce), plain).map_err(|_| anyhow!("encrypt failed"))?;
+    Ok((ct, nonce))
+}
+
+fn unaead(key: &[u8; 32], nonce: &[u8], ct: &[u8]) -> Result<Vec<u8>> {
+    XChaCha20Poly1305::new(key.into())
+        .decrypt(XNonce::from_slice(nonce), ct)
+        .map_err(|_| anyhow!("cannot decrypt: wrong key or the file was changed"))
+}
+
+/// Encrypt for this machine.
+pub fn lock(plain: &[u8]) -> Result<Vec<u8>> {
+    let mut out = MAGIC_LOCAL.to_vec();
+    let key = match std::env::var("SWYTCHDRIVE_PASSPHRASE") {
+        Ok(p) if !p.is_empty() => {
+            let salt = rand_bytes::<16>();
+            out.push(2);
+            out.extend_from_slice(&salt);
+            passphrase_key(&p, &salt)?
+        }
+        _ => {
+            out.push(1);
+            keychain_key().context("no OS keychain; set SWYTCHDRIVE_PASSPHRASE on headless machines")?
+        }
+    };
+    let (ct, nonce) = aead(&key, plain)?;
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+pub fn unlock(data: &[u8]) -> Result<Vec<u8>> {
+    if data.len() < 5 + 24 || &data[..4] != MAGIC_LOCAL {
+        bail!("not a SwytchDrive state file");
+    }
+    let (key, rest) = match data[4] {
+        1 => (keychain_key()?, &data[5..]),
+        2 => {
+            let p = std::env::var("SWYTCHDRIVE_PASSPHRASE").map_err(|_| anyhow!("this file needs SWYTCHDRIVE_PASSPHRASE"))?;
+            let salt: [u8; 16] = data.get(5..21).ok_or_else(|| anyhow!("truncated"))?.try_into()?;
+            (passphrase_key(&p, &salt)?, &data[21..])
+        }
+        _ => bail!("unknown key type"),
+    };
+    if rest.len() < 24 {
+        bail!("truncated");
+    }
+    unaead(&key, &rest[..24], &rest[24..])
+}
+
+// ---------- post-quantum hybrid seal ----------
+
+/// A recipient key pair. The public part is shareable text; the secret stays in the keychain.
+pub struct Recipient {
+    pub public: String,
+    secret: Zeroizing<Vec<u8>>, // x25519 secret (32) || ML-KEM decapsulation key
+}
+
+pub fn keygen() -> Recipient {
+    let x_sk = x25519_dalek::StaticSecret::random_from_rng(OsRng);
+    let x_pk = x25519_dalek::PublicKey::from(&x_sk);
+    let (dk, ek) = MlKem768::generate(&mut OsRng);
+    let mut public = x_pk.as_bytes().to_vec();
+    public.extend_from_slice(&ek.as_bytes());
+    let mut secret = Zeroizing::new(x_sk.to_bytes().to_vec());
+    secret.extend_from_slice(&dk.as_bytes());
+    Recipient { public: format!("sdpk1:{}", B64.encode(public)), secret }
+}
+
+impl Recipient {
+    pub fn secret_b64(&self) -> Zeroizing<String> {
+        Zeroizing::new(B64.encode(&*self.secret))
+    }
+}
+
+fn hybrid_key(x_ss: &[u8], kem_ss: &[u8], eph: &[u8], ct: &[u8]) -> Result<Key> {
+    let mut ikm = Zeroizing::new(x_ss.to_vec());
+    ikm.extend_from_slice(kem_ss);
+    let mut salt = eph.to_vec();
+    salt.extend_from_slice(ct);
+    let mut k = Zeroizing::new([0u8; 32]);
+    Hkdf::<Sha256>::new(Some(&salt), &ikm).expand(b"swytchdrive-seal-v1 x25519+mlkem768", &mut *k).map_err(|_| anyhow!("hkdf"))?;
+    Ok(k)
+}
+
+/// Encrypt `plain` so only the holder of `public` (an `sdpk1:` key) can read it.
+pub fn seal(public: &str, plain: &[u8]) -> Result<Vec<u8>> {
+    let raw = B64.decode(public.strip_prefix("sdpk1:").ok_or_else(|| anyhow!("not a SwytchDrive public key"))?)?;
+    if raw.len() != 32 + EK_LEN {
+        bail!("public key has the wrong length");
+    }
+    let x_pk: [u8; 32] = raw[..32].try_into()?;
+    let ek_bytes = ml_kem::Encoded::<<MlKem768 as KemCore>::EncapsulationKey>::try_from(&raw[32..]).map_err(|_| anyhow!("bad ML-KEM key"))?;
+    let ek = <MlKem768 as KemCore>::EncapsulationKey::from_bytes(&ek_bytes);
+
+    let eph = x25519_dalek::EphemeralSecret::random_from_rng(OsRng);
+    let eph_pk = x25519_dalek::PublicKey::from(&eph);
+    let x_ss = eph.diffie_hellman(&x25519_dalek::PublicKey::from(x_pk));
+    let (ct, kem_ss) = ek.encapsulate(&mut OsRng).map_err(|_| anyhow!("ML-KEM encapsulation failed"))?;
+
+    let key = hybrid_key(x_ss.as_bytes(), &kem_ss, eph_pk.as_bytes(), &ct)?;
+    let (body, nonce) = aead(&key, plain)?;
+    let mut out = MAGIC_SEAL.to_vec();
+    out.extend_from_slice(eph_pk.as_bytes());
+    out.extend_from_slice(&ct);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+pub fn open(secret_b64: &str, data: &[u8]) -> Result<Vec<u8>> {
+    let secret = Zeroizing::new(B64.decode(secret_b64.trim())?);
+    if secret.len() < 32 || data.len() < 4 + 32 + CT_LEN + 24 || &data[..4] != MAGIC_SEAL {
+        bail!("not a sealed SwytchDrive file, or wrong key");
+    }
+    let x_sk = x25519_dalek::StaticSecret::from(<[u8; 32]>::try_from(&secret[..32])?);
+    let dk_bytes = ml_kem::Encoded::<<MlKem768 as KemCore>::DecapsulationKey>::try_from(&secret[32..]).map_err(|_| anyhow!("bad ML-KEM secret"))?;
+    let dk = <MlKem768 as KemCore>::DecapsulationKey::from_bytes(&dk_bytes);
+
+    let eph: [u8; 32] = data[4..36].try_into()?;
+    let ct_bytes = &data[36..36 + CT_LEN];
+    let nonce = &data[36 + CT_LEN..36 + CT_LEN + 24];
+    let body = &data[36 + CT_LEN + 24..];
+
+    let x_ss = x_sk.diffie_hellman(&x25519_dalek::PublicKey::from(eph));
+    let ct = ml_kem::Ciphertext::<MlKem768>::try_from(ct_bytes).map_err(|_| anyhow!("bad ciphertext"))?;
+    let kem_ss = dk.decapsulate(&ct).map_err(|_| anyhow!("ML-KEM decapsulation failed"))?;
+    let key = hybrid_key(x_ss.as_bytes(), &kem_ss, &eph, ct_bytes)?;
+    unaead(&key, nonce, body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hybrid_seal_round_trip_and_tamper_detection() {
+        let r = keygen();
+        let sealed = seal(&r.public, b"manifest").unwrap();
+        assert_eq!(open(&r.secret_b64(), &sealed).unwrap(), b"manifest");
+
+        let mut bad = sealed.clone();
+        let last = bad.len() - 1;
+        bad[last] ^= 1;
+        assert!(open(&r.secret_b64(), &bad).is_err());
+
+        let other = keygen();
+        assert!(open(&other.secret_b64(), &sealed).is_err());
+    }
+
+    #[test]
+    fn passphrase_lock_round_trip() {
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+        let locked = lock(b"state").unwrap();
+        assert_eq!(unlock(&locked).unwrap(), b"state");
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "wrong");
+        assert!(unlock(&locked).is_err());
+        std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
+    }
+}
