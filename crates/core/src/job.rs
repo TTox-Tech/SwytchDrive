@@ -188,7 +188,11 @@ impl Job {
 
     fn run_open(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, mut on_progress: impl FnMut(&Progress)) -> Result<()> {
         if self.dest_root.is_none() {
-            let id = d.create_folder(Role::Dest, &format!("From {}", self.source_email), None, &self.id).map_err(|e| anyhow!("{e}"))?;
+            // An earlier run may have made it and lost the answer: one lookup per run, not per file.
+            let id = match d.find_copy(ROOT_TAG, &self.id).map_err(|e| anyhow!("{e}"))? {
+                Some(id) => id,
+                None => d.create_folder(Role::Dest, &format!("From {}", self.source_email), None, Some(ROOT_TAG), &self.id).map_err(|e| anyhow!("{e}"))?,
+            };
             self.dest_root = Some(id);
             self.save(dir)?;
         }
@@ -265,6 +269,9 @@ impl Job {
     }
 }
 
+/// Stands in for a source id on the job's root folder in B, so a retry can find it.
+const ROOT_TAG: &str = "root";
+
 /// Full snapshots this often; the journal covers the steps in between.
 const SNAPSHOT_EVERY: usize = 500;
 
@@ -309,7 +316,12 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str) 
         Action::Skip(_) => {}
         Action::Folder => {
             if e.dest_id.is_none() {
-                e.dest_id = Some(d.create_folder(Role::Dest, &e.item.name, Some(parent), job_id)?);
+                // A retry may follow a create whose answer was lost: look for it first.
+                let earlier = if e.tries > 1 { d.find_copy(&e.item.id, job_id)? } else { None };
+                e.dest_id = Some(match earlier {
+                    Some(id) => id,
+                    None => d.create_folder(Role::Dest, &e.item.name, Some(parent), Some(&e.item.id), job_id)?,
+                });
             }
             e.status = Status::Placed;
         }

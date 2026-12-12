@@ -3,7 +3,8 @@
 
 State lives in $FAKE_STATE (JSON). It mimics the parts of Swytchcode SwytchDrive uses:
 tenants, exit code 6 (policy blocked) and 7 (approval), and the Drive v3 calls.
-Knobs: FAKE_CRASH_EVERY=N fails every Nth exec with a network error.
+Knobs: FAKE_CRASH_EVERY=N fails every Nth exec with a network error;
+FAKE_LOSE_CREATE_REPLY_EVERY / FAKE_LOSE_COPY_REPLY_EVERY make the call but lose its answer.
 """
 import json, os, sys, hashlib
 
@@ -122,6 +123,12 @@ def main():
         files[k] = {"name": body["name"], "mime": body["mimeType"], "parents": body.get("parents", ["rootB"]), "size": 0,
                     "md5": None, "owner": me, "perms": {}, "pending": None, "app": body.get("appProperties", {})}
         save(s)
+        s["creates"] = s.get("creates", 0) + 1
+        save(s)
+        lose = int(os.environ.get("FAKE_LOSE_CREATE_REPLY_EVERY", "0"))
+        if lose and s["creates"] % lose == 0:
+            print("connection reset after the request was sent", file=sys.stderr)
+            sys.exit(1)  # the folder exists, the caller never hears about it
         out({"data": {"id": k}})
     if action == "permissions.create":
         x = files[fid]
