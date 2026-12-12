@@ -7,6 +7,8 @@
 by [TTox.Tech](https://ttox.tech)
 
 [![CI](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/ci.yml/badge.svg)](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/ci.yml)
+[![Security](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/security.yml/badge.svg)](docs/DEVSECOPS.md)
+[![Container](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/container.yml/badge.svg)](docs/DEPLOY-VM.md)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-161614?labelColor=F29424)](LICENSE)
 [![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-F29424?labelColor=161614)](#status)
 [![Platforms](https://img.shields.io/badge/linux%20%7C%20windows-x64%20%7C%20arm64-161614?labelColor=333)](#install)
@@ -104,6 +106,7 @@ Before v1.0 we run the [real-account acceptance test](docs/TESTING.md#5-real-acc
 | Ubuntu, Debian, Mint | `.deb` or `.AppImage` | `.deb` or `.AppImage` |
 | Fedora, openSUSE | `.rpm` or `.AppImage` | `.rpm` or `.AppImage` |
 | Windows 10/11 | `.msi` or `-setup.exe` | `-setup.exe` |
+| Server over SSH (no desktop) | container: `ghcr.io/ttox-tech/swytchdrive`, see [server guide](docs/DEPLOY-VM.md) | same |
 | macOS | planned | planned |
 
 Builds come from [CI](.github/workflows/ci.yml). No 32-bit builds, because Swytchcode ships no 32-bit CLI. The Swytchcode CLI is bundled (pinned 2.28.3, hash-checked).
@@ -173,6 +176,8 @@ The assistant helps you **choose**. It can't move, share or delete. It sees name
 | [UX flows](docs/UX-FLOWS.md) | Wireframes, edge states, copy rules |
 | [Threat model](docs/THREAT-MODEL.md) | STRIDE, agent threats, residual risks |
 | [Testing](docs/TESTING.md) | Unit, fakes, e2e, real-account acceptance, CI |
+| [DevSecOps](docs/DEVSECOPS.md) | Red team / blue team, the five-source vulnerability gate |
+| [Server guide](docs/DEPLOY-VM.md) | Run the CLI in a container on a VM over SSH |
 | [Research](docs/RESEARCH.md) | Papers and standards behind the design |
 | [Roadmap](docs/ROADMAP.md) | More sources, more Swytchcode features |
 | [Contributing](CONTRIBUTING.md) · [Agents](AGENTS.md) · [Security](SECURITY.md) | Working on the code |
