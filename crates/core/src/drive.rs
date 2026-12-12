@@ -190,8 +190,13 @@ impl<'a> Drive<'a> {
         Ok(found.into_iter().map(|f| (s(&f, "id"), f)).collect())
     }
 
-    pub fn create_folder(&self, role: Role, name: &str, parent: Option<&str>, job: &str) -> std::result::Result<String, SwyError> {
-        let mut body = json!({ "name": name, "mimeType": FOLDER, "appProperties": { JOB_TAG: job } });
+    /// `src` is the source folder this one stands for, so a retry can find it with `find_copy`.
+    pub fn create_folder(&self, role: Role, name: &str, parent: Option<&str>, src: Option<&str>, job: &str) -> std::result::Result<String, SwyError> {
+        let app = match src {
+            Some(f) => tags(f, job),
+            None => json!({ JOB_TAG: job }),
+        };
+        let mut body = json!({ "name": name, "mimeType": FOLDER, "appProperties": app });
         if let Some(p) = parent {
             body["parents"] = json!([p]);
         }
@@ -260,7 +265,7 @@ impl<'a> Drive<'a> {
         Ok(s(&v, "id"))
     }
 
-    /// The copy of `file` this job already made in B, if any. One read call; used only on retries.
+    /// The copy (or stand-in folder) of `file` this job already made in B, if any. One read call; used only on retries.
     pub fn find_copy(&self, file: &str, job: &str) -> std::result::Result<Option<String>, SwyError> {
         let q = format!(
             "appProperties has {{ key='{SRC_TAG}' and value='{}' }} and appProperties has {{ key='{JOB_TAG}' and value='{}' }} and trashed = false",

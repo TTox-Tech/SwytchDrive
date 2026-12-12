@@ -30,9 +30,9 @@ $BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows pl
 FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging, smaller pages when a response is cut"
 $BIN plan > "$T/plan.txt"; grep -q "2 folders, 3 to transfer" "$T/plan.txt" && ok plan
 
-# Interrupted runs: every 4th call fails; keep re-running like a user would.
+# Interrupted runs: every 4th call fails and every 2nd folder answer is lost; re-run like a user would.
 for i in $(seq 1 15); do
-  FAKE_CRASH_EVERY=4 $BIN move > "$T/move.txt" 2>/dev/null || true
+  FAKE_CRASH_EVERY=4 FAKE_LOSE_CREATE_REPLY_EVERY=2 $BIN move > "$T/move.txt" 2>/dev/null || true
   grep -q "^5 of 5 done" "$T/move.txt" && break
 done
 grep -q "^5 of 5 done" "$T/move.txt"; ok "move finishes across interruptions"
@@ -52,6 +52,8 @@ year = [k for k, x in fl.items() if x["name"] == "2024" and x["owner"] == "b@exa
 assert fl[photos]["parents"] == [root] and fl["f1"]["parents"] == [photos]
 assert fl[year]["parents"] == [photos] and fl["f2"]["parents"] == [year] and fl["f3"]["parents"] == [root]
 assert sum(1 for x in fl.values() if x["name"] == "Photos") == 2, "folders must not be duplicated by retries"
+assert sum(1 for x in fl.values() if x["name"] == "2024") == 2, "folders must not be duplicated by retries"
+assert sum(1 for x in fl.values() if x["name"].startswith("From ")) == 1, "the root must not be duplicated by retries"
 print("ok - B owns everything, in the same folder structure, no duplicates")
 PY
 
