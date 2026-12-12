@@ -7,7 +7,8 @@
 //!   (FIPS 203), combined with HKDF-SHA256. Both would have to break to read the data, so a
 //!   recorded file can't be "harvested now, decrypted later".
 //! * Headless machines without a keychain: set SWYTCHDRIVE_PASSPHRASE; the key is derived with
-//!   Argon2id instead.
+//!   Argon2id instead, and secrets (tokens, agent keys) become sealed 0600 files under
+//!   $SWYTCHDRIVE_HOME/secrets.
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -33,9 +34,32 @@ fn rand_bytes<const N: usize>() -> [u8; N] {
     b
 }
 
-// ---------- keychain ----------
+// ---------- keychain (or encrypted files on headless machines) ----------
+
+/// Headless mode: no keychain, so secrets are files sealed with the passphrase key (mode 0600).
+fn passphrase() -> Option<String> {
+    std::env::var("SWYTCHDRIVE_PASSPHRASE").ok().filter(|p| !p.is_empty())
+}
+
+fn secret_file(name: &str) -> Result<std::path::PathBuf> {
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        bail!("bad secret name");
+    }
+    let base = match std::env::var_os("SWYTCHDRIVE_HOME") {
+        Some(h) => std::path::PathBuf::from(h),
+        None => directories::ProjectDirs::from("tech", "TTox", "SwytchDrive").ok_or_else(|| anyhow!("no home folder"))?.data_dir().to_path_buf(),
+    };
+    Ok(base.join("secrets").join(name))
+}
 
 pub fn secret_get(name: &str) -> Result<Option<String>> {
+    if passphrase().is_some() {
+        return match std::fs::read(secret_file(name)?) {
+            Ok(b) => Ok(Some(String::from_utf8(unlock(&b)?)?)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        };
+    }
     match keyring::Entry::new(SERVICE, name)?.get_password() {
         Ok(s) => Ok(Some(s)),
         Err(keyring::Error::NoEntry) => Ok(None),
@@ -44,10 +68,31 @@ pub fn secret_get(name: &str) -> Result<Option<String>> {
 }
 
 pub fn secret_set(name: &str, value: &str) -> Result<()> {
+    if passphrase().is_some() {
+        let path = secret_file(name)?;
+        let dir = path.parent().unwrap();
+        std::fs::create_dir_all(dir)?;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+            o.mode(0o600);
+        }
+        use std::io::Write;
+        return o.open(path)?.write_all(&lock(value.as_bytes())?).map_err(Into::into);
+    }
     keyring::Entry::new(SERVICE, name)?.set_password(value).map_err(|e| anyhow!("keychain: {e}"))
 }
 
 pub fn secret_delete(name: &str) -> Result<()> {
+    if passphrase().is_some() {
+        return match std::fs::remove_file(secret_file(name)?) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        };
+    }
     match keyring::Entry::new(SERVICE, name)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(anyhow!("keychain: {e}")),
@@ -89,8 +134,8 @@ fn unaead(key: &[u8; 32], nonce: &[u8], ct: &[u8]) -> Result<Vec<u8>> {
 /// Encrypt for this machine.
 pub fn lock(plain: &[u8]) -> Result<Vec<u8>> {
     let mut out = MAGIC_LOCAL.to_vec();
-    let key = match std::env::var("SWYTCHDRIVE_PASSPHRASE") {
-        Ok(p) if !p.is_empty() => {
+    let key = match passphrase() {
+        Some(p) => {
             let salt = rand_bytes::<16>();
             out.push(2);
             out.extend_from_slice(&salt);
@@ -231,6 +276,21 @@ mod tests {
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
         let locked = lock(b"state").unwrap();
         assert_eq!(unlock(&locked).unwrap(), b"state");
+
+        // Same env, so the headless secret store is checked in this test (env is process-wide).
+        let home = std::env::temp_dir().join(format!("sd-secrets-{}", std::process::id()));
+        std::env::set_var("SWYTCHDRIVE_HOME", &home);
+        assert_eq!(secret_get("swytchcode-token").unwrap(), None);
+        secret_set("swytchcode-token", "tok").unwrap();
+        let raw = std::fs::read(home.join("secrets/swytchcode-token")).unwrap();
+        assert!(!raw.windows(3).any(|w| w == b"tok"), "secret must not be stored in clear");
+        assert_eq!(secret_get("swytchcode-token").unwrap().as_deref(), Some("tok"));
+        assert!(secret_set("../x", "v").is_err());
+        secret_delete("swytchcode-token").unwrap();
+        assert_eq!(secret_get("swytchcode-token").unwrap(), None);
+        std::fs::remove_dir_all(&home).ok();
+        std::env::remove_var("SWYTCHDRIVE_HOME");
+
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "wrong");
         assert!(unlock(&locked).is_err());
         std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");

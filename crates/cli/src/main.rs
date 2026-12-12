@@ -136,7 +136,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Token => {
             vault::secret_set("swytchcode-token", &read_stdin_secret("Swytchcode token: ")?)?;
-            println!("Saved in the OS keychain.");
+            println!("Saved (OS keychain, or an encrypted file when SWYTCHDRIVE_PASSPHRASE is set).");
         }
         Cmd::Connect { side, email } => {
             let role: Role = side.into();
@@ -283,7 +283,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::AgentKey { agent: name } => {
             let a = agent::Agent::parse(&name)?;
             vault::secret_set(a.key_name(), &read_stdin_secret("Agent API key: ")?)?;
-            println!("Saved in the OS keychain.");
+            println!("Saved (OS keychain, or an encrypted file when SWYTCHDRIVE_PASSPHRASE is set).");
         }
         Cmd::Methods => {
             let listing = ctx.swy.run(&["list", "methods"])?;
