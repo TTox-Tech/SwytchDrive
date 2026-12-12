@@ -51,7 +51,17 @@ On the Pick screen (or `swytchdrive plan --agent hermes --ask "everything except
 
 ## Install
 
-Download from Releases: `.deb` or `.AppImage` for Linux, `.msi` or `-setup.exe` for Windows. The Swytchcode CLI is bundled with the desktop app.
+| System | x64 | arm64 |
+|---|---|---|
+| Ubuntu, Debian, Mint | `.deb` | `.deb` |
+| Fedora, openSUSE | `.rpm` | `.rpm` |
+| Arch, CachyOS, Manjaro | `packaging/arch/PKGBUILD` (`makepkg -si`) | same |
+| Any Linux | `.AppImage` | `.AppImage` |
+| Windows 10/11 | `.msi` or `-setup.exe` | `-setup.exe` |
+
+32-bit x86 is not supported, because Swytchcode ships no 32-bit CLI. The Swytchcode CLI is bundled with the desktop app.
+
+On Arch-based systems the app needs `webkit2gtk-4.1` (pulled in by the PKGBUILD). For the AppImage: `chmod +x SwytchDrive_*.AppImage && ./SwytchDrive_*.AppImage`.
 
 CLI only: download the `swytchdrive` binary and install the Swytchcode CLI (`npm i -g swytchcode`), or put `swy` next to `swytchdrive`.
 
