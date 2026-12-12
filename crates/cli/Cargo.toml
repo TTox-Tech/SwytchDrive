@@ -1,0 +1,13 @@
+[package]
+name = "swytchdrive"
+description = "SwytchDrive CLI by TTox.Tech: move a Google account, governed by Swytchcode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+swytchdrive-core.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+clap = { version = "4", features = ["derive"] }
+ctrlc = "3"

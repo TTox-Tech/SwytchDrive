@@ -1,0 +1,193 @@
+//! The only door to Google. Every call goes through the Swytchcode CLI (`swy`),
+//! so its allowlist, policies, approvals and audit log apply to all of it.
+
+use anyhow::{anyhow, Context, Result};
+use serde_json::Value;
+use std::path::PathBuf;
+use std::process::Command;
+
+/// Why a call did not run. Policy outcomes are first-class: the UI shows them as-is.
+#[derive(Debug)]
+pub enum SwyError {
+    /// A Swytchcode policy blocked the call (exit 6). Nothing reached Google.
+    Blocked(String),
+    /// The call is held until a human approves it (exit 7).
+    NeedsApproval(String),
+    /// Google answered with an error status.
+    Http(u16, String),
+    Other(anyhow::Error),
+}
+
+impl std::fmt::Display for SwyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SwyError::Blocked(m) => write!(f, "blocked by Swytchcode policy: {m}"),
+            SwyError::NeedsApproval(m) => write!(f, "waiting for approval: {m}"),
+            SwyError::Http(c, m) => write!(f, "Google returned HTTP {c}: {m}"),
+            SwyError::Other(e) => write!(f, "{e:#}"),
+        }
+    }
+}
+impl std::error::Error for SwyError {}
+
+pub struct Swy {
+    pub bin: PathBuf,
+    /// Swytchcode project folder owned by SwytchDrive (tooling.json, policies.json).
+    pub project: PathBuf,
+    /// Optional Swytchcode token, passed as SWYTCHCODE_TOKEN. Never logged.
+    pub token: Option<String>,
+}
+
+/// One Google call: path inputs, query params, optional JSON body.
+#[derive(Default)]
+pub struct Call<'a> {
+    pub inputs: Vec<(&'a str, String)>,
+    pub params: Vec<(&'a str, String)>,
+    pub body: Option<Value>,
+}
+
+impl Swy {
+    /// Find `swy`: $SWYTCHDRIVE_SWY, next to our own executable (bundled sidecar), then PATH.
+    pub fn locate() -> Result<PathBuf> {
+        if let Ok(p) = std::env::var("SWYTCHDRIVE_SWY") {
+            return Ok(PathBuf::from(p));
+        }
+        let exe = if cfg!(windows) { "swy.exe" } else { "swy" };
+        if let Ok(me) = std::env::current_exe() {
+            if let Some(dir) = me.parent() {
+                for name in [exe, if cfg!(windows) { "swytchcode.exe" } else { "swytchcode" }] {
+                    let p = dir.join(name);
+                    if p.is_file() {
+                        return Ok(p);
+                    }
+                }
+            }
+        }
+        if let Some(paths) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&paths) {
+                for name in [exe, if cfg!(windows) { "swytchcode.exe" } else { "swytchcode" }] {
+                    let p = dir.join(name);
+                    if p.is_file() {
+                        return Ok(p);
+                    }
+                }
+            }
+        }
+        Err(anyhow!("Swytchcode CLI not found. Install it (npm i -g swytchcode) or set SWYTCHDRIVE_SWY"))
+    }
+
+    fn command(&self) -> Command {
+        let mut c = Command::new(&self.bin);
+        c.current_dir(&self.project)
+            // Our users' file names are nobody's analytics.
+            .env("SWYTCHCODE_NO_TELEMETRY", "1");
+        if let Some(t) = &self.token {
+            c.env("SWYTCHCODE_TOKEN", t);
+        }
+        c
+    }
+
+    /// Run a non-exec swy command (auth, init, policy...) and return stdout.
+    pub fn run(&self, args: &[&str]) -> Result<String> {
+        let out = self.command().args(args).output().with_context(|| format!("running {}", self.bin.display()))?;
+        if !out.status.success() {
+            return Err(anyhow!(
+                "swy {} failed: {}",
+                args.first().unwrap_or(&""),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// Execute one canonical method for one tenant (source or destination account).
+    pub fn exec(&self, tool: &str, tenant: &str, call: &Call) -> std::result::Result<Value, SwyError> {
+        let mut c = self.command();
+        c.args(["exec", tool, "--tenant", tenant, "--json", "--fail-on-http-error"]);
+        for (k, v) in &call.inputs {
+            c.arg("--input").arg(format!("{k}={v}"));
+        }
+        for (k, v) in &call.params {
+            c.arg("--param").arg(format!("{k}={v}"));
+        }
+        if let Some(b) = &call.body {
+            c.arg("--body").arg(b.to_string());
+        }
+        let out = c.output().map_err(|e| SwyError::Other(anyhow!("cannot start swy: {e}")))?;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let msg = || first_message(&stdout, &stderr);
+        match out.status.code() {
+            Some(0) => parse_response(&stdout).map_err(SwyError::Other),
+            Some(6) => Err(SwyError::Blocked(msg())),
+            Some(7) => Err(SwyError::NeedsApproval(msg())),
+            Some(4) => {
+                let v: Value = serde_json::from_str(&stdout).unwrap_or(Value::Null);
+                let code = v.get("status_code").and_then(Value::as_u64).unwrap_or(0) as u16;
+                Err(SwyError::Http(code, msg()))
+            }
+            _ => Err(SwyError::Other(anyhow!("swy exec {tool} failed: {}", msg()))),
+        }
+    }
+
+    /// Set up SwytchDrive's private Swytchcode project once (idempotent).
+    pub fn ensure_project(&self, provider: &str, policies: &str) -> Result<()> {
+        std::fs::create_dir_all(&self.project)?;
+        if !self.project.join(".swytchcode").join("tooling.json").exists() {
+            let dir = self.project.to_string_lossy().into_owned();
+            self.run(&["init", "--non-interactive", "--mode", "production", "--editor", "none", "--project", &dir])?;
+        }
+        let _ = self.run(&["get", provider]);
+        let pol = self.project.join(".swytchcode").join("policies.json");
+        std::fs::create_dir_all(pol.parent().unwrap())?;
+        if !pol.exists() {
+            std::fs::write(&pol, policies)?;
+        }
+        Ok(())
+    }
+
+    pub fn project_file(&self, rel: &str) -> PathBuf {
+        self.project.join(".swytchcode").join(rel)
+    }
+}
+
+/// swy --json wraps the provider response. Accept the common shapes.
+fn parse_response(stdout: &str) -> Result<Value> {
+    let v: Value = serde_json::from_str(stdout.trim()).context("swy returned non-JSON output")?;
+    for key in ["data", "body", "response", "result"] {
+        if let Some(inner) = v.get(key) {
+            if inner.is_object() || inner.is_array() {
+                return Ok(inner.clone());
+            }
+            if let Some(s) = inner.as_str() {
+                if let Ok(parsed) = serde_json::from_str(s) {
+                    return Ok(parsed);
+                }
+            }
+        }
+    }
+    Ok(v)
+}
+
+fn first_message(stdout: &str, stderr: &str) -> String {
+    if let Ok(v) = serde_json::from_str::<Value>(stdout.trim()) {
+        for key in ["message", "error", "reason"] {
+            if let Some(s) = v.get(key).and_then(Value::as_str) {
+                return s.to_string();
+            }
+        }
+    }
+    let s = stderr.trim();
+    if s.is_empty() { stdout.trim().chars().take(300).collect() } else { s.chars().take(300).collect() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unwraps_common_shapes() {
+        assert_eq!(parse_response(r#"{"status_code":200,"data":{"a":1}}"#).unwrap()["a"], 1);
+        assert_eq!(parse_response(r#"{"body":"{\"a\":2}"}"#).unwrap()["a"], 2);
+        assert_eq!(parse_response(r#"{"a":3}"#).unwrap()["a"], 3);
+    }
+}

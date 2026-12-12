@@ -1,0 +1,310 @@
+//! swytchdrive: the command-line face of SwytchDrive (Linux and Windows).
+
+use anyhow::{bail, Context, Result};
+use clap::{Parser, Subcommand, ValueEnum};
+use std::io::{BufRead, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use swytchdrive_core::{
+    agent, drive::{AccountInfo, Item, Role}, human_bytes, job::Job, plan::{Action, Mode, Plan}, vault, Ctx,
+};
+
+#[derive(Parser)]
+#[command(name = "swytchdrive", version, about = "SwytchDrive by TTox.Tech: move your Google Drive to another account, every step governed by Swytchcode")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Side {
+    Source,
+    Dest,
+}
+impl From<Side> for Role {
+    fn from(s: Side) -> Role {
+        match s {
+            Side::Source => Role::Source,
+            Side::Dest => Role::Dest,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// One-time setup: private Swytchcode project + SwytchDrive policy pack.
+    Setup,
+    /// Save a Swytchcode token in the OS keychain (read from stdin).
+    Token,
+    /// Connect a Google account: opens your browser, then checks it's the email you typed.
+    Connect { side: Side, #[arg(long)] email: String },
+    /// Show both accounts and their storage.
+    Status,
+    /// Read-only scan of everything in the source Drive.
+    Scan,
+    /// Show the top level of the scan (ids to use with `plan --select`).
+    Ls { #[arg(long)] folder: Option<String> },
+    /// Build the move plan and check it fits in the destination. Nothing changes yet.
+    Plan {
+        /// Ids of files/folders to move. Default: everything.
+        #[arg(long = "select")]
+        select: Vec<String>,
+        #[arg(long, value_enum, default_value = "transfer")]
+        mode: ModeArg,
+        /// Let a local agent pick items from a plain-English instruction.
+        #[arg(long)]
+        agent: Option<String>,
+        #[arg(long, requires = "agent")]
+        ask: Option<String>,
+        #[arg(long, requires = "agent")]
+        agent_url: Option<String>,
+    },
+    /// Run (or resume) the move. Ctrl-C stops safely after the current file.
+    Move,
+    /// Check the destination against the plan.
+    Verify,
+    /// Write the job report. With --seal-to it's encrypted with post-quantum hybrid crypto.
+    Report { #[arg(long)] out: String, #[arg(long)] seal_to: Option<String> },
+    /// Make a post-quantum key pair for receiving sealed reports.
+    Keygen,
+    /// Decrypt a sealed report with the key from `keygen`.
+    Unseal { file: String },
+    /// Save an agent API key (Hermes or OpenClaw) in the keychain (read from stdin).
+    AgentKey { agent: String },
+    /// Check that the Swytchcode methods SwytchDrive needs are installed.
+    Methods,
+    /// Log out of a Google account (or both) and forget it.
+    Disconnect { side: Option<Side> },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ModeArg {
+    Transfer,
+    Copy,
+}
+
+fn main() {
+    if let Err(e) = run(Cli::parse()) {
+        eprintln!("error: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+fn read_stdin_secret(prompt: &str) -> Result<String> {
+    eprint!("{prompt}");
+    std::io::stderr().flush().ok();
+    let mut s = String::new();
+    std::io::stdin().lock().read_line(&mut s)?;
+    let s = s.trim().to_string();
+    if s.is_empty() {
+        bail!("nothing entered");
+    }
+    Ok(s)
+}
+
+fn save_scan(ctx: &Ctx, items: &[Item]) -> Result<()> {
+    std::fs::write(ctx.data_dir.join("scan.sdv"), vault::lock(&serde_json::to_vec(items)?)?)?;
+    Ok(())
+}
+fn load_scan(ctx: &Ctx) -> Result<Vec<Item>> {
+    let p = ctx.data_dir.join("scan.sdv");
+    let data = std::fs::read(&p).context("no scan yet; run `swytchdrive scan` first")?;
+    Ok(serde_json::from_slice(&vault::unlock(&data)?)?)
+}
+
+fn show(role: Role, a: &AccountInfo) {
+    let free = a.free().map(human_bytes).unwrap_or_else(|| "unlimited".into());
+    println!(
+        "{}: {}\n  {} · used {} (Drive {}, trash {}) · free {}",
+        role.label(),
+        a.email,
+        a.plan_label(),
+        human_bytes(a.usage),
+        human_bytes(a.usage_in_drive),
+        human_bytes(a.usage_in_trash),
+        free
+    );
+}
+
+fn run(cli: Cli) -> Result<()> {
+    let ctx = Ctx::open()?;
+    match cli.cmd {
+        Cmd::Setup => {
+            ctx.setup()?;
+            println!("Ready. Swytchcode project: {}", ctx.swy.project.display());
+            println!("Policy pack installed. Validate it with: swy policy validate (in that folder)");
+        }
+        Cmd::Token => {
+            vault::secret_set("swytchcode-token", &read_stdin_secret("Swytchcode token: ")?)?;
+            println!("Saved in the OS keychain.");
+        }
+        Cmd::Connect { side, email } => {
+            let role: Role = side.into();
+            let link = ctx.connect_link(role)?;
+            println!("Opening your browser to sign in as {email}.\nIf it doesn't open, visit:\n  {link}");
+            swytchdrive_core::open_in_browser(&link).ok();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                match ctx.confirm(role, &email) {
+                    Ok(info) => {
+                        show(role, &info);
+                        break;
+                    }
+                    Err(e) if e.to_string().contains("you typed") => return Err(e),
+                    Err(e) if std::time::Instant::now() > deadline => bail!("timed out waiting for sign-in: {e}"),
+                    Err(_) => {}
+                }
+            }
+        }
+        Cmd::Status => {
+            let d = ctx.drive();
+            for role in [Role::Source, Role::Dest] {
+                match d.account(role) {
+                    Ok(a) => show(role, &a),
+                    Err(e) => println!("{}: not connected ({e})", role.label()),
+                }
+            }
+        }
+        Cmd::Scan => {
+            let items = ctx.drive().scan(Role::Source, |n| eprint!("\rscanned {n} items"))?;
+            eprintln!();
+            save_scan(&ctx, &items)?;
+            let owned: u64 = items.iter().filter(|i| i.owned_by_me).map(|i| i.bytes).sum();
+            println!("{} items, {} owned by the source account.", items.len(), human_bytes(owned));
+        }
+        Cmd::Ls { folder } => {
+            let items = load_scan(&ctx)?;
+            let ids: std::collections::HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
+            for i in items.iter().filter(|i| match &folder {
+                Some(f) => i.parents.iter().any(|p| p == f),
+                None => !i.parents.iter().any(|p| ids.contains(p.as_str())),
+            }) {
+                println!("{}  {:>9}  {}{}", i.id, human_bytes(i.bytes), i.name, if i.is_folder() { "/" } else { "" });
+            }
+        }
+        Cmd::Plan { select, mode, agent: agent_name, ask, agent_url } => {
+            let items = load_scan(&ctx)?;
+            let mut select = select;
+            if let Some(name) = agent_name {
+                let a = agent::Agent::parse(&name)?;
+                let key = vault::secret_get(a.key_name())?.context("no agent key; run `swytchdrive agent-key <agent>`")?;
+                let url = agent_url.unwrap_or_else(|| a.default_url().into());
+                let picked = agent::pick(&url, &key, ask.as_deref().unwrap_or("everything"), &items)?;
+                println!("Agent picked {} item(s); only ids from the scan were kept.", picked.len());
+                if picked.is_empty() {
+                    bail!("the agent picked nothing");
+                }
+                select.extend(picked);
+            }
+            let mode = match mode {
+                ModeArg::Transfer => Mode::Transfer,
+                ModeArg::Copy => Mode::Copy,
+            };
+            let plan = Plan::build(&items, &select, mode);
+            let d = ctx.drive();
+            let (a, b) = (d.account(Role::Source)?, d.account(Role::Dest)?);
+            if a.email == b.email {
+                bail!("source and destination are the same account");
+            }
+            let fit = plan.fit(&b);
+            println!(
+                "Plan: {} folders, {} to transfer, {} to copy, {} skipped · {} to move",
+                plan.count(|x| *x == Action::Folder),
+                plan.count(|x| *x == Action::Transfer),
+                plan.count(|x| *x == Action::Copy),
+                plan.count(|x| matches!(x, Action::Skip(_))),
+                human_bytes(fit.needed)
+            );
+            for p in plan.items.iter().filter(|p| matches!(p.action, Action::Skip(_))).take(20) {
+                if let Action::Skip(r) = &p.action {
+                    println!("  skip {} ({r})", p.path);
+                }
+            }
+            match fit.free {
+                Some(free) => println!("Destination free: {} (keeping {} spare)", human_bytes(free), human_bytes(fit.margin)),
+                None => println!("Destination storage: unlimited"),
+            }
+            if !fit.fits {
+                bail!("not enough space in {}. Free up space or upgrade its Google storage plan, then plan again", b.email);
+            }
+            if let Some(old) = Job::load(&ctx.data_dir)? {
+                if old.progress().done > 0 && old.progress().done < old.progress().total {
+                    bail!("a move is half done; finish it with `swytchdrive move` (or delete {} to start over)", Job::path(&ctx.data_dir).display());
+                }
+            }
+            Job::new(&plan, &a.email, &b.email).save(&ctx.data_dir)?;
+            println!("Saved. Nothing has changed in either account yet. Run `swytchdrive move` to start.");
+        }
+        Cmd::Move => {
+            let mut job = Job::load(&ctx.data_dir)?.context("no plan; run `swytchdrive plan` first")?;
+            let stop = Arc::new(AtomicBool::new(false));
+            let s2 = stop.clone();
+            ctrlc::set_handler(move || {
+                eprintln!("\nstopping after the current file...");
+                s2.store(true, Ordering::Relaxed);
+            })?;
+            job.run(&ctx.drive(), &ctx.data_dir, &stop, |p| {
+                eprint!("\r{}/{} done, {} failed, {} waiting  {:<60.60}", p.done, p.total, p.failed, p.waiting, p.current);
+            })?;
+            eprintln!();
+            let p = job.progress();
+            for e in job.entries.iter().filter(|e| e.note.is_some() && !matches!(e.action, Action::Skip(_))).take(20) {
+                println!("  {}: {}", e.path, e.note.as_deref().unwrap_or_default());
+            }
+            println!("{} of {} done. {} failed, {} waiting for approval. Run `swytchdrive move` again to retry.", p.done, p.total, p.failed, p.waiting);
+        }
+        Cmd::Verify => {
+            let mut job = Job::load(&ctx.data_dir)?.context("no job")?;
+            job.verify(&ctx.drive(), &ctx.data_dir)?;
+            let checked = job.entries.iter().filter(|e| e.status == swytchdrive_core::job::Status::Verified).count();
+            println!("{checked} of {} items verified in {}.", job.progress().total, job.dest_email);
+        }
+        Cmd::Report { out, seal_to } => {
+            let job = Job::load(&ctx.data_dir)?.context("no job")?;
+            let json = serde_json::to_vec_pretty(&job)?;
+            let data = match seal_to {
+                Some(pk) => vault::seal(&pk, &json)?,
+                None => json,
+            };
+            std::fs::write(&out, data)?;
+            println!("Wrote {out}");
+        }
+        Cmd::Keygen => {
+            let r = vault::keygen();
+            vault::secret_set("recipient-secret", &r.secret_b64())?;
+            println!("{}", r.public);
+            eprintln!("Secret key saved in the OS keychain. Share the line above to receive sealed reports.");
+        }
+        Cmd::Unseal { file } => {
+            let secret = vault::secret_get("recipient-secret")?.context("no key; run `swytchdrive keygen` on this machine")?;
+            std::io::stdout().write_all(&vault::open(&secret, &std::fs::read(file)?)?)?;
+        }
+        Cmd::AgentKey { agent: name } => {
+            let a = agent::Agent::parse(&name)?;
+            vault::secret_set(a.key_name(), &read_stdin_secret("Agent API key: ")?)?;
+            println!("Saved in the OS keychain.");
+        }
+        Cmd::Methods => {
+            let listing = ctx.swy.run(&["list", "methods"])?;
+            let missing = ctx.methods.missing_from(&listing);
+            if missing.is_empty() {
+                println!("All {} methods are installed.", ctx.methods.all().len());
+            } else {
+                println!("Not found in `swy list methods`:\n  {}", missing.join("\n  "));
+                println!("Set the right ids in {}", ctx.config_dir.join("methods.toml").display());
+            }
+        }
+        Cmd::Disconnect { side } => {
+            let roles = match side {
+                Some(s) => vec![Role::from(s)],
+                None => vec![Role::Source, Role::Dest],
+            };
+            for r in roles {
+                ctx.disconnect(r)?;
+                println!("{} disconnected.", r.label());
+            }
+        }
+    }
+    Ok(())
+}

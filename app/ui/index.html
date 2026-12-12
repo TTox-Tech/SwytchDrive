@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SwytchDrive</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><strong>SwytchDrive</strong> <span>by TTox.Tech</span></div>
+    <ol class="steps" id="steps">
+      <li data-step="1">Swytchcode</li><li data-step="2">Accounts</li><li data-step="3">Pick files</li>
+      <li data-step="4">Review</li><li data-step="5">Move</li><li data-step="6">Check</li>
+    </ol>
+  </header>
+
+  <main>
+    <section data-screen="1">
+      <h1>Connect Swytchcode</h1>
+      <p>Every action on your Google accounts goes through Swytchcode, which checks it against SwytchDrive's safety rules first. Your token is stored in your system keychain, never in a file.</p>
+      <label>Swytchcode token <input id="token" type="password" autocomplete="off" placeholder="Paste your token"></label>
+      <p class="hint" id="token-state"></p>
+      <div class="actions"><button id="save-token">Save and continue</button></div>
+    </section>
+
+    <section data-screen="2">
+      <h1>Connect both Google accounts</h1>
+      <p>Your browser opens Google's own sign-in. SwytchDrive never sees your password.</p>
+      <div class="accounts">
+        <div class="card" data-account="source">
+          <h2>Account A <small>move from</small></h2>
+          <label>Email <input type="email" placeholder="a@gmail.com"></label>
+          <button class="connect">Connect</button>
+          <div class="info"></div>
+        </div>
+        <div class="card" data-account="dest">
+          <h2>Account B <small>move to</small></h2>
+          <label>Email <input type="email" placeholder="b@gmail.com"></label>
+          <button class="connect">Connect</button>
+          <div class="info"></div>
+        </div>
+      </div>
+      <div class="actions"><button id="to-pick" disabled>Next</button></div>
+    </section>
+
+    <section data-screen="3">
+      <h1>Pick what to move</h1>
+      <div class="fitbar"><div id="fit-fill"></div></div>
+      <p class="hint" id="fit-text">Scanning Account A (read-only)…</p>
+      <details class="agent">
+        <summary>Ask an AI helper (optional)</summary>
+        <p class="hint">Hermes or OpenClaw on this computer picks files from a plain-English request. It only sees names and sizes, and you still review everything.</p>
+        <div class="row">
+          <select id="agent"><option value="hermes">Hermes</option><option value="openclaw">OpenClaw</option></select>
+          <input id="agent-key" type="password" placeholder="Agent API key (saved to keychain)">
+        </div>
+        <div class="row"><input id="agent-ask" placeholder="e.g. everything except videos"><button id="agent-go" class="secondary">Ask</button></div>
+      </details>
+      <ul class="tree" id="tree"></ul>
+      <div class="actions"><button class="secondary" data-back="2">Back</button><button id="to-review" disabled>Next</button></div>
+    </section>
+
+    <section data-screen="4">
+      <h1>Review</h1>
+      <label class="toggle"><input type="checkbox" id="copy-mode"> Copy instead of handing over ownership (Account A keeps the originals)</label>
+      <div id="plan"></div>
+      <p class="hint">Nothing has changed in either account yet.</p>
+      <div class="actions"><button class="secondary" data-back="3">Back</button><button id="start" disabled>Start moving</button></div>
+    </section>
+
+    <section data-screen="5">
+      <h1>Moving</h1>
+      <div class="fitbar"><div id="move-fill"></div></div>
+      <p id="move-text">Starting…</p>
+      <p class="hint" id="move-current"></p>
+      <ul class="notes" id="move-notes"></ul>
+      <div class="actions"><button class="secondary" id="stop">Pause</button><button id="resume" hidden>Resume</button><button id="to-check" hidden>Check the result</button></div>
+    </section>
+
+    <section data-screen="6">
+      <h1>Check</h1>
+      <p id="verify-text">Comparing Account B with the plan…</p>
+      <p class="hint">SwytchDrive never deletes anything from Account A. When you're happy, you can clean up A yourself.</p>
+      <div class="actions"><button class="secondary" id="disconnect">Disconnect both accounts</button></div>
+    </section>
+  </main>
+  <footer id="error" role="alert" hidden></footer>
+</body>
+</html>
