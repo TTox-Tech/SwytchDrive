@@ -107,6 +107,7 @@ Before v1.0 we run the [real-account acceptance test](docs/TESTING.md#5-real-acc
 | Fedora, openSUSE | `.rpm` or `.AppImage` | `.rpm` or `.AppImage` |
 | Windows 10/11 | `.msi` or `-setup.exe` | `-setup.exe` |
 | Server over SSH (no desktop) | container: `ghcr.io/ttox-tech/swytchdrive`, see [server guide](docs/DEPLOY-VM.md) | same |
+| Server over SSH, app window on your PC or Pi | container: `ghcr.io/ttox-tech/swytchdrive-desktop`, viewed over an SSH tunnel, see [server guide](docs/DEPLOY-VM.md#desktop-window-from-the-server) | same |
 | macOS | planned | planned |
 
 Builds come from [CI](.github/workflows/ci.yml). No 32-bit builds, because Swytchcode ships no 32-bit CLI. The Swytchcode CLI is bundled (pinned 2.28.3, hash-checked).
@@ -177,7 +178,8 @@ The assistant helps you **choose**. It can't move, share or delete. It sees name
 | [Threat model](docs/THREAT-MODEL.md) | STRIDE, agent threats, residual risks |
 | [Testing](docs/TESTING.md) | Unit, fakes, e2e, real-account acceptance, CI |
 | [DevSecOps](docs/DEVSECOPS.md) | Red team / blue team, the five-source vulnerability gate |
-| [Server guide](docs/DEPLOY-VM.md) | Run the CLI in a container on a VM over SSH |
+| [Server guide](docs/DEPLOY-VM.md) | Run the CLI, or the app window, in a container on a VM over SSH |
+| [Approvals](docs/APPROVALS.md) | Approve each move on your phone with your own Telegram bot (free) |
 | [Research](docs/RESEARCH.md) | Papers and standards behind the design |
 | [Roadmap](docs/ROADMAP.md) | More sources, more Swytchcode features |
 | [Contributing](CONTRIBUTING.md) · [Agents](AGENTS.md) · [Security](SECURITY.md) | Working on the code |
