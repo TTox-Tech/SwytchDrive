@@ -135,7 +135,7 @@ pub struct Recipient {
 }
 
 pub fn keygen() -> Recipient {
-    let x_sk = x25519_dalek::StaticSecret::random_from_rng(OsRng);
+    let x_sk = x25519_dalek::StaticSecret::from(random32());
     let x_pk = x25519_dalek::PublicKey::from(&x_sk);
     let (dk, ek) = MlKem768::generate(&mut OsRng);
     let mut public = x_pk.as_bytes().to_vec();
@@ -171,7 +171,7 @@ pub fn seal(public: &str, plain: &[u8]) -> Result<Vec<u8>> {
     let ek_bytes = ml_kem::Encoded::<<MlKem768 as KemCore>::EncapsulationKey>::try_from(&raw[32..]).map_err(|_| anyhow!("bad ML-KEM key"))?;
     let ek = <MlKem768 as KemCore>::EncapsulationKey::from_bytes(&ek_bytes);
 
-    let eph = x25519_dalek::EphemeralSecret::random_from_rng(OsRng);
+    let eph = x25519_dalek::StaticSecret::from(random32()); // used once, then dropped (zeroized)
     let eph_pk = x25519_dalek::PublicKey::from(&eph);
     let x_ss = eph.diffie_hellman(&x25519_dalek::PublicKey::from(x_pk));
     let (ct, kem_ss) = ek.encapsulate(&mut OsRng).map_err(|_| anyhow!("ML-KEM encapsulation failed"))?;
@@ -235,4 +235,10 @@ mod tests {
         assert!(unlock(&locked).is_err());
         std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
     }
+}
+
+fn random32() -> [u8; 32] {
+    let mut b = [0u8; 32];
+    OsRng.fill_bytes(&mut b);
+    b
 }
