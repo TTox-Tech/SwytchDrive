@@ -402,7 +402,15 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str) 
                 e.status = Status::Shared;
             }
             if e.status == Status::Shared {
-                d.accept_ownership(&e.item.id, e.permission_id.as_deref().unwrap_or_default())?;
+                match d.accept_ownership(&e.item.id, e.permission_id.as_deref().unwrap_or_default()) {
+                    // Google refused: the offer is gone (withdrawn in A, expired, or declined).
+                    // Make a fresh offer next time instead of retrying a dead one forever.
+                    Err(SwyError::Http(code, m)) if (400..500).contains(&code) => {
+                        e.permission_id = None;
+                        return Err(SwyError::Http(code, m));
+                    }
+                    r => r?,
+                }
                 e.dest_id = Some(e.item.id.clone()); // same file, new owner
                 e.status = Status::Moved;
             }

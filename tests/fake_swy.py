@@ -5,7 +5,8 @@ State lives in $FAKE_STATE (JSON). It mimics the parts of Swytchcode SwytchDrive
 tenants, exit code 6 (policy blocked) and 7 (approval), and the Drive v3 calls.
 Knobs: FAKE_CRASH_EVERY=N fails every Nth exec with a network error;
 FAKE_LOSE_CREATE_REPLY_EVERY / FAKE_LOSE_COPY_REPLY_EVERY make the call but lose its answer;
-FAKE_SLOW_DOWN_EVERY=N answers every Nth exec with HTTP 429.
+FAKE_SLOW_DOWN_EVERY=N answers every Nth exec with HTTP 429;
+FAKE_DROP_OFFER_EVERY=N withdraws every Nth ownership offer.
 """
 import fcntl, hashlib, json, os, sys
 
@@ -152,8 +153,10 @@ def main():
             out({"message": "Files can only be shared with the destination account"}, 6)
         pid = "p-" + hashlib.sha1(body["emailAddress"].encode()).hexdigest()[:6]
         x["perms"][pid] = body["emailAddress"]
-        if body.get("pendingOwner"):
-            x["pending"] = body["emailAddress"]
+        s["offers"] = s.get("offers", 0) + int(bool(body.get("pendingOwner")))
+        drop = int(os.environ.get("FAKE_DROP_OFFER_EVERY", "0"))
+        if body.get("pendingOwner") and not (drop and s["offers"] % drop == 0):
+            x["pending"] = body["emailAddress"]  # else: shared, but the offer is withdrawn at once
         save(s)
         out({"data": {"id": pid}})
     if action == "permissions.update":
@@ -164,7 +167,7 @@ def main():
             x["perms"] = {"p-old": old}
             save(s)
             out({"data": {"id": f["input"]["permissionId"]}})
-        out({"message": "not pending owner"}, 4)
+        out({"status_code": 403, "message": "not pending owner"}, 4)
     if action == "files.update":
         x = files[fid]
         if not can_see(x):

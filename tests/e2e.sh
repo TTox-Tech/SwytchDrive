@@ -30,9 +30,10 @@ $BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows pl
 FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging, smaller pages when a response is cut"
 $BIN plan > "$T/plan.txt"; grep -q "2 folders, 3 to transfer" "$T/plan.txt" && ok plan
 
-# Interrupted runs: every 4th call fails and every 2nd folder answer is lost; re-run like a user would.
+# Interrupted runs: every 4th call fails, every 2nd folder answer is lost and every 2nd ownership
+# offer is withdrawn; re-run like a user would.
 for i in $(seq 1 15); do
-  FAKE_CRASH_EVERY=4 FAKE_LOSE_CREATE_REPLY_EVERY=2 $BIN move > "$T/move.txt" 2>/dev/null || true
+  FAKE_CRASH_EVERY=4 FAKE_LOSE_CREATE_REPLY_EVERY=2 FAKE_DROP_OFFER_EVERY=2 $BIN move > "$T/move.txt" 2>/dev/null || true
   grep -q "^5 of 5 done" "$T/move.txt" && break
 done
 grep -q "^5 of 5 done" "$T/move.txt"; ok "move finishes across interruptions"
