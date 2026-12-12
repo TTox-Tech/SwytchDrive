@@ -197,6 +197,17 @@ fn start_move(app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
         let result = (|| -> anyhow::Result<Job> {
             let c = Ctx::open()?;
             let mut job = Job::load(&c.data_dir)?.ok_or_else(|| anyhow::anyhow!("no plan saved"))?;
+            if let Some(tg) = swytchdrive_core::approve::Telegram::load()? {
+                let mut p = job.progress();
+                let fp = swytchdrive_core::approve::fingerprint(&job);
+                p.current = format!("Waiting for Approve on Telegram (plan {fp})");
+                let _ = app.emit("progress", &p);
+                let summary = format!("SwytchDrive wants to move {} items ({} left) from {} to {}.", p.total, p.total - p.done, job.source_email, job.dest_email);
+                match tg.ask(&summary, &fp, std::time::Duration::from_secs(600))? {
+                    swytchdrive_core::approve::Decision::Approved => {}
+                    d => anyhow::bail!("not approved ({d:?}); nothing was moved"),
+                }
+            }
             job.run(&c.drive(), &c.data_dir, &stop, |p| {
                 let _ = app.emit("progress", p);
             })?;

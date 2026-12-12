@@ -4,6 +4,7 @@
 //! run the job (resumable) -> verify. Every Google call goes through `swy exec`.
 
 pub mod agent;
+pub mod approve;
 pub mod drive;
 pub mod job;
 pub mod methods;
