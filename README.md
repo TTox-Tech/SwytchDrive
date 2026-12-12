@@ -1,114 +1,194 @@
-# SwytchDrive
+<div align="center">
 
-**by TTox.Tech** · Move your Google Drive from one Google account to another, safely. Desktop app and CLI for Linux and Windows. Every Google action goes through [Swytchcode](https://swytchcode.com), so it's checked against safety rules before it runs.
+# swytch/drive
 
-![Connect both accounts](docs/screenshots/accounts.png)
+**Move your files from one cloud account to another. You pick what moves, and every call is checked by [Swytchcode](https://swytchcode.com).**
+
+by [TTox.Tech](https://ttox.tech)
+
+[![CI](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/ci.yml/badge.svg)](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-0C0C0C?labelColor=FF7A1A)](LICENSE)
+[![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-FF7A1A?labelColor=0C0C0C)](#status)
+[![Platforms](https://img.shields.io/badge/linux%20%7C%20windows-x64%20%7C%20arm64-0C0C0C?labelColor=333)](#install)
+[![Rust](https://img.shields.io/badge/Rust-2021-0C0C0C?logo=rust&labelColor=333)](Cargo.toml)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2-0C0C0C?logo=tauri&labelColor=333)](app/src-tauri/tauri.conf.json)
+[![Post-quantum](https://img.shields.io/badge/crypto-X25519%20%2B%20ML--KEM--768-0C0C0C?labelColor=333)](docs/architecture/LLD.md#9-vault-encryption)
+[![Governed by Swytchcode](https://img.shields.io/badge/governed%20by-Swytchcode-FF7A1A?labelColor=0C0C0C)](policies/policies.json)
+
+</div>
+
+> **Pre-alpha.** The code runs end to end against a fake Google and a fake Swytchcode. It has not yet moved a real file. See [Status](#status).
+
+## Contents
+
+- [Why](#why)
+- [What it does](#what-it-does)
+- [How it works](#how-it-works)
+- [Status](#status)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Safety rules](#safety-rules)
+- [Pair your assistant](#pair-your-assistant)
+- [Encryption](#encryption)
+- [Documentation](#documentation)
+- [Research](#research)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Why
+
+Google lets you download your data, but not move a chosen part of it from one personal account into another.
+
+| | Google Takeout | Takeout Transfer | Drive "share" by hand | **SwytchDrive** |
+|---|---|---|---|---|
+| Pick what moves | Product level only | No, all or nothing | One item at a time | Any files or folders |
+| Data passes through your PC | Yes (download, then upload again) | No | No | No (Drive to Drive) |
+| Keeps folder layout in B | No (zip archives) | Partly | No | Yes |
+| Checks space in B first | No | No | No | Yes |
+| Pause and resume | Re-download (5 downloads, about 7-day expiry) | Can't stop once started | No record | Saved after every file |
+| Personal → personal accounts | Manual | School/work accounts only | Yes | Yes |
+| Guardrails on every call | — | — | — | Swytchcode rule pack |
+
+Sources and details: [docs/RESEARCH.md](docs/RESEARCH.md#1-why-not-just-use-googles-own-tools).
 
 ## What it does
 
-1. **Connect both accounts.** Type the email, click Connect, sign in with Google in your normal browser. SwytchDrive checks that the account that signed in is the one you typed.
-2. **Check space.** Shows each account's storage limit, used space and free space.
-3. **Pick files.** Tick folders and files. A bar shows whether your selection fits in the destination, with a safety margin.
-4. **Review.** See what will be handed over, copied or skipped. Nothing has changed yet.
-5. **Move.** Ownership is handed over to the new account (keeps version history, comments and sharing), or copied if you prefer. Google does the copying on its servers, so your files don't pass through your computer. Pause, close, crash: run it again and it continues where it stopped.
-6. **Check.** Compares the new account with the plan: owner for handed-over files, checksum for copies.
-
-SwytchDrive **never deletes** anything. Cleaning up the old account is up to you, once you've checked the result.
-
-| Pick | Review | Check |
+| Step | Screen | What happens |
 |---|---|---|
-| ![](docs/screenshots/pick.png) | ![](docs/screenshots/review.png) | ![](docs/screenshots/check.png) |
+| 01 | Key | Paste your Swytchcode key; it goes into the OS keyring |
+| 02 | Accounts | Type A's and B's email, sign in with Google in your browser; a wrong account is refused; storage shown for both |
+| 03 | Pick | Tick files and folders; a meter shows whether they fit in B; optionally ask your assistant |
+| 04 | Review | Counts, skips (shortcuts, files you can't copy), mode: transfer ownership or copy |
+| 05 | Move | Google moves the files server-side; a live log; receipts for anything Swytchcode blocked |
+| 06 | Check | Re-reads B and confirms each file arrived and is owned by B |
 
-## Safety rules (enforced by Swytchcode, not by trust)
+Nothing is ever deleted from A. You clear A yourself once Check is green.
 
-The policy pack in [`policies/policies.json`](policies/policies.json) is installed into SwytchDrive's own Swytchcode project:
+## How it works
 
-| Rule | What it stops |
-|---|---|
-| Only the 9 Drive methods SwytchDrive needs can run; everything else is denied | The tool, or an agent, doing anything off-script |
-| `DELETE` is blocked; moving to trash is blocked | Data loss |
-| No "anyone with the link", domain or group sharing | Files made public |
-| Files can only be shared with the destination account you connected | Files sent to a stranger |
-| Max 300 writes a minute; the same file can't be copied more than twice a day | Runaway loops and duplicate storms |
-| Secrets found in responses are redacted | Keys or passwords leaking into logs or an agent |
+```mermaid
+flowchart LR
+  U([You]) --> SD[SwytchDrive<br/>app or CLI]
+  AS[Your assistant<br/>Hermes · OpenClaw · ZeroClaw] -. suggests ids only .-> SD
+  SD -->|every call| SW[Swytchcode<br/>rules + keys]
+  SW --> G[(Google)]
+  G --- A[(Account A)]
+  G --- B[(Account B)]
+  A == files move inside Google ==> B
+```
 
-If a rule blocks a call, SwytchDrive shows the rule's message and moves on; nothing reaches Google.
+Full design: [HLD](docs/architecture/HLD.md) · [LLD](docs/architecture/LLD.md).
 
-## Optional AI helper: Hermes or OpenClaw
+## Status
 
-On the Pick screen (or `swytchdrive plan --agent hermes --ask "everything except videos"`), a local agent can pick files for you. It sees **names and sizes only, never file contents**, it can't move anything, and any id it returns that isn't in your Drive is thrown away. SwytchDrive only talks to an agent on `127.0.0.1`.
+| Part | Code | Tested against fakes | Tested for real |
+|---|---|---|---|
+| Desktop app (6 screens) and CLI | Yes | Yes | Linux UI only |
+| Google sign-in via Swytchcode | Yes | Yes | No |
+| Drive move (transfer + copy), resume, verify | Yes | Yes | No |
+| Swytchcode rule pack | Yes | Yes | No (field names unverified) |
+| Local encryption, post-quantum sealed reports | Yes | Yes (unit tests) | Yes |
+| Assistant: Hermes, OpenClaw | Yes | Yes (unit tests) | No |
+| Assistant: ZeroClaw pairing | No | | |
+| Gmail, Dropbox, Notion | No | | |
+| Signed releases, macOS | No | | |
 
-- **Hermes:** set `API_SERVER_ENABLED=true` and `API_SERVER_KEY=...` in `~/.hermes/.env`, run `hermes gateway` (listens on `127.0.0.1:8642`). Turn off Hermes' terminal, code execution and computer-use toolsets first: its API server exposes all of its tools.
-- **OpenClaw:** enable the Gateway's OpenAI-compatible HTTP API (off by default). Pass `--agent-url` if it isn't on the default port.
-
-## Encryption
-
-- **Secrets** (Swytchcode token, agent keys, the state key) live in the OS keychain: Secret Service on Linux, Credential Manager on Windows. Google logins are held by Swytchcode, never by SwytchDrive.
-- **Local state** (scan and move plan, which contain file names) is encrypted with XChaCha20-Poly1305 using a 256-bit key. 256-bit symmetric encryption stays strong against quantum computers.
-- **Reports that leave your machine** use hybrid post-quantum encryption: X25519 + ML-KEM-768 (NIST FIPS 203), combined with HKDF-SHA256. An attacker would have to break both. `swytchdrive keygen` makes a key pair; `swytchdrive report --out r.bin --seal-to <public key>` seals; `swytchdrive unseal r.bin` opens.
-- **Headless servers** without a keychain: set `SWYTCHDRIVE_PASSPHRASE`; the key is derived with Argon2id.
-- **In transit**, Google calls are made by the Swytchcode CLI (built with Go 1.27; Go has done this since 1.24), whose TLS uses the hybrid post-quantum key exchange X25519MLKEM768 by default when the server supports it.
+Before v1.0 we run the [real-account acceptance test](docs/TESTING.md#5-real-account-acceptance).
 
 ## Install
 
 | System | x64 | arm64 |
 |---|---|---|
-| Ubuntu, Debian, Mint | `.deb` | `.deb` |
-| Fedora, openSUSE | `.rpm` | `.rpm` |
-| Arch, CachyOS, Manjaro | `packaging/arch/PKGBUILD` (`makepkg -si`) | same |
-| Any Linux | `.AppImage` | `.AppImage` |
+| CachyOS, Arch, Manjaro | [`PKGBUILD`](packaging/arch/PKGBUILD) (`makepkg -si`) or `.AppImage` | same |
+| Ubuntu, Debian, Mint | `.deb` or `.AppImage` | `.deb` or `.AppImage` |
+| Fedora, openSUSE | `.rpm` or `.AppImage` | `.rpm` or `.AppImage` |
 | Windows 10/11 | `.msi` or `-setup.exe` | `-setup.exe` |
+| macOS | planned | planned |
 
-32-bit x86 is not supported, because Swytchcode ships no 32-bit CLI. The Swytchcode CLI is bundled with the desktop app.
+Builds come from [CI](.github/workflows/ci.yml). No 32-bit builds, because Swytchcode ships no 32-bit CLI. The Swytchcode CLI is bundled (pinned 2.28.3, hash-checked).
 
-On Arch-based systems the app needs `webkit2gtk-4.1` (pulled in by the PKGBUILD). For the AppImage: `chmod +x SwytchDrive_*.AppImage && ./SwytchDrive_*.AppImage`.
+AppImage: `chmod +x SwytchDrive_*.AppImage && ./SwytchDrive_*.AppImage`
 
-CLI only: download the `swytchdrive` binary and install the Swytchcode CLI (`npm i -g swytchcode`), or put `swy` next to `swytchdrive`.
-
-## CLI
+## Quick start
 
 ```sh
-swytchdrive setup                                  # private Swytchcode project + policy pack
-swytchdrive token                                  # optional: save a Swytchcode token in the keychain
-swytchdrive connect source --email a@gmail.com     # opens your browser
+swytchdrive setup                                  # private Swytchcode project + rule pack
+swytchdrive connect source --email a@gmail.com     # browser opens; must be this account
 swytchdrive connect dest   --email b@gmail.com
-swytchdrive status                                 # plans, used and free space
-swytchdrive scan                                   # read-only
-swytchdrive ls [--folder <id>]
-swytchdrive plan [--select <id> ...] [--mode copy] # checks it fits; changes nothing
-swytchdrive move                                   # Ctrl-C pauses safely; run again to resume
+swytchdrive status                                 # storage on both sides
+swytchdrive scan && swytchdrive ls                 # read-only
+swytchdrive plan --select <id> --select <id>       # checks the fit; changes nothing
+swytchdrive move                                   # Ctrl-C pauses; run again to resume
 swytchdrive verify
-swytchdrive disconnect                             # logs out both accounts
 ```
 
-## How it's built
+All commands: [docs/API.md](docs/API.md#1-cli).
 
-```
-crates/core    shared logic: Swytchcode wrapper, Drive calls, planner, resumable mover, checker, vault
-crates/cli     swytchdrive command
-app/           Tauri 2 desktop app (Rust + a plain HTML/JS window, no framework)
-policies/      Swytchcode policy pack, with tests
-tests/         end-to-end test against a fake Google + Swytchcode (tests/fake_swy.py)
-```
+## Safety rules
 
-The window holds no secrets and makes no network calls: it can only call SwytchDrive's own commands (Tauri capabilities), under a strict Content Security Policy. Two Google accounts are two Swytchcode tenants (`swytchdrive-source`, `swytchdrive-dest`), each with its own login.
+Enforced by Swytchcode on every call, not by trusting the app.
 
-## Develop
+| Rule | Stops |
+|---|---|
+| Allow only 9 migration methods; deny everything else | Any call the mover doesn't need |
+| Never delete | Any `DELETE` |
+| Never trash | Setting `trashed: true` |
+| No public links | Sharing with anyone-with-link, a domain or a group |
+| Share only with B | Sharing with any other email |
+| Speed limit | More than 300 writes per minute |
+| No copy loops | Copying the same file more than twice a day |
+| Redact secrets | Keys or passwords in responses |
 
-```sh
-cargo test --workspace && tests/e2e.sh             # unit + end-to-end tests, no accounts needed
-node scripts/fetch-swy.mjs                         # bundled Swytchcode CLI, sha512-checked
-npx @tauri-apps/cli@2 build                        # in app/src-tauri
-```
+Threat model: [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
 
-We follow [Ponytail](https://github.com/DietrichGebert/ponytail)'s rules: write only what the task needs, reuse before writing, and never cut validation, error handling or security. See [AGENTS.md](AGENTS.md).
+## Pair your assistant
 
-## Status and known gaps (v0.1)
+The assistant helps you **choose**. It can't move, share or delete. It sees names and sizes, returns ids, and you approve on Review.
 
-- **Tested** end to end against a fake Google + Swytchcode. **Not yet run against real Google accounts.**
-- The Swytchcode method ids in `crates/core/src/methods.rs` follow Swytchcode's naming pattern but haven't been checked against the live `google-drive` integration. Run `swytchdrive methods`; override ids in `methods.toml` in the config folder.
-- Not yet: Gmail, shared drives, "shared with me" items (only items the source account can see in My Drive), Google Photos (Google's API no longer allows it; use Photos partner sharing), macOS builds, code signing.
+| Assistant | Runs | Pairing | Status |
+|---|---|---|---|
+| [Hermes](https://hermesagent.com/) | your PC | API key | built |
+| [OpenClaw](https://openclaw.ai/) | your PC | gateway token | built |
+| [ZeroClaw](https://www.zeroclaw.com/) | your PC | pairing code | next |
+| [Instinct](https://instinct.com/) | cloud | no public API yet | waiting |
+
+## Encryption
+
+| What | How |
+|---|---|
+| Secrets (Swytchcode token, assistant keys, state key) | OS keyring (Secret Service / Credential Manager) |
+| Local state (scan, job) | XChaCha20-Poly1305, 256-bit key; Argon2id passphrase mode for headless machines |
+| Reports you share | Hybrid X25519 + ML-KEM-768 ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)) via HKDF-SHA256 |
+| In transit | Swytchcode CLI (Go) TLS with X25519MLKEM768 key exchange by default |
+
+## Documentation
+
+| Doc | For |
+|---|---|
+| [HLD](docs/architecture/HLD.md) | Components, flows, trust boundaries, decisions |
+| [LLD](docs/architecture/LLD.md) | Modules, types, state machine, algorithms |
+| [API spec](docs/API.md) | CLI, desktop IPC, Swytchcode calls, assistant protocol |
+| [Data model](docs/DATA-MODEL.md) | Files, keyring entries, byte layouts, job schema |
+| [UX flows](docs/UX-FLOWS.md) | Wireframes, edge states, copy rules · [design canvas](https://claude.ai/artifact/1rdEEuUT9FyTQQ7uoAamgZ) |
+| [Threat model](docs/THREAT-MODEL.md) | STRIDE, agent threats, residual risks |
+| [Testing](docs/TESTING.md) | Unit, fakes, e2e, real-account acceptance, CI |
+| [Research](docs/RESEARCH.md) | Papers and standards behind the design |
+| [Roadmap](docs/ROADMAP.md) | More sources, more Swytchcode features |
+| [Contributing](CONTRIBUTING.md) · [Agents](AGENTS.md) · [Security](SECURITY.md) | Working on the code |
+
+## Research
+
+The design follows published work on agent safety (indirect prompt injection, ToolEmu, AgentDojo, CaMeL), classic protection principles (Saltzer and Schroeder), post-quantum standards (FIPS 203, X-Wing) and data-portability studies (PoPETs 2021, ACSAC 2024). See [docs/RESEARCH.md](docs/RESEARCH.md).
+
+## Roadmap
+
+Google Drive → Gmail → Dropbox and Notion → signed releases, approvals and macOS. Details: [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md). We follow [Ponytail](https://github.com/DietrichGebert/ponytail): be lazy about the solution, never about reading.
 
 ## License
 
-Apache-2.0. Swytchcode CLI is MIT-licensed and bundled unmodified.
+[Apache-2.0](LICENSE) © TTox.Tech
