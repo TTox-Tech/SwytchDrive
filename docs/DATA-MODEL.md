@@ -39,6 +39,8 @@ Service name: `swytchdrive`.
 | `agent-key-hermes` | Hermes API key | `agent-key hermes` / Pick screen | user |
 | `agent-key-openclaw` | OpenClaw gateway token | `agent-key openclaw` / Pick screen | user |
 
+Headless machines (no keychain, `SWYTCHDRIVE_PASSPHRASE` set): the same entries are files in `$SWYTCHDRIVE_HOME/secrets/<entry>`, each an SDV1 blob with key type `2`, mode 0600 in a 0700 folder. `state-key` is not used in this mode; the key comes from the passphrase.
+
 ## 3. File formats
 
 ### SDV1: local state (job.sdv, scan.sdv)
