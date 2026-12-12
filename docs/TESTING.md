@@ -70,6 +70,14 @@ Most bugs in a mover don't crash anything. They show up as a file that's missing
 
 Run once on a real machine before any real migration. Use two throwaway Gmail accounts first.
 
+Setup, in order:
+
+1. Install the build from CI (AppImage, `.deb`, PKGBUILD) or `cargo build --release -p swytchdrive`.
+2. Swytchcode token: create one in your Swytchcode dashboard, then `swytchdrive token` (or the Key screen).
+3. `swytchdrive setup`, then `swytchdrive methods`. If ids are missing, compare with `swy list methods`, put the right ones in `methods.toml` in the SwytchDrive config folder, and run `setup` again. The allowlist follows.
+4. Google sign-in goes through Swytchcode's managed auth (`swy auth connect`), so no OAuth client of your own is needed. If Swytchcode asks for one, create a Desktop OAuth client in Google Cloud Console (Drive API on, consent screen in Testing, both test accounts added as test users) and give its id to Swytchcode as its docs say.
+5. Plan in copy mode first (`plan --mode copy`). Copy leaves Account A untouched, so a wrong id or rule costs nothing.
+
 | Step | Expected | Answers |
 |---|---|---|
 | `swytchdrive methods` | No missing ids | Are the method ids right? |
