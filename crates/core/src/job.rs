@@ -1,5 +1,6 @@
 //! A move job: the manifest (what to do, what's done), the mover and the checker.
-//! The manifest is saved encrypted after every step, so a job survives crashes and restarts.
+//! Every step is journaled (one encrypted line, flushed) with a full snapshot every few hundred,
+//! so a job survives crashes and restarts without rewriting the whole manifest each time.
 
 use crate::drive::{Drive, Item, Role};
 use crate::plan::{Action, Plan};
@@ -93,20 +94,60 @@ impl Job {
         dir.join("job.sdv")
     }
 
+    fn journal_path(dir: &Path) -> PathBuf {
+        dir.join("job.log")
+    }
+
+    /// Write a full snapshot (atomic replace), then start a fresh journal.
     pub fn save(&self, dir: &Path) -> Result<()> {
         let data = crate::vault::lock(&serde_json::to_vec(self)?)?;
         let tmp = dir.join("job.sdv.tmp");
         std::fs::write(&tmp, data)?;
         std::fs::rename(tmp, Self::path(dir))?; // atomic replace: never a half-written job
+        // Everything in the journal is now in the snapshot. If we crash before this, replaying
+        // it again is harmless: each line sets an entry to a state, it doesn't add to one.
+        let j = Self::journal_path(dir);
+        if j.exists() {
+            std::fs::write(j, b"")?;
+        }
+        Ok(())
+    }
+
+    /// Record one entry's new state: one encrypted line, flushed to disk before we go on.
+    /// Cheap, so it runs before and after every step; full snapshots come every few hundred.
+    fn journal(&self, dir: &Path, i: usize) -> Result<()> {
+        use base64::Engine;
+        use std::io::Write;
+        let rec = serde_json::to_vec(&serde_json::json!({ "i": i, "e": &self.entries[i] }))?;
+        let line = base64::engine::general_purpose::STANDARD.encode(crate::vault::lock(&rec)?);
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(Self::journal_path(dir))?;
+        f.write_all(line.as_bytes())?;
+        f.write_all(b"\n")?;
+        f.sync_data()?;
         Ok(())
     }
 
     pub fn load(dir: &Path) -> Result<Option<Job>> {
+        use base64::Engine;
         let p = Self::path(dir);
         if !p.exists() {
             return Ok(None);
         }
-        Ok(Some(serde_json::from_slice(&crate::vault::unlock(&std::fs::read(p)?)?)?))
+        let mut job: Job = serde_json::from_slice(&crate::vault::unlock(&std::fs::read(p)?)?)?;
+        if let Ok(text) = std::fs::read_to_string(Self::journal_path(dir)) {
+            for line in text.lines() {
+                // A line cut by a crash fails to decode or decrypt: it and anything after it are
+                // dropped, and that entry resumes from its previous state.
+                let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(line) else { break };
+                let Ok(plain) = crate::vault::unlock(&raw) else { break };
+                let Ok(rec) = serde_json::from_slice::<serde_json::Value>(&plain) else { break };
+                let (Some(i), Ok(e)) = (rec["i"].as_u64(), serde_json::from_value::<Entry>(rec["e"].clone())) else { break };
+                if let Some(slot) = job.entries.get_mut(i as usize) {
+                    *slot = e;
+                }
+            }
+        }
+        Ok(Some(job))
     }
 
     pub fn progress(&self) -> Progress {
@@ -152,100 +193,47 @@ impl Job {
             self.save(dir)?;
         }
         let root = self.dest_root.clone().unwrap();
+        let open = |e: &Entry| !matches!(e.status, Status::Placed | Status::Verified | Status::Skipped);
 
+        // Plan order puts every folder before what it holds.
+        let mut folders: HashMap<String, String> = HashMap::new();
+        let mut since = 0;
         for i in 0..self.entries.len() {
-            if stop.load(Ordering::Relaxed) {
-                break;
-            }
-            let e = &self.entries[i];
-            if matches!(e.status, Status::Placed | Status::Verified | Status::Skipped) {
-                continue;
-            }
-            // Folder map from what's already done (rebuilt each step; cheap and always correct).
-            let folders: HashMap<String, String> = self
-                .entries
-                .iter()
-                .filter(|x| x.action == Action::Folder)
-                .filter_map(|x| x.dest_id.clone().map(|d| (x.item.id.clone(), d)))
-                .collect();
-            let parent = e.item.parents.iter().find_map(|p| folders.get(p)).cloned().unwrap_or_else(|| root.clone());
-
-            let mut p = self.progress();
-            p.current = e.path.clone();
-            on_progress(&p);
-
-            self.entries[i].tries += 1;
-            self.save(dir)?;
-            let result = self.step(i, d, &parent);
-            let e = &mut self.entries[i];
-            match result {
-                Ok(()) => e.note = None,
-                Err(SwyError::NeedsApproval(m)) => {
-                    e.status = Status::Waiting;
-                    e.note = Some(m);
+            if open(&self.entries[i]) {
+                if stop.load(Ordering::Relaxed) {
+                    break;
                 }
-                Err(err) => {
-                    e.status = Status::Failed;
-                    e.note = Some(err.to_string());
+                let parent = parent_of(&self.entries[i], &folders, &root);
+                self.do_one(i, d, dir, &parent, &mut on_progress)?;
+                since += 1;
+                if since >= SNAPSHOT_EVERY {
+                    since = 0;
+                    self.save(dir)?;
                 }
             }
-            self.save(dir)?;
+            if self.entries[i].action == Action::Folder {
+                if let Some(id) = &self.entries[i].dest_id {
+                    folders.insert(self.entries[i].item.id.clone(), id.clone());
+                }
+            }
         }
+        self.save(dir)?;
         on_progress(&self.progress());
         Ok(())
     }
 
-    /// Advance one entry as far as it can go. Each sub-step is recorded, so a retry resumes there.
-    fn step(&mut self, i: usize, d: &Drive, parent: &str) -> std::result::Result<(), SwyError> {
-        let dest = self.dest_email.clone();
-        let job_id = self.id.clone();
+    /// One entry, on this thread: claim, step, record.
+    fn do_one(&mut self, i: usize, d: &Drive, dir: &Path, parent: &str, on_progress: &mut impl FnMut(&Progress)) -> Result<()> {
+        let mut p = self.progress();
+        p.current = self.entries[i].path.clone();
+        on_progress(&p);
+        self.entries[i].tries += 1;
+        self.journal(dir, i)?;
+        let (dest, job_id) = (self.dest_email.clone(), self.id.clone());
         let e = &mut self.entries[i];
-        if e.status == Status::Failed || e.status == Status::Waiting {
-            // retry from the last good point
-            e.status = if e.dest_id.is_some() { Status::Moved } else if e.permission_id.is_some() { Status::Shared } else { Status::Pending };
-        }
-        match e.action.clone() {
-            Action::Skip(_) => {}
-            Action::Folder => {
-                if e.dest_id.is_none() {
-                    e.dest_id = Some(d.create_folder(Role::Dest, &e.item.name, Some(parent), &job_id)?);
-                }
-                e.status = Status::Placed;
-            }
-            Action::Transfer => {
-                if e.status == Status::Pending {
-                    e.permission_id = Some(d.share_with(&e.item.id, &dest, "writer", true)?);
-                    e.status = Status::Shared;
-                }
-                if e.status == Status::Shared {
-                    d.accept_ownership(&e.item.id, e.permission_id.as_deref().unwrap_or_default())?;
-                    e.dest_id = Some(e.item.id.clone()); // same file, new owner
-                    e.status = Status::Moved;
-                }
-                if e.status == Status::Moved {
-                    d.place(&e.item.id, parent, &job_id)?;
-                    e.status = Status::Placed;
-                }
-            }
-            Action::Copy => {
-                if e.status == Status::Pending {
-                    if e.item.owned_by_me {
-                        e.permission_id = Some(d.share_with(&e.item.id, &dest, "reader", false)?);
-                    }
-                    e.status = Status::Shared;
-                }
-                if e.status == Status::Shared {
-                    // A retry may follow a copy whose answer was lost: look for it before copying again.
-                    let earlier = if e.tries > 1 { d.find_copy(&e.item.id, &job_id)? } else { None };
-                    e.dest_id = Some(match earlier {
-                        Some(id) => id,
-                        None => d.copy_into(&e.item.id, &e.item.name, parent, &job_id)?,
-                    });
-                    e.status = Status::Placed;
-                }
-            }
-        }
-        Ok(())
+        let r = step_entry(e, d, parent, &dest, &job_id);
+        settle(e, r);
+        self.journal(dir, i)
     }
 
     /// Compare B against the manifest: ownership for transfers, checksum for copies.
@@ -272,6 +260,78 @@ impl Job {
     }
 }
 
+/// Full snapshots this often; the journal covers the steps in between.
+const SNAPSHOT_EVERY: usize = 500;
+
+fn parent_of(e: &Entry, folders: &HashMap<String, String>, root: &str) -> String {
+    e.item.parents.iter().find_map(|p| folders.get(p)).cloned().unwrap_or_else(|| root.to_string())
+}
+
+/// Record how a step ended.
+fn settle(e: &mut Entry, r: std::result::Result<(), SwyError>) {
+    match r {
+        Ok(()) => e.note = None,
+        Err(SwyError::NeedsApproval(m)) => {
+            e.status = Status::Waiting;
+            e.note = Some(m);
+        }
+        Err(err) => {
+            e.status = Status::Failed;
+            e.note = Some(err.to_string());
+        }
+    }
+}
+
+/// Advance one entry as far as it can go. Each sub-step is recorded, so a retry resumes there.
+fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str) -> std::result::Result<(), SwyError> {
+    if e.status == Status::Failed || e.status == Status::Waiting {
+        // retry from the last good point
+        e.status = if e.dest_id.is_some() { Status::Moved } else if e.permission_id.is_some() { Status::Shared } else { Status::Pending };
+    }
+    match e.action.clone() {
+        Action::Skip(_) => {}
+        Action::Folder => {
+            if e.dest_id.is_none() {
+                e.dest_id = Some(d.create_folder(Role::Dest, &e.item.name, Some(parent), job_id)?);
+            }
+            e.status = Status::Placed;
+        }
+        Action::Transfer => {
+            if e.status == Status::Pending {
+                e.permission_id = Some(d.share_with(&e.item.id, dest, "writer", true)?);
+                e.status = Status::Shared;
+            }
+            if e.status == Status::Shared {
+                d.accept_ownership(&e.item.id, e.permission_id.as_deref().unwrap_or_default())?;
+                e.dest_id = Some(e.item.id.clone()); // same file, new owner
+                e.status = Status::Moved;
+            }
+            if e.status == Status::Moved {
+                d.place(&e.item.id, parent, job_id)?;
+                e.status = Status::Placed;
+            }
+        }
+        Action::Copy => {
+            if e.status == Status::Pending {
+                if e.item.owned_by_me {
+                    e.permission_id = Some(d.share_with(&e.item.id, dest, "reader", false)?);
+                }
+                e.status = Status::Shared;
+            }
+            if e.status == Status::Shared {
+                // A retry may follow a copy whose answer was lost: look for it before copying again.
+                let earlier = if e.tries > 1 { d.find_copy(&e.item.id, job_id)? } else { None };
+                e.dest_id = Some(match earlier {
+                    Some(id) => id,
+                    None => d.copy_into(&e.item.id, &e.item.name, parent, job_id)?,
+                });
+                e.status = Status::Placed;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Does B's view of the file match what this entry should have produced?
 fn check(e: &Entry, v: &serde_json::Value) -> std::result::Result<(), &'static str> {
     let owned = v["ownedByMe"].as_bool().unwrap_or(false);
@@ -287,6 +347,7 @@ fn check(e: &Entry, v: &serde_json::Value) -> std::result::Result<(), &'static s
 mod tests {
     use super::*;
     use crate::plan::PlanItem;
+    use std::io::Write;
 
     fn item(id: &str, mime: &str) -> Item {
         Item { id: id.into(), name: id.into(), mime: mime.into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true }
@@ -307,5 +368,33 @@ mod tests {
         let mut job = Job::new(&plan, "a@x", "b@x");
         job.entries[4].status = Status::Verified;
         assert_eq!(job.allowed_ids(), vec!["a", "b"]);
+    }
+    #[test]
+    fn journal_replays_up_to_the_first_torn_line() {
+        let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+        let dir = std::env::temp_dir().join(format!("sd-journal-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let items = ["a", "b", "c"].map(|id| PlanItem { item: item(id, "text/plain"), action: Action::Transfer, path: id.into() });
+        let plan = Plan { mode: crate::plan::Mode::Transfer, items: items.to_vec() };
+        let mut job = Job::new(&plan, "a@x", "b@x");
+        job.save(&dir).unwrap();
+
+        job.entries[0].status = Status::Placed;
+        job.journal(&dir, 0).unwrap();
+        // A crash mid-write leaves half a line; nothing after it can be trusted.
+        std::fs::OpenOptions::new().append(true).open(Job::journal_path(&dir)).unwrap().write_all(b"AAAA\n").unwrap();
+        job.entries[1].status = Status::Placed;
+        job.journal(&dir, 1).unwrap();
+
+        let back = Job::load(&dir).unwrap().unwrap();
+        assert_eq!(back.entries[0].status, Status::Placed);
+        assert_eq!(back.entries[1].status, Status::Pending);
+
+        // A snapshot folds the journal in and empties it.
+        job.save(&dir).unwrap();
+        assert_eq!(std::fs::read(Job::journal_path(&dir)).unwrap().len(), 0);
+        assert_eq!(Job::load(&dir).unwrap().unwrap().entries[1].status, Status::Placed);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
