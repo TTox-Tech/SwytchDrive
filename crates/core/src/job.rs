@@ -147,7 +147,7 @@ impl Job {
 
     fn run_open(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, mut on_progress: impl FnMut(&Progress)) -> Result<()> {
         if self.dest_root.is_none() {
-            let id = d.create_folder(Role::Dest, &format!("From {}", self.source_email), None).map_err(|e| anyhow!("{e}"))?;
+            let id = d.create_folder(Role::Dest, &format!("From {}", self.source_email), None, &self.id).map_err(|e| anyhow!("{e}"))?;
             self.dest_root = Some(id);
             self.save(dir)?;
         }
@@ -208,7 +208,7 @@ impl Job {
             Action::Skip(_) => {}
             Action::Folder => {
                 if e.dest_id.is_none() {
-                    e.dest_id = Some(d.create_folder(Role::Dest, &e.item.name, Some(parent))?);
+                    e.dest_id = Some(d.create_folder(Role::Dest, &e.item.name, Some(parent), &job_id)?);
                 }
                 e.status = Status::Placed;
             }
@@ -223,7 +223,7 @@ impl Job {
                     e.status = Status::Moved;
                 }
                 if e.status == Status::Moved {
-                    d.place(&e.item.id, parent)?;
+                    d.place(&e.item.id, parent, &job_id)?;
                     e.status = Status::Placed;
                 }
             }
@@ -249,29 +249,37 @@ impl Job {
     }
 
     /// Compare B against the manifest: ownership for transfers, checksum for copies.
+    /// One listing of everything the job tagged in B; a per-file read only for what it misses.
     pub fn verify(&mut self, d: &Drive, dir: &Path) -> Result<Progress> {
+        let listed = d.job_files(&self.id)?;
         for e in self.entries.iter_mut().filter(|e| e.status == Status::Placed) {
             let Some(id) = e.dest_id.clone() else { continue };
-            match d.get(Role::Dest, &id) {
-                Ok(v) => {
-                    let owned = v["ownedByMe"].as_bool().unwrap_or(false);
-                    let md5_ok = e.item.md5.is_none() || v["md5Checksum"].as_str() == e.item.md5.as_deref();
-                    let ok = match e.action {
-                        Action::Transfer => owned,
-                        Action::Copy => owned && md5_ok,
-                        _ => true,
-                    };
-                    if ok {
-                        e.status = Status::Verified;
-                    } else {
-                        e.note = Some(if !owned { "B is not the owner yet".into() } else { "checksum differs".into() });
-                    }
-                }
+            let found = match listed.get(&id) {
+                Some(v) => Ok(v.clone()),
+                // Placed by an older version (untagged), or Drive's search index is behind.
+                None => d.get(Role::Dest, &id),
+            };
+            match found {
+                Ok(v) => match check(e, &v) {
+                    Ok(()) => e.status = Status::Verified,
+                    Err(why) => e.note = Some(why.into()),
+                },
                 Err(err) => e.note = Some(err.to_string()),
             }
         }
         self.save(dir)?;
         Ok(self.progress())
+    }
+}
+
+/// Does B's view of the file match what this entry should have produced?
+fn check(e: &Entry, v: &serde_json::Value) -> std::result::Result<(), &'static str> {
+    let owned = v["ownedByMe"].as_bool().unwrap_or(false);
+    let md5_ok = e.item.md5.is_none() || v["md5Checksum"].as_str() == e.item.md5.as_deref();
+    match e.action {
+        Action::Transfer | Action::Copy | Action::Folder if !owned => Err("B is not the owner yet"),
+        Action::Copy if !md5_ok => Err("checksum differs"),
+        _ => Ok(()),
     }
 }
 

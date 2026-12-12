@@ -120,7 +120,7 @@ def main():
     if action == "files.create":
         k = f"n{len(files)}"
         files[k] = {"name": body["name"], "mime": body["mimeType"], "parents": body.get("parents", ["rootB"]), "size": 0,
-                    "md5": None, "owner": me, "perms": {}, "pending": None}
+                    "md5": None, "owner": me, "perms": {}, "pending": None, "app": body.get("appProperties", {})}
         save(s)
         out({"data": {"id": k}})
     if action == "permissions.create":
@@ -153,6 +153,7 @@ def main():
             out({"message": "not found"}, 4)
         if "addParents" in f["param"]:
             x["parents"] = [f["param"]["addParents"]]
+        x.setdefault("app", {}).update(body.get("appProperties", {}))
         save(s)
         out({"data": {"id": fid}})
     if action == "files.copy":
@@ -169,6 +170,8 @@ def main():
             sys.exit(1)  # the copy happened, the caller never hears about it
         out({"data": {"id": k}})
     if action == "files.get":
+        s["gets"] = s.get("gets", 0) + 1
+        save(s)
         x = files[fid]
         out({"data": {"id": fid, "name": x["name"], "md5Checksum": x["md5"], "ownedByMe": x["owner"] == me, "parents": x["parents"]}})
     out({"message": f"unknown tool {tool}"}, 1)
