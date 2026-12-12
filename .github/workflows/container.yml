@@ -62,6 +62,7 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           vuln-type: os,library
+          trivyignores: security/trivyignore
           exit-code: "1"
       - name: Push arch image
         if: github.event_name == 'push'
