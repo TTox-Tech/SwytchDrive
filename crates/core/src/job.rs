@@ -7,7 +7,7 @@ use crate::plan::{Action, Plan};
 use crate::swy::{SwyError, JOB_FILES};
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -196,6 +196,8 @@ impl Job {
         let open = |e: &Entry| !matches!(e.status, Status::Placed | Status::Verified | Status::Skipped);
 
         // Plan order puts every folder before what it holds.
+        let planned: HashSet<&str> = self.entries.iter().filter(|e| e.action == Action::Folder).map(|e| e.item.id.as_str()).collect();
+        let planned: HashSet<String> = planned.into_iter().map(String::from).collect();
         let mut folders: HashMap<String, String> = HashMap::new();
         let mut since = 0;
         for i in 0..self.entries.len() {
@@ -203,7 +205,10 @@ impl Job {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
-                let parent = parent_of(&self.entries[i], &folders, &root);
+                let Some(parent) = parent_of(&self.entries[i], &folders, &planned, &root) else {
+                    self.entries[i].note = Some(WAITING_FOR_FOLDER.into());
+                    continue;
+                };
                 self.do_one(i, d, dir, &parent, &mut on_progress)?;
                 since += 1;
                 if since >= SNAPSHOT_EVERY {
@@ -263,9 +268,21 @@ impl Job {
 /// Full snapshots this often; the journal covers the steps in between.
 const SNAPSHOT_EVERY: usize = 500;
 
-fn parent_of(e: &Entry, folders: &HashMap<String, String>, root: &str) -> String {
-    e.item.parents.iter().find_map(|p| folders.get(p)).cloned().unwrap_or_else(|| root.to_string())
+/// Where this entry goes in B. `None` while its folder is planned but not made yet (its create
+/// failed or is waiting for approval): filing it under the root instead would scramble the tree.
+fn parent_of(e: &Entry, folders: &HashMap<String, String>, planned: &HashSet<String>, root: &str) -> Option<String> {
+    for p in &e.item.parents {
+        if let Some(id) = folders.get(p) {
+            return Some(id.clone());
+        }
+        if planned.contains(p) {
+            return None;
+        }
+    }
+    Some(root.to_string())
 }
+
+const WAITING_FOR_FOLDER: &str = "waiting for its folder; run the move again";
 
 /// Record how a step ended.
 fn settle(e: &mut Entry, r: std::result::Result<(), SwyError>) {
@@ -396,5 +413,26 @@ mod tests {
         assert_eq!(std::fs::read(Job::journal_path(&dir)).unwrap().len(), 0);
         assert_eq!(Job::load(&dir).unwrap().unwrap().entries[1].status, Status::Placed);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn files_wait_for_a_planned_folder_instead_of_landing_in_the_root() {
+        let mut e = Entry {
+            item: item("f", "text/plain"),
+            path: "Photos/f".into(),
+            action: Action::Transfer,
+            status: Status::Pending,
+            dest_id: None,
+            permission_id: None,
+            note: None,
+            tries: 0,
+        };
+        e.item.parents = vec!["photos".into()];
+        let planned: HashSet<String> = ["photos".to_string()].into();
+        let mut made = HashMap::new();
+        assert_eq!(parent_of(&e, &made, &planned, "root"), None);
+        made.insert("photos".to_string(), "b-photos".to_string());
+        assert_eq!(parent_of(&e, &made, &planned, "root").as_deref(), Some("b-photos"));
+        // A parent outside the plan (not moved) puts the file at the root.
+        assert_eq!(parent_of(&e, &HashMap::new(), &HashSet::new(), "root").as_deref(), Some("root"));
     }
 }
