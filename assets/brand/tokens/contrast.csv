@@ -1,0 +1,16 @@
+foreground,background,fg_hex,bg_hex,ratio,minimum
+text,ground,#EFECE7,#161614,15.38,4.5
+text,panel,#EFECE7,#1D1D1B,14.33,4.5
+quiet,ground,#918E89,#161614,5.55,4.5
+quiet,panel,#918E89,#1D1D1B,5.17,4.5
+action,ground,#F29424,#161614,7.80,4.5
+action,panel,#F29424,#1D1D1B,7.27,4.5
+allow,ground,#73D6A2,#161614,10.24,4.5
+allow,panel,#73D6A2,#1D1D1B,9.54,4.5
+block,ground,#FF8880,#161614,7.84,4.5
+block,panel,#FF8880,#1D1D1B,7.30,4.5
+pending,ground,#F3D16D,#161614,12.21,4.5
+pending,panel,#F3D16D,#1D1D1B,11.38,4.5
+info,ground,#89BFFF,#161614,9.46,4.5
+info,panel,#89BFFF,#1D1D1B,8.81,4.5
+ground,action,#161614,#F29424,7.80,4.5

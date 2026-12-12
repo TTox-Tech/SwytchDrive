@@ -1,0 +1,12 @@
+{
+  "plan.review": "Review plan",
+  "transfer.start": "Start transfer",
+  "transfer.pause": "Pause transfer",
+  "transfer.resume": "Resume transfer",
+  "plan.empty": "No plan yet. Connect both Google accounts to preview what will move.",
+  "drive.blocked": "Swytchcode blocked this copy. Review the destination rule before retrying.",
+  "drive.error": "Couldn’t copy {file}. The source is unchanged. Check destination access and retry.",
+  "delete.request": "Delete {count} verified files from {source}? The copies in {destination} will stay there.",
+  "delete.confirm": "Delete {count} source files",
+  "transfer.verified": "Verified all {count} files in {destination}. The originals remain in {source}."
+}
