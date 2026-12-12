@@ -228,6 +228,37 @@
       ]
     },
     {
+      "id": "sd-no-share-emails",
+      "description": "Moving files must not email anyone.",
+      "target": [
+        "google-drive.permissions.create"
+      ],
+      "when": {
+        "field": "sendNotificationEmail",
+        "operator": "!=",
+        "value": "false"
+      },
+      "action": {
+        "type": "MODIFY",
+        "set": {
+          "sendNotificationEmail": "false"
+        }
+      },
+      "tests": [
+        {
+          "tool": "google-drive.permissions.create",
+          "args": {
+            "fileId": "planned-1",
+            "type": "user",
+            "role": "writer",
+            "emailAddress": "b@example.com",
+            "sendNotificationEmail": "true"
+          },
+          "expect": "modify"
+        }
+      ]
+    },
+    {
       "id": "sd-write-speed-limit",
       "target": [
         "google-drive.permissions.create",
