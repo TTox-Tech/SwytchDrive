@@ -9,7 +9,8 @@ use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -178,7 +179,7 @@ impl Job {
 
     /// Run (or resume) the move. Stops cleanly when `stop` is set. Safe to call again.
     /// The plan's file ids are open for writing only while this runs.
-    pub fn run(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, on_progress: impl FnMut(&Progress)) -> Result<()> {
+    pub fn run(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, on_progress: impl FnMut(&Progress) + Send) -> Result<()> {
         d.swy.set_list(JOB_FILES, &self.allowed_ids())?;
         let result = self.run_open(d, dir, stop, on_progress);
         // No job, no writes: close the list even when the run failed.
@@ -186,7 +187,7 @@ impl Job {
         result.and(closed)
     }
 
-    fn run_open(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, mut on_progress: impl FnMut(&Progress)) -> Result<()> {
+    fn run_open(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, mut on_progress: impl FnMut(&Progress) + Send) -> Result<()> {
         if self.dest_root.is_none() {
             // An earlier run may have made it and lost the answer: one lookup per run, not per file.
             let id = match d.find_copy(ROOT_TAG, &self.id).map_err(|e| anyhow!("{e}"))? {
@@ -199,12 +200,14 @@ impl Job {
         let root = self.dest_root.clone().unwrap();
         let open = |e: &Entry| !matches!(e.status, Status::Placed | Status::Verified | Status::Skipped);
 
-        // Plan order puts every folder before what it holds.
-        let planned: HashSet<&str> = self.entries.iter().filter(|e| e.action == Action::Folder).map(|e| e.item.id.as_str()).collect();
-        let planned: HashSet<String> = planned.into_iter().map(String::from).collect();
+        let planned: HashSet<String> = self.entries.iter().filter(|e| e.action == Action::Folder).map(|e| e.item.id.clone()).collect();
+
+        // Phase 1: folders, one at a time and in plan order, so a parent always exists first.
         let mut folders: HashMap<String, String> = HashMap::new();
-        let mut since = 0;
         for i in 0..self.entries.len() {
+            if self.entries[i].action != Action::Folder {
+                continue;
+            }
             if open(&self.entries[i]) {
                 if stop.load(Ordering::Relaxed) {
                     break;
@@ -214,19 +217,81 @@ impl Job {
                     continue;
                 };
                 self.do_one(i, d, dir, &parent, &mut on_progress)?;
-                since += 1;
-                if since >= SNAPSHOT_EVERY {
-                    since = 0;
-                    self.save(dir)?;
-                }
             }
-            if self.entries[i].action == Action::Folder {
-                if let Some(id) = &self.entries[i].dest_id {
-                    folders.insert(self.entries[i].item.id.clone(), id.clone());
-                }
+            if let Some(id) = &self.entries[i].dest_id {
+                folders.insert(self.entries[i].item.id.clone(), id.clone());
             }
         }
+
+        // Phase 2: files, by a few workers. Each file is independent once its folder exists.
+        let mut todo = Vec::new();
+        for i in 0..self.entries.len() {
+            let e = &mut self.entries[i];
+            if e.action == Action::Folder || !open(e) {
+                continue;
+            }
+            match parent_of(e, &folders, &planned, &root) {
+                Some(parent) => todo.push((i, parent)),
+                None => e.note = Some(WAITING_FOR_FOLDER.into()),
+            }
+        }
+        let (dest, job_id) = (self.dest_email.clone(), self.id.clone());
+        let next = AtomicUsize::new(0);
+        let halt = AtomicBool::new(false);
+        let failure: Mutex<Option<anyhow::Error>> = Mutex::new(None);
+        {
+            // The manifest is shared: a worker holds the lock only to claim or record an entry,
+            // never during a Google call.
+            let shared = Mutex::new((&mut *self, &mut on_progress, 0usize));
+            let fail = |err: anyhow::Error| {
+                halt.store(true, Ordering::Relaxed);
+                failure.lock().unwrap().get_or_insert(err);
+            };
+            std::thread::scope(|s| {
+                for _ in 0..workers().min(todo.len()) {
+                    s.spawn(|| loop {
+                        if stop.load(Ordering::Relaxed) || halt.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let Some((i, parent)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                        let i = *i;
+                        let claimed = {
+                            let mut g = shared.lock().unwrap();
+                            let (job, report, _) = &mut *g;
+                            job.entries[i].tries += 1;
+                            let mut p = job.progress();
+                            p.current = job.entries[i].path.clone();
+                            report(&p);
+                            job.journal(dir, i).map(|()| job.entries[i].clone())
+                        };
+                        let mut e = match claimed {
+                            Ok(e) => e,
+                            Err(err) => break fail(err),
+                        };
+                        let r = step_entry(&mut e, d, parent, &dest, &job_id);
+                        settle(&mut e, r);
+                        let mut g = shared.lock().unwrap();
+                        let (job, _, since) = &mut *g;
+                        job.entries[i] = e;
+                        *since += 1;
+                        let saved = if *since >= SNAPSHOT_EVERY {
+                            *since = 0;
+                            job.save(dir)
+                        } else {
+                            job.journal(dir, i)
+                        };
+                        if let Err(err) = saved {
+                            break fail(err);
+                        }
+                    });
+                }
+            });
+        }
+        // Whatever happened, leave one clean snapshot behind.
         self.save(dir)?;
+        if let Some(err) = failure.into_inner().unwrap() {
+            return Err(err);
+        }
         on_progress(&self.progress());
         Ok(())
     }
@@ -277,6 +342,12 @@ const SNAPSHOT_EVERY: usize = 500;
 
 /// Where this entry goes in B. `None` while its folder is planned but not made yet (its create
 /// failed or is waiting for approval): filing it under the root instead would scramble the tree.
+/// Parallel file workers: `SWYTCHDRIVE_WORKERS`, 1 to 8, default 3. Drive starts answering
+/// "slow down" above a few writes a second per user, so more is rarely faster.
+fn workers() -> usize {
+    std::env::var("SWYTCHDRIVE_WORKERS").ok().and_then(|v| v.parse().ok()).unwrap_or(3).clamp(1, 8)
+}
+
 fn parent_of(e: &Entry, folders: &HashMap<String, String>, planned: &HashSet<String>, root: &str) -> Option<String> {
     for p in &e.item.parents {
         if let Some(id) = folders.get(p) {
