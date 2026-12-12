@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SwytchDrive
+Comment=Move files between two Google accounts
+Exec=swytchdrive-app
+Icon=swytchdrive
+Categories=Utility;Network;
+Terminal=false
