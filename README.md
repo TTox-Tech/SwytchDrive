@@ -7,13 +7,13 @@
 by [TTox.Tech](https://ttox.tech)
 
 [![CI](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/ci.yml/badge.svg)](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/ci.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-0C0C0C?labelColor=FF7A1A)](LICENSE)
-[![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-FF7A1A?labelColor=0C0C0C)](#status)
-[![Platforms](https://img.shields.io/badge/linux%20%7C%20windows-x64%20%7C%20arm64-0C0C0C?labelColor=333)](#install)
-[![Rust](https://img.shields.io/badge/Rust-2021-0C0C0C?logo=rust&labelColor=333)](Cargo.toml)
-[![Tauri 2](https://img.shields.io/badge/Tauri-2-0C0C0C?logo=tauri&labelColor=333)](app/src-tauri/tauri.conf.json)
-[![Post-quantum](https://img.shields.io/badge/crypto-X25519%20%2B%20ML--KEM--768-0C0C0C?labelColor=333)](docs/architecture/LLD.md#9-vault-encryption)
-[![Governed by Swytchcode](https://img.shields.io/badge/governed%20by-Swytchcode-FF7A1A?labelColor=0C0C0C)](policies/policies.json)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-161614?labelColor=F29424)](LICENSE)
+[![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-F29424?labelColor=161614)](#status)
+[![Platforms](https://img.shields.io/badge/linux%20%7C%20windows-x64%20%7C%20arm64-161614?labelColor=333)](#install)
+[![Rust](https://img.shields.io/badge/Rust-2021-161614?logo=rust&labelColor=333)](Cargo.toml)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2-161614?logo=tauri&labelColor=333)](app/src-tauri/tauri.conf.json)
+[![Post-quantum](https://img.shields.io/badge/crypto-X25519%20%2B%20ML--KEM--768-161614?labelColor=333)](docs/architecture/LLD.md#9-vault-encryption)
+[![Governed by Swytchcode](https://img.shields.io/badge/governed%20by-Swytchcode-F29424?labelColor=161614)](policies/policies.json)
 
 </div>
 
