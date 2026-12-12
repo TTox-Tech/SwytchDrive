@@ -4,6 +4,7 @@ description = "SwytchDrive CLI by TTox.Tech: move a Google account, governed by 
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 
 [dependencies]
 swytchdrive-core.workspace = true

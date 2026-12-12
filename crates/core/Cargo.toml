@@ -4,6 +4,7 @@ description = "SwytchDrive core: move a Google account, every call through Swytc
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 
 [dependencies]
 anyhow.workspace = true
