@@ -126,7 +126,10 @@ impl Swy {
                 let code = v.get("status_code").and_then(Value::as_u64).unwrap_or(0) as u16;
                 Err(SwyError::Http(code, msg()))
             }
-            _ => Err(SwyError::Other(anyhow!("swy exec {tool} failed: {}", msg()))),
+            _ => Err(SwyError::Other(anyhow!(
+                "swy exec {tool} failed: {}. If the method name is wrong, run `swytchdrive methods`",
+                msg()
+            ))),
         }
     }
 
@@ -140,9 +143,8 @@ impl Swy {
         let _ = self.run(&["get", provider]);
         let pol = self.project.join(".swytchcode").join("policies.json");
         std::fs::create_dir_all(pol.parent().unwrap())?;
-        if !pol.exists() {
-            std::fs::write(&pol, policies)?;
-        }
+        // This project belongs to SwytchDrive: rewrite the pack each setup so it tracks methods.toml.
+        std::fs::write(&pol, policies)?;
         Ok(())
     }
 

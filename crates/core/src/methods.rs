@@ -64,8 +64,31 @@ impl Methods {
         ]
     }
 
+    /// The policy pack with the default method ids swapped for the configured ones, so a fix
+    /// in `methods.toml` reaches the allowlist too. Only quoted ids are replaced.
+    pub fn policies(&self, base: &str) -> String {
+        let d = Methods::default();
+        let mut out = base.replace(&format!("\"{}.*\"", d.provider), &format!("\"{}.*\"", self.provider));
+        for (from, to) in d.all().into_iter().zip(self.all()) {
+            out = out.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+        }
+        out
+    }
+
     /// Ids we need that `swy list methods` output does not mention.
     pub fn missing_from(&self, listing: &str) -> Vec<String> {
         self.all().into_iter().filter(|m| !listing.contains(*m)).map(String::from).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn policies_follow_configured_ids() {
+        let m = Methods { files_get: "gdrive.files.fetch".into(), provider: "gdrive".into(), ..Methods::default() };
+        let out = m.policies(r#"{"allow":["google-drive.files.get","google-drive.files.get_extra","google-drive.*"]}"#);
+        assert_eq!(out, r#"{"allow":["gdrive.files.fetch","google-drive.files.get_extra","gdrive.*"]}"#);
     }
 }
