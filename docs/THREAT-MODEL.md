@@ -21,7 +21,7 @@ Method: STRIDE per trust boundary, ranked by likelihood × impact. Scope: Swytch
 | Google access tokens (A and B) | Full Drive access to both accounts | Swytchcode `credentials.db` |
 | Swytchcode token | Can run governed calls | OS keyring |
 | Job and scan | File names, folder layout, progress | `job.sdv`, `scan.sdv` (encrypted) |
-| Rule pack | The safety net | `swy-project/.swytchcode/policies.json` |
+| Rule pack | The safety net | `swy-project/.swytchcode/integrations/policies.json` |
 | Assistant key | Spends the user's model credits | OS keyring |
 
 ## 2. Actors

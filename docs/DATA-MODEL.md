@@ -122,8 +122,8 @@ erDiagram
 | Path under `swy-project/` | Written by | Content |
 |---|---|---|
 | `tooling.json` | `swy init`, `swy get google-drive` | Installed integrations, host allowlist |
-| `.swytchcode/policies.json` | SwytchDrive (`setup`), compiled from `policies/policies.json` | Rule pack |
-| `.swytchcode/lists/dest_accounts.txt` | `confirm(Dest)` | One email: Account B |
+| `.swytchcode/integrations/policies.json` | SwytchDrive (`setup`), compiled from `policies/policies.json` | Rule pack |
+| `.swytchcode/integrations/lists/dest_accounts.txt` | `confirm(Dest)` | One email: Account B |
 
 ## 7. Retention and deletion
 

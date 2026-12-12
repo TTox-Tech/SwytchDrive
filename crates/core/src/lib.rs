@@ -68,7 +68,7 @@ impl Ctx {
         }
         if role == Role::Dest {
             // The policy pack only lets files be shared with this address.
-            let list = self.swy.project_file("lists/dest_accounts.txt");
+            let list = self.swy.policy_file("lists/dest_accounts.txt");
             std::fs::create_dir_all(list.parent().unwrap())?;
             std::fs::write(list, format!("{}\n", info.email))?;
         }
