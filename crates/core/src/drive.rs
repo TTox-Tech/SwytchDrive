@@ -128,24 +128,21 @@ impl<'a> Drive<'a> {
         })
     }
 
-    /// Everything in My Drive (not trash). Read-only.
+    /// Every file matching `q`, page by page. Read-only.
     ///
-    /// Pages start at 200 files (about 60 KB of JSON with these fields), under Swytchcode's
+    /// Pages start at 200 files (about 60 KB of JSON with our field masks), under Swytchcode's
     /// 100 KB response limit. If a page is still cut, the same page is asked for again at half
     /// the size, down to 25: a cut page is never used.
-    pub fn scan(&self, role: Role, mut progress: impl FnMut(usize)) -> Result<Vec<Item>> {
-        let mut items = Vec::new();
+    fn list_all(&self, role: Role, q: &str, fields: &str, mut progress: impl FnMut(usize)) -> Result<Vec<Value>> {
+        let mut files = Vec::new();
         let mut token: Option<String> = None;
         let mut page_size: u32 = 200;
         loop {
             let mut params = vec![
-                ("q", "trashed = false".to_string()),
+                ("q", q.to_string()),
                 ("pageSize", page_size.to_string()),
                 ("spaces", "drive".into()),
-                (
-                    "fields",
-                    "nextPageToken,files(id,name,mimeType,parents,quotaBytesUsed,md5Checksum,ownedByMe,capabilities/canCopy)".into(),
-                ),
+                ("fields", format!("nextPageToken,files({fields})")),
             ];
             if let Some(t) = &token {
                 params.push(("pageToken", t.clone()));
@@ -158,28 +155,43 @@ impl<'a> Drive<'a> {
                 }
                 Err(e) => return Err(anyhow!("{e}")),
             };
-            for f in v["files"].as_array().into_iter().flatten() {
-                items.push(Item {
-                    id: s(f, "id"),
-                    name: s(f, "name"),
-                    mime: s(f, "mimeType"),
-                    parents: f["parents"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect(),
-                    bytes: n(f, "quotaBytesUsed"),
-                    md5: f.get("md5Checksum").and_then(Value::as_str).map(String::from),
-                    owned_by_me: f["ownedByMe"].as_bool().unwrap_or(false),
-                    can_copy: f["capabilities"]["canCopy"].as_bool().unwrap_or(true),
-                });
-            }
-            progress(items.len());
+            files.extend(v["files"].as_array().into_iter().flatten().cloned());
+            progress(files.len());
             token = v.get("nextPageToken").and_then(Value::as_str).map(String::from);
             if token.is_none() {
-                return Ok(items);
+                return Ok(files);
             }
         }
     }
 
-    pub fn create_folder(&self, role: Role, name: &str, parent: Option<&str>) -> std::result::Result<String, SwyError> {
-        let mut body = json!({ "name": name, "mimeType": FOLDER });
+    /// Everything in My Drive (not trash). Read-only.
+    pub fn scan(&self, role: Role, progress: impl FnMut(usize)) -> Result<Vec<Item>> {
+        let fields = "id,name,mimeType,parents,quotaBytesUsed,md5Checksum,ownedByMe,capabilities/canCopy";
+        Ok(self
+            .list_all(role, "trashed = false", fields, progress)?
+            .iter()
+            .map(|f| Item {
+                id: s(f, "id"),
+                name: s(f, "name"),
+                mime: s(f, "mimeType"),
+                parents: f["parents"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect(),
+                bytes: n(f, "quotaBytesUsed"),
+                md5: f.get("md5Checksum").and_then(Value::as_str).map(String::from),
+                owned_by_me: f["ownedByMe"].as_bool().unwrap_or(false),
+                can_copy: f["capabilities"]["canCopy"].as_bool().unwrap_or(true),
+            })
+            .collect())
+    }
+
+    /// Everything this job put in B, keyed by id: one listing instead of one call per file.
+    pub fn job_files(&self, job: &str) -> Result<std::collections::HashMap<String, Value>> {
+        let q = format!("appProperties has {{ key='{JOB_TAG}' and value='{}' }} and trashed = false", query_safe(job).map_err(|e| anyhow!("{e}"))?);
+        let found = self.list_all(Role::Dest, &q, "id,md5Checksum,ownedByMe", |_| {})?;
+        Ok(found.into_iter().map(|f| (s(&f, "id"), f)).collect())
+    }
+
+    pub fn create_folder(&self, role: Role, name: &str, parent: Option<&str>, job: &str) -> std::result::Result<String, SwyError> {
+        let mut body = json!({ "name": name, "mimeType": FOLDER, "appProperties": { JOB_TAG: job } });
         if let Some(p) = parent {
             body["parents"] = json!([p]);
         }
@@ -219,12 +231,16 @@ impl<'a> Drive<'a> {
         Ok(())
     }
 
-    /// B files the item under its new folder.
-    pub fn place(&self, file: &str, new_parent: &str) -> std::result::Result<(), SwyError> {
+    /// B files the item under its new folder and tags it as part of this job.
+    pub fn place(&self, file: &str, new_parent: &str, job: &str) -> std::result::Result<(), SwyError> {
         self.exec(
             &self.m.files_update,
             Role::Dest,
-            Call { inputs: vec![("fileId", file.into())], params: vec![("addParents", new_parent.into()), ("fields", "id".into())], body: Some(json!({})) },
+            Call {
+                inputs: vec![("fileId", file.into())],
+                params: vec![("addParents", new_parent.into()), ("fields", "id".into())],
+                body: Some(json!({ "appProperties": tags(file, job) })),
+            },
         )?;
         Ok(())
     }

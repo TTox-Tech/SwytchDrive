@@ -36,7 +36,9 @@ for i in $(seq 1 15); do
   grep -q "^5 of 5 done" "$T/move.txt" && break
 done
 grep -q "^5 of 5 done" "$T/move.txt"; ok "move finishes across interruptions"
-$BIN verify > "$T/v.txt"; grep -q "^5 of 5 items verified" "$T/v.txt"; ok verify
+$BIN verify > "$T/v.txt"; grep -q "^5 of 5 items verified" "$T/v.txt"
+python3 -I -c "import json,sys;g=json.load(open(sys.argv[1])).get('gets',0);assert g==0,g" "$FAKE_STATE"
+ok "verify from one listing, no per-file reads"
 
 python3 -I - "$T" <<'PY'
 import json, sys
