@@ -60,7 +60,7 @@ docker pull ghcr.io/ttox-tech/swytchdrive:latest
 ```sh
 # on your PC, in the repo folder; use --platform linux/arm64 for an arm64 server
 docker build --platform linux/amd64 -t ghcr.io/ttox-tech/swytchdrive:latest .
-docker save ghcr.io/ttox-tech/swytchdrive:latest | gzip | ssh swytch-vm 'gunzip | docker load'
+docker save ghcr.io/ttox-tech/swytchdrive:latest | gzip | ssh you@your-server 'gunzip | docker load'
 ```
 
 ## Step 3: a short command for every run
@@ -107,7 +107,7 @@ sd status                                  # both accounts and their storage
 
 For each `connect`, copy the printed link into the browser **on your PC** and sign in as that account. SwytchDrive then checks you signed in as the email you typed; if not, it disconnects and asks again.
 
-> If the browser ends on a `localhost` page that doesn't load, the sign-in wants to call back to the server. Keep the command running, open a second terminal on your PC and run `ssh -N -L <port>:localhost:<port> swytch-vm` with the port from that page's address, then reload the page.
+> If the browser ends on a `localhost` page that doesn't load, the sign-in wants to call back to the server. Keep the command running, open a second terminal on your PC and run `ssh -N -L <port>:localhost:<port> you@your-server` with the port from that page's address, then reload the page.
 
 ## Step 5: scan, plan, move, verify
 
