@@ -102,12 +102,40 @@ pub fn secret_delete(name: &str) -> Result<()> {
 // ---------- at rest ----------
 
 fn passphrase_key(pass: &str, salt: &[u8; 16]) -> Result<Key> {
+    // Argon2 is slow on purpose (tens of ms). A move saves its state thousands of times, so
+    // keep each derived key for the life of the process, keyed by passphrase hash and salt.
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Cache = Mutex<HashMap<([u8; 32], [u8; 16]), Key>>; // (sha256(passphrase), salt) -> key
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let id: [u8; 32] = <Sha256 as sha2::Digest>::digest(pass.as_bytes()).into();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(k) = cache.lock().unwrap().get(&(id, *salt)) {
+        return Ok(k.clone());
+    }
     let mut k = Zeroizing::new([0u8; 32]);
     argon2::Argon2::default().hash_password_into(pass.as_bytes(), salt, &mut *k).map_err(|e| anyhow!("argon2: {e}"))?;
+    cache.lock().unwrap().insert((id, *salt), k.clone());
     Ok(k)
 }
 
+/// One salt per process for new local files, so the cached key is reused across saves.
+fn process_salt() -> [u8; 16] {
+    static SALT: std::sync::OnceLock<[u8; 16]> = std::sync::OnceLock::new();
+    *SALT.get_or_init(rand_bytes::<16>)
+}
+
 fn keychain_key() -> Result<Key> {
+    // One keychain round-trip per process, not one per save.
+    static KEY: std::sync::OnceLock<Key> = std::sync::OnceLock::new();
+    if let Some(k) = KEY.get() {
+        return Ok(k.clone());
+    }
+    let k = keychain_key_uncached()?;
+    Ok(KEY.get_or_init(|| k).clone())
+}
+
+fn keychain_key_uncached() -> Result<Key> {
     if let Some(b) = secret_get("state-key")? {
         let v = B64.decode(b)?;
         let mut k = Zeroizing::new([0u8; 32]);
@@ -136,7 +164,7 @@ pub fn lock(plain: &[u8]) -> Result<Vec<u8>> {
     let mut out = MAGIC_LOCAL.to_vec();
     let key = match passphrase() {
         Some(p) => {
-            let salt = rand_bytes::<16>();
+            let salt = process_salt();
             out.push(2);
             out.extend_from_slice(&salt);
             passphrase_key(&p, &salt)?
