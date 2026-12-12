@@ -9,10 +9,10 @@
 </head>
 <body>
   <header>
-    <div class="brand"><strong>SwytchDrive</strong> <span>by TTox.Tech</span></div>
+    <div class="brand">swytch<i>/</i>drive<span>by TTox.Tech</span></div>
     <ol class="steps" id="steps">
-      <li data-step="1">Swytchcode</li><li data-step="2">Accounts</li><li data-step="3">Pick files</li>
-      <li data-step="4">Review</li><li data-step="5">Move</li><li data-step="6">Check</li>
+      <li data-step="1">01 key</li><li data-step="2">02 accounts</li><li data-step="3">03 pick</li>
+      <li data-step="4">04 review</li><li data-step="5">05 move</li><li data-step="6">06 check</li>
     </ol>
   </header>
 
@@ -27,16 +27,17 @@
 
     <section data-screen="2">
       <h1>Connect both Google accounts</h1>
-      <p>Your browser opens Google's own sign-in. SwytchDrive never sees your password.</p>
+      <p>Type the email, then sign in with Google in your browser. If you sign in with a different account, it's refused. SwytchDrive never sees your password.</p>
       <div class="accounts">
         <div class="card" data-account="source">
-          <h2>Account A <small>move from</small></h2>
+          <h2>From · Account A</h2>
           <label>Email <input type="email" placeholder="a@gmail.com"></label>
           <button class="connect">Connect</button>
           <div class="info"></div>
         </div>
+        <div class="arrow" aria-hidden="true">→</div>
         <div class="card" data-account="dest">
-          <h2>Account B <small>move to</small></h2>
+          <h2>To · Account B</h2>
           <label>Email <input type="email" placeholder="b@gmail.com"></label>
           <button class="connect">Connect</button>
           <div class="info"></div>
@@ -50,7 +51,7 @@
       <div class="fitbar"><div id="fit-fill"></div></div>
       <p class="hint" id="fit-text">Scanning Account A (read-only)…</p>
       <details class="agent">
-        <summary>Ask an AI helper (optional)</summary>
+        <summary>ask your assistant (optional)</summary>
         <p class="hint">Hermes or OpenClaw on this computer picks files from a plain-English request. It only sees names and sizes, and you still review everything.</p>
         <div class="row">
           <select id="agent"><option value="hermes">Hermes</option><option value="openclaw">OpenClaw</option></select>
