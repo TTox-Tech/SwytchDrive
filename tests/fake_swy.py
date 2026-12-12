@@ -6,7 +6,7 @@ tenants, exit code 6 (policy blocked) and 7 (approval), and the Drive v3 calls.
 Knobs: FAKE_CRASH_EVERY=N fails every Nth exec with a network error;
 FAKE_LOSE_CREATE_REPLY_EVERY / FAKE_LOSE_COPY_REPLY_EVERY make the call but lose its answer.
 """
-import json, os, sys, hashlib
+import fcntl, hashlib, json, os, sys
 
 STATE = os.environ["FAKE_STATE"]
 EMAILS = {"swytchdrive-source": os.environ.get("FAKE_A", "a@example.com"),
@@ -49,6 +49,11 @@ def flags(argv):
 
 def main():
     argv = sys.argv[1:]
+    # SwytchDrive runs several swy calls at once: one call at a time touches the state.
+    # The lock is held until this process exits.
+    global LOCK
+    LOCK = open(STATE + ".lock", "w")
+    fcntl.flock(LOCK, fcntl.LOCK_EX)
     s = load()
     if argv[:2] == ["auth", "connect"]:
         t = flags(argv)["tenant"]
