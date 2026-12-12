@@ -6,8 +6,9 @@
 #           -v swytchdrive:/data -e SWYTCHDRIVE_PASSPHRASE swytchdrive-desktop
 #
 # Ubuntu base: it ships WebKitGTK 4.1 and TigerVNC from its own archive, so no third-party
-# apt repository is trusted. Behind a TLS-inspecting proxy, pass its CA as a build secret
-# (--secret id=ca,src=/path/ca.pem); without one, nothing changes.
+# apt repository is trusted (apt checks the archive's signatures). Behind a proxy that only
+# passes HTTPS and inspects TLS, pass its CA as a build secret (--secret id=ca,src=/path/ca.pem):
+# apt then uses HTTPS with that CA. Without one, nothing changes.
 
 # 1. Swytchcode CLI for the target arch, checked against npm's sha512 (same as the CLI image).
 FROM node:24-trixie-slim AS swy
@@ -27,8 +28,10 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
 FROM ubuntu:26.04 AS build
 ARG TARGETARCH
 RUN --mount=type=secret,id=ca,required=false,mode=0444 \
-    if [ -f /run/secrets/ca ]; then echo 'Acquire::https::CaInfo "/run/secrets/ca";' > /etc/apt/apt.conf.d/99ca; fi \
- && sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources \
+    if [ -f /run/secrets/ca ]; then \
+      echo 'Acquire::https::CaInfo "/run/secrets/ca";' > /etc/apt/apt.conf.d/99ca; \
+      sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources; \
+    fi \
  && apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl build-essential pkg-config \
       libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev \
@@ -61,8 +64,10 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
 # 3. Runtime: the app, the CLI, swy, WebKitGTK and a VNC server. Runs as a non-root user.
 FROM ubuntu:26.04
 RUN --mount=type=secret,id=ca,required=false,mode=0444 \
-    if [ -f /run/secrets/ca ]; then echo 'Acquire::https::CaInfo "/run/secrets/ca";' > /etc/apt/apt.conf.d/99ca; fi \
- && sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources \
+    if [ -f /run/secrets/ca ]; then \
+      echo 'Acquire::https::CaInfo "/run/secrets/ca";' > /etc/apt/apt.conf.d/99ca; \
+      sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources; \
+    fi \
  && apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates libwebkit2gtk-4.1-0 libgtk-3-0t64 \
