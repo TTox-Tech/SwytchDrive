@@ -170,7 +170,7 @@ The assistant helps you **choose**. It can't move, share or delete. It sees name
 | [LLD](docs/architecture/LLD.md) | Modules, types, state machine, algorithms |
 | [API spec](docs/API.md) | CLI, desktop IPC, Swytchcode calls, assistant protocol |
 | [Data model](docs/DATA-MODEL.md) | Files, keyring entries, byte layouts, job schema |
-| [UX flows](docs/UX-FLOWS.md) | Wireframes, edge states, copy rules · [design canvas](https://claude.ai/artifact/1rdEEuUT9FyTQQ7uoAamgZ) |
+| [UX flows](docs/UX-FLOWS.md) | Wireframes, edge states, copy rules |
 | [Threat model](docs/THREAT-MODEL.md) | STRIDE, agent threats, residual risks |
 | [Testing](docs/TESTING.md) | Unit, fakes, e2e, real-account acceptance, CI |
 | [Research](docs/RESEARCH.md) | Papers and standards behind the design |
