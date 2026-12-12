@@ -101,6 +101,11 @@ def main():
     if action == "files.list":
         mine = [k for k, x in files.items() if x["owner"] == me]
         start = int(f["param"].get("pageToken", "0"))
+        size = int(f["param"].get("pageSize", "1000"))
+        cap = int(os.environ.get("FAKE_MAX_PAGE", "0"))
+        if cap and size > cap:
+            # like swy at max_response_bytes: a cut list, flagged in a header
+            out({"status_code": 200, "headers": {"X-Swytchcode-Truncated": "true"}, "data": {"files": []}})
         page = mine[start:start + 2]  # tiny pages to exercise paging
         res = {"files": [{"id": k, "name": files[k]["name"], "mimeType": files[k]["mime"], "parents": files[k]["parents"],
                           "quotaBytesUsed": str(files[k]["size"]), "md5Checksum": files[k]["md5"], "ownedByMe": True,
