@@ -1,0 +1,11 @@
+target
+**/node_modules
+app/src-tauri/binaries
+app/src-tauri/target
+.git
+.github
+docs
+assets
+packaging
+*.deb
+*.AppImage
