@@ -4,7 +4,7 @@ pkgname=swytchdrive
 pkgver=0.1.0
 pkgrel=1
 pkgdesc="Move files between two Google accounts, with every call checked by Swytchcode policies"
-arch=('x86_64')
+arch=('x86_64' 'aarch64')
 url="https://github.com/TTox-Tech/swytchdrive"
 license=('Apache-2.0')
 depends=('webkit2gtk-4.1' 'gtk3' 'xdg-utils')
@@ -20,7 +20,8 @@ prepare() {
   export CARGO_HOME="$srcdir/cargo-home"
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
   # Swytchcode CLI sidecar: pinned version, checked against npm's published sha512.
-  node scripts/fetch-swy.mjs linux-x64
+  case "$CARCH" in x86_64) _plat=linux-x64 ;; aarch64) _plat=linux-arm64 ;; esac
+  node scripts/fetch-swy.mjs "$_plat"
 }
 
 build() {
@@ -41,7 +42,7 @@ package() {
   install -Dm755 target/release/swytchdrive-app "$pkgdir/usr/bin/swytchdrive-app"
   install -Dm755 target/release/swytchdrive "$pkgdir/usr/bin/swytchdrive"
   # The app looks for its Swytchcode sidecar next to itself.
-  install -Dm755 app/src-tauri/binaries/swy-x86_64-unknown-linux-gnu "$pkgdir/usr/bin/swy"
+  install -Dm755 app/src-tauri/binaries/swy-"$CARCH"-unknown-linux-gnu "$pkgdir/usr/bin/swy"
   install -Dm644 packaging/arch/swytchdrive.desktop "$pkgdir/usr/share/applications/swytchdrive.desktop"
   install -Dm644 app/src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/swytchdrive.png"
   install -Dm644 app/src-tauri/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/swytchdrive.png"
