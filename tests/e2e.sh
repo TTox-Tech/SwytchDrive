@@ -53,6 +53,31 @@ assert sum(1 for x in fl.values() if x["name"] == "Photos") == 2, "folders must 
 print("ok - B owns everything, in the same folder structure, no duplicates")
 PY
 
+# Copy mode with lost replies: a copy whose answer never arrived is found by its tag, not made twice.
+python3 -I - "$FAKE_STATE" <<'PY2'
+import json, sys
+p = sys.argv[1]; s = json.load(open(p))
+for k in ("f1", "f2", "f3"):
+    s["files"][k].update(owner="a@example.com", perms={}, pending=None)
+s["files"] = {k: v for k, v in s["files"].items() if v["owner"] == "a@example.com"}
+json.dump(s, open(p, "w"))
+PY2
+rm -f "$SWYTCHDRIVE_HOME/job.sdv"
+$BIN plan --mode copy >/dev/null
+for i in $(seq 1 15); do
+  FAKE_LOSE_COPY_REPLY_EVERY=3 $BIN move > "$T/copy.txt" 2>/dev/null || true
+  grep -q "^5 of 5 done" "$T/copy.txt" && break
+done
+grep -q "^5 of 5 done" "$T/copy.txt"
+python3 -I - "$FAKE_STATE" <<'PY2'
+import json, sys
+fl = json.load(open(sys.argv[1]))["files"]
+for name in ("a.jpg", "b.jpg", "notes.txt"):
+    n = sum(1 for x in fl.values() if x["name"] == name and x["owner"] == "b@example.com")
+    assert n == 1, (name, n)
+PY2
+ok "copy mode: lost replies never make a second copy"
+
 # Space check: a 2 GB destination can't take 5 GB.
 python3 -I -c "import json,sys;p=sys.argv[1];s=json.load(open(p));s['limits']['b@example.com']=2*(1<<30);[x.update(owner='a@example.com') for k,x in s['files'].items() if k in('f1','f2','f3')];json.dump(s,open(p,'w'))" "$FAKE_STATE"
 rm -f "$SWYTCHDRIVE_HOME/job.sdv"

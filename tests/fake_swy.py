@@ -100,6 +100,10 @@ def main():
                       "storageQuota": {"limit": str(s["limits"][me]), "usage": str(used), "usageInDrive": str(used), "usageInDriveTrash": "0"}}})
     if action == "files.list":
         mine = [k for k, x in files.items() if x["owner"] == me]
+        q = f["param"].get("q", "")
+        import re
+        for key, val in re.findall(r"appProperties has \{ key='([^']*)' and value='([^']*)' \}", q):
+            mine = [k for k in mine if files[k].get("app", {}).get(key) == val]
         start = int(f["param"].get("pageToken", "0"))
         size = int(f["param"].get("pageSize", "1000"))
         cap = int(os.environ.get("FAKE_MAX_PAGE", "0"))
@@ -156,8 +160,13 @@ def main():
         if not can_see(x):
             out({"message": "not found"}, 4)
         k = f"c{len(files)}"
-        files[k] = dict(x, name=body["name"], parents=body["parents"], owner=me, perms={}, pending=None)
+        files[k] = dict(x, name=body["name"], parents=body["parents"], owner=me, perms={}, pending=None,
+                        app=body.get("appProperties", {}))
         save(s)
+        lose = int(os.environ.get("FAKE_LOSE_COPY_REPLY_EVERY", "0"))
+        if lose and s["calls"] % lose == 0:
+            print("connection reset after the request was sent", file=sys.stderr)
+            sys.exit(1)  # the copy happened, the caller never hears about it
         out({"data": {"id": k}})
     if action == "files.get":
         x = files[fid]

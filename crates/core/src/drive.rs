@@ -74,6 +74,24 @@ impl Item {
     }
 }
 
+/// Private app properties SwytchDrive puts on what it creates in B.
+pub const SRC_TAG: &str = "swytchdrive_src";
+pub const JOB_TAG: &str = "swytchdrive_job";
+
+fn tags(file: &str, job: &str) -> Value {
+    json!({ SRC_TAG: file, JOB_TAG: job })
+}
+
+/// Drive ids and our job ids are [A-Za-z0-9_-]. Anything else is refused rather than quoted,
+/// so a value can never change the meaning of a Drive search query.
+fn query_safe(v: &str) -> std::result::Result<&str, SwyError> {
+    if !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        Ok(v)
+    } else {
+        Err(SwyError::Other(anyhow!("refusing an unexpected id in a Drive query")))
+    }
+}
+
 pub struct Drive<'a> {
     pub swy: &'a Swy,
     pub m: &'a Methods,
@@ -211,18 +229,34 @@ impl<'a> Drive<'a> {
         Ok(())
     }
 
-    /// B makes its own copy (server-side, no bytes through this computer).
-    pub fn copy_into(&self, file: &str, name: &str, new_parent: &str) -> std::result::Result<String, SwyError> {
+    /// B makes its own copy (server-side, no bytes through this computer). The copy carries
+    /// private tags (source id, job id) so a retry can find it instead of copying again.
+    pub fn copy_into(&self, file: &str, name: &str, new_parent: &str, job: &str) -> std::result::Result<String, SwyError> {
         let v = self.exec(
             &self.m.files_copy,
             Role::Dest,
             Call {
                 inputs: vec![("fileId", file.into())],
                 params: vec![("fields", "id".into())],
-                body: Some(json!({ "name": name, "parents": [new_parent] })),
+                body: Some(json!({ "name": name, "parents": [new_parent], "appProperties": tags(file, job) })),
             },
         )?;
         Ok(s(&v, "id"))
+    }
+
+    /// The copy of `file` this job already made in B, if any. One read call; used only on retries.
+    pub fn find_copy(&self, file: &str, job: &str) -> std::result::Result<Option<String>, SwyError> {
+        let q = format!(
+            "appProperties has {{ key='{SRC_TAG}' and value='{}' }} and appProperties has {{ key='{JOB_TAG}' and value='{}' }} and trashed = false",
+            query_safe(file)?,
+            query_safe(job)?
+        );
+        let v = self.exec(
+            &self.m.files_list,
+            Role::Dest,
+            Call { params: vec![("q", q), ("pageSize", "10".into()), ("fields", "files(id)".into())], ..Default::default() },
+        )?;
+        Ok(v["files"].as_array().and_then(|a| a.first()).map(|f| s(f, "id")))
     }
 
     pub fn get(&self, role: Role, file: &str) -> std::result::Result<Value, SwyError> {
@@ -231,5 +265,16 @@ impl<'a> Drive<'a> {
             role,
             Call { inputs: vec![("fileId", file.into())], params: vec![("fields", "id,name,md5Checksum,ownedByMe,parents".into())], ..Default::default() },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn query_values_are_plain_ids() {
+        assert!(query_safe("1aB-_x9").is_ok());
+        assert!(query_safe("x' or name contains 'a").is_err());
+        assert!(query_safe("").is_err());
     }
 }
