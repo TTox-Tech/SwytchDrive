@@ -35,7 +35,7 @@ jobs:
         with: { go-version: stable, cache: false }
       - run: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
       # Non-zero on any finding and on any lookup error (fails closed).
-      - run: ~/go/bin/osv-scanner scan source --lockfile Cargo.lock
+      - run: ~/go/bin/osv-scanner scan source --config osv-scanner.toml --lockfile Cargo.lock
 
   github-advisories:
     if: github.event_name == 'pull_request'

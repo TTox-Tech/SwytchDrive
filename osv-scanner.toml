@@ -1,0 +1,24 @@
+# OSV findings we accept, each with a reason and a date to look again.
+# Rule: only "unmaintained" notices for crates that are NOT compiled into any build
+# (check: `cargo tree --workspace --target all -e all -i <crate>` prints nothing).
+# A real vulnerability is never listed here; fix or replace the dependency instead.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-03-12
+reason = "chrono unmaintained notice; only an optional dep of tauri-utils (serde_with), not compiled"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+ignoreUntil = 2027-03-12
+reason = "zvariant unmaintained notice; only via keyring's async-secret-service, which we don't enable"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+ignoreUntil = 2027-03-12
+reason = "zbus_names unmaintained notice; only via keyring's async-secret-service, which we don't enable"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+ignoreUntil = 2027-03-12
+reason = "zvariant_derive unmaintained notice; only via keyring's async-secret-service, which we don't enable"
