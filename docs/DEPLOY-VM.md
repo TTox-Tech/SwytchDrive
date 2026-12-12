@@ -11,6 +11,7 @@ For a Linux server you reach over SSH, like an Ubuntu cloud VM. No desktop neede
 - [Step 3: a short command for every run](#step-3-a-short-command-for-every-run)
 - [Step 4: set up and connect the two accounts](#step-4-set-up-and-connect-the-two-accounts)
 - [Step 5: scan, plan, move, verify](#step-5-scan-plan-move-verify)
+- [Desktop window from the server](#desktop-window-from-the-server)
 - [Updating and removing](#updating-and-removing)
 - [If something goes wrong](#if-something-goes-wrong)
 
@@ -28,7 +29,7 @@ The server does the work. Your PC's browser is only used to sign in to Google, o
 
 | Question | Answer |
 |---|---|
-| Can I run the desktop app on the server? | No. A server has no screen, and a desktop window over SSH is slow and fragile. Use the CLI. It has every step the app has. |
+| Can I run the desktop app on the server? | Yes, with the desktop image: the window is drawn on the server and you view it over an SSH tunnel. See [Desktop window from the server](#desktop-window-from-the-server). The CLI below needs less memory. |
 | Why a container? | One command gives you the exact build CI tested and scanned: our binary, the checked Swytchcode binary, nothing else. No Rust or Node on the server. |
 | Why not build it on the server? | Compiling Rust needs more memory than a 2 GB VM has. CI builds the image for x64 and arm64; the server only downloads it. |
 | Where is my data? | In one Docker volume called `swytchdrive`: Swytchcode's sign-in tokens, the job file and the scan. All of it encrypted or 0600. Delete the volume and it's gone. |
@@ -128,6 +129,69 @@ Leave tmux running with `Ctrl-b` then `d`. Copy the report to your PC with:
 ```sh
 docker run --rm -v swytchdrive:/data busybox cat /data/report.txt > report.txt
 ```
+
+## Desktop window from the server
+
+The app runs on the server, in a rootless Podman container, and its window shows up on your
+computer (a Raspberry Pi works). Close the viewer and the app keeps running; open it again and
+you're back where you were.
+
+```
+Pi: VNC viewer ──▶ ssh tunnel ──▶ server 127.0.0.1:5901 ──▶ container: VNC + SwytchDrive app
+```
+
+| Choice | Why |
+|---|---|
+| Podman, rootless | The container runs as your user, not root. No daemon, no `docker` group. |
+| Port bound to `127.0.0.1` | Nothing is exposed to the internet. Only an SSH login reaches it. |
+| VNC password too | Other users on the server can't open your window. Made on first start, kept in the volume. |
+| TigerVNC, not Xpra | TigerVNC comes from Ubuntu's own archive; Xpra would need a third-party apt repo. |
+| `--read-only --cap-drop=all` | The container can't change its own files or gain privileges. Only `/data` and `/tmp` are writable. |
+
+**On the server (once):**
+
+```sh
+sudo apt install -y podman
+```
+
+**Get the image.** The server has too little memory to build it. Build on your PC and copy it over:
+
+```sh
+# on your PC, in the repo folder
+podman build -f packaging/container/desktop.Containerfile -t swytchdrive-desktop .
+podman save swytchdrive-desktop | gzip | ssh you@your-server 'gunzip | podman load'
+```
+
+Once it's published you can instead run `podman pull ghcr.io/ttox-tech/swytchdrive-desktop:latest` on the server.
+
+**Start it** (on the server):
+
+```sh
+read -rsp "SwytchDrive passphrase: " SWYTCHDRIVE_PASSPHRASE && export SWYTCHDRIVE_PASSPHRASE; echo
+podman run -d --name swytchdrive-desktop -p 127.0.0.1:5901:5901 \
+  --read-only --cap-drop=all --security-opt no-new-privileges --memory 1g \
+  -v swytchdrive:/data -e SWYTCHDRIVE_PASSPHRASE swytchdrive-desktop
+podman exec swytchdrive-desktop cat /data/.vnc/password.txt   # the VNC password
+```
+
+**On the Pi (Parrot OS or Raspberry Pi OS):**
+
+```sh
+sudo apt install -y tigervnc-viewer
+ssh -N -L 5901:127.0.0.1:5901 you@your-server &    # or your ssh alias
+xtigervncviewer localhost:5901                      # type the VNC password
+```
+
+Sign-in links: the app shows a link; copy it and open it in the Pi's browser.
+
+| Do | Command (on the server) |
+|---|---|
+| Stop | `podman stop swytchdrive-desktop` |
+| Start again | `podman start swytchdrive-desktop` |
+| Use the CLI on the same data | `podman exec -it swytchdrive-desktop swytchdrive status` |
+| Remove | `podman rm -f swytchdrive-desktop` (the volume stays) |
+
+The VNC connection is encrypted by SSH, not by VNC, so always go through the tunnel.
 
 ## Updating and removing
 
