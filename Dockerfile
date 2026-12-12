@@ -27,7 +27,9 @@ RUN cargo build --release --locked -p swytchdrive \
 
 # 3. Small runtime: our binary, the verified swy, CA roots, libdbus. Runs as a non-root user.
 FROM debian:trixie-slim
+# upgrade: pick up Debian security fixes released after the base image was built.
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates libdbus-1-3 \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 10001 --create-home --home-dir /data --shell /usr/sbin/nologin swytch
