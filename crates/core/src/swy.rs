@@ -15,6 +15,8 @@ pub enum SwyError {
     NeedsApproval(String),
     /// Google answered with an error status.
     Http(u16, String),
+    /// Swytchcode cut the response at `max_response_bytes` (100 KB by default). Ask for less.
+    Truncated,
     Other(anyhow::Error),
 }
 
@@ -24,6 +26,7 @@ impl std::fmt::Display for SwyError {
             SwyError::Blocked(m) => write!(f, "blocked by Swytchcode policy: {m}"),
             SwyError::NeedsApproval(m) => write!(f, "waiting for approval: {m}"),
             SwyError::Http(c, m) => write!(f, "Google returned HTTP {c}: {m}"),
+            SwyError::Truncated => write!(f, "Swytchcode cut the response at its size limit"),
             SwyError::Other(e) => write!(f, "{e:#}"),
         }
     }
@@ -122,6 +125,10 @@ impl Swy {
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         let msg = || first_message(&stdout, &stderr);
+        if was_truncated(&stdout, &stderr) {
+            // Never act on part of an answer: a cut file listing silently loses files.
+            return Err(SwyError::Truncated);
+        }
         match out.status.code() {
             Some(0) => parse_response(&stdout).map_err(SwyError::Other),
             Some(6) => Err(SwyError::Blocked(msg())),
@@ -201,6 +208,16 @@ fn parse_response(stdout: &str) -> Result<Value> {
     Ok(v)
 }
 
+/// swy marks a cut response with an `X-Swytchcode-Truncated` header, and says so when the cut
+/// stops a response policy from checking it.
+fn was_truncated(stdout: &str, stderr: &str) -> bool {
+    let hit = |t: &str| {
+        let t = t.to_ascii_lowercase();
+        t.contains("x-swytchcode-truncated") || t.contains("cut off at the provider's max_response_bytes")
+    };
+    hit(stdout) || hit(stderr)
+}
+
 fn first_message(stdout: &str, stderr: &str) -> String {
     if let Ok(v) = serde_json::from_str::<Value>(stdout.trim()) {
         for key in ["message", "error", "reason"] {
@@ -228,6 +245,13 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn spots_cut_responses() {
+        assert!(was_truncated(r#"{"headers":{"X-Swytchcode-Truncated":"true"}}"#, ""));
+        assert!(was_truncated("", "its response was cut off at the provider's max_response_bytes, so ..."));
+        assert!(!was_truncated(r#"{"data":{"files":[]}}"#, ""));
+    }
+
     #[test]
     fn unwraps_common_shapes() {
         assert_eq!(parse_response(r#"{"status_code":200,"data":{"a":1}}"#).unwrap()["a"], 1);

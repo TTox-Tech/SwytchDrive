@@ -111,13 +111,18 @@ impl<'a> Drive<'a> {
     }
 
     /// Everything in My Drive (not trash). Read-only.
+    ///
+    /// Pages start at 200 files (about 60 KB of JSON with these fields), under Swytchcode's
+    /// 100 KB response limit. If a page is still cut, the same page is asked for again at half
+    /// the size, down to 25: a cut page is never used.
     pub fn scan(&self, role: Role, mut progress: impl FnMut(usize)) -> Result<Vec<Item>> {
         let mut items = Vec::new();
         let mut token: Option<String> = None;
+        let mut page_size: u32 = 200;
         loop {
             let mut params = vec![
                 ("q", "trashed = false".to_string()),
-                ("pageSize", "1000".into()),
+                ("pageSize", page_size.to_string()),
                 ("spaces", "drive".into()),
                 (
                     "fields",
@@ -127,7 +132,14 @@ impl<'a> Drive<'a> {
             if let Some(t) = &token {
                 params.push(("pageToken", t.clone()));
             }
-            let v = self.exec(&self.m.files_list, role, Call { params, ..Default::default() }).map_err(|e| anyhow!("{e}"))?;
+            let v = match self.exec(&self.m.files_list, role, Call { params, ..Default::default() }) {
+                Ok(v) => v,
+                Err(SwyError::Truncated) if page_size > 25 => {
+                    page_size /= 2;
+                    continue;
+                }
+                Err(e) => return Err(anyhow!("{e}")),
+            };
             for f in v["files"].as_array().into_iter().flatten() {
                 items.push(Item {
                     id: s(f, "id"),

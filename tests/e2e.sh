@@ -27,7 +27,7 @@ ok "wrong account is refused"
 $BIN connect source --email a@example.com >/dev/null; ok "connect A"
 $BIN connect dest --email B@Example.com >/dev/null; ok "connect B (email check ignores case)"
 $BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows plan from limit"
-$BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging"
+FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging, smaller pages when a response is cut"
 $BIN plan > "$T/plan.txt"; grep -q "2 folders, 3 to transfer" "$T/plan.txt" && ok plan
 
 # Interrupted runs: every 4th call fails; keep re-running like a user would.
