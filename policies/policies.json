@@ -18,6 +18,9 @@
     ],
     "dest_accounts": {
       "file": "lists/dest_accounts.txt"
+    },
+    "job_files": {
+      "file": "lists/job_files.txt"
     }
   },
   "policies": [
@@ -255,6 +258,48 @@
             "sendNotificationEmail": "true"
           },
           "expect": "modify"
+        }
+      ]
+    },
+    {
+      "id": "sd-only-planned-files",
+      "description": "Writes may touch only the files in the plan the user approved (lists/job_files.txt). No job, no writes.",
+      "target": [
+        "google-drive.files.copy",
+        "google-drive.files.update",
+        "google-drive.permissions.create",
+        "google-drive.permissions.update"
+      ],
+      "when": {
+        "field": "fileId",
+        "operator": "not_in",
+        "value": {
+          "$list": "job_files"
+        }
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "This file is not in the approved plan",
+        "hint": "Make a new plan that includes it."
+      },
+      "tests": [
+        {
+          "tool": "google-drive.files.copy",
+          "args": {
+            "fileId": "not-in-any-plan",
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "POST"
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "google-drive.files.copy",
+          "args": {
+            "fileId": "planned-1",
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "POST"
+          },
+          "expect": "allow"
         }
       ]
     },

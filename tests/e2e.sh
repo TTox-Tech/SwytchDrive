@@ -67,6 +67,9 @@ $BIN move > "$T/blocked.txt" 2>/dev/null || true
 grep -q "blocked by Swytchcode policy: Files can only be shared with the destination account" "$T/blocked.txt"
 grep -q "3 failed" "$T/blocked.txt"; ok "policy block is shown and nothing moves"
 
+# Outside a run the plan's list is closed, so a write to any file is blocked.
+[ ! -s "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/job_files.txt" ]; ok "no job, no writes: list is empty after a run"
+
 # State on disk is encrypted.
 if grep -aq "a.jpg" "$SWYTCHDRIVE_HOME/scan.sdv"; then echo "FAIL: scan stored in clear"; exit 1; fi
 ok "local state is encrypted"

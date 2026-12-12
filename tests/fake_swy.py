@@ -85,6 +85,12 @@ def main():
     fid = f["input"].get("fileId")
     body = f["body"] or {}
 
+    # sd-only-planned-files: writes that name a file must name one in the approved plan.
+    if action in ("files.copy", "files.update", "permissions.create", "permissions.update"):
+        planned = open(os.path.join(os.path.dirname(s["dest_list"]), "job_files.txt")).read().split()
+        if fid not in planned:
+            out({"message": "This file is not in the approved plan"}, 6)
+
     def can_see(x):
         return x["owner"] == me or me in x["perms"].values()
 
