@@ -176,3 +176,20 @@ $("#disconnect").onclick = async () => {
 $$("[data-back]").forEach(b => (b.onclick = () => show(Number(b.dataset.back))));
 invoke("has_token").then(has => { $("#token-state").textContent = has ? "A token is already saved. Continue, or paste a new one." : ""; });
 show(1);
+
+// Chat with the local assistant. Replies are plain text (textContent), like file names.
+const chat = [];
+$("#chat-form").onsubmit = async ev => {
+  ev.preventDefault();
+  const ask = $("#chat-ask").value.trim();
+  if (!ask) return;
+  $("#chat-ask").value = "";
+  const add = (who, text) => $("#chat-log").append(el("li", { className: who, textContent: text }));
+  chat.push(["user", ask]);
+  add("user", ask);
+  try {
+    const reply = await call("agent_chat", { which: $("#agent").value, history: chat });
+    chat.push(["assistant", reply]);
+    add("assistant", reply);
+  } catch { chat.pop(); }
+};

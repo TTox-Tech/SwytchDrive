@@ -185,6 +185,22 @@ async fn agent_pick(which: String, ask: String, url: Option<String>, key: Option
     agent::pick(url.as_deref().unwrap_or(a.default_url()), &key, &ask, &items).map_err(e)
 }
 
+/// One chat turn with the local assistant. It sees the job's counts and error notes only.
+#[tauri::command]
+async fn agent_chat(which: String, history: Vec<(String, String)>) -> R<String> {
+    let a = agent::Agent::parse(&which).map_err(e)?;
+    let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first (step 3)")?;
+    let c = ctx()?;
+    let context = match Job::load(&c.data_dir).map_err(e)? {
+        Some(job) => {
+            let notes: Vec<String> = job.entries.iter().filter_map(|x| x.note.as_ref().map(|n| format!("{}: {n}", x.path))).take(20).collect();
+            serde_json::json!({ "progress": job.progress(), "problems": notes })
+        }
+        None => serde_json::json!({ "progress": "no plan yet" }),
+    };
+    agent::chat(a.default_url(), &key, &context, &history).map_err(e)
+}
+
 /// Start (or resume) the move in the background. Progress arrives as "progress" events.
 #[tauri::command]
 fn start_move(app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
@@ -243,7 +259,7 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            has_token, save_token, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, start_move, stop_move, verify
+            has_token, save_token, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify
         ])
         .run(tauri::generate_context!())
         .expect("failed to start SwytchDrive");

@@ -86,6 +86,12 @@
       <p class="hint">SwytchDrive never deletes anything from Account A. When you're happy, you can clean up A yourself.</p>
       <div class="actions"><button class="secondary" id="disconnect">Disconnect both accounts</button></div>
     </section>
+    <details class="agent chat" id="chat">
+      <summary>talk to your assistant</summary>
+      <p class="hint">Ask Hermes or OpenClaw what's happening or what to do next. It can explain, not act: Swytchcode only lets SwytchDrive's own move code write.</p>
+      <ol class="log" id="chat-log" aria-live="polite"></ol>
+      <form class="row" id="chat-form"><input id="chat-ask" placeholder="e.g. why did 3 files fail?" autocomplete="off"><button class="secondary">Send</button></form>
+    </details>
   </main>
   <footer id="error" role="alert" hidden></footer>
 </body>
