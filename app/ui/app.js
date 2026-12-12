@@ -9,7 +9,11 @@ const state = { accounts: {}, nodes: new Map(), boxes: new Map(), picked: new Se
 
 function show(step) {
   $$("[data-screen]").forEach(s => (s.hidden = s.dataset.screen !== String(step)));
-  $$("#steps li").forEach(li => li.classList.toggle("on", Number(li.dataset.step) <= step));
+  $$("#steps li").forEach(li => {
+    const n = Number(li.dataset.step);
+    li.classList.toggle("done", n < step);
+    li.classList.toggle("now", n === step);
+  });
 }
 function fail(err) {
   const box = $("#error");
@@ -93,7 +97,7 @@ function renderNode(n, insidePicked = false) {
     if (sub) $$("input[type=checkbox]", sub).forEach(b => { b.checked = box.checked; b.disabled = box.checked; });
     updateFit();
   };
-  const label = el("span", { className: "name", textContent: n.folder ? `📁 ${n.name}` : n.name });
+  const label = el("span", { className: "name", textContent: n.name });
   const li = el("li", {}, el("label", {}, box, label, el("span", { className: "size", textContent: n.size })));
   if (n.folder) {
     sub = el("ul", { hidden: true });
