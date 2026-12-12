@@ -1,69 +1,235 @@
 {
   "version": 2,
-  "defaults": { "on_no_match": "deny", "timezone": "UTC" },
+  "defaults": {
+    "on_no_match": "deny",
+    "timezone": "UTC"
+  },
   "lists": {
     "drive_methods": [
-      "google-drive.about.get", "google-drive.files.list", "google-drive.files.get",
-      "google-drive.files.create", "google-drive.files.copy", "google-drive.files.update",
-      "google-drive.permissions.create", "google-drive.permissions.list", "google-drive.permissions.update"
+      "google-drive.about.get",
+      "google-drive.files.list",
+      "google-drive.files.get",
+      "google-drive.files.create",
+      "google-drive.files.copy",
+      "google-drive.files.update",
+      "google-drive.permissions.create",
+      "google-drive.permissions.list",
+      "google-drive.permissions.update"
     ],
-    "dest_accounts": { "file": "lists/dest_accounts.txt" }
+    "dest_accounts": {
+      "file": "lists/dest_accounts.txt"
+    }
   },
   "policies": [
     {
       "id": "sd-allow-only-migration-methods",
-      "target": ["google-drive.*"],
-      "when": { "field": "$tool", "operator": "in", "value": { "$list": "drive_methods" } },
-      "action": { "type": "ALLOW" }
+      "description": "Fail-closed allowlist: only the methods a move needs can run.",
+      "target": [
+        "google-drive.*"
+      ],
+      "when": {
+        "field": "$tool",
+        "operator": "in",
+        "value": {
+          "$list": "drive_methods"
+        }
+      },
+      "action": {
+        "type": "ALLOW"
+      },
+      "tests": [
+        {
+          "tool": "google-drive.files.list",
+          "args": {},
+          "expect": "allow"
+        }
+      ]
     },
     {
       "id": "sd-never-delete",
-      "target": ["google-drive.*"],
-      "when": { "field": "$http_method", "operator": "==", "value": "DELETE" },
-      "action": { "type": "POLICY_BLOCKED", "message": "SwytchDrive never deletes files" }
+      "target": [
+        "google-drive.*"
+      ],
+      "when": {
+        "field": "$http_method",
+        "operator": "==",
+        "value": "DELETE"
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "SwytchDrive never deletes files",
+        "hint": "Nothing to retry: deletes are not part of a move."
+      },
+      "tests": [
+        {
+          "tool": "google-drive.files.delete",
+          "args": {
+            "fileId": "x",
+            "$http_method": "DELETE"
+          },
+          "expect": "block"
+        }
+      ]
     },
     {
       "id": "sd-never-trash",
-      "target": ["google-drive.files.update"],
-      "when": { "field": "trashed", "operator": "==", "value": true },
-      "action": { "type": "POLICY_BLOCKED", "message": "SwytchDrive never moves files to trash" }
+      "target": [
+        "google-drive.files.update"
+      ],
+      "when": {
+        "field": "trashed",
+        "operator": "==",
+        "value": true
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "SwytchDrive never moves files to trash"
+      },
+      "tests": [
+        {
+          "tool": "google-drive.files.update",
+          "args": {
+            "fileId": "planned-1",
+            "trashed": true,
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "PATCH"
+          },
+          "expect": "block"
+        }
+      ]
     },
     {
       "id": "sd-no-public-links",
-      "target": ["google-drive.permissions.create"],
-      "when": { "field": "type", "operator": "in", "value": ["anyone", "domain", "group"] },
-      "action": { "type": "POLICY_BLOCKED", "message": "Public or group sharing is not part of a migration" }
+      "target": [
+        "google-drive.permissions.create"
+      ],
+      "when": {
+        "field": "type",
+        "operator": "in",
+        "value": [
+          "anyone",
+          "domain",
+          "group"
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "Public or group sharing is not part of a move"
+      },
+      "tests": [
+        {
+          "tool": "google-drive.permissions.create",
+          "args": {
+            "fileId": "planned-1",
+            "type": "anyone",
+            "role": "reader",
+            "emailAddress": "b@example.com",
+            "sendNotificationEmail": "false"
+          },
+          "expect": "block"
+        }
+      ]
     },
     {
       "id": "sd-share-only-to-destination",
-      "target": ["google-drive.permissions.create"],
-      "when": { "field": "emailAddress", "operator": "not_in", "value": { "$list": "dest_accounts" }, "ignore_case": true },
-      "action": { "type": "POLICY_BLOCKED", "message": "Files can only be shared with the destination account" }
+      "target": [
+        "google-drive.permissions.create"
+      ],
+      "when": {
+        "field": "emailAddress",
+        "operator": "not_in",
+        "value": {
+          "$list": "dest_accounts"
+        },
+        "ignore_case": true
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "Files can only be shared with the destination account"
+      },
+      "tests": [
+        {
+          "tool": "google-drive.permissions.create",
+          "args": {
+            "fileId": "planned-1",
+            "type": "user",
+            "role": "writer",
+            "emailAddress": "attacker@example.com",
+            "sendNotificationEmail": "false"
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "google-drive.permissions.create",
+          "args": {
+            "fileId": "planned-1",
+            "type": "user",
+            "role": "writer",
+            "emailAddress": "B@Example.com",
+            "sendNotificationEmail": "false",
+            "$tenant": "swytchdrive-source",
+            "$http_method": "POST"
+          },
+          "expect": "allow"
+        }
+      ]
     },
     {
       "id": "sd-write-speed-limit",
-      "target": ["google-drive.permissions.create", "google-drive.files.copy", "google-drive.files.create"],
-      "when": { "operator": "rate", "window": "1m", "max": 300 },
-      "action": { "type": "RATE_LIMITED", "message": "Slowing down: more than 300 writes a minute" }
+      "target": [
+        "google-drive.permissions.create",
+        "google-drive.permissions.update",
+        "google-drive.files.copy",
+        "google-drive.files.create",
+        "google-drive.files.update"
+      ],
+      "when": {
+        "operator": "rate",
+        "window": "1m",
+        "max": 300,
+        "per": [
+          "$tenant"
+        ]
+      },
+      "action": {
+        "type": "RATE_LIMITED",
+        "message": "Slowing down: more than 300 writes a minute on one account"
+      }
     },
     {
       "id": "sd-no-copy-loops",
-      "target": ["google-drive.files.copy"],
-      "when": { "operator": "repeat", "window": "24h", "max": 2, "per": ["fileId"] },
-      "action": { "type": "POLICY_BLOCKED", "message": "This file was already copied twice today" }
+      "target": [
+        "google-drive.files.copy"
+      ],
+      "when": {
+        "operator": "repeat",
+        "window": "24h",
+        "max": 2,
+        "per": [
+          "fileId"
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "This file was already copied twice today"
+      }
     },
     {
       "id": "sd-redact-secrets",
-      "target": ["google-drive.*"],
+      "target": [
+        "google-drive.*"
+      ],
       "stage": "response",
-      "when": { "field": "$strings", "operator": "contains_secret" },
-      "action": { "type": "REDACT" }
+      "when": {
+        "field": "$response",
+        "operator": "exists"
+      },
+      "action": {
+        "type": "REDACT",
+        "detect": [
+          "secret"
+        ]
+      }
     }
-  ],
-  "tests": [
-    { "name": "listing files is allowed", "tool": "google-drive.files.list", "args": {}, "expect": "allow" },
-    { "name": "public link is blocked", "tool": "google-drive.permissions.create", "args": { "type": "anyone", "role": "reader" }, "expect": "block" },
-    { "name": "sharing to a stranger is blocked", "tool": "google-drive.permissions.create", "args": { "type": "user", "role": "writer", "emailAddress": "attacker@example.com" }, "expect": "block" },
-    { "name": "trashing is blocked", "tool": "google-drive.files.update", "args": { "fileId": "x", "trashed": true }, "expect": "block" }
   ]
 }
