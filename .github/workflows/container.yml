@@ -94,3 +94,82 @@ jobs:
             docker buildx imagetools create -t "$IMAGE:$t" \
               "$IMAGE:${GITHUB_SHA}-amd64" "$IMAGE:${GITHUB_SHA}-arm64"
           done
+
+  # Desktop image: the app window over VNC for servers reached by SSH (docs/DEPLOY-VM.md).
+  desktop:
+    needs: config
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/ttox-tech/swytchdrive-desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build --pull -f packaging/container/desktop.Containerfile -t "$IMAGE:${GITHUB_SHA}-${{ matrix.arch }}" .
+      - name: Smoke test (hardened run, VNC answers, app is up, nothing runs as root)
+        run: |
+          docker run -d --name sdd -p 127.0.0.1:5901:5901 --read-only --tmpfs /tmp \
+            --cap-drop=all --security-opt no-new-privileges -v sdd:/data \
+            -e SWYTCHDRIVE_PASSPHRASE=smoke "$IMAGE:${GITHUB_SHA}-${{ matrix.arch }}"
+          banner=""
+          for _ in $(seq 30); do
+            banner=$(timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/5901; head -c 3 <&3' || true)
+            [ "$banner" = RFB ] && break; sleep 1
+          done
+          sleep 5
+          docker logs sdd
+          docker top sdd -o user,args | tee top.txt
+          test "$banner" = RFB
+          grep -q swytchdrive-app top.txt
+          ! grep -q '^root ' top.txt
+          docker rm -f sdd
+      - name: Trivy image scan (fail on fixable HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}:${{ github.sha }}-${{ matrix.arch }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          vuln-type: os,library
+          trivyignores: security/trivyignore
+          exit-code: "1"
+      - name: Push arch image
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:${GITHUB_SHA}-${{ matrix.arch }}"
+
+  desktop-publish:
+    if: github.event_name == 'push'
+    needs: desktop
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/ttox-tech/swytchdrive-desktop
+    steps:
+      - name: Multi-arch tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF: ${{ github.ref_name }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          tag=latest
+          case "$GITHUB_REF" in refs/tags/v*) tag="$REF" ;; esac
+          for t in "$GITHUB_SHA" "$tag"; do
+            docker buildx imagetools create -t "$IMAGE:$t" \
+              "$IMAGE:${GITHUB_SHA}-amd64" "$IMAGE:${GITHUB_SHA}-arm64"
+          done
