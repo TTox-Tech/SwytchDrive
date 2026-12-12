@@ -44,7 +44,7 @@ npx @tauri-apps/cli@2.13.0 dev -c app/src-tauri/tauri.conf.json   # desktop app
 
 1. Open an issue first for anything bigger than a bug fix.
 2. Branch from `main`: `feat/<short-name>` or `fix/<short-name>`.
-3. Keep commits small. Messages: imperative, under 72 characters ("Add ZeroClaw pairing").
+3. One change per commit, always: a fix, a feature, a security change, a test, a CI or ops change each get their own. Prefix with the type and keep it under 72 characters (`feat: add ZeroClaw pairing`, `security: bump rustls`). A security fix never shares a commit with anything else.
 4. Update the docs in the same PR if behaviour changes.
 
 ## Pull request checklist
@@ -52,6 +52,8 @@ npx @tauri-apps/cli@2.13.0 dev -c app/src-tauri/tauri.conf.json   # desktop app
 - [ ] `cargo clippy --workspace -- -D warnings`
 - [ ] `cargo test --workspace`
 - [ ] `tests/e2e.sh`
+- [ ] `cargo deny check` passes (the full five-source gate runs in CI, see [DEVSECOPS.md](docs/DEVSECOPS.md))
+- [ ] Any new GitHub Action is pinned to a full commit SHA
 - [ ] New logic has a test; new Swytchcode method is in `methods.rs` **and** `policies/policies.json`
 - [ ] The [security checklist](docs/THREAT-MODEL.md#8-security-checklist-for-every-pr) is done
 - [ ] UI changes: screenshot, keyboard-only check, contrast check
