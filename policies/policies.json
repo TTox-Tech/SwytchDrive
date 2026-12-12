@@ -99,6 +99,59 @@
       ]
     },
     {
+      "id": "sd-source-is-read-only",
+      "description": "Account A is only read, except the one call that offers B ownership or read access.",
+      "target": [
+        "google-drive.*"
+      ],
+      "when": {
+        "operator": "all",
+        "conditions": [
+          {
+            "field": "$tenant",
+            "operator": "==",
+            "value": "swytchdrive-source"
+          },
+          {
+            "field": "$http_method",
+            "operator": "not_in",
+            "value": [
+              "GET",
+              "HEAD"
+            ]
+          },
+          {
+            "field": "$tool",
+            "operator": "!=",
+            "value": "google-drive.permissions.create"
+          }
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "Account A is read-only during a move"
+      },
+      "tests": [
+        {
+          "tool": "google-drive.files.update",
+          "args": {
+            "fileId": "planned-1",
+            "$tenant": "swytchdrive-source",
+            "$http_method": "PATCH"
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "google-drive.files.list",
+          "args": {
+            "$tenant": "swytchdrive-source",
+            "$http_method": "GET"
+          },
+          "expect": "allow"
+        }
+      ]
+    },
+    {
       "id": "sd-no-public-links",
       "target": [
         "google-drive.permissions.create"
