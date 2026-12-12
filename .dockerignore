@@ -6,6 +6,7 @@ app/src-tauri/target
 .github
 docs
 assets
-packaging
+packaging/*
+!packaging/container
 *.deb
 *.AppImage
