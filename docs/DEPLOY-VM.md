@@ -1,0 +1,150 @@
+# Run SwytchDrive on a server (demo VM)
+
+For a Linux server you reach over SSH, like an Ubuntu cloud VM. No desktop needed.
+
+## Contents
+
+- [The short version](#the-short-version)
+- [Why a container, and why no desktop app here](#why-a-container-and-why-no-desktop-app-here)
+- [Step 1: install Docker on the server (once)](#step-1-install-docker-on-the-server-once)
+- [Step 2: get the image](#step-2-get-the-image)
+- [Step 3: a short command for every run](#step-3-a-short-command-for-every-run)
+- [Step 4: set up and connect the two accounts](#step-4-set-up-and-connect-the-two-accounts)
+- [Step 5: scan, plan, move, verify](#step-5-scan-plan-move-verify)
+- [Updating and removing](#updating-and-removing)
+- [If something goes wrong](#if-something-goes-wrong)
+
+## The short version
+
+```
+your PC ──ssh──▶ server ──▶ docker container (swytchdrive + swy) ──▶ Swytchcode ──▶ Google
+   ▲                                   │
+   └──── you open the sign-in link ◀───┘  (printed in the terminal)
+```
+
+The server does the work. Your PC's browser is only used to sign in to Google, once per account.
+
+## Why a container, and why no desktop app here
+
+| Question | Answer |
+|---|---|
+| Can I run the desktop app on the server? | No. A server has no screen, and a desktop window over SSH is slow and fragile. Use the CLI. It has every step the app has. |
+| Why a container? | One command gives you the exact build CI tested and scanned: our binary, the checked Swytchcode binary, nothing else. No Rust or Node on the server. |
+| Why not build it on the server? | Compiling Rust needs more memory than a 2 GB VM has. CI builds the image for x64 and arm64; the server only downloads it. |
+| Where is my data? | In one Docker volume called `swytchdrive`: Swytchcode's sign-in tokens, the job file and the scan. All of it encrypted or 0600. Delete the volume and it's gone. |
+| What protects the tokens without a keychain? | Your passphrase. Secrets and state are sealed with a key made from it (Argon2id + XChaCha20-Poly1305). Lose it and you reconnect; nothing else is lost. |
+
+## Step 1: install Docker on the server (once)
+
+SSH in from your PC, then:
+
+```sh
+sudo apt update && sudo apt install -y docker.io tmux
+sudo usermod -aG docker "$USER"   # lets you run docker without sudo
+exit                              # log out and SSH back in so this takes effect
+docker run --rm hello-world       # should print "Hello from Docker!"
+```
+
+> Being in the `docker` group is the same as having root on that machine. Fine on a demo VM you alone use. On a shared box, skip `usermod` and put `sudo` before every `docker` command instead.
+
+## Step 2: get the image
+
+**Once it's published** (after the code is on `main`):
+
+```sh
+docker pull ghcr.io/ttox-tech/swytchdrive:latest
+```
+
+**Before that**, build it on your own PC and copy it over SSH (your PC does the heavy part):
+
+```sh
+# on your PC, in the repo folder; use --platform linux/arm64 for an arm64 server
+docker build --platform linux/amd64 -t ghcr.io/ttox-tech/swytchdrive:latest .
+docker save ghcr.io/ttox-tech/swytchdrive:latest | gzip | ssh swytch-vm 'gunzip | docker load'
+```
+
+## Step 3: a short command for every run
+
+On the server, add this to `~/.bashrc` so `sd` means "run SwytchDrive in its container":
+
+```sh
+cat >> ~/.bashrc <<'SH'
+sd() {
+  docker run --rm -it --network host \
+    -v swytchdrive:/data \
+    -e SWYTCHDRIVE_PASSPHRASE \
+    ghcr.io/ttox-tech/swytchdrive:latest "$@"
+}
+SH
+source ~/.bashrc
+```
+
+Then, each time you SSH in, type your passphrase once. It stays in that shell only and never lands in your history:
+
+```sh
+read -rsp "SwytchDrive passphrase: " SWYTCHDRIVE_PASSPHRASE && export SWYTCHDRIVE_PASSPHRASE; echo
+sd --help
+```
+
+| Flag | Why |
+|---|---|
+| `--rm` | Throw the container away after each command. The volume keeps the data. |
+| `-it` | So you can type answers (token, confirmations) |
+| `--network host` | So a sign-in callback to `localhost` reaches the container |
+| `-v swytchdrive:/data` | Where tokens, job and scan live between runs |
+| `-e SWYTCHDRIVE_PASSPHRASE` | Passes the value from your shell without writing it in the command |
+
+## Step 4: set up and connect the two accounts
+
+```sh
+sd token                                   # paste your Swytchcode token, press Enter
+sd setup                                   # creates the private Swytchcode project + rules
+sd methods                                 # checks Swytchcode has the Drive methods we call
+sd connect source --email old@gmail.com    # prints a link
+sd connect dest   --email new@gmail.com    # prints a link
+sd status                                  # both accounts and their storage
+```
+
+For each `connect`, copy the printed link into the browser **on your PC** and sign in as that account. SwytchDrive then checks you signed in as the email you typed; if not, it disconnects and asks again.
+
+> If the browser ends on a `localhost` page that doesn't load, the sign-in wants to call back to the server. Keep the command running, open a second terminal on your PC and run `ssh -N -L <port>:localhost:<port> swytch-vm` with the port from that page's address, then reload the page.
+
+## Step 5: scan, plan, move, verify
+
+A move can take hours. Run it inside `tmux` so it keeps going if your SSH drops:
+
+```sh
+tmux new -s move              # later: tmux attach -t move
+sd scan                       # read-only
+sd ls                         # top-level folders and their ids
+sd plan                       # everything; or: sd plan --select <id> --select <id>
+sd move                       # Ctrl-C stops safely after the current file; run again to resume
+sd verify
+sd report --out /data/report.txt
+```
+
+Leave tmux running with `Ctrl-b` then `d`. Copy the report to your PC with:
+
+```sh
+docker run --rm -v swytchdrive:/data busybox cat /data/report.txt > report.txt
+```
+
+## Updating and removing
+
+| Do | Command |
+|---|---|
+| Update | `docker pull ghcr.io/ttox-tech/swytchdrive:latest` |
+| Log out of Google | `sd disconnect` |
+| Delete everything SwytchDrive stored | `sd disconnect && docker volume rm swytchdrive` |
+| Remove the image | `docker image rm ghcr.io/ttox-tech/swytchdrive:latest` |
+
+## If something goes wrong
+
+| You see | Do |
+|---|---|
+| `permission denied ... docker.sock` | You skipped the log-out after `usermod`. Exit and SSH in again. |
+| `this file needs SWYTCHDRIVE_PASSPHRASE` | You opened a new SSH session. Run the `read -rsp` line again. |
+| `cannot decrypt: wrong key` | Wrong passphrase. Same passphrase every time, or `docker volume rm swytchdrive` and start over. |
+| `Blocked by Swytchcode rule ...` | A guardrail stopped a call. That's working as designed; the message names the rule. |
+| `no matching manifest for linux/...` | The image wasn't built for that CPU. Build with the matching `--platform` (Step 2). |
+| Process killed during `move` | Memory. `move` resumes where it stopped; run it again. |
