@@ -36,10 +36,17 @@ pub struct Entry {
     pub dest_id: Option<String>,
     pub permission_id: Option<String>,
     pub note: Option<String>,
+    /// How many times this entry was started. Saved before each step, so after a crash we know
+    /// a write may have happened even though its answer was lost.
+    #[serde(default)]
+    pub tries: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Job {
+    /// Random id, tagged on every copy this job makes in B.
+    #[serde(default = "new_id")]
+    pub id: String,
     pub source_email: String,
     pub dest_email: String,
     /// Folder in B that holds everything ("From a@gmail.com").
@@ -56,6 +63,13 @@ pub struct Progress {
     pub current: String,
 }
 
+fn new_id() -> String {
+    use rand_core::RngCore;
+    let mut b = [0u8; 8];
+    rand_core::OsRng.fill_bytes(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
 impl Job {
     pub fn new(plan: &Plan, source_email: &str, dest_email: &str) -> Job {
         let entries = plan
@@ -69,9 +83,10 @@ impl Job {
                 dest_id: None,
                 permission_id: None,
                 note: if let Action::Skip(r) = &p.action { Some(r.clone()) } else { None },
+                tries: 0,
             })
             .collect();
-        Job { source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries }
+        Job { id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries }
     }
 
     pub fn path(dir: &Path) -> PathBuf {
@@ -159,6 +174,8 @@ impl Job {
             p.current = e.path.clone();
             on_progress(&p);
 
+            self.entries[i].tries += 1;
+            self.save(dir)?;
             let result = self.step(i, d, &parent);
             let e = &mut self.entries[i];
             match result {
@@ -181,6 +198,7 @@ impl Job {
     /// Advance one entry as far as it can go. Each sub-step is recorded, so a retry resumes there.
     fn step(&mut self, i: usize, d: &Drive, parent: &str) -> std::result::Result<(), SwyError> {
         let dest = self.dest_email.clone();
+        let job_id = self.id.clone();
         let e = &mut self.entries[i];
         if e.status == Status::Failed || e.status == Status::Waiting {
             // retry from the last good point
@@ -217,7 +235,12 @@ impl Job {
                     e.status = Status::Shared;
                 }
                 if e.status == Status::Shared {
-                    e.dest_id = Some(d.copy_into(&e.item.id, &e.item.name, parent)?);
+                    // A retry may follow a copy whose answer was lost: look for it before copying again.
+                    let earlier = if e.tries > 1 { d.find_copy(&e.item.id, &job_id)? } else { None };
+                    e.dest_id = Some(match earlier {
+                        Some(id) => id,
+                        None => d.copy_into(&e.item.id, &e.item.name, parent, &job_id)?,
+                    });
                     e.status = Status::Placed;
                 }
             }
