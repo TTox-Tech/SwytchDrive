@@ -141,7 +141,7 @@ Everything arrived
 ## 6. Accessibility
 
 - Real `<button>`, `<input>` and `<label>` elements; every control is reachable with Tab.
-- Text contrast is at least 4.5:1 on `#0C0C0C`; orange is never the only signal (labels say OK, BLOCK, COPY).
+- Text contrast is at least 4.5:1 on `#161614`; orange is never the only signal (labels say OK, BLOCK, COPY).
 - Progress updates use `aria-live="polite"`; receipts are announced once.
 - Touch targets are at least 44 px.
 
