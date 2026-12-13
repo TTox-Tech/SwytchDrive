@@ -44,6 +44,8 @@ pub struct Swy {
     pub project: PathBuf,
     /// Optional Swytchcode token, passed as SWYTCHCODE_TOKEN. Never logged.
     pub token: Option<String>,
+    /// Folder for the per-call audit log (`audit::FILE`). None = don't record.
+    pub audit_dir: Option<PathBuf>,
 }
 
 /// One Google call: path inputs, query params, optional JSON body.
@@ -110,6 +112,36 @@ impl Swy {
 
     /// Execute one canonical method for one tenant (source or destination account).
     pub fn exec(&self, tool: &str, tenant: &str, call: &Call) -> std::result::Result<Value, SwyError> {
+        let started = std::time::Instant::now();
+        let r = self.exec_raw(tool, tenant, call);
+        if let Some(dir) = &self.audit_dir {
+            let (decision, result, code) = match &r {
+                Ok(_) => ("ALLOW", "Succeeded", None),
+                Err(SwyError::Blocked(_)) => ("BLOCK", "Not sent", None),
+                Err(SwyError::NeedsApproval(_)) => ("REQUIRES APPROVAL", "Held", None),
+                Err(SwyError::Http(c, _)) => ("ALLOW", "Failed", Some(*c)),
+                Err(SwyError::Truncated) => ("ALLOW", "Failed", None),
+                Err(SwyError::Other(_)) => ("UNAVAILABLE", "Not sent", None),
+            };
+            let ev = crate::audit::Event {
+                at: crate::audit::now(),
+                actor: if tenant.ends_with("dest") { "B" } else { "A" }.into(),
+                tool: tool.into(),
+                target: call.inputs.iter().find(|(k, _)| *k == "fileId").map(|(_, v)| v.clone()),
+                decision: decision.into(),
+                result: result.into(),
+                code,
+                ms: started.elapsed().as_millis() as u64,
+            };
+            // No log, no writes: a call whose record can't be kept is reported as failed.
+            if let Err(e) = crate::audit::append(dir, &ev) {
+                return Err(SwyError::Other(anyhow!("Audit log unavailable, new writes are paused: {e:#}")));
+            }
+        }
+        r
+    }
+
+    fn exec_raw(&self, tool: &str, tenant: &str, call: &Call) -> std::result::Result<Value, SwyError> {
         let mut c = self.command();
         c.args(["exec", tool, "--tenant", tenant, "--json", "--fail-on-http-error"]);
         for (k, v) in &call.inputs {
