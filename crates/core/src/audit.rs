@@ -67,6 +67,11 @@ pub fn to_csv(events: &[Event]) -> String {
     out
 }
 
+/// Redacted JSON Lines: one event per line, the same fields as the CSV.
+pub fn to_jsonl(events: &[Event]) -> String {
+    events.iter().filter_map(|e| serde_json::to_string(e).ok()).map(|l| l + "\n").collect()
+}
+
 /// Seconds since the epoch as RFC 3339 UTC, without a date crate.
 pub fn rfc3339(secs: u64) -> String {
     let (days, rem) = (secs / 86_400, secs % 86_400);
@@ -114,7 +119,10 @@ mod tests {
         append(&dir, &ev).unwrap();
         std::fs::OpenOptions::new().append(true).open(dir.join(FILE)).unwrap().write_all(b"AAAA\n").unwrap();
         append(&dir, &ev).unwrap();
-        assert_eq!(read(&dir).unwrap(), vec![ev.clone(), ev]);
+        assert_eq!(read(&dir).unwrap(), vec![ev.clone(), ev.clone()]);
+        let jl = to_jsonl(&[ev.clone(), ev.clone()]);
+        assert_eq!(jl.lines().count(), 2);
+        assert_eq!(serde_json::from_str::<Event>(jl.lines().next().unwrap()).unwrap(), ev);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
