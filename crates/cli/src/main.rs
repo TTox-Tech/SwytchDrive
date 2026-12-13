@@ -63,6 +63,15 @@ enum Cmd {
     Move,
     /// Check the destination against the plan.
     Verify,
+    /// Show the audit log: one line per call with its rule decision and result.
+    Log {
+        /// How many of the latest calls to show.
+        #[arg(long, default_value_t = 50)]
+        last: usize,
+        /// Write every call to this file as redacted CSV instead.
+        #[arg(long)]
+        csv: Option<String>,
+    },
     /// Write the job report. With --seal-to it's encrypted with post-quantum hybrid crypto.
     Report { #[arg(long)] out: String, #[arg(long)] seal_to: Option<String> },
     /// Make a post-quantum key pair for receiving sealed reports.
@@ -323,6 +332,25 @@ fn run(cli: Cli) -> Result<()> {
                 println!("  {}: {}", e.path, e.note.as_deref().unwrap_or_default());
             }
             println!("{} of {} done. {} failed, {} waiting for approval. Run `swytchdrive move` again to retry.", p.done, p.total, p.failed, p.waiting);
+        }
+        Cmd::Log { last, csv } => {
+            let events = swytchdrive_core::audit::read(&ctx.data_dir)?;
+            if let Some(path) = csv {
+                std::fs::write(&path, swytchdrive_core::audit::to_csv(&events))?;
+                println!("Saved {} redacted events to {path}", events.len());
+                return Ok(());
+            }
+            if events.is_empty() {
+                println!("No calls recorded yet.");
+            }
+            println!("{:<20}  {:<5}  {:<36}  {:<17}  RESULT", "TIME UTC", "ACTOR", "TOOL", "DECISION");
+            for e in events.iter().skip(events.len().saturating_sub(last)) {
+                let result = match e.code {
+                    Some(c) => format!("{} / {c}", e.result),
+                    None => e.result.clone(),
+                };
+                println!("{:<20}  {:<5}  {:<36}  {:<17}  {result}", e.at, e.actor, e.tool, e.decision);
+            }
         }
         Cmd::Verify => {
             let mut job = Job::load(&ctx.data_dir)?.context("no job")?;

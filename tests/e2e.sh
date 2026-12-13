@@ -127,11 +127,14 @@ echo "attacker@example.com" > "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integra
 move_yes > "$T/blocked.txt" || true
 grep -q "blocked by Swytchcode policy: Files can only be shared with the destination account" "$T/blocked.txt"
 grep -q "3 failed" "$T/blocked.txt"; ok "policy block is shown and nothing moves"
+$BIN log > "$T/log.txt"; grep -q "BLOCK  *Not sent" "$T/log.txt"; grep -q "ALLOW  *Succeeded" "$T/log.txt"
+$BIN log --csv "$T/log.csv" >/dev/null; ! grep -q "a.jpg" "$T/log.csv"; ok "audit log records every call, the export has no file names"
 
 # Outside a run the plan's list is closed, so a write to any file is blocked.
 [ ! -s "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/job_files.txt" ]; ok "no job, no writes: list is empty after a run"
 
 # State on disk is encrypted.
 if grep -aq "a.jpg" "$SWYTCHDRIVE_HOME/scan.sdv"; then echo "FAIL: scan stored in clear"; exit 1; fi
+if grep -aq "google-drive" "$SWYTCHDRIVE_HOME/calls.log"; then echo "FAIL: audit log stored in clear"; exit 1; fi
 ok "local state is encrypted"
 echo "all e2e tests passed"
