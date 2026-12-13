@@ -641,13 +641,141 @@ async fn accept_ownership(review: String, state: State<'_, AppState>) -> R<usize
     job.accept(&review, &c.data_dir).map_err(e)
 }
 
+// ---- Gmail ----
+
+#[derive(Serialize)]
+struct Mailbox {
+    email: String,
+    total: u64,
+}
+
+#[derive(Serialize)]
+struct Mailboxes {
+    source: Option<Mailbox>,
+    dest: Option<Mailbox>,
+}
+
+/// Which Gmail mailboxes are connected. A mailbox that can't be read shows as not connected.
+#[tauri::command]
+async fn mail_accounts() -> R<Mailboxes> {
+    let c = ctx()?;
+    let m = c.mail();
+    let get = |r| m.profile(r).ok().map(|(email, total)| Mailbox { email, total });
+    Ok(Mailboxes { source: get(Role::Source), dest: get(Role::Dest) })
+}
+
+/// Enable Gmail in Swytchcode (once) and start its sign-in. Returns the link.
+#[tauri::command]
+async fn mail_connect(account: String) -> R<String> {
+    let c = ctx()?;
+    c.setup_mail().map_err(e)?;
+    let link = c.connect_mail_link(role(&account)?).map_err(e)?;
+    let _ = swytchdrive_core::open_in_browser(&link);
+    Ok(link)
+}
+
+#[tauri::command]
+async fn mail_confirm(account: String, email: String) -> R<Mailbox> {
+    let (email, total) = ctx()?.confirm_mail(role(&account)?, &email).map_err(e)?;
+    Ok(Mailbox { email, total })
+}
+
+#[derive(Serialize, Clone)]
+struct MailView {
+    source: String,
+    dest: String,
+    query: String,
+    progress: swytchdrive_core::mail::MailProgress,
+    /// Failed messages: Gmail id and why. No subjects or senders.
+    notes: Vec<(String, String)>,
+}
+
+fn mail_view(j: &swytchdrive_core::mail::MailJob) -> MailView {
+    MailView {
+        source: j.source_email.clone(),
+        dest: j.dest_email.clone(),
+        query: j.query.clone(),
+        progress: j.progress(),
+        notes: j.entries.iter().filter_map(|x| Some((x.id.clone(), x.note.clone()?))).take(50).collect(),
+    }
+}
+
+/// List the messages in A to move (read-only) and save the plan.
+#[tauri::command]
+async fn mail_plan(query: String, state: State<'_, AppState>) -> R<MailView> {
+    use swytchdrive_core::mail::MailJob;
+    if state.running.load(Ordering::SeqCst) {
+        return Err("Wait for the current run to stop.".into());
+    }
+    let c = ctx()?;
+    if let Some(old) = MailJob::load(&c.data_dir).map_err(e)? {
+        let p = old.progress();
+        if p.done > 0 && p.done + p.failed < p.total {
+            return Err("A mail move is half done. Resume it before planning a new one.".into());
+        }
+    }
+    let m = c.mail();
+    let (a, _) = m.profile(Role::Source).map_err(e)?;
+    let (b, _) = m.profile(Role::Dest).map_err(e)?;
+    if a.eq_ignore_ascii_case(&b) {
+        return Err("Source and destination are the same mailbox.".into());
+    }
+    let job = MailJob::new(m.list(&query).map_err(e)?, &query, &a, &b);
+    job.save(&c.data_dir).map_err(e)?;
+    Ok(mail_view(&job))
+}
+
+#[tauri::command]
+async fn mail_status() -> R<Option<MailView>> {
+    let c = ctx()?;
+    Ok(swytchdrive_core::mail::MailJob::load(&c.data_dir).map_err(e)?.as_ref().map(mail_view))
+}
+
+/// Run the mail move in the background. Events: mail-progress, mail-finished, mail-failed.
+#[tauri::command]
+fn mail_start(app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
+    if state.running.swap(true, Ordering::SeqCst) {
+        return Err("already running".into());
+    }
+    state.stop.store(false, Ordering::SeqCst);
+    let (stop, running) = (state.stop.clone(), state.running.clone());
+    std::thread::spawn(move || {
+        let result = (|| -> anyhow::Result<swytchdrive_core::mail::MailJob> {
+            let c = Ctx::open()?;
+            let mut job = swytchdrive_core::mail::MailJob::load(&c.data_dir)?.ok_or_else(|| anyhow::anyhow!("no mail plan saved"))?;
+            job.run(&c.mail(), &c.data_dir, &stop, |p| {
+                let _ = app.emit("mail-progress", p);
+            })?;
+            Ok(job)
+        })();
+        running.store(false, Ordering::SeqCst);
+        let _ = match result {
+            Ok(job) => app.emit("mail-finished", mail_view(&job)),
+            Err(err) => app.emit("mail-failed", format!("{err:#}")),
+        };
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn mail_verify(state: State<'_, AppState>) -> R<MailView> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err("Wait for the current run to stop.".into());
+    }
+    let c = ctx()?;
+    let mut job = swytchdrive_core::mail::MailJob::load(&c.data_dir).map_err(e)?.ok_or("no mail move yet")?;
+    job.verify(&c.mail(), &c.data_dir).map_err(e)?;
+    Ok(mail_view(&job))
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             has_token, save_token, clear_token, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
             job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
-            calls, export_calls, ownership_review, accept_ownership
+            calls, export_calls, ownership_review, accept_ownership,
+            mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify
         ])
         .run(tauri::generate_context!())
         .expect("failed to start SwytchDrive");
