@@ -101,11 +101,7 @@ impl Swy {
     pub fn run(&self, args: &[&str]) -> Result<String> {
         let out = self.command().args(args).output().with_context(|| format!("running {}", self.bin.display()))?;
         if !out.status.success() {
-            return Err(anyhow!(
-                "swy {} failed: {}",
-                args.first().unwrap_or(&""),
-                String::from_utf8_lossy(&out.stderr).trim()
-            ));
+            return Err(anyhow!("swy {} failed: {}", args.first().unwrap_or(&""), said(&out.stdout, &out.stderr)));
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
@@ -184,18 +180,32 @@ impl Swy {
             let dir = self.project.to_string_lossy().into_owned();
             self.run(&["init", "--non-interactive", "--mode", "production", "--editor", "none", "--project", &dir])?;
         }
-        let _ = self.run(&["get", provider]);
+        // Keep what swy said: "could not enable" alone doesn't tell a bad key from a wrong id.
+        let got = self.run(&["get", provider]);
         // swy exec only runs methods listed in tooling.json, so enable each one SwytchDrive calls.
         // swy can report a missing id on stdout and still exit 0: check tooling.json itself.
+        let mut first_reason = None;
         for id in methods {
-            let _ = self.run(&["add", "method", id]);
+            let r = self.command().args(["add", "method", id]).output();
+            if first_reason.is_none() {
+                if let Ok(o) = &r {
+                    let text = said(&o.stdout, &o.stderr);
+                    if text.to_ascii_lowercase().contains("error") || !o.status.success() {
+                        first_reason = Some(text);
+                    }
+                }
+            }
         }
         let tooling = std::fs::read_to_string(self.project.join(".swytchcode").join("tooling.json")).unwrap_or_default();
         let missing: Vec<&str> = methods.iter().copied().filter(|id| !tooling.contains(&format!("\"{id}\""))).collect();
         if !missing.is_empty() {
+            if let Err(e) = got {
+                return Err(anyhow!("Swytchcode couldn't fetch the {provider} provider. {e}"));
+            }
             return Err(anyhow!(
-                "Swytchcode could not enable {}. Check you are logged in (Swytchcode key in Settings, or `swy login`), then run setup again. If an id is wrong, run `swytchdrive methods` and fix it in methods.toml",
-                missing.join(", ")
+                "Swytchcode could not enable {}. swy said: {}. If an id is wrong, run `swytchdrive methods` and fix it in methods.toml",
+                missing.join(", "),
+                first_reason.unwrap_or_else(|| "nothing".into())
             ));
         }
         // swy reads .swytchcode/integrations/policies.json; list files resolve next to it.
@@ -233,6 +243,23 @@ impl Swy {
     pub fn policy_file(&self, rel: &str) -> PathBuf {
         self.project.join(".swytchcode").join("integrations").join(rel)
     }
+}
+
+/// What a failed swy command printed, without colour codes, cut to a readable length.
+fn said(stdout: &[u8], stderr: &[u8]) -> String {
+    let text = format!("{} {}", String::from_utf8_lossy(stderr).trim(), String::from_utf8_lossy(stdout).trim());
+    let mut out = String::new();
+    let mut esc = false;
+    for c in text.chars() {
+        match (esc, c) {
+            (_, '\u{1b}') => esc = true,
+            (true, c) if c.is_ascii_alphabetic() => esc = false,
+            (true, _) => {}
+            _ => out.push(c),
+        }
+    }
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if out.chars().count() > 400 { format!("{}…", out.chars().take(400).collect::<String>()) } else { out }
 }
 
 /// swy --json wraps the provider response. Accept the common shapes.
@@ -278,6 +305,12 @@ fn first_message(stdout: &str, stderr: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn swy_errors_are_kept_readable() {
+        let s = said(b"", b"\x1b[31m\xc3\x97 Failed to fetch\x1b[0m\n  hint: check   network\n");
+        assert_eq!(s, "× Failed to fetch hint: check network");
+    }
 
     #[test]
     fn pack_lists_are_all_created() {
