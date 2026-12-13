@@ -28,10 +28,13 @@ export async function go(name, opts = {}) {
   current = name;
   $("#app").classList.toggle("gate", name === "setup");
   $$("[data-go]").forEach(b => (b.dataset.go === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
-  const main = $("#main");
-  main.replaceChildren();
+  // Each render gets its own box. If another go() starts before this one finishes, this box is
+  // already detached, so a slow render can't add a second copy of a screen.
+  const main = $("#main"), box = el("div", { className: "screen" });
+  main.replaceChildren(box);
   $("#hint").textContent = screen.hint ?? "";
-  await screen.render(main, opts);
+  await screen.render(box, opts);
+  if (!box.isConnected) return;
   document.title = `${$("#screen-title")?.textContent ?? "SwytchDrive"} · SwytchDrive`;
   if (opts.focus !== false) main.focus({ preventScroll: true });
 }
