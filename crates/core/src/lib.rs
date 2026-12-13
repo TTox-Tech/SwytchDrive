@@ -139,10 +139,13 @@ pub fn open_in_browser(url: &str) -> Result<()> {
 }
 
 fn find_url(text: &str) -> Option<String> {
+    // Only https links are ever opened.
+    let https = |u: &str| u.starts_with("https://").then(|| u.to_string());
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(text.trim()) {
-        for k in ["url", "link", "connect_url", "auth_url"] {
+        // swy 2.28.3 answers `auth connect --json` with {"authorization_url": ...}.
+        for k in ["authorization_url", "url", "link", "connect_url", "auth_url"] {
             if let Some(u) = v.get(k).and_then(|x| x.as_str()) {
-                return Some(u.to_string());
+                return https(u);
             }
         }
     }
@@ -170,5 +173,9 @@ mod tests {
         assert_eq!(human_bytes(1536), "1.5 KB");
         assert_eq!(find_url(r#"{"url":"https://app.swytchcode.com/c/abc"}"#).unwrap(), "https://app.swytchcode.com/c/abc");
         assert_eq!(find_url("Open https://x.test/y to connect").unwrap(), "https://x.test/y");
+        // The shape swy 2.28.3 really returns (seen on a real run).
+        let real = r#"{"authorization_url":"https://auth.swytchcode.com/?state=eyJ\u0026api=https%3A%2F%2Fapi-v2.swytchcode.com%2Fv3","connected_account_uuid":"1f71443b","provider_slug":"google-drive","tenant_id":"swytchdrive-source"}"#;
+        assert_eq!(find_url(real).unwrap(), "https://auth.swytchcode.com/?state=eyJ&api=https%3A%2F%2Fapi-v2.swytchcode.com%2Fv3");
+        assert_eq!(find_url(r#"{"authorization_url":"javascript:alert(1)"}"#), None);
     }
 }
