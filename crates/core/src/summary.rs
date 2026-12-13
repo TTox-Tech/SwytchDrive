@@ -9,6 +9,8 @@ use serde::Serialize;
 pub struct Group {
     /// First path segment: the folder or file the user ticked.
     pub name: String,
+    /// Id of the ticked item this group starts at (to set a method per folder).
+    pub id: String,
     /// Files only. Folders are rebuilt, not counted as moved items.
     pub items: usize,
     pub bytes: u64,
@@ -43,6 +45,9 @@ fn add(groups: &mut Vec<Group>, path: &str, item: &Item, action: &Action, status
             groups.last_mut().unwrap()
         }
     };
+    if g.id.is_empty() && !path.contains('/') {
+        g.id = item.id.clone();
+    }
     if *action == Action::Folder {
         return;
     }
