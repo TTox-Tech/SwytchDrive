@@ -29,6 +29,10 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `move` | | Runs or resumes the job; Ctrl-C stops after the current item | **Yes, in Google** |
 | `verify` | | Re-reads B and marks verified items | No |
 | `approve` | | Shows the ownership requests waiting for B (OW-id) and accepts them as B after a yes on a terminal | Records B's decision |
+| `mail connect <source\|dest>` | `--email <addr>` | Enables Gmail in Swytchcode once, opens Google sign-in for mail, checks the email | Connects a mailbox |
+| `mail plan` | `--query "<gmail search>"` | Lists A's messages (Spam and Trash left out), saves encrypted `mail.sdv` | Read-only |
+| `mail move` | | Imports into B with labels and original dates; asks `[y/N]` on a terminal; resumes after a stop | **Yes, adds mail to B** |
+| `mail verify` · `mail status` | | Finds each message in B by Message-ID · shows counts | No |
 | `log` | `--last <n>` · `--csv <file>` · `--jsonl <file>` | Every Swytchcode call: UTC time, actor, tool, target id, decision, result. Exports are redacted | No |
 | `report` | `--out <file>` · `--seal-to <sdpk1:…>` | Writes the job report, optionally sealed (post-quantum hybrid) | Local only |
 | `keygen` | | Makes a recipient key pair; prints the `sdpk1:` public key | Local only |
@@ -65,6 +69,13 @@ Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every comman
 | `stop_move` | | `()` | Pauses after the current item |
 | `verify` | | `string` ("N of M items verified in B") | |
 | `plan` `per` | `{ <id>: "copy"\|"transfer" }` | | Method per top folder; overrides `copy` for that folder and everything in it |
+| `mail_accounts` | | `{source, dest}` each `{email, total} \| null` | A mailbox that can't be read shows as `null` |
+| `mail_connect` | `account` | `string` (sign-in link) | Enables Gmail once, opens the browser |
+| `mail_confirm` | `account`, `email` | `{email, total}` | Fails if the signed-in email differs |
+| `mail_plan` | `query: string` | `MailView` | Refused while a run is active or a mail move is half done |
+| `mail_status` | | `MailView \| null` | |
+| `mail_start` | | `()` | Background run; events `mail-progress`, `mail-finished`, `mail-failed`. `stop_move` pauses it |
+| `mail_verify` | | `MailView` | |
 | `ownership_review` | | `{ id, actor, source, rows: [{ item, path }] }` or `null` | The exact list B reviews; `id` changes if the list does |
 | `accept_ownership` | `review` | `number` accepted | Refused if the list changed since `ownership_review`, or while a run is active |
 | `calls` | `decision`, `offset`, `limit` | `{ total, matched, rows: Event[] }` newest first | `decision`: `all`, `ALLOW`, `BLOCK`, `REQUIRES APPROVAL`, `UNAVAILABLE` |
@@ -103,6 +114,12 @@ Every call is `swy exec <method> --tenant <tenant> --json --fail-on-http-error`.
 | File into folder | `google-drive.files.update` | B | `fileId`, `addParents=<B folder>` |
 | Copy | `google-drive.files.copy` | B | `fileId`, body `{name, parents}` |
 | Verify | `google-drive.files.get` | B | `fields=id,name,md5Checksum,ownedByMe,parents` |
+| Mailbox info | `gmail.users.getProfile` | A or B | `userId=me` |
+| List mail | `gmail.users.messages.list` | A | `q`, `maxResults=500`, `pageToken` |
+| Read mail | `gmail.users.messages.get` | A | `format=raw` |
+| Labels | `gmail.users.labels.list` / `labels.create` | A / B | user labels are recreated in B by name |
+| Import | `gmail.users.messages.import` | B | `internalDateSource=dateHeader`, `neverMarkSpam=true`, body `{raw, labelIds}`; bodies over 64 KiB go through a 0600 temp file |
+| Find in B | `gmail.users.messages.list` | B | `q=rfc822msgid:<id>`, used after a lost reply and by verify |
 | Not used | `files.delete`, `files.emptyTrash`, any `trashed=true` | | Blocked by rules |
 
 Rule pack (`policies/policies.json`, v2, `on_no_match: deny`):
@@ -117,6 +134,11 @@ Rule pack (`policies/policies.json`, v2, `on_no_match: deny`):
 | `sd-write-speed-limit` | Rate: at most 300 writes per minute |
 | `sd-no-copy-loops` | At most 2 copies of the same `fileId` in 24 h |
 | `sd-redact-secrets` | REDACT secrets in responses |
+| `sd-mail-allow-only-migration-methods` | ALLOW only the Gmail ids in `$list.mail_methods` |
+| `sd-mail-never-send` | POLICY_BLOCKED on send, drafts, trash, modify, threads and settings |
+| `sd-mail-never-delete` | POLICY_BLOCKED on any Gmail `DELETE` |
+| `sd-mail-source-is-read-only` | POLICY_BLOCKED on any Gmail write with tenant A |
+| `sd-mail-import-speed-limit` | Rate: at most 250 imports per minute |
 
 ## 5. Assistant protocol (outbound)
 
