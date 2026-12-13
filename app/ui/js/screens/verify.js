@@ -22,7 +22,7 @@ function outcome(g) {
 }
 
 export default {
-  hint: "Your originals stay in A. Cleanup isn't part of this version.",
+  hint: "Your originals stay in A. Cleanup is optional, off by default, and asks for each group.",
   async render(main) {
     const v = await quiet("job_view", { filter: "done", query: "", offset: 0, limit: 200 }).catch(() => null);
     if (!v || !v.progress.done) {
