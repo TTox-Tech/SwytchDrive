@@ -7,6 +7,7 @@ pub mod agent;
 pub mod approve;
 pub mod audit;
 pub mod lease;
+pub mod mail;
 pub mod drive;
 pub mod job;
 pub mod methods;
@@ -77,6 +78,33 @@ impl Ctx {
             std::fs::write(list, format!("{}\n", info.email))?;
         }
         Ok(info)
+    }
+
+    pub fn mail(&self) -> mail::Mail<'_> {
+        mail::Mail { swy: &self.swy, m: &self.methods.mail }
+    }
+
+    /// Enable Gmail in the private Swytchcode project. Separate from `setup`: Drive works
+    /// without it.
+    pub fn setup_mail(&self) -> Result<()> {
+        self.setup()?;
+        self.swy.enable(&self.methods.mail.provider, &self.methods.mail.all())
+    }
+
+    /// Gmail is its own Swytchcode connection, even for the same Google account.
+    pub fn connect_mail_link(&self, role: Role) -> Result<String> {
+        let out = self.swy.run(&["auth", "connect", &self.methods.mail.provider, "--tenant", role.tenant(), "--json"])?;
+        find_url(&out).ok_or_else(|| anyhow!("Swytchcode did not return a connect link: {}", out.trim()))
+    }
+
+    /// After the browser step: the mailbox must be the one the user typed.
+    pub fn confirm_mail(&self, role: Role, expected_email: &str) -> Result<(String, u64)> {
+        let (email, total) = self.mail().profile(role)?;
+        if !email.eq_ignore_ascii_case(expected_email.trim()) {
+            self.swy.run(&["auth", "disconnect", &self.methods.mail.provider, "--tenant", role.tenant()]).ok();
+            return Err(anyhow!("you typed {} but signed in to Gmail as {email}; disconnected, please try again", expected_email.trim()));
+        }
+        Ok((email, total))
     }
 
     pub fn disconnect(&self, role: Role) -> Result<()> {

@@ -80,7 +80,7 @@ pub struct Request {
     pub path: String,
 }
 
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     use rand_core::RngCore;
     let mut b = [0u8; 8];
     rand_core::OsRng.fill_bytes(&mut b);
