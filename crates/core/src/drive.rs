@@ -303,6 +303,26 @@ impl<'a> Drive<'a> {
         Ok(v["files"].as_array().and_then(|a| a.first()).map(|f| s(f, "id")))
     }
 
+    /// A source file as A sees it now: md5, owner and whether it is already in Trash.
+    pub fn source_state(&self, file: &str) -> std::result::Result<Value, SwyError> {
+        self.exec(
+            &self.m.files_get,
+            Role::Source,
+            Call { inputs: vec![("fileId", file.into())], params: vec![("fields", "id,md5Checksum,ownedByMe,trashed".into())], ..Default::default() },
+        )
+    }
+
+    /// Move one of A's files to Trash (recoverable in Drive for 30 days). Swytchcode allows it
+    /// only while the id is the one entry in `lists/cleanup_files.txt`.
+    pub fn trash(&self, file: &str) -> std::result::Result<(), SwyError> {
+        self.exec(
+            &self.m.files_update,
+            Role::Source,
+            Call { inputs: vec![("fileId", file.into())], params: vec![("fields", "id,trashed".into())], body: Some(json!({ "trashed": true })) },
+        )?;
+        Ok(())
+    }
+
     pub fn get(&self, role: Role, file: &str) -> std::result::Result<Value, SwyError> {
         self.exec(
             &self.m.files_get,

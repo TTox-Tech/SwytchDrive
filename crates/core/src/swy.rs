@@ -34,9 +34,11 @@ impl std::fmt::Display for SwyError {
 impl std::error::Error for SwyError {}
 
 /// List files the policy pack reads (paths relative to the policies.json folder).
-pub const LIST_FILES: &[&str] = &["lists/dest_accounts.txt", JOB_FILES];
+pub const LIST_FILES: &[&str] = &["lists/dest_accounts.txt", JOB_FILES, CLEANUP_FILES];
 /// The file ids the approved plan may write to. Empty when no job is running.
 pub const JOB_FILES: &str = "lists/job_files.txt";
+/// The one source file an approved cleanup is trashing right now. Empty otherwise.
+pub const CLEANUP_FILES: &str = "lists/cleanup_files.txt";
 
 pub struct Swy {
     pub bin: PathBuf,

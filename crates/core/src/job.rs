@@ -58,6 +58,12 @@ pub struct Job {
     /// permission id, so it needs a new review.
     #[serde(default)]
     pub accepted: Vec<String>,
+    /// Source ids an approved cleanup moved to Trash in A.
+    #[serde(default)]
+    pub trashed: Vec<String>,
+    /// Source ids the user chose to keep in A. They are not offered for cleanup again.
+    #[serde(default)]
+    pub kept: Vec<String>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -103,7 +109,7 @@ impl Job {
                 tries: 0,
             })
             .collect();
-        Job { id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![] }
+        Job { id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![] }
     }
 
     pub fn path(dir: &Path) -> PathBuf {
