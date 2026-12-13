@@ -45,7 +45,8 @@ def flags(argv):
         else:
             i += 1
     if d["body"]:
-        d["body"] = json.loads(d["body"])
+        # like swy: --body is a file path or inline JSON
+        d["body"] = json.load(open(d["body"])) if os.path.isfile(d["body"]) else json.loads(d["body"])
     return d
 
 
@@ -74,7 +75,7 @@ def main():
     if argv[:2] == ["add", "method"]:
         # Like real swy: only ids in the fetched bundle can be added; added ids land in tooling.json.
         tool = argv[2]
-        if not tool.startswith("google-drive."):
+        if not tool.startswith(("google-drive.", "gmail.")):
             print(f'Error: canonical ID "{tool}" not found in any fetched providers.')
             sys.exit(0)
         if tool not in s["methods"]:
@@ -109,6 +110,9 @@ def main():
     if slow and s["calls"] % slow == 0:
         save(s)
         out({"status_code": 429, "message": "Rate Limit Exceeded"}, 4)  # refused, nothing done
+
+    if tool.startswith("gmail."):
+        gmail(s, tool[len("gmail.users."):], f, t, me)
 
     files = s["files"]
     action = tool.split(".", 1)[1]
@@ -213,6 +217,55 @@ def main():
         x = files[fid]
         out({"data": {"id": fid, "name": x["name"], "md5Checksum": x["md5"], "ownedByMe": x["owner"] == me, "parents": x["parents"]}})
     out({"message": f"unknown tool {tool}"}, 1)
+
+
+def gmail(s, action, f, tenant, me):
+    """A tiny Gmail: messages {id: {raw, labels, msgid}} and user labels {id: name} per mailbox."""
+    box = s.setdefault("mail", {}).setdefault(me, {"messages": {}, "labels": {}})
+    # sd-mail-source-is-read-only
+    if tenant == "swytchdrive-source" and action in ("messages.import", "labels.create"):
+        out({"message": "Mailbox A is read-only during a move"}, 6)
+    if action == "getProfile":
+        out({"data": {"emailAddress": me, "messagesTotal": len(box["messages"])}})
+    if action == "messages.list":
+        q = f["param"].get("q", "")
+        ids = [k for k, m in box["messages"].items() if not {"SPAM", "TRASH"} & set(m["labels"])]
+        if q.startswith("rfc822msgid:"):
+            ids = [k for k in ids if box["messages"][k]["msgid"] == q.split(":", 1)[1]]
+        start = int(f["param"].get("pageToken", "0"))
+        page = ids[start:start + 2]
+        res = {"messages": [{"id": k} for k in page]}
+        if start + 2 < len(ids):
+            res["nextPageToken"] = str(start + 2)
+        out({"data": res})
+    if action == "messages.get":
+        m = box["messages"].get(f["input"]["id"])
+        if not m:
+            out({"status_code": 404, "message": "Not Found"}, 4)
+        out({"data": {"id": f["input"]["id"], "raw": m["raw"], "labelIds": m["labels"]}})
+    if action == "labels.list":
+        out({"data": {"labels": [{"id": k, "name": v, "type": "user"} for k, v in box["labels"].items()] +
+                      [{"id": "INBOX", "name": "INBOX", "type": "system"}]}})
+    if action == "labels.create":
+        k = f"L{len(box['labels']) + 1}"
+        box["labels"][k] = f["body"]["name"]
+        save(s)
+        out({"data": {"id": k}})
+    if action == "messages.import":
+        import base64, re
+        raw = f["body"]["raw"]
+        head = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode(errors="replace")
+        mid = re.search(r"(?im)^message-id:\s*<([^>]+)>", head)
+        k = f"m{len(box['messages']) + 1}"
+        box["messages"][k] = {"raw": raw, "labels": f["body"].get("labelIds", []), "msgid": mid.group(1) if mid else None}
+        s["imports"] = s.get("imports", 0) + 1
+        save(s)
+        lose = int(os.environ.get("FAKE_LOSE_IMPORT_REPLY_EVERY", "0"))
+        if lose and s["imports"] % lose == 0:
+            print("connection reset after the request was sent", file=sys.stderr)
+            sys.exit(1)
+        out({"data": {"id": k}})
+    out({"message": f"unknown gmail tool {action}"}, 1)
 
 
 main()
