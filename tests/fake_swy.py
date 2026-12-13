@@ -71,10 +71,27 @@ def main():
         sys.exit(0)
     if argv[0] in ("init", "get"):
         sys.exit(0)
+    if argv[:2] == ["add", "method"]:
+        # Like real swy: only ids in the fetched bundle can be added; added ids land in tooling.json.
+        tool = argv[2]
+        if not tool.startswith("google-drive."):
+            print(f'Error: canonical ID "{tool}" not found in any fetched providers.')
+            sys.exit(0)
+        if tool not in s["methods"]:
+            s["methods"].append(tool)
+            save(s)
+        tj = os.path.join(".swytchcode", "tooling.json")
+        os.makedirs(".swytchcode", exist_ok=True)
+        cfg = json.load(open(tj)) if os.path.exists(tj) else {"tools": {}}
+        cfg["tools"][tool] = {}
+        json.dump(cfg, open(tj, "w"))
+        sys.exit(0)
     if argv[0] != "exec":
         sys.exit(2)
 
     tool = argv[1]
+    if tool not in s["methods"]:
+        out({"error": f'tool "{tool}" is not configured in this project\'s tooling.json', "category": "not_found"}, 2)
     f = flags(argv[2:])
     t = f["tenant"]
     me = s["connected"].get(t)

@@ -52,7 +52,7 @@ impl Ctx {
 
     /// First-run setup of the private Swytchcode project + policy pack.
     pub fn setup(&self) -> Result<()> {
-        self.swy.ensure_project(&self.methods.provider, &self.methods.policies(POLICIES))
+        self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.policies(POLICIES))
     }
 
     /// Start connecting a Google account. Returns the one-time link (valid 10 minutes) to open

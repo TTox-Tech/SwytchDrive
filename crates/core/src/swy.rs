@@ -178,13 +178,26 @@ impl Swy {
     }
 
     /// Set up SwytchDrive's private Swytchcode project once (idempotent).
-    pub fn ensure_project(&self, provider: &str, policies: &str) -> Result<()> {
+    pub fn ensure_project(&self, provider: &str, methods: &[&str], policies: &str) -> Result<()> {
         std::fs::create_dir_all(&self.project)?;
         if !self.project.join(".swytchcode").join("tooling.json").exists() {
             let dir = self.project.to_string_lossy().into_owned();
             self.run(&["init", "--non-interactive", "--mode", "production", "--editor", "none", "--project", &dir])?;
         }
         let _ = self.run(&["get", provider]);
+        // swy exec only runs methods listed in tooling.json, so enable each one SwytchDrive calls.
+        // swy can report a missing id on stdout and still exit 0: check tooling.json itself.
+        for id in methods {
+            let _ = self.run(&["add", "method", id]);
+        }
+        let tooling = std::fs::read_to_string(self.project.join(".swytchcode").join("tooling.json")).unwrap_or_default();
+        let missing: Vec<&str> = methods.iter().copied().filter(|id| !tooling.contains(&format!("\"{id}\""))).collect();
+        if !missing.is_empty() {
+            return Err(anyhow!(
+                "Swytchcode could not enable {}. Check you are logged in (Swytchcode key in Settings, or `swy login`), then run setup again. If an id is wrong, run `swytchdrive methods` and fix it in methods.toml",
+                missing.join(", ")
+            ));
+        }
         // swy reads .swytchcode/integrations/policies.json; list files resolve next to it.
         let pol = self.policy_file("policies.json");
         std::fs::create_dir_all(self.policy_file("lists"))?;
