@@ -5,8 +5,10 @@ import setup from "./screens/setup.js";
 import accounts from "./screens/accounts.js";
 import inventory from "./screens/inventory.js";
 import plan from "./screens/plan.js";
+import move from "./screens/move.js";
+import verify from "./screens/verify.js";
 
-const SCREENS = { setup, accounts, inventory, plan };
+const SCREENS = { setup, accounts, inventory, plan, move, verify };
 const NAV = [
   ["Migration", [["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
   ["Governance", [["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"]]],
