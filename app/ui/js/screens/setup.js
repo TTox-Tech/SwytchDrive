@@ -1,0 +1,75 @@
+// 1. First run: Swytchcode CLI, API key, optional assistant. A gate, not a rail destination.
+import { el, button, chip, call, quiet, busy } from "../ui.js";
+import { S, setAssistant } from "../state.js";
+import { go } from "../app.js";
+
+const ENDPOINTS = { hermes: "http://127.0.0.1:8642/v1", openclaw: "http://127.0.0.1:18789/v1" };
+
+export default {
+  hint: "Nothing is read from Google until setup is done.",
+  async render(main) {
+    const status = el("p", { role: "status", className: "small" });
+    const cliRow = el("div", { className: "row" });
+    const showCli = d => {
+      cliRow.replaceChildren(
+        d.cli ? chip("ok", "Swytchcode CLI found") : chip("bad", "Swytchcode CLI not found"),
+        el("code", { className: "grow quiet" }, d.cli ?? "Install it (npm i -g swytchcode), then check again."),
+        button("Check again", async ev => busy(ev.currentTarget, async () => {
+          status.textContent = "Checking the Swytchcode CLI…";
+          S.doctor = await quiet("doctor");
+          showCli(S.doctor);
+          status.textContent = S.doctor.cli ? "" : "Swytchcode CLI wasn't found. Install it and check again.";
+        })));
+    };
+    showCli(S.doctor ?? { cli: null });
+
+    const key = el("input", { id: "sc-key", type: "password", autocomplete: "off", spellcheck: false, placeholder: S.doctor?.token ? "A key is saved. Paste a new one to replace it." : "Paste your Swytchcode API key", ariaDescribedby: "sc-key-hint" });
+    const toggle = button("Show", () => { const hidden = key.type === "password"; key.type = hidden ? "text" : "password"; toggle.textContent = hidden ? "Hide" : "Show"; });
+    toggle.setAttribute("aria-controls", "sc-key");
+
+    const agentKey = el("input", { type: "password", autocomplete: "off", placeholder: "Assistant API key (saved in your OS keychain)" });
+    const endpoint = el("code", { className: "quiet" });
+    const agentBox = el("div", { className: "field" }, el("span", {}, "Local endpoint"), endpoint, agentKey);
+    const radios = ["none", "hermes", "openclaw"].map(v => el("label", {}, el("input", { type: "radio", name: "assistant", value: v, checked: S.assistant === v }), { none: "None", hermes: "Hermes", openclaw: "OpenClaw" }[v]));
+    const syncAgent = () => {
+      const v = radios.map(l => l.firstChild).find(r => r.checked).value;
+      agentBox.hidden = v === "none";
+      endpoint.textContent = ENDPOINTS[v] ?? "";
+      return v;
+    };
+    radios.forEach(l => (l.firstChild.onchange = syncAgent));
+    syncAgent();
+
+    const save = button("Save and continue", async ev => busy(ev.currentTarget, async () => {
+      key.removeAttribute("aria-invalid");
+      if (!S.doctor?.cli) { status.textContent = "Swytchcode CLI wasn't found. Install it and check again."; return; }
+      if (!key.value.trim() && !S.doctor?.token) { status.textContent = "Enter your Swytchcode API key to check this workspace."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
+      try {
+        if (key.value.trim()) await call("save_token", { token: key.value });
+        key.value = "";
+        status.textContent = "Checking the key and loading rules…";
+        await call("setup");
+        const v = syncAgent();
+        if (v !== "none" && agentKey.value.trim()) await call("save_agent_key", { which: v, key: agentKey.value });
+        agentKey.value = "";
+        setAssistant(v);
+        S.doctor = await quiet("doctor");
+        status.textContent = "Rules loaded. Credentials saved in your OS keychain.";
+        go("accounts");
+      } catch (e) {
+        const msg = String(e);
+        status.textContent = /keychain|secret service|keyring/i.test(msg) ? "Unlock your OS keychain to save credentials." : "This key couldn't load rules. Check the key or workspace.";
+      }
+    }), { primary: true });
+    save.className = "primary";
+
+    main.append(el("div", { className: "setup" },
+      el("div", { className: "identity" }, el("img", { src: "img/lockup.svg", alt: "SwytchDrive", width: 200 })),
+      el("div", {}, el("span", { className: "label" }, "Setup / 1 of 2"), el("h1", { id: "screen-title" }, "Set up this device")),
+      cliRow,
+      el("div", { className: "field" }, el("label", { for: "sc-key" }, el("span", { className: "label" }, "Swytchcode API key")), el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "Saved in your OS keychain. Never written to a file or a log.")),
+      el("fieldset", {}, el("legend", {}, "Assistant"), el("div", { className: "radios" }, ...radios), el("small", {}, "Optional. You can enable an assistant later. It can propose plan changes, never run them."), agentBox),
+      el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Your Google accounts connect in your browser on the next step."), save),
+      status));
+  },
+};
