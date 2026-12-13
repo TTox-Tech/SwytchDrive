@@ -142,7 +142,8 @@ Enforced by Swytchcode on every call, not by trusting the app.
 |---|---|
 | Allow only 9 migration methods; deny everything else | Any call the mover doesn't need |
 | Never delete | Any `DELETE` |
-| Never trash | Setting `trashed: true` |
+| Trash only for approved cleanup | Setting `trashed: true`, except A trashing the one reviewed, verified original open in `cleanup_files.txt` |
+| Cleanup file is trash-only | Any other write to a file open for cleanup |
 | No public links | Sharing with anyone-with-link, a domain or a group |
 | Share only with B | Sharing with any other email |
 | Speed limit | More than 300 writes per minute |

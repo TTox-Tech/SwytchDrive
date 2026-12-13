@@ -12,7 +12,7 @@
 | 5 Move | Done | `move` asks `Start move? [y/N]` | Live keys `[p] [r] [a] [l]`, per-service rate-limit banner |
 | 6 Verify | Done (ownership by ID, MD5 where Google has one) | `verify` | Row detail (source ID, B ID, version) |
 | 7 Approvals | B reviews the exact ownership list (OW-id) and accepts it; held calls | `approve`; Telegram approval of the run | Per-call grants inside Swytchcode (needs its grouped approvals) |
-| 7 Cleanup | Off on purpose: originals stay in A | n/a | Not planned for v1 |
+| 7 Cleanup | Off by default. Approvals > Cleanup: turn on, review groups of up to 100 (TR-01…), view exact files, Keep originals or Trash in A, kept-back report | `cleanup on\|off\|review\|trash TR-01\|keep TR-01` | Swytchcode grouped approval for the trash calls (needs its Business plan); Gmail cleanup (not planned) |
 | 8 Audit log | Calls view (UTC time, actor, tool, target, decision, result) + Items view; CSV and JSONL export | `log`, `log --csv`, `log --jsonl` | Rule id per decision (swy does not return it yet) |
 | 9 Settings & rules | Done (rules read from the installed pack) | n/a | Rule revision and last sync from Swytchcode |
 | 10 Assistant drawer | Chat + proposed selection, Apply goes to the plan | `plan --agent` | Stop generation, plan diff against v1 |
