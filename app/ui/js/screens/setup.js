@@ -23,6 +23,47 @@ export default {
     };
     showCli(S.doctor ?? { cli: null });
 
+    // Swytchcode access: browser sign-in (recommended) or an API key. A saved key wins over a sign-in.
+    const who = el("div", { className: "row" });
+    const showWho = d => {
+      const items = [];
+      if (d.session) items.push(chip("ok", "Signed in"), el("code", { className: "grow quiet" }, d.session));
+      else items.push(chip("bad", "Not signed in"), el("span", { className: "grow quiet small" }, "Sign in once in your browser, or paste an API key below."));
+      if (d.token) items.push(button("Forget saved key", async ev => busy(ev.currentTarget, async () => {
+        await call("clear_token");
+        S.doctor = await quiet("doctor");
+        showWho(S.doctor);
+        key.placeholder = "Paste your Swytchcode API key";
+        status.textContent = "Saved key removed. The browser sign-in is used now.";
+      })));
+      who.replaceChildren(...items);
+    };
+    const link = el("code", { className: "quiet small" });
+    let polling = null;
+    const signIn = button("Sign in with browser", async ev => busy(ev.currentTarget, async () => {
+      status.textContent = "Starting Swytchcode sign-in…";
+      try {
+        const url = await call("swytchcode_login");
+        if (!url) { S.doctor = await quiet("doctor"); showWho(S.doctor); status.textContent = "This device is already signed in to Swytchcode."; return; }
+        link.textContent = url;
+        status.textContent = "Approve the sign-in in your browser. If no browser opened, open the link shown.";
+        clearInterval(polling);
+        const until = Date.now() + 10 * 60 * 1000;
+        polling = setInterval(async () => {
+          const s = await quiet("swytchcode_session");
+          if (s || Date.now() > until || !main.isConnected) {
+            clearInterval(polling);
+            if (!s) { if (main.isConnected) status.textContent = "Sign-in timed out. Try again."; return; }
+            link.textContent = "";
+            S.doctor = await quiet("doctor");
+            showWho(S.doctor);
+            status.textContent = S.doctor.token ? "Signed in. A saved key is still used first: forget it to use this sign-in." : "Signed in to Swytchcode.";
+          }
+        }, 3000);
+      } catch (e) { status.textContent = `Swytchcode said: ${String(e)}`; }
+    }));
+    showWho(S.doctor ?? {});
+
     const key = el("input", { id: "sc-key", type: "password", autocomplete: "off", spellcheck: false, placeholder: S.doctor?.token ? "A key is saved. Paste a new one to replace it." : "Paste your Swytchcode API key", ariaDescribedby: "sc-key-hint" });
     const toggle = button("Show", () => { const hidden = key.type === "password"; key.type = hidden ? "text" : "password"; toggle.textContent = hidden ? "Hide" : "Show"; });
     toggle.setAttribute("aria-controls", "sc-key");
@@ -43,7 +84,7 @@ export default {
     const save = button("Save and continue", async ev => busy(ev.currentTarget, async () => {
       key.removeAttribute("aria-invalid");
       if (!S.doctor?.cli) { status.textContent = "Swytchcode CLI wasn't found. Install it and check again."; return; }
-      if (!key.value.trim() && !S.doctor?.token) { status.textContent = "Enter your Swytchcode API key to check this workspace."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
+      if (!key.value.trim() && !S.doctor?.token && !S.doctor?.session) { status.textContent = "Sign in with your browser, or paste a Swytchcode API key."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
       try {
         if (key.value.trim()) await call("save_token", { token: key.value });
         key.value = "";
@@ -58,7 +99,9 @@ export default {
         go("accounts");
       } catch (e) {
         const msg = String(e);
-        status.textContent = /keychain|secret service|keyring/i.test(msg) ? "Unlock your OS keychain to save credentials." : "This key couldn't load rules. Check the key or workspace.";
+        if (/keychain|secret service|keyring/i.test(msg)) status.textContent = "Unlock your OS keychain to save credentials.";
+        else if (/polic/i.test(msg)) status.textContent = `Swytchcode said: ${msg.replace(/[.\s]*$/, ".")} With an API key, Swytchcode uses your workspace's saved rules instead of SwytchDrive's. Sign in with your browser instead, or remove the workspace rules.`;
+        else status.textContent = `Swytchcode said: ${msg}`;
       }
     }), { primary: true });
     save.className = "primary";
@@ -67,7 +110,8 @@ export default {
       el("div", { className: "identity" }, el("img", { src: "img/lockup.svg", alt: "SwytchDrive", width: 200 })),
       el("div", {}, el("span", { className: "label" }, "Setup / 1 of 2"), el("h1", { id: "screen-title" }, "Set up this device")),
       cliRow,
-      el("div", { className: "field" }, el("label", { for: "sc-key" }, el("span", { className: "label" }, "Swytchcode API key")), el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "Saved in your OS keychain. Never written to a file or a log.")),
+      el("div", { className: "field" }, el("span", { className: "label" }, "Swytchcode account"), who, el("div", { className: "row" }, signIn, link), el("small", {}, "Recommended. Opens Swytchcode in your browser; nothing to copy.")),
+      el("div", { className: "field" }, el("label", { for: "sc-key" }, el("span", { className: "label" }, "Or an API key")), el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "Saved in your OS keychain. Never written to a file or a log.")),
       el("fieldset", {}, el("legend", {}, "Assistant"), el("div", { className: "radios" }, ...radios), el("small", {}, "Optional. You can enable an assistant later. It can propose plan changes, never run them."), agentBox),
       el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Your Google accounts connect in your browser on the next step."), save),
       status));

@@ -75,6 +75,29 @@ fn save_token(token: String) -> R<()> {
     vault::secret_set("swytchcode-token", t).map_err(e)
 }
 
+/// Forgets the saved key, so a browser sign-in (`swy login`) is used instead.
+#[tauri::command]
+fn clear_token() -> R<()> {
+    vault::secret_delete("swytchcode-token").map_err(e)
+}
+
+/// Starts Swytchcode's browser sign-in. Returns the link (also opened in the browser), or
+/// None when this device is already signed in.
+#[tauri::command]
+async fn swytchcode_login() -> R<Option<String>> {
+    let link = ctx()?.swy.login_start().map_err(e)?;
+    if let Some(l) = &link {
+        let _ = swytchdrive_core::open_in_browser(l);
+    }
+    Ok(link)
+}
+
+/// The Swytchcode account this device is signed in to with `swy login`, if any.
+#[tauri::command]
+async fn swytchcode_session() -> R<Option<String>> {
+    Ok(ctx()?.swy.session())
+}
+
 #[tauri::command]
 async fn setup() -> R<()> {
     ctx()?.setup().map_err(e)
@@ -441,6 +464,7 @@ async fn job_view(filter: String, query: String, offset: usize, limit: usize) ->
 struct Doctor {
     cli: Option<String>,
     token: bool,
+    session: Option<String>,
 }
 
 /// First run: is the Swytchcode CLI there, and is a key saved?
@@ -450,7 +474,8 @@ async fn doctor() -> Doctor {
         let v = std::process::Command::new(&p).arg("--version").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
         format!("{} {}", p.display(), v.unwrap_or_default()).trim().to_string()
     });
-    Doctor { cli, token: has_token() }
+    let session = ctx().ok().and_then(|c| c.swy.session());
+    Doctor { cli, token: has_token(), session }
 }
 
 #[derive(Serialize)]
@@ -620,7 +645,7 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            has_token, save_token, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
+            has_token, save_token, clear_token, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
             job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership
         ])
