@@ -19,3 +19,4 @@ House rules:
 - New Swytchcode method = add it to `methods.rs` and to the allowlist in `policies/policies.json`, with a test in its `tests` block.
 - Logic with a branch, a loop, a parser or security gets a test. Run `cargo test --workspace && tests/e2e.sh`.
 - File names and agent output are untrusted data. Show them with `textContent`, never as HTML.
+- Every fix gets an entry in `docs/FIXES.md` in the same PR. Update `docs/STATE.md` when something starts or stops working.
