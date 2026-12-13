@@ -97,6 +97,76 @@ impl Swy {
         c
     }
 
+    /// Who swy is signed in as with its own browser login (not the API key), if anyone.
+    pub fn session(&self) -> Option<String> {
+        let out = Command::new(&self.bin).arg("whoami").env("SWYTCHCODE_NO_TELEMETRY", "1").env_remove("SWYTCHCODE_TOKEN").output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        if !out.status.success() || text.to_ascii_lowercase().contains("not ") {
+            return None;
+        }
+        text.split_whitespace().find(|w| w.contains('@')).map(|w| w.trim_matches(|c: char| !c.is_ascii_graphic() || c == '.').to_string())
+    }
+
+    /// Start swy's browser sign-in (device code). Answers its prompts (no usage data; has an
+    /// account) and returns the link to open, or None when already signed in. swy keeps
+    /// waiting in the background until the browser step is done; poll `session`.
+    pub fn login_start(&self) -> Result<Option<String>> {
+        use std::io::{Read, Write};
+        use std::process::Stdio;
+        let mut child = Command::new(&self.bin)
+            .arg("login")
+            .env("SWYTCHCODE_NO_TELEMETRY", "1")
+            .env_remove("SWYTCHCODE_TOKEN")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("running {}", self.bin.display()))?;
+        let mut stdin = child.stdin.take().unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        // Read what swy prints, answer each [y/N] by what it asks, hand back the first link.
+        std::thread::spawn(move || {
+            let (mut seen, mut buf, mut sent) = (String::new(), [0u8; 512], false);
+            while let Ok(n) = stdout.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+                if let Some(q) = seen.rfind("[y/N]") {
+                    let asked = seen[..q].to_ascii_lowercase();
+                    let tail = &asked[asked.rfind('\n').map(|i| i.saturating_sub(200)).unwrap_or(0)..];
+                    let answer = if tail.contains("account") { "y\n" } else { "n\n" };
+                    let _ = stdin.write_all(answer.as_bytes());
+                    let _ = stdin.flush();
+                    seen.replace_range(q..q + 5, "[ans]");
+                }
+                if !sent {
+                    if seen.to_ascii_lowercase().contains("already logged in") {
+                        let _ = tx.send(Ok(None));
+                        sent = true;
+                    } else if let Some(url) = seen.split_whitespace().find(|w| w.starts_with("https://") && w.len() > 12) {
+                        let _ = tx.send(Ok(Some(url.to_string())));
+                        sent = true;
+                    }
+                }
+            }
+            let mut err = String::new();
+            if let Some(mut e) = child.stderr.take() {
+                let _ = e.read_to_string(&mut err);
+            }
+            let _ = child.wait();
+            if !sent {
+                let _ = tx.send(Err(said(seen.as_bytes(), err.as_bytes())));
+            }
+        });
+        match rx.recv_timeout(std::time::Duration::from_secs(30)) {
+            Ok(Ok(link)) => Ok(link),
+            Ok(Err(text)) => Err(anyhow!("swy login stopped: {text}")),
+            Err(_) => Err(anyhow!("swy login didn't show a sign-in link")),
+        }
+    }
+
     /// Run a non-exec swy command (auth, init, policy...) and return stdout.
     pub fn run(&self, args: &[&str]) -> Result<String> {
         let out = self.command().args(args).output().with_context(|| format!("running {}", self.bin.display()))?;
