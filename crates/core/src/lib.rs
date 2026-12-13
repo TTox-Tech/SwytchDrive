@@ -6,6 +6,7 @@
 pub mod agent;
 pub mod approve;
 pub mod audit;
+pub mod lease;
 pub mod drive;
 pub mod job;
 pub mod methods;
