@@ -34,8 +34,14 @@ impl From<Side> for Role {
 enum Cmd {
     /// One-time setup: private Swytchcode project + SwytchDrive policy pack.
     Setup,
+    /// Sign in to Swytchcode in your browser (instead of an API key).
+    Login,
     /// Save a Swytchcode token in the OS keychain (read from stdin).
-    Token,
+    Token {
+        /// Remove the saved key instead, so the browser sign-in (`swytchdrive login`) is used.
+        #[arg(long)]
+        clear: bool,
+    },
     /// Connect a Google account: opens your browser, then checks it's the email you typed.
     Connect { side: Side, #[arg(long)] email: String },
     /// Show both accounts and their storage.
@@ -238,7 +244,38 @@ fn run(cli: Cli) -> Result<()> {
             println!("Ready. Swytchcode project: {}", ctx.swy.project.display());
             println!("Policy pack installed. Validate it with: swy policy validate (in that folder)");
         }
-        Cmd::Token => {
+        Cmd::Login => {
+            if let Some(who) = ctx.swy.session() {
+                println!("Signed in to Swytchcode as {who}.");
+                return Ok(());
+            }
+            match ctx.swy.login_start()? {
+                None => {}
+                Some(link) => {
+                    println!("Open this link in a browser and confirm the code there:\n  {link}");
+                    swytchdrive_core::open_in_browser(&link).ok();
+                }
+            }
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+            loop {
+                if let Some(who) = ctx.swy.session() {
+                    println!("Signed in to Swytchcode as {who}.");
+                    if vault::secret_get("swytchcode-token")?.is_some() {
+                        println!("A saved API key is used before this sign-in. Remove it with `swytchdrive token --clear` to use the sign-in.");
+                    }
+                    break;
+                }
+                if std::time::Instant::now() > deadline {
+                    bail!("timed out waiting for the Swytchcode sign-in");
+                }
+                std::thread::sleep(std::time::Duration::from_secs(3));
+            }
+        }
+        Cmd::Token { clear: true } => {
+            vault::secret_delete("swytchcode-token")?;
+            println!("Saved key removed. Swytchcode now uses your browser sign-in, if any (`swytchdrive login`).");
+        }
+        Cmd::Token { clear: false } => {
             vault::secret_set("swytchcode-token", &read_stdin_secret("Swytchcode token: ")?)?;
             println!("Saved (OS keychain, or an encrypted file when SWYTCHDRIVE_PASSPHRASE is set).");
         }
