@@ -178,4 +178,39 @@ PY
 ok "mail move: labels kept, no duplicates after a lost reply, A untouched"
 $BIN mail verify | grep -q "^3 of 3 messages verified"; ok "mail verify"
 ls "$SWYTCHDRIVE_HOME"/swy-project/.body-* 2>/dev/null && { echo "FAIL: a body file was left behind"; exit 1; }; ok "big message bodies leave no temp files"
+
+# Cleanup of A (optional, off by default): only verified copies, one reviewed group at a time,
+# Trash only, both sides rechecked right before each call.
+python3 -I - "$FAKE_STATE" <<'PY'
+import json, sys
+p = sys.argv[1]; s = json.load(open(p))
+s["files"] = {k: dict(v, owner="a@example.com", perms={}, pending=None) for k, v in s["files"].items() if k in ("F", "G", "f1", "f2", "f3")}
+json.dump(s, open(p, "w"))
+PY
+echo "b@example.com" > "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/dest_accounts.txt"
+rm -f "$SWYTCHDRIVE_HOME/job.sdv"; $BIN plan --mode copy >/dev/null; move_yes >/dev/null; $BIN verify | grep -q "^5 of 5 items verified"
+trash_yes() { printf 'y\n' | script -qec "$BIN cleanup trash $1" /dev/null | tr -d '\r'; }
+trashed() { python3 -I -c "import json,sys;print(sorted(k for k,x in json.load(open(sys.argv[1]))['files'].items() if x.get('trashed')))" "$FAKE_STATE"; }
+if $BIN cleanup trash TR-01 >/dev/null 2>&1; then echo "FAIL: cleanup ran while off"; exit 1; fi
+[ "$(trashed)" = "[]" ]; ok "cleanup is off by default"
+$BIN cleanup on >/dev/null
+$BIN cleanup review > "$T/cr.txt"; grep -q "^TR-01 .* 2 files .*Photos" "$T/cr.txt"; grep -q "^TR-02 .* 1 files .*My Drive" "$T/cr.txt"; ok "cleanup review groups verified copies by folder"
+if setsid -w $BIN cleanup trash TR-01 < /dev/null > "$T/ch.txt" 2>&1; then echo "FAIL: trashed without a yes"; exit 1; fi
+grep -q "HELD" "$T/ch.txt"
+printf 'n\n' | script -qec "$BIN cleanup trash TR-01" /dev/null > "$T/cn.txt"; grep -q "Deferred" "$T/cn.txt"
+[ "$(trashed)" = "[]" ]; ok "trash needs a yes on a terminal; no terminal or N trashes nothing"
+python3 -I -c "import json,sys;p=sys.argv[1];s=json.load(open(p));s['files']['f2']['md5']='edited';json.dump(s,open(p,'w'))" "$FAKE_STATE"
+FAKE_LOSE_TRASH_REPLY_EVERY=1 trash_yes TR-01 > "$T/ct1.txt"; grep -q "STOPPED" "$T/ct1.txt"
+trash_yes TR-01 > "$T/ct2.txt"; grep -q "1 trashed · 1 kept in A" "$T/ct2.txt"; grep -q "KEPT .*b.jpg: the original changed in A" "$T/ct2.txt"
+[ "$(trashed)" = "['f1']" ]
+python3 -I - "$FAKE_STATE" <<'PY'
+import json, sys
+fl = json.load(open(sys.argv[1]))["files"]
+assert all(k in fl for k in ("f1", "f2", "f3")), "a file was deleted"
+assert sum(1 for x in fl.values() if x["owner"] == "b@example.com" and x["name"] in ("a.jpg", "b.jpg", "notes.txt")) == 3, "B's copies changed"
+PY
+ok "cleanup trashes only verified originals, keeps a changed one, survives a lost reply, deletes nothing"
+[ ! -s "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/cleanup_files.txt" ]; ok "cleanup list is empty after a run"
+$BIN cleanup keep TR-02 >/dev/null; $BIN cleanup review | grep -q "^TR-01 .* 1 files"; ! $BIN cleanup review | grep -q "My Drive"; ok "kept originals are not offered again"
+$BIN log | grep -q "files.update"; ok "trash calls are in the audit log"
 echo "all e2e tests passed"
