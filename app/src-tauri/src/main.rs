@@ -575,13 +575,54 @@ async fn export_calls(format: String) -> R<Export> {
     Ok(Export { count: events.len(), path: path.display().to_string() })
 }
 
+#[derive(Serialize)]
+struct Review {
+    id: String,
+    actor: String,
+    source: String,
+    rows: Vec<ReviewRow>,
+}
+#[derive(Serialize)]
+struct ReviewRow {
+    item: String,
+    path: String,
+}
+
+/// Ownership requests waiting for B: the exact list B reviews, and its id.
+#[tauri::command]
+async fn ownership_review() -> R<Option<Review>> {
+    let c = ctx()?;
+    let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
+    let reqs = job.requests();
+    if reqs.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(Review {
+        id: Job::review_id(&reqs),
+        actor: job.dest_email.clone(),
+        source: job.source_email.clone(),
+        rows: reqs.into_iter().map(|r| ReviewRow { item: r.item, path: r.path }).collect(),
+    }))
+}
+
+/// B accepts the list it reviewed. Refused if the list changed since.
+#[tauri::command]
+async fn accept_ownership(review: String, state: State<'_, AppState>) -> R<usize> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err("Wait for the current run to stop.".into());
+    }
+    let c = ctx()?;
+    let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
+    job.accept(&review, &c.data_dir).map_err(e)
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             has_token, save_token, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
             job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
-            calls, export_calls
+            calls, export_calls, ownership_review, accept_ownership
         ])
         .run(tauri::generate_context!())
         .expect("failed to start SwytchDrive");
