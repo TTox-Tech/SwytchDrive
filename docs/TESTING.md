@@ -73,7 +73,7 @@ Run once on a real machine before any real migration. Use two throwaway Gmail ac
 Setup, in order:
 
 1. Install the build from CI (AppImage, `.deb`, PKGBUILD) or `cargo build --release -p swytchdrive`.
-2. Swytchcode token: create one in your Swytchcode dashboard, then `swytchdrive token` (or the Key screen).
+2. Swytchcode access: `swytchdrive login` (or "Sign in with browser" in setup) and approve the link. An API key also works (`swytchdrive token`), but with a key Swytchcode uses your workspace's saved rules, which replace SwytchDrive's. A saved key wins over a sign-in; `swytchdrive token --clear` forgets it.
 3. `swytchdrive setup`, then `swytchdrive methods`. If ids are missing, compare with `swy list methods`, put the right ones in `methods.toml` in the SwytchDrive config folder, and run `setup` again. The allowlist follows.
 4. Google sign-in goes through Swytchcode's managed auth (`swy auth connect`), so no OAuth client of your own is needed. If Swytchcode asks for one, create a Desktop OAuth client in Google Cloud Console (Drive API on, consent screen in Testing, both test accounts added as test users) and give its id to Swytchcode as its docs say.
 5. Plan in copy mode first (`plan --mode copy`). Copy leaves Account A untouched, so a wrong id or rule costs nothing.
