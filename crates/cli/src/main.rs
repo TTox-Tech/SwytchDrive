@@ -63,6 +63,8 @@ enum Cmd {
     Move,
     /// Check the destination against the plan.
     Verify,
+    /// Review the ownership requests waiting for B and accept them as B.
+    Approve,
     /// Show the audit log: one line per call with its rule decision and result.
     Log {
         /// How many of the latest calls to show.
@@ -175,18 +177,22 @@ fn print_plan(plan: &Plan, a: &AccountInfo, b: &AccountInfo, fit: &swytchdrive_c
 /// With no terminal (and no phone approvals) nothing starts.
 fn confirm_start(job: &Job) -> Result<()> {
     let p = job.progress();
-    let tty = std::fs::OpenOptions::new().read(true).write(true).open(if cfg!(windows) { "CONIN$" } else { "/dev/tty" });
-    let Ok(mut tty) = tty else {
-        bail!("HELD  Start move needs a yes on a terminal (or `swytchdrive approvals telegram`). Nothing was moved");
-    };
-    write!(tty, "{} -> {}\n{} items left of {}   No source deletion\nStart move? [y/N] ", job.source_email, job.dest_email, p.total - p.done, p.total)?;
-    tty.flush()?;
-    let mut answer = String::new();
-    std::io::BufReader::new(&mut tty).read_line(&mut answer)?;
-    if !matches!(answer.trim(), "y" | "Y" | "yes") {
-        bail!("not started; nothing was moved");
+    let text = format!("{} -> {}\n{} items left of {}   No source deletion\nStart move? [y/N] ", job.source_email, job.dest_email, p.total - p.done, p.total);
+    match ask_tty(&text) {
+        None => bail!("HELD  Start move needs a yes on a terminal (or `swytchdrive approvals telegram`). Nothing was moved"),
+        Some(false) => bail!("not started; nothing was moved"),
+        Some(true) => Ok(()),
     }
-    Ok(())
+}
+
+/// Ask on the controlling terminal, never stdin. None = no terminal. Only "y" or "yes" is a yes.
+fn ask_tty(text: &str) -> Option<bool> {
+    let mut tty = std::fs::OpenOptions::new().read(true).write(true).open(if cfg!(windows) { "CONIN$" } else { "/dev/tty" }).ok()?;
+    write!(tty, "{text}").ok()?;
+    tty.flush().ok()?;
+    let mut answer = String::new();
+    std::io::BufReader::new(&mut tty).read_line(&mut answer).ok()?;
+    Some(matches!(answer.trim(), "y" | "Y" | "yes"))
 }
 
 fn show(role: Role, a: &AccountInfo) {
@@ -332,6 +338,36 @@ fn run(cli: Cli) -> Result<()> {
                 println!("  {}: {}", e.path, e.note.as_deref().unwrap_or_default());
             }
             println!("{} of {} done. {} failed, {} waiting for approval. Run `swytchdrive move` again to retry.", p.done, p.total, p.failed, p.waiting);
+            if p.awaiting_b > 0 {
+                println!("WAITING   {} ownership requests need B. Review them with `swytchdrive approve`.", p.awaiting_b);
+            }
+        }
+        Cmd::Approve => {
+            let mut job = Job::load(&ctx.data_dir)?.context("no move yet")?;
+            let reqs = job.requests();
+            if reqs.is_empty() {
+                println!("No requests need your decision.");
+                return Ok(());
+            }
+            let id = Job::review_id(&reqs);
+            println!("REQUIRES APPROVAL   OW-{id}   {} exact calls", reqs.len());
+            println!("Actor     B · {}", job.dest_email);
+            println!("From      A · {}", job.source_email);
+            println!("Method    drive.permissions.update");
+            println!("Change    role=owner · transferOwnership=true");
+            println!("Effect    B becomes owner. A keeps editor access.");
+            for (n, r) in reqs.iter().enumerate() {
+                println!("OW-{id}-{:03}   {}   {}   {}", n + 1, r.item, r.permission, r.path);
+            }
+            match ask_tty(&format!("Accept {} ownership requests as B? [y/N] ", reqs.len())) {
+                None => bail!("HELD  OW-{id} needs a yes on a terminal. Nothing was accepted"),
+                Some(false) => println!("Deferred. Ownership stays in A until B accepts."),
+                Some(true) => {
+                    let n = job.accept(&id, &ctx.data_dir)?;
+                    println!("APPROVE   {n} call-specific decisions recorded. Run `swytchdrive move` to finish them.");
+                    println!("No source files deleted. Verification is still required.");
+                }
+            }
         }
         Cmd::Log { last, csv } => {
             let events = swytchdrive_core::audit::read(&ctx.data_dir)?;

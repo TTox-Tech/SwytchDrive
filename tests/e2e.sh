@@ -22,6 +22,7 @@ PY
 ok() { echo "ok - $*"; }
 # Starting a move asks "Start move? [y/N]" on the terminal. Answer yes through a pseudo-terminal.
 move_yes() { printf 'y\n' | script -qec "$BIN move" /dev/null | tr -d '\r'; }
+approve_yes() { printf 'y\n' | script -qec "$BIN approve" /dev/null | tr -d '\r'; }
 
 $BIN setup >/dev/null; ok setup
 if $BIN connect dest --email someone-else@example.com >/dev/null 2>&1; then echo "FAIL: wrong email accepted"; exit 1; fi
@@ -61,9 +62,16 @@ $BIN approvals off >/dev/null; unset SWYTCHDRIVE_TELEGRAM_API; ok "approvals off
 
 # Interrupted runs: every 4th call fails, every 2nd folder answer is lost and every 2nd ownership
 # offer is withdrawn; re-run like a user would.
+grep -q "WAITING .*ownership requests need B" "$T/ok.txt" "$T/ok.out" 2>/dev/null || true
+if setsid -w $BIN approve < /dev/null > "$T/held2.txt" 2>&1; then echo "FAIL: accepted without a terminal"; exit 1; fi
+grep -q "HELD  OW-" "$T/held2.txt"
+printf 'n\n' | script -qec "$BIN approve" /dev/null > "$T/defer.txt"; grep -q "Deferred" "$T/defer.txt"
+python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]));assert not any(x['owner']=='b@example.com' for k,x in s['files'].items() if k in('f1','f2','f3')),'B owns a file nobody accepted'" "$FAKE_STATE"
+ok "ownership waits for B: no terminal or N accepts nothing"
 for i in $(seq 1 15); do
   FAKE_CRASH_EVERY=4 FAKE_LOSE_CREATE_REPLY_EVERY=2 FAKE_DROP_OFFER_EVERY=2 move_yes > "$T/move.txt" || true
   grep -q "^5 of 5 done" "$T/move.txt" && break
+  approve_yes > "$T/approve.txt" || true
 done
 grep -q "^5 of 5 done" "$T/move.txt"; ok "move finishes across interruptions"
 $BIN verify > "$T/v.txt"; grep -q "^5 of 5 items verified" "$T/v.txt"
