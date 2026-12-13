@@ -25,7 +25,7 @@ export default {
     const status = el("p", { role: "status", className: "quiet" }, "Checking methods and available space. No changes are being made.");
     main.append(status);
     try {
-      S.plan = await call("plan", { select: [...S.picked], copy: S.mode === "copy" });
+      S.plan = await call("plan", { select: [...S.picked], copy: S.mode === "copy", per: S.per });
     } catch (e) {
       status.replaceWith(notice(String(e), "error", button("Refresh plan", rerender)));
       return;
@@ -46,19 +46,29 @@ export default {
       }));
     main.append(el("div", { className: "box" },
       el("div", { className: "boxhead" }, el("h2", {}, "Transfer methods"), method),
-      table(["Source", "Method", "#Items", "#Size", "Review"], p.groups.map(g => [{ name: g.name }, g.method, { num: n(g.items) }, { num: g.size }, review(g)]), "Plan by top folder"),
+      table(["Source", "Method", "#Items", "#Size", "Review"], p.groups.map(g => [{ name: g.name }, methodPick(g, rerender), { num: n(g.items) }, { num: g.size }, review(g)]), "Plan by top folder"),
       el("div", { className: "boxfoot" }, el("span", { className: "quiet" }, "Estimate unavailable until a move has measured this connection."), el("span", { className: "mono" }, `Keeps ${p.margin} spare in B`))));
 
     const notes = [];
     if (!p.fits) notes.push(notice(`B doesn't have room for this plan (needs ${p.needed} plus ${p.margin} spare, has ${p.free}). Free space in B or pick less.`, "error", button("Review scope", () => go("inventory"))));
-    if (S.mode === "transfer" && p.transfer) notes.push(notice(`${plural(p.transfer, "ownership request")} need B. B becomes the owner, A keeps editor access. Nothing is deleted from A.`, "", button("Review rules", () => go("settings", { tab: "rules" }), { flat: true })));
-    if (S.mode === "copy") notes.push(notice("B gets its own copies. A keeps every original.", ""));
+    if (p.transfer) notes.push(notice(`${plural(p.transfer, "ownership request")} need B. B becomes the owner, A keeps editor access. Nothing is deleted from A.`, "", button("Review rules", () => go("settings", { tab: "rules" }), { flat: true })));
+    if (!p.transfer) notes.push(notice("B gets its own copies. A keeps every original.", ""));
     if (p.skipped.length) notes.push(el("details", { className: "notice" }, el("summary", {}, `${plural(p.excluded, "item")} stay in A`), el("ul", {}, ...p.skipped.map(s => el("li", { className: "small" }, s)))));
     main.append(...notes);
     S.job = { ...(S.job ?? {}), id: p.job };
     refreshChrome();
   },
 };
+
+// A method per top folder. "Leave in A" groups (all skipped) have nothing to choose.
+function methodPick(g, rerender) {
+  if (!g.id || g.items === g.skipped) return g.method;
+  const cur = S.per[g.id] ?? S.mode;
+  const sel = el("select", { ariaLabel: `Method for ${g.name}` },
+    ...[["copy", "Copy"], ["transfer", "Transfer ownership"]].map(([v, label]) => el("option", { value: v, selected: v === cur }, label)));
+  sel.onchange = () => { S.per[g.id] = sel.value; rerender(); };
+  return sel;
+}
 
 function confirmStart(p) {
   const a = S.accounts.source, b = S.accounts.dest;
@@ -70,9 +80,9 @@ function confirmStart(p) {
   const d = dialog({
     title: "Start this move?",
     body: [el("dl", {},
-      ...[["From", `A · ${a?.email}`], ["To", `B · ${b?.email}`], ["Plan", p.job ? `SD-${p.job.slice(0, 6).toUpperCase()}` : "unsaved"], ["Items", n(p.in_scope)], ["Size", p.needed], ["Excluded", n(p.excluded)], ["Method", S.mode === "copy" ? "Copy" : "Transfer ownership"]]
+      ...[["From", `A · ${a?.email}`], ["To", `B · ${b?.email}`], ["Plan", p.job ? `SD-${p.job.slice(0, 6).toUpperCase()}` : "unsaved"], ["Items", n(p.in_scope)], ["Size", p.needed], ["Excluded", n(p.excluded)], ["Method", p.transfer && p.copy ? "Transfer and copy" : p.transfer ? "Transfer ownership" : "Copy"]]
         .map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", { className: "mono" }, v)))),
-      el("p", {}, S.mode === "transfer" ? `${plural(p.transfer, "ownership transfer")} will wait for B. Nothing will be deleted from A.` : "Nothing will be deleted from A.")],
+      el("p", {}, p.transfer ? `${plural(p.transfer, "ownership transfer")} will wait for B. Nothing will be deleted from A.` : "Nothing will be deleted from A.")],
     actions: [cancel, go_],
   });
 }
