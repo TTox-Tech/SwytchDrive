@@ -20,6 +20,8 @@ json.dump({"connected": {}, "methods": [], "limits": {"a@example.com": 15*g, "b@
             "f3": f("notes.txt", "text/plain", "rootA", 1000, "m3")}}, open(f"{t}/state.json", "w"))
 PY
 ok() { echo "ok - $*"; }
+# Starting a move asks "Start move? [y/N]" on the terminal. Answer yes through a pseudo-terminal.
+move_yes() { printf 'y\n' | script -qec "$BIN move" /dev/null | tr -d '\r'; }
 
 $BIN setup >/dev/null; ok setup
 if $BIN connect dest --email someone-else@example.com >/dev/null 2>&1; then echo "FAIL: wrong email accepted"; exit 1; fi
@@ -30,6 +32,12 @@ $BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows pl
 FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging, smaller pages when a response is cut"
 $BIN plan > "$T/plan.txt"; grep -q "B must accept 3 ownership requests" "$T/plan.txt"
 grep -q "^Photos .*Transfer ownership .* 2 " "$T/plan.txt"; ok "plan prints the dry-run table"
+if setsid -w $BIN move < /dev/null > "$T/held.txt" 2>&1; then echo "FAIL: move started without a yes"; exit 1; fi
+grep -q "HELD" "$T/held.txt"
+printf 'n\n' | script -qec "$BIN move" /dev/null > "$T/no.txt" || true
+grep -q "not started" "$T/no.txt"
+python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]));assert all(x['owner']=='a@example.com' for x in s['files'].values()),'moved without a yes'" "$FAKE_STATE"
+ok "move needs a yes on a terminal; no terminal or N moves nothing"
 
 # Approvals on a phone (fake Telegram): bind with a one-time code, then Deny, then Approve.
 python3 -I "$ROOT/tests/fake_telegram.py" > "$T/tg.port" & TG_PID=$!
@@ -54,7 +62,7 @@ $BIN approvals off >/dev/null; unset SWYTCHDRIVE_TELEGRAM_API; ok "approvals off
 # Interrupted runs: every 4th call fails, every 2nd folder answer is lost and every 2nd ownership
 # offer is withdrawn; re-run like a user would.
 for i in $(seq 1 15); do
-  FAKE_CRASH_EVERY=4 FAKE_LOSE_CREATE_REPLY_EVERY=2 FAKE_DROP_OFFER_EVERY=2 $BIN move > "$T/move.txt" 2>/dev/null || true
+  FAKE_CRASH_EVERY=4 FAKE_LOSE_CREATE_REPLY_EVERY=2 FAKE_DROP_OFFER_EVERY=2 move_yes > "$T/move.txt" || true
   grep -q "^5 of 5 done" "$T/move.txt" && break
 done
 grep -q "^5 of 5 done" "$T/move.txt"; ok "move finishes across interruptions"
@@ -93,7 +101,7 @@ PY2
 rm -f "$SWYTCHDRIVE_HOME/job.sdv"
 $BIN plan --mode copy >/dev/null
 for i in $(seq 1 15); do
-  FAKE_LOSE_COPY_REPLY_EVERY=3 $BIN move > "$T/copy.txt" 2>/dev/null || true
+  FAKE_LOSE_COPY_REPLY_EVERY=3 move_yes > "$T/copy.txt" || true
   grep -q "^5 of 5 done" "$T/copy.txt" && break
 done
 grep -q "^5 of 5 done" "$T/copy.txt"
@@ -116,7 +124,7 @@ ok "plan refuses when B is too small"
 python3 -I -c "import json,sys;p=sys.argv[1];s=json.load(open(p));s['limits']['b@example.com']=20*(1<<30);json.dump(s,open(p,'w'))" "$FAKE_STATE"
 $BIN plan >/dev/null
 echo "attacker@example.com" > "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/dest_accounts.txt"
-$BIN move > "$T/blocked.txt" 2>/dev/null || true
+move_yes > "$T/blocked.txt" || true
 grep -q "blocked by Swytchcode policy: Files can only be shared with the destination account" "$T/blocked.txt"
 grep -q "3 failed" "$T/blocked.txt"; ok "policy block is shown and nothing moves"
 

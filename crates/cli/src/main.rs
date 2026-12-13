@@ -162,6 +162,24 @@ fn print_plan(plan: &Plan, a: &AccountInfo, b: &AccountInfo, fit: &swytchdrive_c
     println!("Nothing is deleted from A. Cleanup is not part of a move.");
 }
 
+/// Spec: starting a move asks on the controlling terminal, defaults to No, and has no yes flag.
+/// With no terminal (and no phone approvals) nothing starts.
+fn confirm_start(job: &Job) -> Result<()> {
+    let p = job.progress();
+    let tty = std::fs::OpenOptions::new().read(true).write(true).open(if cfg!(windows) { "CONIN$" } else { "/dev/tty" });
+    let Ok(mut tty) = tty else {
+        bail!("HELD  Start move needs a yes on a terminal (or `swytchdrive approvals telegram`). Nothing was moved");
+    };
+    write!(tty, "{} -> {}\n{} items left of {}   No source deletion\nStart move? [y/N] ", job.source_email, job.dest_email, p.total - p.done, p.total)?;
+    tty.flush()?;
+    let mut answer = String::new();
+    std::io::BufReader::new(&mut tty).read_line(&mut answer)?;
+    if !matches!(answer.trim(), "y" | "Y" | "yes") {
+        bail!("not started; nothing was moved");
+    }
+    Ok(())
+}
+
 fn show(role: Role, a: &AccountInfo) {
     let free = a.free().map(human_bytes).unwrap_or_else(|| "unlimited".into());
     println!(
@@ -287,6 +305,8 @@ fn run(cli: Cli) -> Result<()> {
                     approve::Decision::Approved => eprintln!("Approved."),
                     d => bail!("not approved ({d:?}); nothing was moved"),
                 }
+            } else {
+                confirm_start(&job)?;
             }
             let stop = Arc::new(AtomicBool::new(false));
             let s2 = stop.clone();
