@@ -10,13 +10,16 @@ export default {
   async render(main, opts = {}) {
     if (opts.tab) tab = opts.tab;
     const rerender = () => go("approvals", { focus: false });
-    const [v, info] = await Promise.all([
+    const [v, info, rv] = await Promise.all([
       quiet("job_view", { filter: "waiting", query: "", offset: 0, limit: 500 }).catch(() => null),
       quiet("settings_info").catch(() => ({ telegram: false })),
+      quiet("ownership_review").catch(() => null),
     ]);
-    const held = v?.rows ?? [];
+    // Rows waiting only on B's review are shown in B's review, not as held calls.
+    const reviewIds = new Set((rv?.rows ?? []).map(r => r.item));
+    const held = (v?.rows ?? []).filter(r => !reviewIds.has(r.id));
     S.approvalsWaiting = v?.matched ?? 0;
-    main.append(head("Approvals", held.length ? chip("pending", "Requires approval") : chip("ok", "Nothing waiting"), null, button("Audit log", () => go("log"))));
+    main.append(head("Approvals", held.length || rv ? chip("pending", "Requires approval") : chip("ok", "Nothing waiting"), null, button("Audit log", () => go("log"))));
     main.append(el("div", { className: "tabset", role: "group", ariaLabel: "Phase" },
       ...[["ownership", `Ownership / ${n(v?.matched ?? 0)}`], ["cleanup", "Cleanup / 0"]].map(([id, label]) => {
         const b = el("button", { type: "button", ariaPressed: String(tab === id) }, label);
@@ -28,7 +31,8 @@ export default {
       main.append(notice("Cleanup isn't part of this version. Every original stays in A, and SwytchDrive's rules block trash and delete calls.", "", button("View rules", () => go("settings", { tab: "rules" }))));
       return;
     }
-    if (!held.length) { main.append(notice("No requests need your decision.", "")); return; }
+    if (rv) main.append(reviewAsB(rv, rerender));
+    if (!held.length) { if (!rv) main.append(notice("No requests need your decision.", "")); return; }
 
     const channel = info.telegram ? "Telegram (your own bot)" : "Swytchcode approval channel";
     const viewAll = button(held.length === 1 ? "View the call" : `View all ${n(held.length)} calls`, () => dialog({
@@ -54,3 +58,35 @@ export default {
         el("div", { className: "actions" }, viewAll, retry))));
   },
 };
+
+// B's side of an ownership transfer: B reviews the exact list, then accepts it in one decision.
+// If the list changes (a new offer, a withdrawn one), the review id changes and accept is refused.
+function reviewAsB(rv, rerender) {
+  const out = el("p", { role: "status" });
+  const accept = button(`Accept ${plural(rv.rows.length, "request")} as B`, () => {
+    const yes = button("Accept as B", async ev => busy(ev.currentTarget, async () => {
+      try {
+        const k = await call("accept_ownership", { review: rv.id });
+        d.close();
+        out.textContent = `Accepted ${plural(k, "request")}. Start the move again to finish them.`;
+        setTimeout(rerender, 1200);
+      } catch (e) { d.close(); out.textContent = String(e); }
+    }), { primary: true });
+    const no = button("Cancel", () => d.close());
+    const d = dialog({
+      title: `Accept OW-${rv.id}?`,
+      body: [el("p", {}, `B (${rv.actor}) becomes the owner of ${plural(rv.rows.length, "file")}. A (${rv.source}) keeps editor access. Nothing is deleted from A.`)],
+      actions: [no, yes],
+    });
+  }, { primary: true });
+  return el("div", { className: "approval" },
+    el("div", { className: "queue" }, el("span", { className: "label" }, "Review group"),
+      el("button", { type: "button", className: "queueRow", ariaPressed: "true" }, el("span", { className: "label" }, `OW-${rv.id}`), el("strong", {}, plural(rv.rows.length, "ownership request")), el("span", { className: "small quiet" }, "Account B"))),
+    el("div", { className: "detail" },
+      chip("pending", "Requires approval"),
+      el("h2", {}, `B must accept ${plural(rv.rows.length, "ownership request")}`),
+      el("dl", {}, ...[["Acting account", `B · ${rv.actor}`], ["From", `A · ${rv.source}`], ["Method", "drive.permissions.update"], ["Change", "role=owner · transferOwnership=true"], ["Effect", "B becomes owner. A keeps editor access."]].map(([k, x]) => el("div", {}, el("dt", {}, k), el("dd", { className: "mono" }, x)))),
+      table(["#", "Item ID", "Item"], rv.rows.map((r, i) => [`OW-${rv.id}-${String(i + 1).padStart(3, "0")}`, el("code", {}, r.item), { name: r.path }]), "Exact requests"),
+      el("div", { className: "actions" }, button("Defer", () => { out.textContent = "Deferred. Ownership stays in A until B accepts."; }), accept),
+      out));
+}
