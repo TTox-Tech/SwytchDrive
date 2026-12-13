@@ -119,11 +119,20 @@ def main():
     fid = f["input"].get("fileId")
     body = f["body"] or {}
 
-    # sd-only-planned-files: writes that name a file must name one in the approved plan.
+    # sd-only-planned-files: writes that name a file must name one in the approved plan, or the
+    # one file an approved cleanup is trashing.
+    lists = os.path.dirname(s["dest_list"])
+    cleanup = open(os.path.join(lists, "cleanup_files.txt")).read().split() if os.path.exists(os.path.join(lists, "cleanup_files.txt")) else []
     if action in ("files.copy", "files.update", "permissions.create", "permissions.update"):
-        planned = open(os.path.join(os.path.dirname(s["dest_list"]), "job_files.txt")).read().split()
-        if fid not in planned:
+        planned = open(os.path.join(lists, "job_files.txt")).read().split()
+        if fid not in planned and fid not in cleanup:
             out({"message": "This file is not in the approved plan"}, 6)
+    exact_trash = action == "files.update" and t == "swytchdrive-source" and body.get("trashed") is True
+    # sd-never-trash and sd-cleanup-trash-only
+    if body.get("trashed") is True and not (exact_trash and fid in cleanup):
+        out({"message": "Only an approved cleanup can move a file to Trash, and only in A"}, 6)
+    if fid in cleanup and action != "files.get" and not exact_trash:
+        out({"message": "A file open for cleanup can only be moved to Trash in A"}, 6)
 
     def can_see(x):
         return x["owner"] == me or me in x["perms"].values()
@@ -133,7 +142,7 @@ def main():
         out({"data": {"user": {"emailAddress": me},
                       "storageQuota": {"limit": str(s["limits"][me]), "usage": str(used), "usageInDrive": str(used), "usageInDriveTrash": "0"}}})
     if action == "files.list":
-        mine = [k for k, x in files.items() if x["owner"] == me]
+        mine = [k for k, x in files.items() if x["owner"] == me and not x.get("trashed")]
         q = f["param"].get("q", "")
         import re
         for key, val in re.findall(r"appProperties has \{ key='([^']*)' and value='([^']*)' \}", q):
@@ -193,6 +202,15 @@ def main():
         x = files[fid]
         if not can_see(x):
             out({"message": "not found"}, 4)
+        if body.get("trashed") is True:
+            x["trashed"] = True
+            s["trash_calls"] = s.get("trash_calls", 0) + 1
+            save(s)
+            lose = int(os.environ.get("FAKE_LOSE_TRASH_REPLY_EVERY", "0"))
+            if lose and s["trash_calls"] % lose == 0:
+                print("connection reset after the request was sent", file=sys.stderr)
+                sys.exit(1)  # trashed, the caller never hears about it
+            out({"data": {"id": fid, "trashed": True}})
         if "addParents" in f["param"]:
             x["parents"] = [f["param"]["addParents"]]
         x.setdefault("app", {}).update(body.get("appProperties", {}))
@@ -215,7 +233,7 @@ def main():
         s["gets"] = s.get("gets", 0) + 1
         save(s)
         x = files[fid]
-        out({"data": {"id": fid, "name": x["name"], "md5Checksum": x["md5"], "ownedByMe": x["owner"] == me, "parents": x["parents"]}})
+        out({"data": {"id": fid, "name": x["name"], "md5Checksum": x["md5"], "ownedByMe": x["owner"] == me, "parents": x["parents"], "trashed": bool(x.get("trashed"))}})
     out({"message": f"unknown tool {tool}"}, 1)
 
 
