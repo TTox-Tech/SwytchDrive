@@ -4,8 +4,8 @@
 
 | Spec part | Desktop | CLI | Missing |
 |---|---|---|---|
-| Window shell, rail, Alt+1…8, Alt+J, Alt+P, Alt+R, ?, skip link | Done | n/a | Ctrl+K command search |
-| 1 First run | Done | `setup`, `token` | Assistant endpoint test |
+| Window shell, rail, Alt+1…9, Alt+J, Alt+P, Alt+R, ?, skip link | Done | n/a | Ctrl+K command search |
+| 1 First run | Done, browser sign-in or API key | `setup`, `login`, `token` | Assistant endpoint test |
 | 2 Accounts | Done | `connect`, `status` | Storage recheck before start and after quota errors |
 | 3 Inventory | Done (top-level search) | `scan`, `ls` | Type and owner filters, paged tree, pause/resume scan |
 | 4 Plan | Done, method per top folder | `plan`, `--method <id>=copy\|transfer` | Conflicts view, plan versions, time estimate |
@@ -16,5 +16,5 @@
 | 8 Audit log | Calls view (UTC time, actor, tool, target, decision, result) + Items view; CSV and JSONL export | `log`, `log --csv`, `log --jsonl` | Rule id per decision (swy does not return it yet) |
 | 9 Settings & rules | Done (rules read from the installed pack) | n/a | Rule revision and last sync from Swytchcode |
 | 10 Assistant drawer | Chat + proposed selection, Apply goes to the plan | `plan --agent` | Stop generation, plan diff against v1 |
-| Gmail | Hidden | Hidden | Phase 3 |
+| Gmail | Connect both mailboxes, Gmail search, import with labels and dates, pause/resume, verify by Message-ID | `mail connect\|plan\|move\|verify\|status` | Messages Gmail or Swytchcode refuse (too large, rule block) are listed as failed and stay in A; no per-label filter |
 | One writer lease for CLI and desktop | Done (`writer.lock`) | Done | |
