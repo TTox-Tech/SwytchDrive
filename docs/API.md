@@ -24,15 +24,19 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `status` | | Both accounts: email, plan size, used, free | No |
 | `scan` | | Reads the whole source Drive into encrypted `scan.sdv` | Local only |
 | `ls` | `--folder <id>` | Lists a folder from the scan with ids and sizes | No |
-| `plan` | `--select <id>`… · `--mode transfer\|copy` · `--agent hermes\|openclaw` `--ask "<text>"` `--agent-url <url>` | Builds the plan, checks the fit, saves `job.sdv` | Local only |
+| `plan` | `--select <id>`… · `--mode copy\|transfer` (default copy) · `--method <id>=copy\|transfer`… · `--agent hermes\|openclaw` `--ask "<text>"` `--agent-url <url>` | Builds the plan, checks the fit, saves `job.sdv` | Local only |
 | `move` | | Runs or resumes the job; Ctrl-C stops after the current item | **Yes, in Google** |
 | `verify` | | Re-reads B and marks verified items | No |
+| `approve` | | Shows the ownership requests waiting for B (OW-id) and accepts them as B after a yes on a terminal | Records B's decision |
+| `log` | `--last <n>` · `--csv <file>` · `--jsonl <file>` | Every Swytchcode call: UTC time, actor, tool, target id, decision, result. Exports are redacted | No |
 | `report` | `--out <file>` · `--seal-to <sdpk1:…>` | Writes the job report, optionally sealed (post-quantum hybrid) | Local only |
 | `keygen` | | Makes a recipient key pair; prints the `sdpk1:` public key | Local only |
 | `unseal <file>` | | Decrypts a sealed report with your keyring secret | No |
 | `agent-key <hermes\|openclaw>` | stdin | Saves an assistant key in the keyring | Local only |
 | `methods` | | Checks that the needed Swytchcode method ids exist | No |
 | `disconnect [source\|dest]` | | Logs out one or both accounts | Disconnects |
+
+`move`, `verify` and `approve` take `writer.lock` in the data folder: if the desktop app is running the move, the CLI says so and stops, and the other way round.
 
 `plan` refuses to run when A and B are the same account, when the plan doesn't fit in B, or when a half-finished job exists.
 
@@ -55,6 +59,11 @@ Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every comman
 | `start_move` | | `()` | Errors if already running |
 | `stop_move` | | `()` | Pauses after the current item |
 | `verify` | | `string` ("N of M items verified in B") | |
+| `plan` `per` | `{ <id>: "copy"\|"transfer" }` | | Method per top folder; overrides `copy` for that folder and everything in it |
+| `ownership_review` | | `{ id, actor, source, rows: [{ item, path }] }` or `null` | The exact list B reviews; `id` changes if the list does |
+| `accept_ownership` | `review` | `number` accepted | Refused if the list changed since `ownership_review`, or while a run is active |
+| `calls` | `decision`, `offset`, `limit` | `{ total, matched, rows: Event[] }` newest first | `decision`: `all`, `ALLOW`, `BLOCK`, `REQUIRES APPROVAL`, `UNAVAILABLE` |
+| `export_calls` | `format`: `csv`\|`jsonl` | `{ count, path }` | Redacted: ids, tools and outcomes only |
 
 Types:
 
