@@ -31,6 +31,7 @@ $BIN connect source --email a@example.com >/dev/null; ok "connect A"
 $BIN connect dest --email B@Example.com >/dev/null; ok "connect B (email check ignores case)"
 $BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows plan from limit"
 FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging, smaller pages when a response is cut"
+$BIN plan --mode transfer --method F=copy > "$T/plan-mixed.txt"; grep -q "^Photos .*Copy .* 2 " "$T/plan-mixed.txt"; grep -q "^notes.txt .*Transfer ownership" "$T/plan-mixed.txt"; ok "a folder can use its own method"
 $BIN plan --mode transfer > "$T/plan.txt"; grep -q "B must accept 3 ownership requests" "$T/plan.txt"
 grep -q "^Photos .*Transfer ownership .* 2 " "$T/plan.txt"; ok "plan prints the dry-run table"
 if setsid -w $BIN move < /dev/null > "$T/held.txt" 2>&1; then echo "FAIL: move started without a yes"; exit 1; fi
