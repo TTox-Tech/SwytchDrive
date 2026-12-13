@@ -128,10 +128,10 @@ jobs:
           done
           sleep 5
           docker logs sdd
-          docker top sdd -o user,args | tee top.txt
+          docker top sdd -o pid,user,args | tee top.txt
           test "$banner" = RFB
           grep -q swytchdrive-app top.txt
-          ! grep -q '^root ' top.txt
+          ! awk 'NR > 1 && $2 == "root"' top.txt | grep -q .
           docker rm -f sdd
       - name: Trivy image scan (fail on fixable HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
