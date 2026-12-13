@@ -47,6 +47,12 @@ pub struct Fit {
 impl Plan {
     /// `roots` = ids the user ticked; empty = everything A owns.
     pub fn build(items: &[Item], roots: &[String], mode: Mode) -> Plan {
+        Self::build_with(items, roots, mode, &HashMap::new())
+    }
+
+    /// Like `build`, with a method per folder: an id in `per_item` sets the method for that
+    /// item and everything inside it (the nearest folder wins).
+    pub fn build_with(items: &[Item], roots: &[String], mode: Mode, per_item: &HashMap<String, Mode>) -> Plan {
         let by_id: HashMap<&str, &Item> = items.iter().map(|i| (i.id.as_str(), i)).collect();
         let mut kids: HashMap<&str, Vec<&Item>> = HashMap::new();
         for i in items {
@@ -64,16 +70,17 @@ impl Plan {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         // Depth-first so a folder always comes before what's inside it.
-        let mut stack: Vec<(&Item, String)> = start.into_iter().rev().map(|i| (i, i.name.clone())).collect();
-        while let Some((item, path)) = stack.pop() {
+        let mut stack: Vec<(&Item, String, Mode)> = start.into_iter().rev().map(|i| (i, i.name.clone(), mode)).collect();
+        while let Some((item, path, inherited)) = stack.pop() {
             if !seen.insert(item.id.as_str()) {
                 continue; // an item with two parents is moved once
             }
-            let action = decide(item, mode);
+            let here = per_item.get(&item.id).copied().unwrap_or(inherited);
+            let action = decide(item, here);
             if item.is_folder() {
                 if let Some(children) = kids.get(item.id.as_str()) {
                     for c in children.iter().rev() {
-                        stack.push((c, format!("{path}/{}", c.name)));
+                        stack.push((c, format!("{path}/{}", c.name), here));
                     }
                 }
             }
@@ -157,5 +164,20 @@ mod tests {
         assert!(!p.fit(&dest).fits, "1 GiB margin must hold");
         let roomy = AccountInfo { usage: 0, ..dest };
         assert!(p.fit(&roomy).fits);
+    }
+
+    #[test]
+    fn a_folder_can_use_its_own_method_and_its_children_follow() {
+        let items = vec![
+            it("f", "root", true, 0, true),
+            it("g", "f", true, 0, true),
+            it("a", "g", false, 10, true),
+            it("b", "root", false, 5, true),
+        ];
+        let per: HashMap<String, Mode> = [("f".to_string(), Mode::Copy)].into();
+        let p = Plan::build_with(&items, &[], Mode::Transfer, &per);
+        let act: HashMap<_, _> = p.items.iter().map(|i| (i.item.id.as_str(), i.action.clone())).collect();
+        assert_eq!(act["a"], Action::Copy, "inherits Copy from f through g");
+        assert_eq!(act["b"], Action::Transfer, "outside f keeps the plan's method");
     }
 }
