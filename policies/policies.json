@@ -29,7 +29,10 @@
       "gmail.users.messages.import",
       "gmail.users.labels.list",
       "gmail.users.labels.create"
-    ]
+    ],
+    "cleanup_files": {
+      "file": "lists/cleanup_files.txt"
+    }
   },
   "policies": [
     {
@@ -88,13 +91,36 @@
         "google-drive.files.update"
       ],
       "when": {
-        "field": "trashed",
-        "operator": "==",
-        "value": true
+        "operator": "all",
+        "conditions": [
+          {
+            "field": "trashed",
+            "operator": "==",
+            "value": true
+          },
+          {
+            "operator": "any",
+            "conditions": [
+              {
+                "field": "$tenant",
+                "operator": "!=",
+                "value": "swytchdrive-source"
+              },
+              {
+                "field": "fileId",
+                "operator": "not_in",
+                "value": {
+                  "$list": "cleanup_files"
+                }
+              }
+            ]
+          }
+        ]
       },
       "action": {
         "type": "POLICY_BLOCKED",
-        "message": "SwytchDrive never moves files to trash"
+        "message": "Only an approved cleanup can move a file to Trash, and only in A",
+        "hint": "Review cleanup after Verify."
       },
       "tests": [
         {
@@ -106,12 +132,33 @@
             "$http_method": "PATCH"
           },
           "expect": "block"
+        },
+        {
+          "tool": "google-drive.files.update",
+          "args": {
+            "fileId": "not-approved",
+            "trashed": true,
+            "$tenant": "swytchdrive-source",
+            "$http_method": "PATCH"
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "google-drive.files.update",
+          "args": {
+            "fileId": "approved-1",
+            "trashed": true,
+            "$tenant": "swytchdrive-source",
+            "$http_method": "PATCH"
+          },
+          "expect": "allow"
         }
-      ]
+      ],
+      "description": "Trash is blocked, except the one approved cleanup call: A trashing a file listed in lists/cleanup_files.txt."
     },
     {
       "id": "sd-source-is-read-only",
-      "description": "Account A is only read, except the one call that offers B ownership or read access.",
+      "description": "Account A is only read, except the call that offers B ownership or read access, and an approved cleanup's trash call.",
       "target": [
         "google-drive.*"
       ],
@@ -135,6 +182,28 @@
             "field": "$tool",
             "operator": "!=",
             "value": "google-drive.permissions.create"
+          },
+          {
+            "operator": "any",
+            "conditions": [
+              {
+                "field": "$tool",
+                "operator": "!=",
+                "value": "google-drive.files.update"
+              },
+              {
+                "field": "fileId",
+                "operator": "not_in",
+                "value": {
+                  "$list": "cleanup_files"
+                }
+              },
+              {
+                "field": "trashed",
+                "operator": "!=",
+                "value": true
+              }
+            ]
           }
         ]
       },
@@ -159,6 +228,16 @@
             "$http_method": "GET"
           },
           "expect": "allow"
+        },
+        {
+          "tool": "google-drive.files.update",
+          "args": {
+            "fileId": "approved-1",
+            "name": "renamed",
+            "$tenant": "swytchdrive-source",
+            "$http_method": "PATCH"
+          },
+          "expect": "block"
         }
       ]
     },
@@ -271,7 +350,7 @@
     },
     {
       "id": "sd-only-planned-files",
-      "description": "Writes may touch only the files in the plan the user approved (lists/job_files.txt). No job, no writes.",
+      "description": "Writes may touch only the files in the plan the user approved (lists/job_files.txt) or the one cleanup file being trashed (lists/cleanup_files.txt). No job, no writes.",
       "target": [
         "google-drive.files.copy",
         "google-drive.files.update",
@@ -279,11 +358,23 @@
         "google-drive.permissions.update"
       ],
       "when": {
-        "field": "fileId",
-        "operator": "not_in",
-        "value": {
-          "$list": "job_files"
-        }
+        "operator": "all",
+        "conditions": [
+          {
+            "field": "fileId",
+            "operator": "not_in",
+            "value": {
+              "$list": "job_files"
+            }
+          },
+          {
+            "field": "fileId",
+            "operator": "not_in",
+            "value": {
+              "$list": "cleanup_files"
+            }
+          }
+        ]
       },
       "action": {
         "type": "POLICY_BLOCKED",
@@ -306,6 +397,89 @@
             "fileId": "planned-1",
             "$tenant": "swytchdrive-dest",
             "$http_method": "POST"
+          },
+          "expect": "allow"
+        }
+      ]
+    },
+    {
+      "id": "sd-cleanup-trash-only",
+      "description": "A file open for cleanup can only be moved to Trash in A. No copy, share, rename or move.",
+      "target": [
+        "google-drive.*"
+      ],
+      "when": {
+        "operator": "all",
+        "conditions": [
+          {
+            "field": "fileId",
+            "operator": "in",
+            "value": {
+              "$list": "cleanup_files"
+            }
+          },
+          {
+            "field": "$http_method",
+            "operator": "not_in",
+            "value": [
+              "GET",
+              "HEAD"
+            ]
+          },
+          {
+            "operator": "any",
+            "conditions": [
+              {
+                "field": "$tool",
+                "operator": "!=",
+                "value": "google-drive.files.update"
+              },
+              {
+                "field": "$tenant",
+                "operator": "!=",
+                "value": "swytchdrive-source"
+              },
+              {
+                "field": "trashed",
+                "operator": "!=",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "A file open for cleanup can only be moved to Trash in A"
+      },
+      "tests": [
+        {
+          "tool": "google-drive.files.copy",
+          "args": {
+            "fileId": "approved-1",
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "POST"
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "google-drive.permissions.create",
+          "args": {
+            "fileId": "approved-1",
+            "type": "user",
+            "role": "writer",
+            "emailAddress": "b@example.com",
+            "$tenant": "swytchdrive-source",
+            "$http_method": "POST"
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "google-drive.files.get",
+          "args": {
+            "fileId": "approved-1",
+            "$tenant": "swytchdrive-source",
+            "$http_method": "GET"
           },
           "expect": "allow"
         }
