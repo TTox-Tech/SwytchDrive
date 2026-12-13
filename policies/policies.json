@@ -21,7 +21,15 @@
     },
     "job_files": {
       "file": "lists/job_files.txt"
-    }
+    },
+    "mail_methods": [
+      "gmail.users.getProfile",
+      "gmail.users.messages.list",
+      "gmail.users.messages.get",
+      "gmail.users.messages.import",
+      "gmail.users.labels.list",
+      "gmail.users.labels.create"
+    ]
   },
   "policies": [
     {
@@ -358,6 +366,168 @@
         "detect": [
           "secret"
         ]
+      }
+    },
+    {
+      "id": "sd-mail-allow-only-migration-methods",
+      "description": "Fail-closed allowlist for Gmail: read A, import into B, nothing else.",
+      "target": [
+        "gmail.*"
+      ],
+      "when": {
+        "field": "$tool",
+        "operator": "in",
+        "value": {
+          "$list": "mail_methods"
+        }
+      },
+      "action": {
+        "type": "ALLOW"
+      },
+      "tests": [
+        {
+          "tool": "gmail.users.messages.list",
+          "args": {
+            "$tenant": "swytchdrive-source",
+            "$http_method": "GET"
+          },
+          "expect": "allow"
+        }
+      ]
+    },
+    {
+      "id": "sd-mail-never-send",
+      "description": "Moving mail never sends, drafts, deletes, trashes or relabels anything.",
+      "target": [
+        "gmail.users.messages.send",
+        "gmail.users.drafts.*",
+        "gmail.users.messages.delete",
+        "gmail.users.messages.batchDelete",
+        "gmail.users.messages.trash",
+        "gmail.users.messages.modify",
+        "gmail.users.messages.batchModify",
+        "gmail.users.threads.*",
+        "gmail.users.settings.*"
+      ],
+      "when": {
+        "field": "$tool",
+        "operator": "exists"
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "SwytchDrive never sends, deletes or changes mail",
+        "hint": "A mail move only reads A and imports into B."
+      },
+      "tests": [
+        {
+          "tool": "gmail.users.messages.send",
+          "args": {
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "POST"
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "gmail.users.messages.trash",
+          "args": {
+            "id": "m1",
+            "$tenant": "swytchdrive-source",
+            "$http_method": "POST"
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "sd-mail-never-delete",
+      "target": [
+        "gmail.*"
+      ],
+      "when": {
+        "field": "$http_method",
+        "operator": "==",
+        "value": "DELETE"
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "SwytchDrive never deletes mail"
+      },
+      "tests": [
+        {
+          "tool": "gmail.users.labels.delete",
+          "args": {
+            "id": "Label_1",
+            "$http_method": "DELETE"
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "sd-mail-source-is-read-only",
+      "description": "Mailbox A is only read.",
+      "target": [
+        "gmail.*"
+      ],
+      "when": {
+        "operator": "all",
+        "conditions": [
+          {
+            "field": "$tenant",
+            "operator": "==",
+            "value": "swytchdrive-source"
+          },
+          {
+            "field": "$http_method",
+            "operator": "not_in",
+            "value": [
+              "GET",
+              "HEAD"
+            ]
+          }
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "Mailbox A is read-only during a move"
+      },
+      "tests": [
+        {
+          "tool": "gmail.users.messages.import",
+          "args": {
+            "$tenant": "swytchdrive-source",
+            "$http_method": "POST"
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "gmail.users.messages.get",
+          "args": {
+            "id": "m1",
+            "$tenant": "swytchdrive-source",
+            "$http_method": "GET"
+          },
+          "expect": "allow"
+        }
+      ]
+    },
+    {
+      "id": "sd-mail-import-speed-limit",
+      "target": [
+        "gmail.users.messages.import",
+        "gmail.users.labels.create"
+      ],
+      "when": {
+        "operator": "rate",
+        "window": "1m",
+        "max": 250,
+        "per": [
+          "$tenant"
+        ]
+      },
+      "action": {
+        "type": "RATE_LIMITED",
+        "message": "Slowing down: more than 250 imports a minute"
       }
     }
   ]
