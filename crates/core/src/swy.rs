@@ -3,7 +3,7 @@
 
 use anyhow::{anyhow, Context, Result};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Why a call did not run. Policy outcomes are first-class: the UI shows them as-is.
@@ -216,10 +216,21 @@ impl Swy {
         for (k, v) in &call.params {
             c.arg("--param").arg(format!("{k}={v}"));
         }
+        // One argv string is capped (128 KiB on Linux), and a raw email can be megabytes:
+        // big bodies go through a private temp file that is removed right after the call.
+        let mut body_file = None;
         if let Some(b) = &call.body {
-            c.arg("--body").arg(b.to_string());
+            let text = b.to_string();
+            if text.len() > BODY_INLINE_MAX {
+                let f = BodyFile::write(&self.project, &text).map_err(SwyError::Other)?;
+                c.arg("--body").arg(&f.0);
+                body_file = Some(f);
+            } else {
+                c.arg("--body").arg(text);
+            }
         }
         let out = c.output().map_err(|e| SwyError::Other(anyhow!("cannot start swy: {e}")))?;
+        drop(body_file);
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         let msg = || first_message(&stdout, &stderr);
@@ -250,6 +261,26 @@ impl Swy {
             let dir = self.project.to_string_lossy().into_owned();
             self.run(&["init", "--non-interactive", "--mode", "production", "--editor", "none", "--project", &dir])?;
         }
+        self.enable(provider, methods)?;
+        // swy reads .swytchcode/integrations/policies.json; list files resolve next to it.
+        let pol = self.policy_file("policies.json");
+        std::fs::create_dir_all(self.policy_file("lists"))?;
+        // This project belongs to SwytchDrive: rewrite the pack each setup so it tracks methods.toml.
+        std::fs::write(&pol, policies)?;
+        // A list file that can't be read stops every call, so each one exists from the start.
+        // Empty means "nobody yet": no destination connected, no plan approved.
+        for list in LIST_FILES {
+            let p = self.policy_file(list);
+            if !p.exists() {
+                std::fs::write(p, "")?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Fetch a provider and enable the methods we call. swy exec only runs methods listed in
+    /// tooling.json. swy can report a missing id on stdout and still exit 0: check the file.
+    pub fn enable(&self, provider: &str, methods: &[&str]) -> Result<()> {
         // Keep what swy said: "could not enable" alone doesn't tell a bad key from a wrong id.
         let got = self.run(&["get", provider]);
         // swy exec only runs methods listed in tooling.json, so enable each one SwytchDrive calls.
@@ -277,19 +308,6 @@ impl Swy {
                 missing.join(", "),
                 first_reason.unwrap_or_else(|| "nothing".into())
             ));
-        }
-        // swy reads .swytchcode/integrations/policies.json; list files resolve next to it.
-        let pol = self.policy_file("policies.json");
-        std::fs::create_dir_all(self.policy_file("lists"))?;
-        // This project belongs to SwytchDrive: rewrite the pack each setup so it tracks methods.toml.
-        std::fs::write(&pol, policies)?;
-        // A list file that can't be read stops every call, so each one exists from the start.
-        // Empty means "nobody yet": no destination connected, no plan approved.
-        for list in LIST_FILES {
-            let p = self.policy_file(list);
-            if !p.exists() {
-                std::fs::write(p, "")?;
-            }
         }
         Ok(())
     }
@@ -330,6 +348,34 @@ fn said(stdout: &[u8], stderr: &[u8]) -> String {
     }
     let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
     if out.chars().count() > 400 { format!("{}…", out.chars().take(400).collect::<String>()) } else { out }
+}
+
+const BODY_INLINE_MAX: usize = 64 * 1024;
+
+/// A request body on disk, readable only by us, deleted when dropped.
+struct BodyFile(PathBuf);
+
+impl BodyFile {
+    fn write(dir: &Path, text: &str) -> Result<BodyFile> {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        let p = dir.join(format!(".body-{}-{}.json", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        let mut f = o.open(&p)?;
+        let f2 = BodyFile(p);
+        f.write_all(text.as_bytes())?;
+        Ok(f2)
+    }
+}
+
+impl Drop for BodyFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// swy --json wraps the provider response. Accept the common shapes.
@@ -380,6 +426,23 @@ mod tests {
     fn swy_errors_are_kept_readable() {
         let s = said(b"", b"\x1b[31m\xc3\x97 Failed to fetch\x1b[0m\n  hint: check   network\n");
         assert_eq!(s, "× Failed to fetch hint: check network");
+    }
+
+    #[test]
+    fn big_bodies_go_through_a_private_file_that_is_removed() {
+        let dir = std::env::temp_dir().join(format!("sd-body-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = BodyFile::write(&dir, "{\"raw\":\"x\"}").unwrap();
+        let p = f.0.clone();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "{\"raw\":\"x\"}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        drop(f);
+        assert!(!p.exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
