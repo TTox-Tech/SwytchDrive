@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use swytchdrive_core::{
@@ -183,13 +184,22 @@ struct PlanView {
 
 /// Build the plan for the ticked ids and check B's space. Saves it if it fits. Changes nothing in Drive.
 #[tauri::command]
-async fn plan(select: Vec<String>, copy: bool, state: State<'_, AppState>) -> R<PlanView> {
+async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, String>>, state: State<'_, AppState>) -> R<PlanView> {
     let c = ctx()?;
     let items = state.scan.lock().unwrap().clone();
     if items.is_empty() {
         return Err("scan first".into());
     }
-    let p = Plan::build(&items, &select, if copy { Mode::Copy } else { Mode::Transfer });
+    let per: HashMap<String, Mode> = per
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(id, m)| match m.as_str() {
+            "copy" => Ok((id, Mode::Copy)),
+            "transfer" => Ok((id, Mode::Transfer)),
+            _ => Err(format!("unknown method {m}")),
+        })
+        .collect::<Result<_, _>>()?;
+    let p = Plan::build_with(&items, &select, if copy { Mode::Copy } else { Mode::Transfer }, &per);
     let d = c.drive();
     let (a, b) = (d.account(Role::Source).map_err(e)?, d.account(Role::Dest).map_err(e)?);
     if a.email == b.email {
@@ -321,6 +331,7 @@ async fn verify() -> R<()> {
 #[derive(Serialize)]
 struct GroupView {
     name: String,
+    id: String,
     method: &'static str,
     items: usize,
     size: String,
@@ -338,6 +349,7 @@ impl From<summary::Group> for GroupView {
             method: g.method(),
             size: human_bytes(g.bytes),
             name: g.name,
+            id: g.id,
             items: g.items,
             transfer: g.transfer,
             copy: g.copy,
