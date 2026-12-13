@@ -19,7 +19,8 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | Command | Options | What it does | Changes anything? |
 |---|---|---|---|
 | `setup` | | Creates the private Swytchcode project and installs the rule pack | Local only |
-| `token` | stdin | Saves a Swytchcode token in the OS keyring | Local only |
+| `token` | stdin, or `--clear` | Saves a Swytchcode token in the OS keyring (`--clear` forgets it) | Local only |
+| `login` | | Signs this device in to Swytchcode in the browser (`swy login`), waits up to 10 min | Swytchcode only |
 | `connect <source\|dest>` | `--email <addr>` (required) | Opens Google sign-in; waits up to 10 min; checks the email matches | Connects an account |
 | `status` | | Both accounts: email, plan size, used, free | No |
 | `scan` | | Reads the whole source Drive into encrypted `scan.sdv` | Local only |
@@ -48,6 +49,10 @@ Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every comman
 |---|---|---|---|
 | `has_token` | | `bool` | Whether a Swytchcode token is in the keyring |
 | `save_token` | `token: string` | `()` | Trimmed; empty is refused |
+| `clear_token` | | `()` | Forgets the saved key, so the browser sign-in is used |
+| `swytchcode_login` | | `string \| null` (sign-in link) | Starts `swy login`, opens the browser; `null` if already signed in |
+| `swytchcode_session` | | `string \| null` (email) | Account from `swy whoami` without a key; the UI polls this |
+| `doctor` | | `{cli, token, session}` | First-run checks |
 | `setup` | | `()` | Same as CLI `setup` |
 | `connect` | `account: "source"\|"dest"` | `string` (sign-in link) | Also tries to open the browser |
 | `confirm` | `account`, `email: string` | `Account` | Fails if the signed-in email differs |
