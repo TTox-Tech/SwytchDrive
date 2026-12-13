@@ -148,7 +148,14 @@ Pi: VNC viewer ──▶ ssh tunnel ──▶ server 127.0.0.1:5901 ──▶ co
 | TigerVNC, not Xpra | TigerVNC comes from Ubuntu's own archive; Xpra would need a third-party apt repo. |
 | `--read-only --cap-drop=all` | The container can't change its own files or gain privileges. Only `/data` and `/tmp` are writable. |
 
-**On the server (once):**
+**Fastest way, on a fresh server:** `scripts/vm-setup.sh` does everything below in one go: system update, Podman, a 2 GB swap file, image download, start, and prints the VNC password.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/TTox-Tech/SwytchDrive/main/scripts/vm-setup.sh
+bash vm-setup.sh
+```
+
+Or step by step. **On the server (once):**
 
 ```sh
 sudo apt install -y podman
