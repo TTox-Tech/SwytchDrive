@@ -72,3 +72,25 @@ jobs:
       - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           extra_args: --results=verified,unknown
+
+  pr-text:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions: { pull-requests: write }
+    steps:
+      - name: Normalize description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > body.md
+          python3 -I - body.md <<'PY'
+          import re, sys
+          p = sys.argv[1]; s = open(p).read()
+          t = re.sub(r"\n*-{3,}\s*\n_?Generated (by|with) \[[^\]]+\]\([^)]*\)_?\s*$", "\n", s)
+          t = re.sub(r"(?m)^.*(Generated (by|with) \[[^\]]+\]\(https?://[^)]*\)|/code/session_[A-Za-z0-9]+).*\n?", "", t)
+          if t.strip() != s.strip():
+              open(p + ".new", "w").write(t.rstrip() + "\n")
+          PY
+          if [ -f body.md.new ]; then gh api -X PATCH "repos/$REPO/pulls/$PR" -F body=@body.md.new >/dev/null; fi
