@@ -1,5 +1,7 @@
 # UX: flows, wireframes and copy rules
 
+> The current design contract is [ux/SPEC.md](ux/SPEC.md) (C1). What the app meets today: [ux/STATUS.md](ux/STATUS.md). This page is the earlier v0.1 wizard and stays for history.
+
 Visual direction: dark only, using the Swytchcode palette (`#161614` ground, `#EFECE7` text, `#F29424` actions). This page covers what each screen does and how they connect.
 
 ## Contents
