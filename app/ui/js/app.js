@@ -7,8 +7,12 @@ import inventory from "./screens/inventory.js";
 import plan from "./screens/plan.js";
 import move from "./screens/move.js";
 import verify from "./screens/verify.js";
+import approvals from "./screens/approvals.js";
+import audit from "./screens/audit.js";
+import settings from "./screens/settings.js";
+import { openAssistant } from "./screens/assistant.js";
 
-const SCREENS = { setup, accounts, inventory, plan, move, verify };
+const SCREENS = { setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings };
 const NAV = [
   ["Migration", [["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
   ["Governance", [["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"]]],
@@ -59,7 +63,7 @@ function buildChrome() {
     const b = ev.target.closest("[data-go]");
     if (b && !$("#app").classList.contains("gate")) go(b.dataset.go, { tab: b.dataset.tab });
   });
-  $("#open-assistant").hidden = true;
+  $("#open-assistant").onclick = () => openAssistant();
   $("#open-help").onclick = showShortcuts;
 }
 
@@ -74,7 +78,7 @@ document.addEventListener("keydown", ev => {
   if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
     const k = ev.key.toLowerCase();
     if (/^[1-8]$/.test(k)) { ev.preventDefault(); go(ORDER[Number(k) - 1]); }
-    
+    else if (k === "j") { ev.preventDefault(); openAssistant(); }
     else if (k === "p" && current === "move") { ev.preventDefault(); $("#pause-resume")?.click(); }
     else if (k === "r" && current === "move") { ev.preventDefault(); $("#retry-failed")?.click(); }
     return;
