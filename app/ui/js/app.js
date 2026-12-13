@@ -10,14 +10,16 @@ import verify from "./screens/verify.js";
 import approvals from "./screens/approvals.js";
 import audit from "./screens/audit.js";
 import settings from "./screens/settings.js";
+import mail from "./screens/mail.js";
 import { openAssistant } from "./screens/assistant.js";
 
-const SCREENS = { setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings };
+const SCREENS = { setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
   ["Migration", [["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
+  ["Mail", [["mail", "Gmail", "mail"]]],
   ["Governance", [["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"]]],
 ];
-const ORDER = ["accounts", "inventory", "plan", "move", "verify", "approvals", "log", "settings"];
+const ORDER = ["accounts", "inventory", "plan", "move", "verify", "approvals", "log", "settings", "mail"];
 let current = null;
 
 export async function go(name, opts = {}) {
@@ -68,7 +70,7 @@ function buildChrome() {
 }
 
 function showShortcuts() {
-  const rows = [["Alt+1 … Alt+8", "Accounts, Inventory, Plan, Move, Verify, Approvals, Audit log, Settings"], ["Alt+J", "Assistant"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the assistant"], ["?", "This list"]];
+  const rows = [["Alt+1 … Alt+9", "Accounts, Inventory, Plan, Move, Verify, Approvals, Audit log, Settings, Gmail"], ["Alt+J", "Assistant"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the assistant"], ["?", "This list"]];
   dialog({ title: "Keyboard shortcuts", body: [el("div", { className: "shortcuts" }, ...rows.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])), el("p", { className: "quiet small" }, "No shortcut approves or starts anything. Those always need a click on a reviewed dialog.")] });
 }
 
@@ -77,7 +79,7 @@ document.addEventListener("keydown", ev => {
   const typing = ev.target.closest("input, textarea, select");
   if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
     const k = ev.key.toLowerCase();
-    if (/^[1-8]$/.test(k)) { ev.preventDefault(); go(ORDER[Number(k) - 1]); }
+    if (/^[1-9]$/.test(k)) { ev.preventDefault(); go(ORDER[Number(k) - 1]); }
     else if (k === "j") { ev.preventDefault(); openAssistant(); }
     else if (k === "p" && current === "move") { ev.preventDefault(); $("#pause-resume")?.click(); }
     else if (k === "r" && current === "move") { ev.preventDefault(); $("#retry-failed")?.click(); }
