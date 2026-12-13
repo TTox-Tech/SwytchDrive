@@ -28,7 +28,8 @@ $BIN connect source --email a@example.com >/dev/null; ok "connect A"
 $BIN connect dest --email B@Example.com >/dev/null; ok "connect B (email check ignores case)"
 $BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows plan from limit"
 FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging, smaller pages when a response is cut"
-$BIN plan > "$T/plan.txt"; grep -q "2 folders, 3 to transfer" "$T/plan.txt" && ok plan
+$BIN plan > "$T/plan.txt"; grep -q "B must accept 3 ownership requests" "$T/plan.txt"
+grep -q "^Photos .*Transfer ownership .* 2 " "$T/plan.txt"; ok "plan prints the dry-run table"
 
 # Approvals on a phone (fake Telegram): bind with a one-time code, then Deny, then Approve.
 python3 -I "$ROOT/tests/fake_telegram.py" > "$T/tg.port" & TG_PID=$!
