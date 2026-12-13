@@ -31,7 +31,7 @@ $BIN connect source --email a@example.com >/dev/null; ok "connect A"
 $BIN connect dest --email B@Example.com >/dev/null; ok "connect B (email check ignores case)"
 $BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows plan from limit"
 FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging, smaller pages when a response is cut"
-$BIN plan > "$T/plan.txt"; grep -q "B must accept 3 ownership requests" "$T/plan.txt"
+$BIN plan --mode transfer > "$T/plan.txt"; grep -q "B must accept 3 ownership requests" "$T/plan.txt"
 grep -q "^Photos .*Transfer ownership .* 2 " "$T/plan.txt"; ok "plan prints the dry-run table"
 if setsid -w $BIN move < /dev/null > "$T/held.txt" 2>&1; then echo "FAIL: move started without a yes"; exit 1; fi
 grep -q "HELD" "$T/held.txt"
@@ -125,12 +125,12 @@ ok "copy mode: lost replies never make a second copy"
 # Space check: a 2 GB destination can't take 5 GB.
 python3 -I -c "import json,sys;p=sys.argv[1];s=json.load(open(p));s['limits']['b@example.com']=2*(1<<30);[x.update(owner='a@example.com') for k,x in s['files'].items() if k in('f1','f2','f3')];json.dump(s,open(p,'w'))" "$FAKE_STATE"
 rm -f "$SWYTCHDRIVE_HOME/job.sdv"
-if $BIN plan >/dev/null 2>&1; then echo "FAIL: plan ignored space"; exit 1; fi
+if $BIN plan --mode transfer >/dev/null 2>&1; then echo "FAIL: plan ignored space"; exit 1; fi
 ok "plan refuses when B is too small"
 
 # Policy gate: if the destination allowlist doesn't match, Swytchcode blocks the share and we report it.
 python3 -I -c "import json,sys;p=sys.argv[1];s=json.load(open(p));s['limits']['b@example.com']=20*(1<<30);json.dump(s,open(p,'w'))" "$FAKE_STATE"
-$BIN plan >/dev/null
+$BIN plan --mode transfer >/dev/null
 echo "attacker@example.com" > "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/dest_accounts.txt"
 move_yes > "$T/blocked.txt" || true
 grep -q "blocked by Swytchcode policy: Files can only be shared with the destination account" "$T/blocked.txt"
