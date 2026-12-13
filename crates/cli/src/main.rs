@@ -273,7 +273,7 @@ fn run(cli: Cli) -> Result<()> {
                 let a = agent::Agent::parse(&name)?;
                 let key = vault::secret_get(a.key_name())?.context("no agent key; run `swytchdrive agent-key <agent>`")?;
                 let url = agent_url.unwrap_or_else(|| a.default_url().into());
-                let picked = agent::pick(&url, &key, ask.as_deref().unwrap_or("everything"), &items)?;
+                let picked = agent::pick(&url, a.model(), &key, ask.as_deref().unwrap_or("everything"), &items)?;
                 println!("Agent picked {} item(s); only ids from the scan were kept.", picked.len());
                 if picked.is_empty() {
                     bail!("the agent picked nothing");
