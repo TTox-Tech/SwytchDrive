@@ -54,6 +54,10 @@ pub struct Job {
     /// Folder in B that holds everything ("From a@gmail.com").
     pub dest_root: Option<String>,
     pub entries: Vec<Entry>,
+    /// Ownership offers B accepted in a review, as "item:permission". A fresh offer has a new
+    /// permission id, so it needs a new review.
+    #[serde(default)]
+    pub accepted: Vec<String>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -62,7 +66,18 @@ pub struct Progress {
     pub total: usize,
     pub failed: usize,
     pub waiting: usize,
+    /// Offered by A, waiting for B to accept in a review.
+    #[serde(default)]
+    pub awaiting_b: usize,
     pub current: String,
+}
+
+/// One ownership request B can accept: the exact call that will run as B.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Request {
+    pub item: String,
+    pub permission: String,
+    pub path: String,
 }
 
 fn new_id() -> String {
@@ -88,7 +103,7 @@ impl Job {
                 tries: 0,
             })
             .collect();
-        Job { id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries }
+        Job { id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![] }
     }
 
     pub fn path(dir: &Path) -> PathBuf {
@@ -160,10 +175,46 @@ impl Job {
                 Status::Placed | Status::Verified => p.done += 1,
                 Status::Failed => p.failed += 1,
                 Status::Waiting => p.waiting += 1,
+                Status::Shared if e.action == Action::Transfer && e.note.as_deref() == Some(AWAITING_B) => p.awaiting_b += 1,
                 _ => {}
             }
         }
         p
+    }
+
+    /// Ownership offers waiting for B, in plan order. This is the exact list a review shows.
+    pub fn requests(&self) -> Vec<Request> {
+        self.entries
+            .iter()
+            .filter(|e| e.action == Action::Transfer && e.status == Status::Shared)
+            .filter_map(|e| Some(Request { item: e.item.id.clone(), permission: e.permission_id.clone()?, path: e.path.clone() }))
+            .filter(|r| !self.accepted.contains(&key(&r.item, &r.permission)))
+            .collect()
+    }
+
+    /// Short id of an exact request list. Any change to the list changes it.
+    pub fn review_id(requests: &[Request]) -> String {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        for r in requests {
+            h.update(key(&r.item, &r.permission).as_bytes());
+            h.update(b"\n");
+        }
+        h.finalize().iter().take(4).map(|b| format!("{b:02X}")).collect()
+    }
+
+    /// B accepts the reviewed list. Refused if the list changed since `review_id` was shown.
+    pub fn accept(&mut self, review_id: &str, dir: &Path) -> Result<usize> {
+        let reqs = self.requests();
+        if reqs.is_empty() {
+            anyhow::bail!("No requests need your decision.");
+        }
+        if Self::review_id(&reqs) != review_id {
+            anyhow::bail!("The requests changed since you reviewed them. Review them again.");
+        }
+        self.accepted.extend(reqs.iter().map(|r| key(&r.item, &r.permission)));
+        self.save(dir)?;
+        Ok(reqs.len())
     }
 
     /// Source file ids this job may still write to: every planned transfer or copy not yet done.
@@ -235,7 +286,7 @@ impl Job {
                 None => e.note = Some(WAITING_FOR_FOLDER.into()),
             }
         }
-        let (dest, job_id) = (self.dest_email.clone(), self.id.clone());
+        let (dest, job_id, accepted) = (self.dest_email.clone(), self.id.clone(), self.accepted.clone());
         let next = AtomicUsize::new(0);
         let halt = AtomicBool::new(false);
         let failure: Mutex<Option<anyhow::Error>> = Mutex::new(None);
@@ -268,7 +319,7 @@ impl Job {
                             Ok(e) => e,
                             Err(err) => break fail(err),
                         };
-                        let r = step_entry(&mut e, d, parent, &dest, &job_id);
+                        let r = step_entry(&mut e, d, parent, &dest, &job_id, &accepted);
                         settle(&mut e, r);
                         let mut g = shared.lock().unwrap();
                         let (job, _, since) = &mut *g;
@@ -304,8 +355,9 @@ impl Job {
         self.entries[i].tries += 1;
         self.journal(dir, i)?;
         let (dest, job_id) = (self.dest_email.clone(), self.id.clone());
+        let accepted = self.accepted.clone();
         let e = &mut self.entries[i];
-        let r = step_entry(e, d, parent, &dest, &job_id);
+        let r = step_entry(e, d, parent, &dest, &job_id, &accepted);
         settle(e, r);
         self.journal(dir, i)
     }
@@ -361,10 +413,17 @@ fn parent_of(e: &Entry, folders: &HashMap<String, String>, planned: &HashSet<Str
 }
 
 const WAITING_FOR_FOLDER: &str = "waiting for its folder; run the move again";
+/// Note on a transfer A has offered and B hasn't accepted in a review yet.
+pub const AWAITING_B: &str = "Waiting for B to accept ownership. Review it in Approvals or with `swytchdrive approve`.";
+
+fn key(item: &str, permission: &str) -> String {
+    format!("{item}:{permission}")
+}
 
 /// Record how a step ended.
 fn settle(e: &mut Entry, r: std::result::Result<(), SwyError>) {
     match r {
+        Ok(()) if e.note.as_deref() == Some(AWAITING_B) && e.status == Status::Shared => {}
         Ok(()) => e.note = None,
         Err(SwyError::NeedsApproval(m)) => {
             e.status = Status::Waiting;
@@ -378,7 +437,7 @@ fn settle(e: &mut Entry, r: std::result::Result<(), SwyError>) {
 }
 
 /// Advance one entry as far as it can go. Each sub-step is recorded, so a retry resumes there.
-fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str) -> std::result::Result<(), SwyError> {
+fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, accepted: &[String]) -> std::result::Result<(), SwyError> {
     if e.status == Status::Failed || e.status == Status::Waiting {
         // retry from the last good point
         e.status = if e.dest_id.is_some() { Status::Moved } else if e.permission_id.is_some() { Status::Shared } else { Status::Pending };
@@ -402,6 +461,11 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str) 
                 e.status = Status::Shared;
             }
             if e.status == Status::Shared {
+                // Only B's review lets the app accept as B, and only for the exact offer reviewed.
+                if !accepted.contains(&key(&e.item.id, e.permission_id.as_deref().unwrap_or_default())) {
+                    e.note = Some(AWAITING_B.into());
+                    return Ok(());
+                }
                 match d.accept_ownership(&e.item.id, e.permission_id.as_deref().unwrap_or_default()) {
                     // Google refused: the offer is gone (withdrawn in A, expired, or declined).
                     // Make a fresh offer next time instead of retrying a dead one forever.
@@ -477,6 +541,29 @@ mod tests {
         job.entries[4].status = Status::Verified;
         assert_eq!(job.allowed_ids(), vec!["a", "b"]);
     }
+    #[test]
+    fn b_accepts_only_the_exact_list_it_reviewed() {
+        let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+        let dir = std::env::temp_dir().join(format!("sd-review-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let items = ["a", "b"].map(|id| PlanItem { item: item(id, "text/plain"), action: Action::Transfer, path: id.into() });
+        let mut job = Job::new(&Plan { mode: crate::plan::Mode::Transfer, items: items.to_vec() }, "a@x", "b@x");
+        for (e, p) in job.entries.iter_mut().zip(["p1", "p2"]) {
+            e.status = Status::Shared;
+            e.permission_id = Some(p.into());
+        }
+        let seen = Job::review_id(&job.requests());
+        // A fresh offer for one file after the review: the reviewed list no longer holds.
+        job.entries[1].permission_id = Some("p2-new".into());
+        assert!(job.accept(&seen, &dir).is_err());
+        let now = Job::review_id(&job.requests());
+        assert_eq!(job.accept(&now, &dir).unwrap(), 2);
+        assert!(job.requests().is_empty());
+        assert!(job.accept(&now, &dir).is_err(), "nothing left to accept");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn journal_replays_up_to_the_first_torn_line() {
         let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
