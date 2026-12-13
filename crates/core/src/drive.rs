@@ -78,12 +78,12 @@ impl Item {
 pub const SRC_TAG: &str = "swytchdrive_src";
 pub const JOB_TAG: &str = "swytchdrive_job";
 
-fn slow_down(code: u16, msg: &str) -> bool {
+pub(crate) fn slow_down(code: u16, msg: &str) -> bool {
     code == 429 || (code == 403 && (msg.contains("rateLimitExceeded") || msg.contains("userRateLimitExceeded")))
 }
 
 /// Up to `max` ms, so parallel workers that were told to wait don't all come back at once.
-fn jitter(max: u64) -> u64 {
+pub(crate) fn jitter(max: u64) -> u64 {
     use rand_core::RngCore;
     rand_core::OsRng.next_u64() % max.max(1)
 }
