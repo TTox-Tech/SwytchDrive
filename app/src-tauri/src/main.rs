@@ -234,7 +234,7 @@ async fn agent_pick(which: String, ask: String, url: Option<String>, key: Option
     }
     let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first")?;
     let items = state.scan.lock().unwrap().clone();
-    agent::pick(url.as_deref().unwrap_or(a.default_url()), &key, &ask, &items).map_err(e)
+    agent::pick(url.as_deref().unwrap_or(a.default_url()), a.model(), &key, &ask, &items).map_err(e)
 }
 
 /// Save the local assistant's API key in the keychain. The window never reads it back.
@@ -261,7 +261,7 @@ async fn agent_chat(which: String, history: Vec<(String, String)>) -> R<String> 
         }
         None => serde_json::json!({ "progress": "no plan yet" }),
     };
-    agent::chat(a.default_url(), &key, &context, &history).map_err(e)
+    agent::chat(a.default_url(), a.model(), &key, &context, &history).map_err(e)
 }
 
 /// Start (or resume) the move in the background. Progress arrives as "progress" events.
