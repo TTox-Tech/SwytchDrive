@@ -1,0 +1,137 @@
+// Shared helpers. Every string from Google, Swytchcode or an assistant goes in with textContent.
+
+export const $ = (s, root = document) => root.querySelector(s);
+export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+
+/** el("button", {className: "primary", onclick}, "Label", child...) */
+export function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("aria") || k.startsWith("data-") || k === "role" || k === "for") n.setAttribute(k.replace(/^aria([A-Z])/, (_, c) => "aria-" + c.toLowerCase()), v);
+    else n[k] = v;
+  }
+  n.append(...kids.flat().filter(k => k != null && k !== false));
+  return n;
+}
+
+// Square line icons, 24 grid, drawn with paths only.
+const PATHS = {
+  accounts: "M5 21V17L8 14H16L19 17V21 M8 3H16V10H8Z",
+  inventory: "M3 4H21V20H3Z M3 13H21 M7 17H9 M15 17H17",
+  plan: "M4 3H20V21H4Z M8 8H9 M13 8H16 M8 12H9 M13 12H16 M8 16H9 M13 16H16",
+  move: "M3 8H20L16 4 M21 16H4L8 20",
+  verify: "M3 4H16 M3 4V20H19V14 M8 11L12 15L21 6",
+  approvals: "M5 3H19 M5 21H19 M7 3V7L17 17V21 M17 3V7L7 17V21",
+  log: "M4 3H20V21H4Z M8 8H16 M8 12H16 M8 16H12",
+  settings: "M3 6H7 M12 6H21 M7 4H12V8H7Z M3 17H13 M18 17H21 M13 15H18V19H13Z",
+  lock: "M5 10H19V21H5Z M8 10V4H16V10 M12 14V17",
+  chat: "M3 4H21V17H10L5 21V17H3Z M7 9H17 M7 13H13",
+  keys: "M2 5H22V19H2Z M6 10H7M11 10H12M16 10H17M8 15H16",
+  check: "M4 12L9 17L20 6",
+  block: "M5 5L19 19 M19 5L5 19",
+  wait: "M6 3H18 M6 21H18 M7 3V7L12 12L17 7V3 M7 21V17L12 12L17 17V21",
+  info: "M12 3V3.01 M12 8V21 M9 21H15",
+  right: "M9 5L16 12L9 19",
+  down: "M5 9L12 16L19 9",
+  close: "M5 5L19 19 M19 5L5 19",
+};
+export function icon(name, size = 18) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "square", "stroke-linejoin": "miter", "aria-hidden": "true" })) s.setAttribute(k, v);
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  p.setAttribute("d", PATHS[name]);
+  s.append(p);
+  return s;
+}
+
+/** Status chip: icon plus label, never color alone. kind: ok | bad | pending | info | quiet */
+export function chip(kind, label) {
+  const glyph = { ok: "check", bad: "block", pending: "wait", info: "info", quiet: "info" }[kind];
+  return el("span", { className: `state ${kind}` }, icon(glyph, 15), label);
+}
+
+export function button(label, onclick, { primary = false, flat = false, disabled = false, ico, title } = {}) {
+  return el("button", { type: "button", className: primary ? "primary" : flat ? "flat" : "", onclick, disabled, title }, ico ? icon(ico, 16) : null, label);
+}
+
+/** Run an async action with the button busy (same width, no repeat clicks). */
+export async function busy(btn, fn) {
+  if (btn.getAttribute("aria-busy") === "true") return;
+  btn.setAttribute("aria-busy", "true");
+  btn.disabled = true;
+  try { return await fn(); } finally { btn.removeAttribute("aria-busy"); btn.disabled = false; }
+}
+
+let liveTimer;
+/** Polite status message, held 6 s. Nothing depends on it: critical errors also stay inline. */
+export function say(text, error = false) {
+  const live = $("#live");
+  live.className = error ? "error" : "";
+  live.textContent = text;
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => (live.textContent = ""), 6000);
+}
+
+const { invoke, event } = window.__TAURI__ ? { invoke: window.__TAURI__.core.invoke, event: window.__TAURI__.event } : {};
+export const listen = (name, fn) => event.listen(name, fn);
+
+/** Call the Rust core. Errors come back as plain text, shown with say() and rethrown. */
+export async function call(cmd, args) {
+  try { return await invoke(cmd, args); } catch (e) { say(String(e), true); throw e; }
+}
+/** Same, without the toast: for polling and checks where failure is expected. */
+export const quiet = (cmd, args) => invoke(cmd, args);
+
+export function head(title, stateChip, loc, ...actions) {
+  return el("div", { className: "head" },
+    el("div", {}, el("div", { className: "titleline" }, el("h1", { id: "screen-title" }, title), stateChip), loc ? el("div", { className: "loc" }, ...[].concat(loc).map(x => typeof x === "string" ? el("span", {}, x) : x)) : null),
+    el("div", { className: "actions" }, ...actions));
+}
+
+export function metrics(list) {
+  return el("div", { className: "metrics" }, ...list.map(([label, value]) => el("div", { className: "metric" }, el("span", { className: "label" }, label), el("span", { className: "big" }, String(value)))));
+}
+
+export function notice(text, kind = "", ...actions) {
+  return el("div", { className: `notice ${kind}` }, el("p", {}, text), ...actions);
+}
+
+/** Native table with header row; rows are arrays of cells (string, Node or {num: v}). */
+export function table(headers, rows, caption) {
+  const cell = (c, tag) => {
+    if (c && typeof c === "object" && "num" in c) return el(tag, { className: "num" }, String(c.num));
+    if (c && typeof c === "object" && "note" in c) return el(tag, { className: "note" }, c.note ?? "");
+    if (c && typeof c === "object" && "name" in c) return el(tag, { className: "name", title: c.name }, c.name);
+    return el(tag, {}, c ?? "");
+  };
+  return el("div", { className: "scroller" }, el("table", {},
+    caption ? el("caption", { className: "sr" }, caption) : null,
+    el("thead", {}, el("tr", {}, ...headers.map(h => { const th = el("th", { scope: "col" }, h.replace(/^#/, "")); if (h.startsWith("#")) th.className = "num"; return th; }))),
+    el("tbody", {}, ...rows.map(r => r instanceof Node ? r : el("tr", {}, ...r.map(c => cell(c, "td")))))));
+}
+
+/** Labelled meter. value/max in the same unit; unknown max shows an indeterminate bar. */
+export function meter(label, value, max, text) {
+  const pct = max ? Math.min(100, (value / max) * 100) : 0;
+  const bar = el("div", { className: "track", role: "progressbar", ariaLabel: label, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuetext": text });
+  if (max) bar.setAttribute("aria-valuenow", Math.round(pct));
+  bar.append(el("div", { className: "fill" + (max && value > max ? " over" : ""), style: `width:${pct}%` }));
+  return bar;
+}
+
+/** Modal dialog. Focus starts on the first action, which must be the safe one (Cancel / Back). */
+export function dialog({ title, body, actions, wide = false }) {
+  const d = $("#dialog");
+  d.className = wide ? "wide" : "";
+  d.replaceChildren(
+    el("div", { className: "dialoghead" }, el("h2", { id: "dialog-title" }, title), button("Close", () => d.close(), { flat: true, ico: "close" })),
+    el("div", { className: "content" }, ...[].concat(body)),
+    actions?.length ? el("div", { className: "dialogfoot" }, ...actions) : null);
+  d.showModal();
+  (actions?.[0] ?? $("button", d)).focus();
+  return d;
+}
+
+export const plural = (n, one, many = one + "s") => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+export const n = v => Number(v).toLocaleString("en-US");

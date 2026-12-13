@@ -1,0 +1,78 @@
+// 4. Plan: the dry run. Explains every group and locks the run to the reviewed version.
+import { el, button, chip, call, busy, head, metrics, notice, table, dialog, n, plural } from "../ui.js";
+import { S } from "../state.js";
+import { go, refreshChrome } from "../app.js";
+
+function review(g) {
+  if (g.skipped && g.skipped === g.items) return chip("bad", "Restricted");
+  if (g.skipped) return chip("pending", `${n(g.skipped)} stay in A`);
+  if (g.transfer) return chip("pending", "B must accept");
+  return chip("ok", "Ready");
+}
+
+export default {
+  hint: "A dry run. Nothing changes in either account until you start the move.",
+  async render(main) {
+    const rerender = () => go("plan", { focus: false });
+    if (!S.picked.size) {
+      main.append(head("Move plan", chip("info", "Dry run")), notice("Select at least one eligible item in Inventory.", "", button("Open inventory", () => go("inventory"))));
+      return;
+    }
+    if (S.running) {
+      main.append(head("Move plan", chip("info", "Locked")), notice("This run is locked. Let it finish or pause it before planning again.", "", button("Open move", () => go("move"))));
+      return;
+    }
+    const status = el("p", { role: "status", className: "quiet" }, "Checking methods and available space. No changes are being made.");
+    main.append(status);
+    try {
+      S.plan = await call("plan", { select: [...S.picked], copy: S.mode === "copy" });
+    } catch (e) {
+      status.replaceWith(notice(String(e), "error", button("Refresh plan", rerender)));
+      return;
+    }
+    status.remove();
+    const p = S.plan, a = S.accounts.source, b = S.accounts.dest;
+    const start = button("Start move", () => confirmStart(p), { primary: true, disabled: !p.fits });
+    main.append(head("Move plan", chip("info", "Dry run"), [el("b", {}, "A"), a?.email ?? "", "→", el("b", {}, "B"), b?.email ?? ""],
+      button("Review scope", () => go("inventory")), start));
+
+    main.append(metrics([["In scope", n(p.in_scope)], ["Planned size", p.needed], ["Free in B", p.free ?? "No limit"], ["Excluded", n(p.excluded)]]));
+
+    const method = el("div", { className: "filtergroup", role: "group", ariaLabel: "Method" },
+      ...[["transfer", "Transfer ownership"], ["copy", "Copy"]].map(([v, label]) => {
+        const btn = el("button", { type: "button", ariaPressed: String(S.mode === v) }, label);
+        btn.onclick = () => { S.mode = v; rerender(); };
+        return btn;
+      }));
+    main.append(el("div", { className: "box" },
+      el("div", { className: "boxhead" }, el("h2", {}, "Transfer methods"), method),
+      table(["Source", "Method", "#Items", "#Size", "Review"], p.groups.map(g => [{ name: g.name }, g.method, { num: n(g.items) }, { num: g.size }, review(g)]), "Plan by top folder"),
+      el("div", { className: "boxfoot" }, el("span", { className: "quiet" }, "Estimate unavailable until a move has measured this connection."), el("span", { className: "mono" }, `Keeps ${p.margin} spare in B`))));
+
+    const notes = [];
+    if (!p.fits) notes.push(notice(`B doesn't have room for this plan (needs ${p.needed} plus ${p.margin} spare, has ${p.free}). Free space in B or pick less.`, "error", button("Review scope", () => go("inventory"))));
+    if (S.mode === "transfer" && p.transfer) notes.push(notice(`${plural(p.transfer, "ownership request")} need B. B becomes the owner, A keeps editor access. Nothing is deleted from A.`, "", button("Review rules", () => go("settings", { tab: "rules" }), { flat: true })));
+    if (S.mode === "copy") notes.push(notice("B gets its own copies. A keeps every original.", ""));
+    if (p.skipped.length) notes.push(el("details", { className: "notice" }, el("summary", {}, `${plural(p.excluded, "item")} stay in A`), el("ul", {}, ...p.skipped.map(s => el("li", { className: "small" }, s)))));
+    main.append(...notes);
+    S.job = { ...(S.job ?? {}), id: p.job };
+    refreshChrome();
+  },
+};
+
+function confirmStart(p) {
+  const a = S.accounts.source, b = S.accounts.dest;
+  const go_ = button("Start move", async ev => busy(ev.currentTarget, async () => {
+    d.close();
+    go("move", { start: true });
+  }), { primary: true });
+  const cancel = button("Cancel", () => d.close());
+  const d = dialog({
+    title: "Start this move?",
+    body: [el("dl", {},
+      ...[["From", `A · ${a?.email}`], ["To", `B · ${b?.email}`], ["Plan", p.job ? `SD-${p.job.slice(0, 6).toUpperCase()}` : "unsaved"], ["Items", n(p.in_scope)], ["Size", p.needed], ["Excluded", n(p.excluded)], ["Method", S.mode === "copy" ? "Copy" : "Transfer ownership"]]
+        .map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", { className: "mono" }, v)))),
+      el("p", {}, S.mode === "transfer" ? `${plural(p.transfer, "ownership transfer")} will wait for B. Nothing will be deleted from A.` : "Nothing will be deleted from A.")],
+    actions: [cancel, go_],
+  });
+}

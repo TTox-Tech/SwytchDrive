@@ -1,0 +1,96 @@
+// SwytchDrive desktop shell: rail, top bar, keyboard, first-run gate. Screens live in their own files.
+import { $, $$, el, icon, quiet, say, dialog } from "./ui.js";
+import { S } from "./state.js";
+import setup from "./screens/setup.js";
+import accounts from "./screens/accounts.js";
+import inventory from "./screens/inventory.js";
+import plan from "./screens/plan.js";
+
+const SCREENS = { setup, accounts, inventory, plan };
+const NAV = [
+  ["Migration", [["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
+  ["Governance", [["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"]]],
+];
+const ORDER = ["accounts", "inventory", "plan", "move", "verify", "approvals", "log", "settings"];
+let current = null;
+
+export async function go(name, opts = {}) {
+  const screen = SCREENS[name];
+  if (!screen) return;
+  current = name;
+  $("#app").classList.toggle("gate", name === "setup");
+  $$("[data-go]").forEach(b => (b.dataset.go === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
+  const main = $("#main");
+  main.replaceChildren();
+  $("#hint").textContent = screen.hint ?? "";
+  await screen.render(main, opts);
+  document.title = `${$("#screen-title")?.textContent ?? "SwytchDrive"} · SwytchDrive`;
+  if (opts.focus !== false) main.focus({ preventScroll: true });
+}
+export const currentScreen = () => current;
+
+/** Rail counters and the job id in the top bar. Called after anything changes the job. */
+export function refreshChrome() {
+  $("#job-id").textContent = S.job?.id ? `SD-${S.job.id.slice(0, 6).toUpperCase()}` : "No plan yet";
+  const c = $("#approvals-count");
+  c.textContent = S.approvalsWaiting ? String(S.approvalsWaiting) : "";
+  c.title = S.approvalsWaiting ? "Items held for approval" : "";
+}
+
+function buildChrome() {
+  const nav = $("#nav");
+  for (const [section, items] of NAV) {
+    nav.append(el("div", { className: "sect" }, section));
+    for (const [id, label, ico] of items) {
+      const key = ORDER.indexOf(id) + 1;
+      const b = el("button", { type: "button", "data-go": id, title: `${label} · Alt+${key}` }, icon(ico, 19), el("span", { className: "navcap" }, label));
+      b.append(id === "approvals" ? el("span", { className: "count", id: "approvals-count" }) : el("span", { className: "navnum" }, String(key).padStart(2, "0")));
+      nav.append(b);
+    }
+  }
+  $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings & rules"));
+  $("#session-state").append(icon("check", 15), "Local session");
+  $("#rules-locked").append(icon("lock", 16), el("span", { className: "long" }, "Rules locked"));
+  $("#open-assistant").append(icon("chat"), "Assistant ", el("kbd", {}, "Alt J"));
+  $("#open-help").append(icon("keys"));
+  document.addEventListener("click", ev => {
+    const b = ev.target.closest("[data-go]");
+    if (b && !$("#app").classList.contains("gate")) go(b.dataset.go, { tab: b.dataset.tab });
+  });
+  $("#open-assistant").hidden = true;
+  $("#open-help").onclick = showShortcuts;
+}
+
+function showShortcuts() {
+  const rows = [["Alt+1 … Alt+8", "Accounts, Inventory, Plan, Move, Verify, Approvals, Audit log, Settings"], ["Alt+J", "Assistant"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the assistant"], ["?", "This list"]];
+  dialog({ title: "Keyboard shortcuts", body: [el("div", { className: "shortcuts" }, ...rows.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])), el("p", { className: "quiet small" }, "No shortcut approves or starts anything. Those always need a click on a reviewed dialog.")] });
+}
+
+document.addEventListener("keydown", ev => {
+  if ($("#app").classList.contains("gate")) return;
+  const typing = ev.target.closest("input, textarea, select");
+  if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
+    const k = ev.key.toLowerCase();
+    if (/^[1-8]$/.test(k)) { ev.preventDefault(); go(ORDER[Number(k) - 1]); }
+    
+    else if (k === "p" && current === "move") { ev.preventDefault(); $("#pause-resume")?.click(); }
+    else if (k === "r" && current === "move") { ev.preventDefault(); $("#retry-failed")?.click(); }
+    return;
+  }
+  if (ev.key === "?" && !typing && !$("dialog[open]")) { ev.preventDefault(); showShortcuts(); }
+});
+
+async function start() {
+  buildChrome();
+  S.doctor = await quiet("doctor").catch(() => ({ cli: null, token: false }));
+  if (!S.doctor.cli || !S.doctor.token) return go("setup");
+  // Pick up where the last session stopped: a saved job opens on Move.
+  try {
+    S.job = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 });
+    refreshChrome();
+  } catch { /* no rules or no job yet */ }
+  const p = S.job?.progress;
+  go(p && p.done < p.total ? "move" : "accounts");
+}
+window.addEventListener("unhandledrejection", e => { e.preventDefault(); if (!$("#live").textContent) say(String(e.reason), true); });
+start();
