@@ -33,6 +33,10 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `mail plan` | `--query "<gmail search>"` | Lists A's messages (Spam and Trash left out), saves encrypted `mail.sdv` | Read-only |
 | `mail move` | | Imports into B with labels and original dates; asks `[y/N]` on a terminal; resumes after a stop | **Yes, adds mail to B** |
 | `mail verify` · `mail status` | | Finds each message in B by Message-ID · shows counts | No |
+| `cleanup on` · `cleanup off` | | Allows or stops cleanup of A. Off by default | Local only |
+| `cleanup review` | | Groups of up to 100 verified originals (TR-01…), with a review id | No |
+| `cleanup trash <TR-id>` | | Prints the exact files, asks `[y/N]` on a terminal, rechecks both sides per file, moves originals to Trash in A | **Yes, Trash in A** |
+| `cleanup keep <TR-id>` | | Keeps that group in A; not offered again | Local only |
 | `log` | `--last <n>` · `--csv <file>` · `--jsonl <file>` | Every Swytchcode call: UTC time, actor, tool, target id, decision, result. Exports are redacted | No |
 | `report` | `--out <file>` · `--seal-to <sdpk1:…>` | Writes the job report, optionally sealed (post-quantum hybrid) | Local only |
 | `keygen` | | Makes a recipient key pair; prints the `sdpk1:` public key | Local only |
@@ -69,6 +73,10 @@ Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every comman
 | `stop_move` | | `()` | Pauses after the current item |
 | `verify` | | `string` ("N of M items verified in B") | |
 | `plan` `per` | `{ <id>: "copy"\|"transfer" }` | | Method per top folder; overrides `copy` for that folder and everything in it |
+| `cleanup_info` | | `{enabled, trashed, kept, source, dest, groups: [{id, folder, review, files: [{source, dest, path, md5}]}]}` or `null` | |
+| `cleanup_enable` | `on: bool` | `()` | |
+| `cleanup_keep` | `review` | `number` kept | Refused if the group changed |
+| `cleanup_trash` | `review` | `{trashed, kept_back: [[path, why]], stopped}` | Refused while off, while a run is active, or if the group changed. `stop_move` pauses it |
 | `mail_accounts` | | `{source, dest}` each `{email, total} \| null` | A mailbox that can't be read shows as `null` |
 | `mail_connect` | `account` | `string` (sign-in link) | Enables Gmail once, opens the browser |
 | `mail_confirm` | `account`, `email` | `{email, total}` | Fails if the signed-in email differs |
@@ -120,7 +128,9 @@ Every call is `swy exec <method> --tenant <tenant> --json --fail-on-http-error`.
 | Labels | `gmail.users.labels.list` / `labels.create` | A / B | user labels are recreated in B by name |
 | Import | `gmail.users.messages.import` | B | `internalDateSource=dateHeader`, `neverMarkSpam=true`, body `{raw, labelIds}`; bodies over 64 KiB go through a 0600 temp file |
 | Find in B | `gmail.users.messages.list` | B | `q=rfc822msgid:<id>`, used after a lost reply and by verify |
-| Not used | `files.delete`, `files.emptyTrash`, any `trashed=true` | | Blocked by rules |
+| Recheck A (cleanup) | `google-drive.files.get` | A | `fields=id,md5Checksum,ownedByMe,trashed` |
+| Trash original (cleanup) | `google-drive.files.update` | A | `fileId`, body `{trashed: true}`; only while that id is the one line in `cleanup_files.txt` |
+| Not used | `files.delete`, `files.emptyTrash`, any other `trashed=true` | | Blocked by rules |
 
 Rule pack (`policies/policies.json`, v2, `on_no_match: deny`):
 
@@ -128,7 +138,8 @@ Rule pack (`policies/policies.json`, v2, `on_no_match: deny`):
 |---|---|
 | `sd-allow-only-migration-methods` | ALLOW only the 9 ids in `$list.drive_methods` |
 | `sd-never-delete` | POLICY_BLOCKED on any `DELETE` |
-| `sd-never-trash` | POLICY_BLOCKED when the body sets `trashed: true` |
+| `sd-never-trash` | POLICY_BLOCKED when the body sets `trashed: true`, unless the tenant is A and the file is in `cleanup_files.txt` |
+| `sd-cleanup-trash-only` | POLICY_BLOCKED on any write to a file in `cleanup_files.txt` other than A trashing it |
 | `sd-no-public-links` | POLICY_BLOCKED for permission `type` of `anyone`, `domain` or `group` |
 | `sd-share-only-to-destination` | POLICY_BLOCKED if `emailAddress` isn't in `dest_accounts.txt` |
 | `sd-write-speed-limit` | Rate: at most 300 writes per minute |

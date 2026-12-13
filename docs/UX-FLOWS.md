@@ -21,7 +21,7 @@ Visual direction: dark only, using the Swytchcode palette (`#161614` ground, `#E
 | One question per screen | Each screen answers "what moves, from where, to where" for one step |
 | Show the fit before the move | The size bar for B is always visible while picking |
 | Nothing scary is silent | A blocked call shows a receipt: what was tried, which rule, result |
-| Nothing destructive | No Delete button anywhere; cleanup of A is the user's own step |
+| Nothing destructive | No Delete button anywhere. Cleanup of A is off by default, Trash only, and asks for each group of up to 100 verified originals |
 | Resumable by default | Closing the app is safe; the next launch offers Resume |
 
 ## 2. Main flow

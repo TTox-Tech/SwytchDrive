@@ -111,7 +111,7 @@ Full analysis: [THREAT-MODEL.md](../THREAT-MODEL.md).
 
 | Attribute | Target | How |
 |---|---|---|
-| Safety | No data loss, nothing deleted | No delete code path; `sd-never-delete` and `sd-never-trash` rules; verify before any manual cleanup |
+| Safety | No data loss, nothing deleted | No delete code path; `sd-never-delete` and `sd-never-trash` rules; optional cleanup moves only verified, rechecked originals to Trash after a per-group approval |
 | Resumability | Resume after crash without duplicates | Job saved atomically after every sub-step; folder map rebuilt each step; copy-loop rule |
 | Throughput | About 200 GB of mixed files in about 2 days | Server-side operations; 300 writes per minute cap; file count matters more than GB |
 | Privacy | No file names leave the PC except to Google and the user's own assistant | Swytchcode telemetry off; assistant must be on loopback |

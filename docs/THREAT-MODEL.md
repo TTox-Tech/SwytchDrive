@@ -50,7 +50,7 @@ Method: STRIDE per trust boundary, ranked by likelihood × impact. Scope: Swytch
 | ID | Boundary | Threat (STRIDE) | Scenario | Mitigation | Risk left |
 |---|---|---|---|---|---|
 | T1 | TB3 | Spoofing | Wrong Google account signs in as B | Typed email must match `about.get` email, else auto-disconnect; A ≠ B check | Low |
-| T2 | TB2 | Tampering | Bug sends a delete or a public share | No delete code path; rules `sd-never-delete`, `sd-never-trash`, `sd-no-public-links`, `sd-share-only-to-destination`; `on_no_match: deny` | Low |
+| T2 | TB2 | Tampering | Bug sends a delete or a public share | No delete code path; trash only for a reviewed cleanup group, one id at a time; rules `sd-never-delete`, `sd-never-trash`, `sd-cleanup-trash-only`, `sd-no-public-links`, `sd-share-only-to-destination`; `on_no_match: deny` | Low |
 | T3 | TB5 | Tampering | Malware edits `policies.json` to loosen rules | Folder is 0700; v2: workspace-linked signed policies | **Medium** |
 | T4 | TB5 | Tampering | Job file edited to point at other files | XChaCha20-Poly1305 authenticated encryption; tamper → refuse | Low |
 | T5 | TB1 | Tampering / Elevation | File name `<img onerror=…>` runs script | `textContent` only; CSP `script-src 'self'`; `freezePrototype`; minimal capabilities | Low |
@@ -96,7 +96,7 @@ Grounded in [RESEARCH.md](RESEARCH.md) (R1–R4).
 ## 8. Security checklist for every PR
 
 - [ ] No new provider call outside `Swy::exec`
-- [ ] No delete, trash or public-share code path
+- [ ] No delete or public-share code path; trash only through `cleanup::trash_group` (reviewed group, rechecked file, one-id list)
 - [ ] New method id added to `methods.rs` **and** to the rule-pack allowlist, with a test
 - [ ] Untrusted text (file names, assistant output) shown with `textContent` only
 - [ ] No secrets in logs, errors or reports
