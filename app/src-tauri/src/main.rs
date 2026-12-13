@@ -40,6 +40,9 @@ struct Account {
     drive: String,
     free: Option<String>,
     free_bytes: Option<u64>,
+    used_bytes: u64,
+    limit: Option<String>,
+    limit_bytes: Option<u64>,
 }
 impl From<AccountInfo> for Account {
     fn from(a: AccountInfo) -> Self {
@@ -49,6 +52,9 @@ impl From<AccountInfo> for Account {
             drive: human_bytes(a.usage_in_drive),
             free: a.free().map(human_bytes),
             free_bytes: a.free(),
+            used_bytes: a.usage,
+            limit: a.limit.map(human_bytes),
+            limit_bytes: a.limit,
             email: a.email,
         }
     }
@@ -229,6 +235,17 @@ async fn agent_pick(which: String, ask: String, url: Option<String>, key: Option
     let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first")?;
     let items = state.scan.lock().unwrap().clone();
     agent::pick(url.as_deref().unwrap_or(a.default_url()), &key, &ask, &items).map_err(e)
+}
+
+/// Save the local assistant's API key in the keychain. The window never reads it back.
+#[tauri::command]
+fn save_agent_key(which: String, key: String) -> R<()> {
+    let a = agent::Agent::parse(&which).map_err(e)?;
+    let k = key.trim();
+    if k.is_empty() {
+        return Err("Enter the assistant's API key.".into());
+    }
+    vault::secret_set(a.key_name(), k).map_err(e)
 }
 
 /// One chat turn with the local assistant. It sees the job's counts and error notes only.
@@ -516,7 +533,7 @@ fn main() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             has_token, save_token, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
-            job_view, doctor, accounts, rules, settings_info, export_audit
+            job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key
         ])
         .run(tauri::generate_context!())
         .expect("failed to start SwytchDrive");
