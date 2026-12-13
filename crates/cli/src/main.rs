@@ -49,7 +49,7 @@ enum Cmd {
         /// Ids of files/folders to move. Default: everything.
         #[arg(long = "select")]
         select: Vec<String>,
-        #[arg(long, value_enum, default_value = "transfer")]
+        #[arg(long, value_enum, default_value = "copy")]
         mode: ModeArg,
         /// Let a local agent pick items from a plain-English instruction.
         #[arg(long)]

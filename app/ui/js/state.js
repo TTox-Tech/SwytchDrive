@@ -5,7 +5,7 @@ export const S = {
   scan: null,            // { files, size, restricted, top }
   nodes: new Map(),      // id -> scanned node
   picked: new Set(),     // ids the user ticked in Inventory
-  mode: "transfer",      // plan method: transfer | copy
+  mode: "copy",          // plan method: copy (default: A keeps everything, B needs no review) | transfer
   plan: null,            // last PlanView
   job: null,             // last JobView
   running: false,        // a move is running in this window
