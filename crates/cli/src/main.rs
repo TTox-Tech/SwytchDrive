@@ -51,6 +51,9 @@ enum Cmd {
         select: Vec<String>,
         #[arg(long, value_enum, default_value = "copy")]
         mode: ModeArg,
+        /// A different method for one folder and what's inside it: --method <id>=copy|transfer
+        #[arg(long = "method", value_parser = parse_method)]
+        per: Vec<(String, ModeArg)>,
         /// Let a local agent pick items from a plain-English instruction.
         #[arg(long)]
         agent: Option<String>,
@@ -100,6 +103,21 @@ enum ApprovalArg {
 enum ModeArg {
     Transfer,
     Copy,
+}
+
+impl From<ModeArg> for Mode {
+    fn from(m: ModeArg) -> Mode {
+        match m {
+            ModeArg::Transfer => Mode::Transfer,
+            ModeArg::Copy => Mode::Copy,
+        }
+    }
+}
+
+fn parse_method(s: &str) -> Result<(String, ModeArg), String> {
+    let (id, m) = s.split_once('=').ok_or("use <id>=copy or <id>=transfer")?;
+    let m = ModeArg::from_str(m, true)?;
+    Ok((id.to_string(), m))
 }
 
 fn main() {
@@ -266,7 +284,7 @@ fn run(cli: Cli) -> Result<()> {
                 println!("{}  {:>9}  {}{}", i.id, human_bytes(i.bytes), i.name, if i.is_folder() { "/" } else { "" });
             }
         }
-        Cmd::Plan { select, mode, agent: agent_name, ask, agent_url } => {
+        Cmd::Plan { select, mode, per, agent: agent_name, ask, agent_url } => {
             let items = load_scan(&ctx)?;
             let mut select = select;
             if let Some(name) = agent_name {
@@ -280,11 +298,9 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 select.extend(picked);
             }
-            let mode = match mode {
-                ModeArg::Transfer => Mode::Transfer,
-                ModeArg::Copy => Mode::Copy,
-            };
-            let plan = Plan::build(&items, &select, mode);
+            let mode: Mode = mode.into();
+            let per = per.into_iter().map(|(id, m)| (id, m.into())).collect();
+            let plan = Plan::build_with(&items, &select, mode, &per);
             let d = ctx.drive();
             let (a, b) = (d.account(Role::Source)?, d.account(Role::Dest)?);
             if a.email == b.email {
