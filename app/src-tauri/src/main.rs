@@ -540,12 +540,48 @@ async fn export_audit(filter: String) -> R<Export> {
     Ok(Export { count, path: path.display().to_string() })
 }
 
+#[derive(Serialize)]
+struct Calls {
+    total: usize,
+    matched: usize,
+    rows: Vec<swytchdrive_core::audit::Event>,
+}
+
+/// One row per Swytchcode call, newest first. `decision`: all, ALLOW, BLOCK or REQUIRES APPROVAL.
+#[tauri::command]
+async fn calls(decision: String, offset: usize, limit: usize) -> R<Calls> {
+    let c = ctx()?;
+    let all = swytchdrive_core::audit::read(&c.data_dir).map_err(e)?;
+    let total = all.len();
+    let hit: Vec<_> = all.into_iter().rev().filter(|x| decision == "all" || x.decision == decision).collect();
+    let matched = hit.len();
+    Ok(Calls { total, matched, rows: hit.into_iter().skip(offset).take(limit.min(500)).collect() })
+}
+
+/// Every call as redacted CSV or JSON Lines in the data folder's exports.
+#[tauri::command]
+async fn export_calls(format: String) -> R<Export> {
+    let c = ctx()?;
+    let events = swytchdrive_core::audit::read(&c.data_dir).map_err(e)?;
+    let (body, ext) = match format.as_str() {
+        "csv" => (swytchdrive_core::audit::to_csv(&events), "csv"),
+        "jsonl" => (swytchdrive_core::audit::to_jsonl(&events), "jsonl"),
+        _ => return Err("format must be csv or jsonl".into()),
+    };
+    let dir = c.data_dir.join("exports");
+    std::fs::create_dir_all(&dir).map_err(e)?;
+    let path = dir.join(format!("calls-{}.{ext}", swytchdrive_core::audit::now().replace(':', "")));
+    std::fs::write(&path, body).map_err(e)?;
+    Ok(Export { count: events.len(), path: path.display().to_string() })
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             has_token, save_token, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
-            job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key
+            job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
+            calls, export_calls
         ])
         .run(tauri::generate_context!())
         .expect("failed to start SwytchDrive");
