@@ -76,6 +76,9 @@ enum Cmd {
         /// Write every call to this file as redacted CSV instead.
         #[arg(long)]
         csv: Option<String>,
+        /// Write every call to this file as redacted JSON Lines instead.
+        #[arg(long, conflicts_with = "csv")]
+        jsonl: Option<String>,
     },
     /// Write the job report. With --seal-to it's encrypted with post-quantum hybrid crypto.
     Report { #[arg(long)] out: String, #[arg(long)] seal_to: Option<String> },
@@ -385,8 +388,13 @@ fn run(cli: Cli) -> Result<()> {
                 }
             }
         }
-        Cmd::Log { last, csv } => {
+        Cmd::Log { last, csv, jsonl } => {
             let events = swytchdrive_core::audit::read(&ctx.data_dir)?;
+            if let Some(path) = jsonl {
+                std::fs::write(&path, swytchdrive_core::audit::to_jsonl(&events))?;
+                println!("Saved {} redacted events to {path}", events.len());
+                return Ok(());
+            }
             if let Some(path) = csv {
                 std::fs::write(&path, swytchdrive_core::audit::to_csv(&events))?;
                 println!("Saved {} redacted events to {path}", events.len());
