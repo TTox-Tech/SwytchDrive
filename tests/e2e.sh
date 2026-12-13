@@ -13,11 +13,20 @@ import json, sys
 t, g = sys.argv[1], int(sys.argv[2])
 f = lambda name, mime, parent, size, md5: {"name": name, "mime": mime, "parents": [parent], "size": size, "md5": md5, "owner": "a@example.com", "perms": {}, "pending": None}
 D = "application/vnd.google-apps.folder"
+import base64
+def msg(mid, body, labels):
+    raw = base64.urlsafe_b64encode(f"From: x@y\r\nMessage-ID: {mid}\r\nSubject: s\r\n\r\n{body}".encode()).decode().rstrip("=")
+    return {"raw": raw, "labels": labels, "msgid": mid.strip("<>")}
 json.dump({"connected": {}, "methods": [], "limits": {"a@example.com": 15*g, "b@example.com": 20*g},
   "dest_list": f"{t}/home/swy-project/.swytchcode/integrations/lists/dest_accounts.txt",
   "files": {"F": f("Photos", D, "rootA", 0, None), "f1": f("a.jpg", "image/jpeg", "F", 3*g, "m1"),
             "G": f("2024", D, "F", 0, None), "f2": f("b.jpg", "image/jpeg", "G", 2*g, "m2"),
-            "f3": f("notes.txt", "text/plain", "rootA", 1000, "m3")}}, open(f"{t}/state.json", "w"))
+            "f3": f("notes.txt", "text/plain", "rootA", 1000, "m3")},
+  "mail": {"a@example.com": {"labels": {"Label_7": "Work"}, "messages": {
+     "a1": msg("<one@x>", "hello", ["INBOX", "Label_7"]),
+     "a2": msg("<two@x>", "big " + "x" * 120000, ["SENT"]),
+     "a3": msg("<three@x>", "rates", ["INBOX", "UNREAD"]),
+     "a4": msg("<spam@x>", "win", ["SPAM"])}}}}, open(f"{t}/state.json", "w"))
 PY
 ok() { echo "ok - $*"; }
 # Starting a move asks "Start move? [y/N]" on the terminal. Answer yes through a pseudo-terminal.
@@ -147,4 +156,26 @@ $BIN log --jsonl "$T/log.jsonl" >/dev/null; python3 -I -c "import json,sys;[json
 if grep -aq "a.jpg" "$SWYTCHDRIVE_HOME/scan.sdv"; then echo "FAIL: scan stored in clear"; exit 1; fi
 if grep -aq "google-drive" "$SWYTCHDRIVE_HOME/calls.log"; then echo "FAIL: audit log stored in clear"; exit 1; fi
 ok "local state is encrypted"
+# Gmail: plan reads A, move imports into B with labels, a lost reply is not imported twice,
+# A stays read-only, and a big message goes through a body file.
+mail_yes() { printf 'y\n' | script -qec "$BIN mail move" /dev/null | tr -d '\r'; }
+$BIN mail connect source --email a@example.com >/dev/null && $BIN mail connect dest --email b@example.com >/dev/null; ok "mail: both mailboxes connected"
+$BIN mail plan > "$T/mplan.txt"; grep -q "^Messages  3" "$T/mplan.txt"; ok "mail plan lists 3 messages, spam stays in A"
+if setsid -w $BIN mail move < /dev/null >/dev/null 2>&1; then echo "FAIL: mail move started without a yes"; exit 1; fi
+FAKE_LOSE_IMPORT_REPLY_EVERY=2 mail_yes > /dev/null 2>&1 || true
+mail_yes > "$T/mmove.txt" 2>&1
+grep -q "3 of 3 imported" "$T/mmove.txt"
+python3 -I - "$FAKE_STATE" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+b, a = s["mail"]["b@example.com"], s["mail"]["a@example.com"]
+ids = sorted(m["msgid"] for m in b["messages"].values())
+assert ids == ["one@x", "three@x", "two@x"], ids          # each once, even after a lost reply
+work = [m for m in b["messages"].values() if m["msgid"] == "one@x"][0]["labels"]
+assert "INBOX" in work and any(b["labels"].get(l) == "Work" for l in work), work
+assert len(a["messages"]) == 4 and a["labels"] == {"Label_7": "Work"}   # A untouched
+PY
+ok "mail move: labels kept, no duplicates after a lost reply, A untouched"
+$BIN mail verify | grep -q "^3 of 3 messages verified"; ok "mail verify"
+ls "$SWYTCHDRIVE_HOME"/swy-project/.body-* 2>/dev/null && { echo "FAIL: a body file was left behind"; exit 1; }; ok "big message bodies leave no temp files"
 echo "all e2e tests passed"
