@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use swytchdrive_core::{
-    agent, drive::{AccountInfo, Item, Role}, human_bytes, job::Job, plan::{Action, Mode, Plan}, vault, Ctx,
+    agent, drive::{AccountInfo, Item, Role}, human_bytes, job::{Job, Status}, plan::{Action, Mode, Plan}, summary, vault, Ctx,
 };
 use tauri::{Emitter, State};
 
@@ -101,14 +101,35 @@ struct Node {
     folder: bool,
     size: String,
     bytes: u64,
+    /// Files inside (1 for a file) and how many of them can't move.
+    files: usize,
+    restricted: usize,
+    /// Why the item itself stays in A, if it does.
+    reason: Option<String>,
 }
 
-/// Scan A (read-only) and return the top level.
+#[derive(Serialize)]
+struct ScanView {
+    files: usize,
+    size: String,
+    restricted: usize,
+    top: Vec<Node>,
+}
+
+/// Scan A (read-only) and return the totals and the top level.
 #[tauri::command]
-async fn scan(state: State<'_, AppState>) -> R<Vec<Node>> {
+async fn scan(state: State<'_, AppState>) -> R<ScanView> {
     let items = ctx()?.drive().scan(Role::Source, |_| {}).map_err(e)?;
+    let all = Plan::build(&items, &[], Mode::Transfer);
+    let files: Vec<_> = all.items.iter().filter(|p| p.action != Action::Folder).collect();
+    let view = ScanView {
+        files: files.len(),
+        size: human_bytes(files.iter().map(|p| p.item.bytes).sum()),
+        restricted: files.iter().filter(|p| matches!(p.action, Action::Skip(_))).count(),
+        top: vec![],
+    };
     *state.scan.lock().unwrap() = items;
-    children(None, state)
+    Ok(ScanView { top: children(None, state)?, ..view })
 }
 
 /// Folder contents with total sizes (a folder's size includes everything inside it).
@@ -123,8 +144,15 @@ fn children(folder: Option<String>, state: State<'_, AppState>) -> R<Vec<Node>> 
             None => !i.parents.iter().any(|p| ids.contains(p.as_str())),
         })
         .map(|i| {
-            let bytes = if i.is_folder() { Plan::build(&items, std::slice::from_ref(&i.id), Mode::Transfer).bytes() } else { i.bytes };
-            Node { id: i.id.clone(), name: i.name.clone(), folder: i.is_folder(), size: human_bytes(bytes), bytes }
+            let p = Plan::build(&items, std::slice::from_ref(&i.id), Mode::Transfer);
+            let files = p.count(|a| *a != Action::Folder);
+            let restricted = p.count(|a| matches!(a, Action::Skip(_)));
+            let reason = match &p.items[0].action {
+                Action::Skip(r) => Some(r.clone()),
+                _ => None,
+            };
+            let bytes = if i.is_folder() { p.bytes() } else { i.bytes };
+            Node { id: i.id.clone(), name: i.name.clone(), folder: i.is_folder(), size: human_bytes(bytes), bytes, files, restricted, reason }
         })
         .collect();
     out.sort_by(|a, b| b.folder.cmp(&a.folder).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -133,6 +161,10 @@ fn children(folder: Option<String>, state: State<'_, AppState>) -> R<Vec<Node>> 
 
 #[derive(Serialize)]
 struct PlanView {
+    job: String,
+    groups: Vec<GroupView>,
+    in_scope: usize,
+    excluded: usize,
     folders: usize,
     transfer: usize,
     copy: usize,
@@ -158,10 +190,24 @@ async fn plan(select: Vec<String>, copy: bool, state: State<'_, AppState>) -> R<
         return Err("source and destination are the same account".into());
     }
     let fit = p.fit(&b);
+    let mut job = String::new();
     if fit.fits {
-        Job::new(&p, &a.email, &b.email).save(&c.data_dir).map_err(e)?;
+        if let Some(old) = Job::load(&c.data_dir).map_err(e)? {
+            let pr = old.progress();
+            if pr.done > 0 && pr.done < pr.total {
+                return Err("A move is half done. Finish or resume it on Move before planning a new one.".into());
+            }
+        }
+        let j = Job::new(&p, &a.email, &b.email);
+        j.save(&c.data_dir).map_err(e)?;
+        job = j.id;
     }
+    let excluded = p.count(|x| matches!(x, Action::Skip(_)));
     Ok(PlanView {
+        job,
+        groups: summary::of_plan(&p).into_iter().map(Into::into).collect(),
+        in_scope: p.count(|x| matches!(x, Action::Transfer | Action::Copy)),
+        excluded,
         folders: p.count(|x| *x == Action::Folder),
         transfer: p.count(|x| *x == Action::Transfer),
         copy: p.count(|x| *x == Action::Copy),
@@ -246,21 +292,242 @@ fn stop_move(state: State<'_, AppState>) {
     state.stop.store(true, Ordering::SeqCst);
 }
 
+/// Check B against the job. Read the outcome with `job_view`.
 #[tauri::command]
-async fn verify() -> R<String> {
+async fn verify() -> R<()> {
     let c = ctx()?;
     let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
     job.verify(&c.drive(), &c.data_dir).map_err(e)?;
-    let ok = job.entries.iter().filter(|x| x.status == swytchdrive_core::job::Status::Verified).count();
-    Ok(format!("{ok} of {} items verified in {}", job.progress().total, job.dest_email))
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct GroupView {
+    name: String,
+    method: &'static str,
+    items: usize,
+    size: String,
+    transfer: usize,
+    copy: usize,
+    skipped: usize,
+    verified: usize,
+    failed: usize,
+    waiting: usize,
+    unhashed: usize,
+}
+impl From<summary::Group> for GroupView {
+    fn from(g: summary::Group) -> Self {
+        GroupView {
+            method: g.method(),
+            size: human_bytes(g.bytes),
+            name: g.name,
+            items: g.items,
+            transfer: g.transfer,
+            copy: g.copy,
+            skipped: g.skipped,
+            verified: g.verified,
+            failed: g.failed,
+            waiting: g.waiting,
+            unhashed: g.unhashed,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Row {
+    id: String,
+    path: String,
+    action: &'static str,
+    status: Status,
+    note: Option<String>,
+    size: String,
+    checksum: bool,
+}
+
+#[derive(Serialize)]
+struct JobView {
+    id: String,
+    source: String,
+    dest: String,
+    progress: swytchdrive_core::job::Progress,
+    groups: Vec<GroupView>,
+    /// Rows matching the filter, before paging.
+    matched: usize,
+    rows: Vec<Row>,
+}
+
+fn action_name(a: &Action) -> &'static str {
+    match a {
+        Action::Folder => "folder",
+        Action::Transfer => "transfer",
+        Action::Copy => "copy",
+        Action::Skip(_) => "skip",
+    }
+}
+
+/// Keep the rows a screen asked for: all, failed, waiting, done or skipped, plus a text search.
+fn row_matches(x: &swytchdrive_core::job::Entry, filter: &str, query: &str) -> bool {
+    let f = match filter {
+        "failed" => x.status == Status::Failed,
+        "waiting" => x.status == Status::Waiting,
+        "done" => matches!(x.status, Status::Placed | Status::Verified),
+        "skipped" => x.status == Status::Skipped,
+        _ => true,
+    };
+    f && (query.is_empty() || x.path.to_lowercase().contains(&query.to_lowercase()) || x.item.id == query)
+}
+
+/// The saved job, one page of its items at a time. Folders are left out of the rows.
+#[tauri::command]
+async fn job_view(filter: String, query: String, offset: usize, limit: usize) -> R<Option<JobView>> {
+    let c = ctx()?;
+    let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
+    let hits: Vec<_> = job.entries.iter().filter(|x| x.action != Action::Folder && row_matches(x, &filter, &query)).collect();
+    let rows = hits
+        .iter()
+        .skip(offset)
+        .take(limit.min(500))
+        .map(|x| Row {
+            id: x.item.id.clone(),
+            path: x.path.clone(),
+            action: action_name(&x.action),
+            status: x.status,
+            note: x.note.clone(),
+            size: human_bytes(x.item.bytes),
+            checksum: x.item.md5.is_some(),
+        })
+        .collect();
+    Ok(Some(JobView {
+        groups: summary::of_job(&job).into_iter().map(Into::into).collect(),
+        progress: job.progress(),
+        matched: hits.len(),
+        rows,
+        id: job.id,
+        source: job.source_email,
+        dest: job.dest_email,
+    }))
+}
+
+#[derive(Serialize)]
+struct Doctor {
+    cli: Option<String>,
+    token: bool,
+}
+
+/// First run: is the Swytchcode CLI there, and is a key saved?
+#[tauri::command]
+async fn doctor() -> Doctor {
+    let cli = swytchdrive_core::swy::Swy::locate().ok().map(|p| {
+        let v = std::process::Command::new(&p).arg("--version").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        format!("{} {}", p.display(), v.unwrap_or_default()).trim().to_string()
+    });
+    Doctor { cli, token: has_token() }
+}
+
+#[derive(Serialize)]
+struct Accounts {
+    source: Option<Account>,
+    dest: Option<Account>,
+}
+
+/// Both accounts as Google reports them now. Not connected = None.
+#[tauri::command]
+async fn accounts() -> R<Accounts> {
+    let c = ctx()?;
+    let d = c.drive();
+    Ok(Accounts { source: d.account(Role::Source).ok().map(Into::into), dest: d.account(Role::Dest).ok().map(Into::into) })
+}
+
+#[derive(Serialize)]
+struct Rule {
+    id: String,
+    effect: String,
+    text: String,
+    targets: Vec<String>,
+}
+
+/// The rule pack SwytchDrive installs into Swytchcode, for the read-only Rules view.
+#[tauri::command]
+fn rules() -> R<Vec<Rule>> {
+    let v: serde_json::Value = serde_json::from_str(swytchdrive_core::POLICIES).map_err(e)?;
+    let list = v["policies"].as_array().ok_or("rule pack has no policies")?;
+    Ok(list
+        .iter()
+        .map(|p| Rule {
+            id: p["id"].as_str().unwrap_or("").into(),
+            effect: match p["action"]["type"].as_str().unwrap_or("") {
+                "POLICY_BLOCKED" => "BLOCK".into(),
+                "REQUIRE_APPROVAL" | "REQUIRES_APPROVAL" => "REQUIRES APPROVAL".into(),
+                other => other.replace('_', " "),
+            },
+            text: p["description"].as_str().or(p["action"]["message"].as_str()).unwrap_or("").into(),
+            targets: p["target"].as_array().map(|t| t.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+        })
+        .collect())
+}
+
+#[derive(Serialize)]
+struct SettingsInfo {
+    data_dir: String,
+    telegram: bool,
+}
+
+#[tauri::command]
+fn settings_info() -> R<SettingsInfo> {
+    let c = ctx()?;
+    Ok(SettingsInfo { data_dir: c.data_dir.display().to_string(), telegram: swytchdrive_core::approve::Telegram::load().map_err(e)?.is_some() })
+}
+
+/// Spreadsheet apps run cells that start with these. Prefix a quote so they stay text.
+fn csv_cell(s: &str) -> String {
+    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
+    format!("\"{}\"", s.replace('"', "\"\""))
+}
+
+#[derive(Serialize)]
+struct Export {
+    count: usize,
+    path: String,
+}
+
+/// Redacted CSV of the job's items: ids, actions and outcomes, no file names or tokens.
+#[tauri::command]
+async fn export_audit(filter: String) -> R<Export> {
+    let c = ctx()?;
+    let job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
+    let mut out = String::from("job,item_id,action,status,note\n");
+    let mut count = 0;
+    for x in job.entries.iter().filter(|x| row_matches(x, &filter, "")) {
+        let status = serde_json::to_value(x.status).map_err(e)?;
+        let row = [job.id.as_str(), x.item.id.as_str(), action_name(&x.action), status.as_str().unwrap_or(""), x.note.as_deref().unwrap_or("")];
+        out.push_str(&row.map(csv_cell).join(","));
+        out.push('\n');
+        count += 1;
+    }
+    let dir = c.data_dir.join("exports");
+    std::fs::create_dir_all(&dir).map_err(e)?;
+    let path = dir.join(format!("audit-{}.csv", job.id));
+    std::fs::write(&path, out).map_err(e)?;
+    Ok(Export { count, path: path.display().to_string() })
 }
 
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            has_token, save_token, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify
+            has_token, save_token, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
+            job_view, doctor, accounts, rules, settings_info, export_audit
         ])
         .run(tauri::generate_context!())
         .expect("failed to start SwytchDrive");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn csv_cells_never_run_as_formulas() {
+        assert_eq!(super::csv_cell("=HYPERLINK(1)"), "\"'=HYPERLINK(1)\"");
+        assert_eq!(super::csv_cell("say \"hi\""), "\"say \"\"hi\"\"\"");
+        assert_eq!(super::csv_cell("ok"), "\"ok\"");
+    }
 }
