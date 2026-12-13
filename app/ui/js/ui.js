@@ -100,6 +100,7 @@ export function notice(text, kind = "", ...actions) {
 /** Native table with header row; rows are arrays of cells (string, Node or {num: v}). */
 export function table(headers, rows, caption) {
   const cell = (c, tag) => {
+    if (c instanceof Node) return el(tag, {}, c);
     if (c && typeof c === "object" && "num" in c) return el(tag, { className: "num" }, String(c.num));
     if (c && typeof c === "object" && "note" in c) return el(tag, { className: "note" }, c.note ?? "");
     if (c && typeof c === "object" && "name" in c) return el(tag, { className: "name", title: c.name }, c.name);
