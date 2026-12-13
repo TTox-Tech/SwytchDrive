@@ -205,6 +205,7 @@ impl Job {
 
     /// B accepts the reviewed list. Refused if the list changed since `review_id` was shown.
     pub fn accept(&mut self, review_id: &str, dir: &Path) -> Result<usize> {
+        let _lease = crate::lease::Lease::take(dir)?;
         let reqs = self.requests();
         if reqs.is_empty() {
             anyhow::bail!("No requests need your decision.");
@@ -231,6 +232,7 @@ impl Job {
     /// Run (or resume) the move. Stops cleanly when `stop` is set. Safe to call again.
     /// The plan's file ids are open for writing only while this runs.
     pub fn run(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, on_progress: impl FnMut(&Progress) + Send) -> Result<()> {
+        let _lease = crate::lease::Lease::take(dir)?;
         d.swy.set_list(JOB_FILES, &self.allowed_ids())?;
         let result = self.run_open(d, dir, stop, on_progress);
         // No job, no writes: close the list even when the run failed.
@@ -365,6 +367,7 @@ impl Job {
     /// Compare B against the manifest: ownership for transfers, checksum for copies.
     /// One listing of everything the job tagged in B; a per-file read only for what it misses.
     pub fn verify(&mut self, d: &Drive, dir: &Path) -> Result<Progress> {
+        let _lease = crate::lease::Lease::take(dir)?;
         let listed = d.job_files(&self.id)?;
         for e in self.entries.iter_mut().filter(|e| e.status == Status::Placed) {
             let Some(id) = e.dest_id.clone() else { continue };
