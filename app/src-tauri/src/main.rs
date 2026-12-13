@@ -641,6 +641,61 @@ async fn accept_ownership(review: String, state: State<'_, AppState>) -> R<usize
     job.accept(&review, &c.data_dir).map_err(e)
 }
 
+// ---- Cleanup of A (optional, off by default) ----
+
+#[derive(Serialize)]
+struct CleanupInfo {
+    enabled: bool,
+    trashed: usize,
+    kept: usize,
+    source: String,
+    dest: String,
+    groups: Vec<swytchdrive_core::cleanup::Group>,
+}
+
+#[tauri::command]
+async fn cleanup_info() -> R<Option<CleanupInfo>> {
+    let c = ctx()?;
+    let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
+    Ok(Some(CleanupInfo {
+        enabled: swytchdrive_core::cleanup::enabled(&c.config_dir),
+        trashed: job.trashed.len(),
+        kept: job.kept.len(),
+        groups: job.cleanup_groups(),
+        source: job.source_email,
+        dest: job.dest_email,
+    }))
+}
+
+#[tauri::command]
+async fn cleanup_enable(on: bool) -> R<()> {
+    swytchdrive_core::cleanup::set_enabled(&ctx()?.config_dir, on).map_err(e)
+}
+
+/// Keep a reviewed group's originals in A.
+#[tauri::command]
+async fn cleanup_keep(review: String) -> R<usize> {
+    let c = ctx()?;
+    let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
+    job.keep_group(&review, &c.data_dir).map_err(e)
+}
+
+/// Trash a reviewed group's originals in A, rechecking each file first. `stop_move` pauses it.
+#[tauri::command]
+async fn cleanup_trash(review: String, state: State<'_, AppState>) -> R<swytchdrive_core::cleanup::Report> {
+    if state.running.swap(true, Ordering::SeqCst) {
+        return Err("Wait for the current run to stop.".into());
+    }
+    state.stop.store(false, Ordering::SeqCst);
+    let r = (|| {
+        let c = ctx()?;
+        let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
+        job.trash_group(&review, &c.drive(), &c.data_dir, &c.config_dir, &state.stop).map_err(e)
+    })();
+    state.running.store(false, Ordering::SeqCst);
+    r
+}
+
 // ---- Gmail ----
 
 #[derive(Serialize)]
@@ -775,6 +830,7 @@ fn main() {
             has_token, save_token, clear_token, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
             job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
+            cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
             mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify
         ])
         .run(tauri::generate_context!())
