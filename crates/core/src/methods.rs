@@ -21,6 +21,41 @@ pub struct Methods {
     pub permissions_create: String,
     pub permissions_list: String,
     pub permissions_update: String,
+    /// Gmail, used only for a mail move. Set under `[mail]` in methods.toml.
+    pub mail: MailMethods,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MailMethods {
+    pub provider: String,
+    pub profile: String,
+    pub messages_list: String,
+    pub messages_get: String,
+    pub messages_import: String,
+    pub labels_list: String,
+    pub labels_create: String,
+}
+
+impl Default for MailMethods {
+    fn default() -> Self {
+        let p = "gmail";
+        MailMethods {
+            provider: p.into(),
+            profile: format!("{p}.users.getProfile"),
+            messages_list: format!("{p}.users.messages.list"),
+            messages_get: format!("{p}.users.messages.get"),
+            messages_import: format!("{p}.users.messages.import"),
+            labels_list: format!("{p}.users.labels.list"),
+            labels_create: format!("{p}.users.labels.create"),
+        }
+    }
+}
+
+impl MailMethods {
+    pub fn all(&self) -> Vec<&str> {
+        vec![&self.profile, &self.messages_list, &self.messages_get, &self.messages_import, &self.labels_list, &self.labels_create]
+    }
 }
 
 impl Default for Methods {
@@ -37,6 +72,7 @@ impl Default for Methods {
             permissions_create: format!("{p}.permissions.create"),
             permissions_list: format!("{p}.permissions.list"),
             permissions_update: format!("{p}.permissions.update"),
+            mail: MailMethods::default(),
         }
     }
 }
@@ -70,6 +106,10 @@ impl Methods {
         let d = Methods::default();
         let mut out = base.replace(&format!("\"{}.*\"", d.provider), &format!("\"{}.*\"", self.provider));
         for (from, to) in d.all().into_iter().zip(self.all()) {
+            out = out.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+        }
+        out = out.replace(&format!("\"{}.*\"", d.mail.provider), &format!("\"{}.*\"", self.mail.provider));
+        for (from, to) in d.mail.all().into_iter().zip(self.mail.all()) {
             out = out.replace(&format!("\"{from}\""), &format!("\"{to}\""));
         }
         out
