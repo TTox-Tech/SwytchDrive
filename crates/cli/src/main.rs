@@ -6,7 +6,7 @@ use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use swytchdrive_core::{
-    agent, approve, drive::{AccountInfo, Item, Role}, human_bytes, job::Job, plan::{Action, Mode, Plan}, vault, Ctx,
+    agent, approve, drive::{AccountInfo, Item, Role}, human_bytes, job::Job, plan::{Action, Mode, Plan}, summary, vault, Ctx,
 };
 
 #[derive(Parser)]
@@ -120,6 +120,48 @@ fn load_scan(ctx: &Ctx) -> Result<Vec<Item>> {
     Ok(serde_json::from_slice(&vault::unlock(&data)?)?)
 }
 
+/// Spec: `swytchdrive plan` prints a dry run. Same words and columns as the desktop Plan screen.
+fn print_plan(plan: &Plan, a: &AccountInfo, b: &AccountInfo, fit: &swytchdrive_core::plan::Fit) {
+    let quota = |x: &AccountInfo| match x.limit {
+        Some(l) => format!("{} used / {}", human_bytes(x.usage), human_bytes(l)),
+        None => format!("{} used", human_bytes(x.usage)),
+    };
+    println!("DRY RUN");
+    println!("A  {:<40} {:>24}", a.email, quota(a));
+    println!("B  {:<40} {:>24}", b.email, quota(b));
+    println!("B  free space {:>52}", fit.free.map(human_bytes).unwrap_or_else(|| "unlimited".into()));
+    println!();
+    println!("{:<24} {:<20} {:>8} {:>11}   REVIEW", "SOURCE", "METHOD", "ITEMS", "SIZE");
+    for g in summary::of_plan(plan) {
+        let review = if g.skipped == g.items && g.items > 0 {
+            "BLOCK".to_string()
+        } else if g.skipped > 0 {
+            format!("{} stay in A", g.skipped)
+        } else if g.transfer > 0 {
+            "B must accept".into()
+        } else {
+            "Ready".into()
+        };
+        let name: String = g.name.chars().take(24).collect();
+        println!("{:<24} {:<20} {:>8} {:>11}   {review}", name, g.method(), g.items, human_bytes(g.bytes));
+    }
+    let skipped = plan.count(|x| matches!(x, Action::Skip(_)));
+    let files = plan.items.iter().filter(|p| p.action != Action::Folder).count();
+    println!();
+    println!("Files    {:>8}    In scope  {:>8}    Excluded  {:>6}", files, files - skipped, skipped);
+    println!("Planned  {:>8}    Spare kept {:>7}    Folders   {:>6}", human_bytes(fit.needed), human_bytes(fit.margin), plan.count(|x| *x == Action::Folder));
+    for p in plan.items.iter().filter(|p| matches!(p.action, Action::Skip(_))).take(20) {
+        if let Action::Skip(r) = &p.action {
+            println!("BLOCK    {} ({r})", p.path);
+        }
+    }
+    let transfers = plan.count(|x| *x == Action::Transfer);
+    if transfers > 0 {
+        println!("REQUIRES APPROVAL   B must accept {transfers} ownership requests.");
+    }
+    println!("Nothing is deleted from A. Cleanup is not part of a move.");
+}
+
 fn show(role: Role, a: &AccountInfo) {
     let free = a.free().map(human_bytes).unwrap_or_else(|| "unlimited".into());
     println!(
@@ -216,23 +258,7 @@ fn run(cli: Cli) -> Result<()> {
                 bail!("source and destination are the same account");
             }
             let fit = plan.fit(&b);
-            println!(
-                "Plan: {} folders, {} to transfer, {} to copy, {} skipped · {} to move",
-                plan.count(|x| *x == Action::Folder),
-                plan.count(|x| *x == Action::Transfer),
-                plan.count(|x| *x == Action::Copy),
-                plan.count(|x| matches!(x, Action::Skip(_))),
-                human_bytes(fit.needed)
-            );
-            for p in plan.items.iter().filter(|p| matches!(p.action, Action::Skip(_))).take(20) {
-                if let Action::Skip(r) = &p.action {
-                    println!("  skip {} ({r})", p.path);
-                }
-            }
-            match fit.free {
-                Some(free) => println!("Destination free: {} (keeping {} spare)", human_bytes(free), human_bytes(fit.margin)),
-                None => println!("Destination storage: unlimited"),
-            }
+            print_plan(&plan, &a, &b, &fit);
             if !fit.fits {
                 bail!("not enough space in {}. Free up space or upgrade its Google storage plan, then plan again", b.email);
             }
@@ -242,7 +268,7 @@ fn run(cli: Cli) -> Result<()> {
                 }
             }
             Job::new(&plan, &a.email, &b.email).save(&ctx.data_dir)?;
-            println!("Saved. Nothing has changed in either account yet. Run `swytchdrive move` to start.");
+            println!("No account data changed. To start, run swytchdrive move.");
         }
         Cmd::Move => {
             let mut job = Job::load(&ctx.data_dir)?.context("no plan; run `swytchdrive plan` first")?;
