@@ -2,6 +2,7 @@
 // swytchdrive-core, shared with the CLI. Secrets never reach the webview.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod power;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,15 +67,6 @@ fn has_token() -> bool {
     vault::secret_get("swytchcode-token").ok().flatten().is_some()
 }
 
-#[tauri::command]
-fn save_token(token: String) -> R<()> {
-    let t = token.trim();
-    if t.len() < 8 {
-        return Err("that doesn't look like a Swytchcode token".into());
-    }
-    vault::secret_set("swytchcode-token", t).map_err(e)
-}
-
 /// Forgets the saved key, so a browser sign-in (`swy login`) is used instead.
 #[tauri::command]
 fn clear_token() -> R<()> {
@@ -99,8 +91,81 @@ async fn swytchcode_session() -> R<Option<String>> {
 }
 
 #[tauri::command]
-async fn setup() -> R<()> {
-    ctx()?.setup().map_err(e)
+async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
+    let mut c = ctx()?;
+    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work before setup.")?;
+    let candidate = candidate_key(token.as_deref())?;
+    if let Some(t) = candidate {
+        c.swy.token = Some(t.into());
+    }
+    if let Some(name) = workspace_name.as_deref() {
+        validate_workspace(name)?;
+        c.swy.init_project().map_err(|_| "Project setup failed. Check the local project.")?;
+        if workspace(&c).is_some() {
+            return Err("Workspace selection failed. Recheck the current workspace.".into());
+        }
+        c.swy.run(&["workspace", "use", name]).map_err(|_| "Workspace selection failed. Check the existing name and credentials.")?;
+        if workspace(&c).as_deref() != Some(name) {
+            return Err("Workspace selection failed. Recheck the local project.".into());
+        }
+    }
+    let pack = c.methods.policies(swytchdrive_core::POLICIES);
+    c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
+        .map_err(|_| "Project setup failed. Check access, network, provider methods and workspace rules.")?;
+    if !ready(&c) {
+        return Err("Check the project workspace, methods and rule files.".into());
+    }
+    if c.swy.token.is_some() || environment_key() {
+        c.swy.run(&["auth", "status", "--tenant", Role::Source.tenant()])
+            .map_err(|_| "Tenant status failed. Check the workspace key, plan and network. No new key saved.")?;
+    }
+    if let Some(t) = candidate {
+        vault::secret_set("swytchcode-token", t).map_err(|_| "Unlock credential storage and retry.")?;
+    }
+    Ok(())
+}
+
+fn candidate_key(token: Option<&str>) -> R<Option<&str>> {
+    let value = token.map(str::trim);
+    if value.is_some_and(|t| t.len() < 8 || t.chars().any(|c| c.is_whitespace() || c.is_control())) {
+        return Err("Check the API key format.".into());
+    }
+    Ok(value)
+}
+
+fn environment_key() -> bool {
+    std::env::var("SWYTCHCODE_TOKEN").is_ok_and(|v| !v.trim().is_empty())
+}
+
+fn validate_workspace(name: &str) -> R<()> {
+    if name.is_empty() || name.len() > 128 || name.starts_with('-') || name.trim() != name || name.chars().any(char::is_control) {
+        return Err("Workspace selection failed. Check the workspace name.".into());
+    }
+    Ok(())
+}
+
+fn workspace(c: &Ctx) -> Option<String> {
+    let bytes = std::fs::read(c.swy.project.join(".swytchcode/tooling.json")).ok()?;
+    let config: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let name = config["workspace"].as_str()?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+fn ready(c: &Ctx) -> bool {
+    workspace(c).is_some() && c.swy.missing_methods(&c.methods.all()).is_empty()
+        && std::fs::read_to_string(c.swy.policy_file("policies.json")).is_ok_and(|s| s == c.methods.policies(swytchdrive_core::POLICIES))
+        && swytchdrive_core::swy::LIST_FILES.iter().all(|p| c.swy.policy_file(p).is_file())
+}
+
+#[tauri::command]
+async fn operator_login() -> R<String> {
+    let c = ctx()?;
+    if !ready(&c) {
+        return Err("setup_required".into());
+    }
+    let url = c.operator_link().map_err(e)?;
+    let _ = swytchdrive_core::open_in_browser(&url);
+    Ok(url)
 }
 
 /// Opens Google sign-in (via Swytchcode) in the user's normal browser. Returns the link too,
@@ -467,6 +532,12 @@ async fn job_view(filter: String, query: String, offset: usize, limit: usize) ->
 
 #[derive(Serialize)]
 struct Doctor {
+    runtime: String,
+    demo: bool,
+    relay: bool,
+    environment: bool,
+    workspace: Option<String>,
+    missing: Option<usize>,
     configured: bool,
     cli: Option<String>,
     token: bool,
@@ -476,14 +547,18 @@ struct Doctor {
 /// First run: is the Swytchcode CLI there, and is a key saved?
 #[tauri::command]
 async fn doctor() -> Doctor {
-    let cli = swytchdrive_core::swy::Swy::locate().ok().map(|p| {
-        let v = std::process::Command::new(&p).arg("--version").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
-        format!("{} {}", p.display(), v.unwrap_or_default()).trim().to_string()
+    let cli = swytchdrive_core::swy::Swy::locate().ok().and_then(|p| {
+        let v = std::process::Command::new(&p).arg("--version").output().ok().filter(|o| o.status.success())?;
+        Some(format!("{} {}", p.display(), String::from_utf8_lossy(&v.stdout).trim()))
     });
     let context = ctx().ok();
     let session = context.as_ref().and_then(|c| c.swy.session());
-    let configured = context.is_some_and(|c| c.swy.policy_file("policies.json").is_file() && c.swy.missing_methods(&c.methods.all()).is_empty());
-    Doctor { configured, cli, token: has_token(), session }
+    let configured = context.as_ref().is_some_and(ready);
+    let runtime = format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH);
+    let demo = std::env::var("SWYTCHDRIVE_HOME").as_deref() == Ok("/data/swytchdrive");
+    let relay = std::path::Path::new("/tmp/swytchdrive-browser/requests").exists();
+    let missing = context.as_ref().map(|c| c.swy.missing_methods(&c.methods.all()).len());
+    Doctor { configured, cli, token: has_token(), session, runtime, demo, relay, environment: environment_key(), workspace: context.as_ref().and_then(workspace), missing }
 }
 
 #[derive(Serialize)]
@@ -848,8 +923,8 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            has_token, save_token, clear_token, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
-            job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
+            has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
+            power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
             mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify
@@ -860,6 +935,23 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn workspace_is_a_single_name_and_never_a_flag() {
+        assert!(super::validate_workspace("my-drive").is_ok());
+        for bad in ["", " --create", "--create", "one\ntwo", "work\0space"] {
+            assert!(super::validate_workspace(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn keys_are_optional_and_errors_do_not_echo_input() {
+        assert_eq!(super::candidate_key(None).unwrap(), None);
+        assert_eq!(super::candidate_key(Some(" abcdefgh ")).unwrap(), Some("abcdefgh"));
+        for bad in ["short", "secret value", "secret\0value"] {
+            assert_eq!(super::candidate_key(Some(bad)).unwrap_err(), "Check the API key format.");
+        }
+    }
+
     #[test]
     fn csv_cells_never_run_as_formulas() {
         assert_eq!(super::csv_cell("=HYPERLINK(1)"), "\"'=HYPERLINK(1)\"");

@@ -169,8 +169,6 @@ dt { color: var(--q); } dd { margin: 0; overflow-wrap: anywhere; }
 /* Dialogs, drawer, toast */
 dialog { padding: 0; max-height: 90dvh; width: min(600px, 94vw); background: var(--p); color: var(--t); border: 1px solid var(--q); overflow: auto; }
 dialog::backdrop { background: #161614cc; }
-dialog.drawer { margin: 0 0 0 auto; width: min(480px, 100vw); height: 100dvh; max-height: 100dvh; display: none; flex-direction: column; }
-dialog.drawer[open] { display: flex; }
 dialog.wide { width: min(950px, 96vw); }
 .dialoghead, .dialogfoot { display: flex; align-items: center; gap: 10px; padding: 12px 22px; background: var(--p); position: sticky; flex-wrap: wrap; z-index: 2; }
 .dialoghead { top: 0; justify-content: space-between; border-bottom: var(--edge); }
@@ -189,12 +187,14 @@ dialog.wide { width: min(950px, 96vw); }
 
 /* Narrow windows: icon rail, then a strip */
 @media (max-width: 1120px) { :root { --side: 182px; } .identity img { width: 145px; } main { padding: 20px; } .top { padding: 0 14px; } td, th { padding: 0 10px; } .approval { grid-template-columns: 216px minmax(0, 1fr); } .navnum { display: none; } }
+#app.compact { --side: 72px; }
+.compact aside .identity img { width: 36px; height: 32px; object-fit: cover; object-position: left; }
+.compact aside :is(.sect, .navcap, .navnum, .safety, .count) { display: none; }
+.compact aside { padding: 0 10px; }
+.compact aside nav button, .compact .tail button { justify-content: center; padding: 0; }
+.compact aside nav button[aria-current=page] { padding-left: 0; }
 @media (max-width: 960px) {
-  :root { --side: 72px; }
-  .identity img { width: 46px; height: 46px; object-fit: cover; object-position: left; }
-  .sect, .navcap, .tail .safety, .count, .top .long, .top .divider { display: none; }
-  aside { padding: 0 10px; } aside nav button, .tail button { justify-content: center; padding: 0; }
-  aside nav button[aria-current=page] { padding-left: 0; }
+  .top .long, .top .divider { display: none; }
   .big { font-size: 22px; }
 }
 @media (max-width: 760px) {
@@ -207,3 +207,30 @@ dialog.wide { width: min(950px, 96vw); }
   aside nav { display: flex; } .tail { margin: 0; padding: 0; } .top .trail { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+
+#activity { overflow: auto; max-height: 55vh; }
+#activity > div { display: grid; grid-template-columns: 12ch 1fr 1.3fr; gap: 12px; border-top: var(--edge); padding: 10px 18px; font: 13px var(--m); overflow-wrap: anywhere; }
+#activity time { color: var(--q); }
+#transcript { max-height: 180px; overflow: auto; font: 13px var(--m); }
+#transcript > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-top: var(--edge); }
+#transcript button { font: inherit; color: var(--a); }
+
+.desk { display: flex; align-items: flex-start; flex: 1; min-width: 0; }
+#drawer { flex: 0 0 clamp(280px, 23vw, 360px); display: flex; flex-direction: column; border-left: var(--edge); background: var(--p); position: sticky; top: 0; height: calc(100dvh - 66px); min-width: 0; overflow: auto; }
+#drawer-title svg, #open-assistant[aria-expanded=true] svg { color: var(--a); }
+#drawer .dialoghead, #drawer .composer, #drawer .thread { padding: 16px; }
+#drawer .thread { min-height: 110px; }
+#drawer .actions { gap: 4px; }
+#drawer button { padding: 0 10px; }
+#drawer .composer textarea { background: var(--g); }
+@media (max-width: 1160px) {
+  .desk { flex-direction: column-reverse; justify-content: flex-end; }
+  #drawer { width: 100%; flex: none; position: static; height: auto; max-height: 50vh; border: 0; border-bottom: var(--edge); }
+  #drawer[data-agent=none] { flex-direction: row; align-items: center; }
+  #drawer[data-agent=none] .thread { min-height: 0; display: flex; align-items: center; justify-content: space-between; }
+  #drawer .dialoghead { position: static; border: 0; }
+}
+@media (max-width: 760px) {
+  #drawer[data-agent=none] .thread p, .top kbd { display: none; }
+  #drawer[data-agent=none] { flex-wrap: wrap; }
+}

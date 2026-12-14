@@ -15,8 +15,27 @@ export function el(tag, props = {}, ...kids) {
   return n;
 }
 
+// VNC runs the app on a different computer. Copy only on a deliberate click.
+export function signInLink(url) {
+  const field = el("input", { value: url, readOnly: true, spellcheck: false, ariaLabel: "Sign-in link", onfocus: e => e.target.select() });
+  const hint = el("p", { className: "quiet small", role: "status" }, "Using VNC? Copy this private link into the browser on your own computer.");
+  const copy = button("Copy sign-in link", async () => {
+    field.focus();
+    field.select();
+    try {
+      await navigator.clipboard.writeText(url);
+      hint.textContent = "Paste the link into your own browser. Keep this window open.";
+    } catch {
+      hint.textContent = "Press Ctrl+C to copy the selected link, then paste it into your own browser.";
+    }
+  });
+  return el("div", { className: "field" }, hint, field, copy);
+}
+
 // Square line icons, 24 grid, drawn with paths only.
 const PATHS = {
+  rail: "M3 4H21V20H3Z M9 4V20",
+  power: "M3 4H21V20H3Z M7 9L10 12L7 15 M13 15H17",
   accounts: "M5 21V17L8 14H16L19 17V21 M8 3H16V10H8Z",
   inventory: "M3 4H21V20H3Z M3 13H21 M7 17H9 M15 17H17",
   plan: "M4 3H20V21H4Z M8 8H9 M13 8H16 M8 12H9 M13 12H16 M8 16H9 M13 16H16",
@@ -27,7 +46,7 @@ const PATHS = {
   settings: "M3 6H7 M12 6H21 M7 4H12V8H7Z M3 17H13 M18 17H21 M13 15H18V19H13Z",
   mail: "M3 5H21V19H3Z M3 5L12 13L21 5",
   lock: "M5 10H19V21H5Z M8 10V4H16V10 M12 14V17",
-  chat: "M3 4H21V17H10L5 21V17H3Z M7 9H17 M7 13H13",
+  cube: "M12 2L21 7V17L12 22L3 17V7Z M3 7L12 12L21 7 M12 12V22",
   keys: "M2 5H22V19H2Z M6 10H7M11 10H12M16 10H17M8 15H16",
   check: "M4 12L9 17L20 6",
   block: "M5 5L19 19 M19 5L5 19",
@@ -77,12 +96,46 @@ export function say(text, error = false) {
 const { invoke, event } = window.__TAURI__ ? { invoke: window.__TAURI__.core.invoke, event: window.__TAURI__.event } : {};
 export const listen = (name, fn) => event.listen(name, fn);
 
+// Record fixed operation names and numeric counts only. Never capture IPC data or errors.
+export const activity = [];
+let frame;
+function record(operation, outcome) {
+  activity.push([new Date().toLocaleTimeString(), operation.replaceAll("_", " "), outcome]);
+  if (activity.length > 200) activity.shift();
+  if (!frame && $("#activity")) frame = requestAnimationFrame(() => {
+    frame = null;
+    $("#activity")?.onactivity?.();
+  });
+}
+for (const prefix of ["", "mail-"]) {
+  const label = prefix ? "Gmail move" : "Drive move";
+  for (const eventName of ["progress", "finished", "failed"]) {
+    listen(prefix + eventName, ({ payload }) => {
+      if (eventName === "failed") return record(label, "Failed");
+      const p = eventName === "finished" ? payload.progress : payload;
+      const count = key => Number.isSafeInteger(p[key]) ? p[key] : 0;
+      record(label, `${eventName === "finished" ? "Stopped · " : ""}${count("done")}/${count("total")} · ${count("failed")} failed · ${count("waiting")} held`);
+    });
+  }
+}
+
 /** Call the Rust core. Errors come back as plain text, shown with say() and rethrown. */
 export async function call(cmd, args) {
-  try { return await invoke(cmd, args); } catch (e) { say(String(e), true); throw e; }
+  try { return await quiet(cmd, args); } catch (e) { say(String(e), true); throw e; }
 }
 /** Same, without the toast: for polling and checks where failure is expected. */
-export const quiet = (cmd, args) => invoke(cmd, args);
+export async function quiet(cmd, args) {
+  record(cmd, "Started");
+  try {
+    const result = await invoke(cmd, args);
+    const partial = cmd === "accounts" && (result?.source_issue || result?.dest_issue);
+    record(cmd, partial ? "Account unavailable" : ["start_move", "mail_start"].includes(cmd) ? "Accepted" : "Returned");
+    return result;
+  } catch (error) {
+    record(cmd, ["confirm", "mail_confirm"].includes(cmd) ? "Unconfirmed" : "Failed");
+    throw error;
+  }
+}
 
 export function head(title, stateChip, loc, ...actions) {
   return el("div", { className: "head" },

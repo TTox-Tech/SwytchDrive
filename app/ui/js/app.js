@@ -1,6 +1,7 @@
 // SwytchDrive desktop shell: rail, top bar, keyboard, first-run gate. Screens live in their own files.
 import { $, $$, el, icon, quiet, say, dialog } from "./ui.js";
 import { S } from "./state.js";
+import power from "./screens/power.js";
 import setup from "./screens/setup.js";
 import accounts from "./screens/accounts.js";
 import inventory from "./screens/inventory.js";
@@ -11,13 +12,13 @@ import approvals from "./screens/approvals.js";
 import audit from "./screens/audit.js";
 import settings from "./screens/settings.js";
 import mail from "./screens/mail.js";
-import { openAssistant } from "./screens/assistant.js";
+import { openAssistant, syncAssistant } from "./screens/assistant.js";
 
-const SCREENS = { setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
+const SCREENS = { power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
   ["Migration", [["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
   ["Mail", [["mail", "Gmail", "mail"]]],
-  ["Governance", [["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"]]],
+  ["Governance", [["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"], ["power", "Power Play", "power"]]],
 ];
 const ORDER = ["accounts", "inventory", "plan", "move", "verify", "approvals", "log", "settings", "mail"];
 let current = null;
@@ -26,6 +27,7 @@ export async function go(name, opts = {}) {
   const screen = SCREENS[name];
   if (!screen) return;
   current = name;
+  syncAssistant(name === "setup");
   $("#app").classList.toggle("gate", name === "setup");
   $$("[data-go]").forEach(b => (b.dataset.go === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   // Each render gets its own box. If another go() starts before this one finishes, this box is
@@ -50,19 +52,34 @@ export function refreshChrome() {
 
 function buildChrome() {
   const nav = $("#nav");
+  const toggle = $("#toggle-nav");
+  toggle.append(icon("rail"));
+  const narrow = matchMedia("(max-width: 960px)");
+  const syncRail = () => {
+    const compact = localStorage.getItem("rail") === "compact" || narrow.matches;
+    $("#app").classList.toggle("compact", compact);
+    toggle.hidden = narrow.matches;
+    toggle.setAttribute("aria-expanded", String(!compact));
+  };
+  toggle.onclick = () => {
+    localStorage.setItem("rail", $("#app").classList.contains("compact") ? "full" : "compact");
+    syncRail();
+  };
+  narrow.onchange = syncRail;
+  syncRail();
   for (const [section, items] of NAV) {
     nav.append(el("div", { className: "sect" }, section));
     for (const [id, label, ico] of items) {
       const key = ORDER.indexOf(id) + 1;
-      const b = el("button", { type: "button", "data-go": id, title: `${label} · Alt+${key}` }, icon(ico, 19), el("span", { className: "navcap" }, label));
-      b.append(id === "approvals" ? el("span", { className: "count", id: "approvals-count" }) : el("span", { className: "navnum" }, String(key).padStart(2, "0")));
+      const b = el("button", { type: "button", "data-go": id, ariaLabel: label, title: key ? `${label} · Alt+${key}` : label }, icon(ico, 19), el("span", { className: "navcap" }, label));
+      b.append(id === "approvals" ? el("span", { className: "count", id: "approvals-count" }) : el("span", { className: "navnum" }, key ? String(key).padStart(2, "0") : ""));
       nav.append(b);
     }
   }
   $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings & rules"));
   $("#session-state").append(icon("check", 15), "Local session");
   $("#rules-locked").append(icon("lock", 16), el("span", { className: "long" }, "Rule pack"));
-  $("#open-assistant").append(icon("chat"), "Assistant ", el("kbd", {}, "Alt J"));
+  window.addEventListener("assistant-change", () => syncAssistant(current === "setup"));
   $("#open-help").append(icon("keys"));
   document.addEventListener("click", ev => {
     const b = ev.target.closest("[data-go]");
@@ -79,6 +96,7 @@ function showShortcuts() {
 
 document.addEventListener("keydown", ev => {
   if ($("#app").classList.contains("gate")) return;
+  if (ev.key === "Escape" && !$("#drawer").hidden && !$("dialog[open]")) openAssistant();
   const typing = ev.target.closest("input, textarea, select");
   if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
     const k = ev.key.toLowerCase();
@@ -94,7 +112,7 @@ document.addEventListener("keydown", ev => {
 async function start() {
   buildChrome();
   S.doctor = await quiet("doctor").catch(() => ({ cli: null, token: false }));
-  if (!S.doctor.cli || !S.doctor.configured || !(S.doctor.token || S.doctor.session)) return go("setup");
+  if (!S.doctor.cli || !S.doctor.configured || !(S.doctor.token || S.doctor.environment || (!S.doctor.demo && S.doctor.session))) return go("setup");
   // Pick up where the last session stopped: a saved job opens on Move.
   try {
     S.job = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 });

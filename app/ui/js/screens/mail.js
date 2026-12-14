@@ -1,6 +1,6 @@
 // Gmail: connect both mailboxes, list A (read-only), import into B with labels and dates, verify.
 // Mail in A is never changed. Swytchcode rules block send, delete and edits on either side.
-import { connectionProblem, $, el, button, chip, call, quiet, busy, head, notice, table, listen, metrics, dialog, n, say } from "../ui.js";
+import { signInLink, connectionProblem, $, el, button, chip, call, quiet, busy, head, notice, table, listen, metrics, dialog, n, say } from "../ui.js";
 import { go, currentScreen } from "../app.js";
 
 const SIDES = { source: "A / SOURCE", dest: "B / DESTINATION" };
@@ -53,8 +53,7 @@ function panel(side) {
       catch (e) { out.textContent = connectionProblem(e); return; }
       if (!out.isConnected) return;
       cancelled[side] = false;
-      out.replaceChildren(el("p", {}, "Waiting for Google sign-in in your browser…"), el("p", { className: "quiet" }, "If no browser opened, copy this link into one:"),
-        el("input", { value: link, readOnly: true, onfocus: e => e.target.select(), ariaLabel: "Sign-in link" }), button("Cancel sign-in", () => (cancelled[side] = true), { flat: true }));
+      out.replaceChildren(el("p", {}, "Waiting for Google sign-in in your browser…"), signInLink(link), button("Cancel sign-in", () => (cancelled[side] = true), { flat: true }));
       const until = Date.now() + 10 * 60 * 1000;
       while (Date.now() < until && !cancelled[side]) {
         await new Promise(r => setTimeout(r, 3000));

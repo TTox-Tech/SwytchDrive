@@ -14,6 +14,8 @@ Thanks for helping. SwytchDrive moves people's files, so the bar is: no data los
 
 ## Ground rules
 
+Before implementing a feature, follow the [feasibility check](AGENTS.md). Document what works on the free tier, what requires paid access and what remains unverified.
+
 We follow [Ponytail](https://github.com/DietrichGebert/ponytail): be lazy about the solution, never about reading. The full ladder is in [AGENTS.md](AGENTS.md).
 
 | Never | Always |
@@ -44,11 +46,28 @@ npx @tauri-apps/cli@2.13.0 dev -c app/src-tauri/tauri.conf.json   # desktop app
 
 1. Open an issue first for anything bigger than a bug fix.
 2. Branch from `main`: `feat/<short-name>` or `fix/<short-name>`.
-3. One change per commit, always: a fix, a feature, a security change, a test, a CI or ops change each get their own. Prefix with the type and keep it under 72 characters (`feat: add ZeroClaw pairing`, `security: bump rustls`). A security fix never shares a commit with anything else.
-4. Update the docs in the same PR if behaviour changes.
+3. Make one signed commit per independent change, however small. A PR can contain many commits. Keep security changes separate. Use a typed subject under 72 characters (`fix:`, `feat:`, `security:`, `test:`, `docs:`, `ci:`, `ops:`, `build:`, `refactor:` or `chore:`).
+4. Follow the [change record](#change-record) as you work. Verify signatures with `git log --format='%h %G? %s' main..HEAD` before review.
+
+## Change record
+
+**At each commit**, explain the reason, observable change and verification in the message. Cite a stable anchor such as a test name, file section, issue or fix ID. Record skipped checks and why. A small wording correction can fit in the subject. Keep required tests and matching documentation with the change. Give independently useful tests, docs and operational changes their own commits.
+
+| When | Update in place |
+|---|---|
+| A defect is found or fixed | [Fix log](docs/FIXES.md) index and entry. Include trigger, symptom, cause, remedy, regression check and lesson. Mark suspected causes explicitly. |
+| A feature, interface or safeguard changes | The affected guide, API, UX spec or threat model. Describe defaults, failure cases and recovery where applicable. |
+| A test, build, CI or deployment step changes | The relevant test guide, workflow or runbook. Record prerequisites, command, expected result and recovery steps where applicable. |
+| A capability starts or stops working, or a test changes what we know | [Current state](docs/STATE.md) and the relevant acceptance checklist. Record date, revision or image, environment, result and remaining uncertainty. |
+
+**During testing**, capture the smallest reproducible example and sanitized evidence. Distinguish reported symptoms, reproduced failures, fixes tested with mocks and live verification. For a retest, update the same entry with the outcome and retain the earlier failure conditions. Keep sensitive details in the [private reporting channel](SECURITY.md).
+
+**At PR creation and before merge**, compare the full diff and commit list against the description. Link each independent change to its evidence and affected docs. Refresh after review edits. Keep detailed findings in one place and link to them. Replace stale claims while preserving exceptions, failed attempts that explain a decision and unresolved checks. Record a deployment or live result only once observed, in a follow-up signed commit if it happens after merge.
 
 ## Pull request checklist
 
+- [ ] Follow [Ponytail and public attribution rules](AGENTS.md#public-attribution). Verify project-authored commits use `TTox.Tech <contact@ttox.tech>` for author and committer, with a verified maintainer signature. Preserve external authorship.
+- [ ] Check the branch name, title, description, commit messages and trailers for assistant credits, chat links and session identifiers. Remove them before publishing.
 - [ ] `cargo clippy --workspace -- -D warnings`
 - [ ] `cargo test --workspace`
 - [ ] `tests/e2e.sh`
@@ -57,7 +76,7 @@ npx @tauri-apps/cli@2.13.0 dev -c app/src-tauri/tauri.conf.json   # desktop app
 - [ ] New logic has a test; new Swytchcode method is in `methods.rs` **and** `policies/policies.json`
 - [ ] The [security checklist](docs/THREAT-MODEL.md#8-security-checklist-for-every-pr) is done
 - [ ] UI changes: screenshot, keyboard-only check, contrast check
-- [ ] Docs updated
+- [ ] Every commit is signed and covered by the change record. Linked docs, test results and pending checks match the final diff.
 
 ## Add a new source
 

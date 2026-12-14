@@ -159,3 +159,19 @@ swytchdrive plan --select <id> --select <id>
 swytchdrive move          # Ctrl-C pauses; run again to resume
 swytchdrive verify
 ```
+
+### Power Play
+
+App activity shows the last 200 desktop command starts, returns, failures and Drive/Gmail progress events. Pause view freezes rendering only. Reload clears the buffer. Results describe IPC completion, not Google approval. Use Audit log for persisted calls and item outcomes. No raw arguments, error bodies, names or sign-in links enter the activity buffer.
+
+The console accepts five exact in-app phrases. Select a gallery action or type it, then Run. Select a past command to recall it. The latest 30 results stay in memory. The console shares the migration busy flag and writer lease. Activity remains visible when busy.
+
+- `swy whoami` checks browser session separately from key presence. `swy policy validate` checks local rules.
+- `swytchdrive status source` and `swytchdrive status dest` summarize governed storage reads. `swytchdrive scan` counts source items without replacing the GUI inventory or CLI scan. These are app shortcuts, not shell passthrough.
+- No new dependencies or provider methods. CLI 2.28.3 and existing Drive read methods cover these operations. The [tenant guide](https://docs.swytchcode.com/guides/multi-tenant/) lists 10 end users on Free. Provider app requirements and request quotas still apply. Live account eligibility is unverified.
+
+### Workspace navigation
+
+Toggle sidebar switches between full labels and named icons. The preference stays local. Windows up to 960 px automatically use icons.
+
+Hermes is visible by default after Setup. Alt+J toggles the panel. Collapse is saved locally. Smaller windows stack the panel above the workspace. The selected provider stays off until configured. Changing providers resets the conversation. A proposal is tied to the scan that produced it.
