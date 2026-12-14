@@ -1,3 +1,4 @@
+<!-- Follow the public attribution rules in AGENTS.md. Check the source branch, title, body and outgoing commits before publishing. -->
 <!-- Describe the trigger and resulting behavior. Keep secrets and personal data out. -->
 
 ## Changes and evidence
