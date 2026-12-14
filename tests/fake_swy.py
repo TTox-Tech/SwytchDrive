@@ -62,7 +62,7 @@ def main():
         t = flags(argv)["tenant"]
         s["connected"][t] = EMAILS[t]
         save(s)
-        out({"url": f"https://fake.test/connect/{t}"})
+        out({"authorization_url": f"https://fake.test/connect/{t}"})
     if argv[:2] == ["auth", "disconnect"]:
         s["connected"].pop(flags(argv)["tenant"], None)
         save(s)
@@ -155,7 +155,7 @@ def main():
             out({"status_code": 200, "headers": {"X-Swytchcode-Truncated": "true"}, "data": {"files": []}})
         page = mine[start:start + 2]  # tiny pages to exercise paging
         res = {"files": [{"id": k, "name": files[k]["name"], "mimeType": files[k]["mime"], "parents": files[k]["parents"],
-                          "quotaBytesUsed": str(files[k]["size"]), "md5Checksum": files[k]["md5"], "ownedByMe": True,
+                          "quotaBytesUsed": str(files[k]["size"]), "md5Checksum": files[k]["md5"], "ownedByMe": True, "trashed": False,
                           "capabilities": {"canCopy": True}} for k in page]}
         if start + 2 < len(mine):
             res["nextPageToken"] = str(start + 2)

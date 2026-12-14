@@ -115,6 +115,9 @@ impl Mail<'_> {
     fn find_in_b(&self, message_id: &str) -> std::result::Result<Vec<String>, SwyError> {
         let params = vec![("q", format!("rfc822msgid:{message_id}")), ("maxResults", "5".into())];
         let v = self.exec(&self.m.messages_list, Role::Dest, Call { inputs: Self::me(), params, body: None })?;
+        if v.get("nextPageToken").is_some() {
+            return Err(SwyError::Other(anyhow!("Multiple Gmail matches. Review B before continuing.")));
+        }
         Ok(v.get("messages").and_then(Value::as_array).into_iter().flatten().filter_map(|m| m.get("id")?.as_str().map(String::from)).collect())
     }
 
@@ -262,6 +265,10 @@ impl MailJob {
         Ok(Some(job))
     }
 
+    pub fn has_uncertain_import(&self) -> bool {
+        self.entries.iter().any(|e| e.status == MailStatus::Sending)
+    }
+
     pub fn progress(&self) -> MailProgress {
         let mut p = MailProgress { total: self.entries.len(), ..Default::default() };
         for e in &self.entries {
@@ -305,9 +312,28 @@ impl MailJob {
         Ok(out)
     }
 
+    fn validate_accounts(&self, mail: &Mail) -> Result<()> {
+        let (a, _) = mail.profile(Role::Source)?;
+        let (b, _) = mail.profile(Role::Dest)?;
+        if a.is_empty() || b.is_empty() || a.eq_ignore_ascii_case(&b)
+            || !a.eq_ignore_ascii_case(&self.source_email) || !b.eq_ignore_ascii_case(&self.dest_email) {
+            bail!("Gmail accounts differ from this plan. Reconnect the original mailboxes or review a new plan.");
+        }
+        Ok(())
+    }
+
     /// Import everything not yet in B. Stops cleanly when `stop` is set; safe to run again.
     pub fn run(&mut self, mail: &Mail, dir: &Path, stop: &AtomicBool, mut on_progress: impl FnMut(&MailProgress)) -> Result<()> {
         let _lease = crate::lease::Lease::take(dir)?;
+        if let Some(saved) = Self::load(dir)? {
+            if saved.id != self.id {
+                bail!("Mail plan changed. Review the current plan before importing.");
+            }
+            *self = saved;
+        } else {
+            bail!("No saved mail plan. Review a new plan first.");
+        }
+        self.validate_accounts(mail)?;
         let a_names = mail.user_labels(Role::Source)?;
         // B's labels by name, so a label made by an earlier run (or by the user) is reused.
         let mut b_names: HashMap<String, String> = mail.user_labels(Role::Dest)?.into_iter().map(|(id, name)| (name, id)).collect();
@@ -322,16 +348,17 @@ impl MailJob {
             // An import whose answer was lost: look for it in B before sending it again.
             if self.entries[i].status == MailStatus::Sending {
                 if let Some(mid) = self.entries[i].message_id.clone() {
-                    if let Some(found) = mail.find_in_b(&mid).map_err(|e| anyhow!("{e}"))?.into_iter().next() {
+                    if let [found] = mail.find_in_b(&mid).map_err(|e| anyhow!("{e}"))?.as_slice() {
                         let e = &mut self.entries[i];
                         e.status = MailStatus::Imported;
-                        e.dest_id = Some(found);
+                        e.dest_id = Some(found.clone());
                         e.note = None;
                         self.journal(dir, i)?;
                         on_progress(&self.progress());
                         continue;
                     }
                 }
+                bail!("Import outcome uncertain. Check Gmail in B before proceeding. No unique Message-ID match, so this message was not resent.");
             }
             let step = (|| -> std::result::Result<String, SwyError> {
                 let (raw, ids) = mail.get_raw(&self.entries[i].id)?;
@@ -349,10 +376,14 @@ impl MailJob {
                     e.note = None;
                 }
                 // The rule or Google said no to this message: record it and go on.
+                Err(SwyError::Blocked(_)) if e.status == MailStatus::Sending => {
+                    self.save(dir)?;
+                    bail!("Gmail import blocked or its response withheld. Check the Swytchcode audit and destination before retrying.");
+                }
                 Err(SwyError::Blocked(m)) => fail(e, &format!("blocked by a Swytchcode rule: {m}")),
                 Err(SwyError::NeedsApproval(m)) => fail(e, &format!("needs approval: {m}")),
                 Err(SwyError::Http(code, m)) if (400..500).contains(&code) && code != 429 => fail(e, &format!("Gmail said {code}: {m}")),
-                Err(SwyError::Truncated) => fail(e, "too large for Swytchcode's response limit"),
+                Err(SwyError::Truncated) if e.status != MailStatus::Sending => fail(e, "too large for Swytchcode's response limit"),
                 // Network, Swytchcode down, repeated 429: stop here, resume later.
                 Err(err) => {
                     self.save(dir)?;
@@ -373,6 +404,7 @@ impl MailJob {
     /// Check each imported message still exists in B.
     pub fn verify(&mut self, mail: &Mail, dir: &Path) -> Result<MailProgress> {
         let _lease = crate::lease::Lease::take(dir)?;
+        self.validate_accounts(mail)?;
         for e in self.entries.iter_mut().filter(|e| e.status == MailStatus::Imported) {
             let Some(id) = e.dest_id.clone() else { continue };
             if mail.exists_in_b(&id).map_err(|x| anyhow!("{x}"))? {
