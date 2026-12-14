@@ -8,7 +8,7 @@ Update this page when something starts or stops working. Last update: 2026-12-14
 
 **Drive Connect retest (user report).** The client browser did not open automatically. Manually opening the URL reached Swytchcode, which reported “This link was already used”. The first request is unknown. Google approval and account confirmation remain pending. See [sign-in recovery](DEPLOY-VM.md#used-sign-in-link).
 
-**After failed sign-in and Reload (F-29).** On the running VM, `swy whoami` reported a valid user session. `swy auth status --tenant` showed no connected accounts for either Drive tenant. No pre-reload snapshot exists. The local draft recovery passed mocked Chromium testing and awaits deployment. A restored email is not proof of authorization.
+**After cancelled sign-in and Reload (F-29).** The app showed “Sign-in cancelled.” before Reload cleared the typed address. On the running VM, `swy whoami` reported a valid user session. `swy auth status --tenant` showed no connected accounts for either Drive tenant. No pre-reload snapshot exists. The local draft recovery passed mocked Chromium testing and awaits deployment. A restored email is not proof of authorization.
 
 ## Pilot preparation · 14 December 2026
 
