@@ -12,6 +12,8 @@ Browser relay installed on the client and VM. An isolated, network-disabled Podm
 
 **After cancelled sign-in and Reload (F-29).** The app showed “Sign-in cancelled.” before Reload cleared the typed address. On the running VM, `swy whoami` reported a valid user session. `swy auth status --tenant` showed no connected accounts for either Drive tenant. No pre-reload snapshot exists. The local draft recovery passed mocked Chromium testing and awaits deployment. A restored email is not proof of authorization.
 
+**Tenant OAuth investigation (CLI 2.28.3).** The operator reproduced the same rejection using a manual link in a private browser via direct VNC. The VM project had a workspace, a valid browser session and neither an environment key nor a saved SwytchDrive key. Operator status listed no connections. Both Drive roles returned `tenant_not_connected` through `swytchdrive status`. The OAuth app choice is unknown. Compare the [documented server prerequisites](DEPLOY-VM.md#tenant-oauth-preflight) before assigning a cause. No credentials or policies were changed.
+
 ## Pilot preparation · 14 December 2026
 
 Local pilot at `1bfae94` (base `3d9010d`). [Test the exact image](VM-ACCEPTANCE.md) before recording a live pass. The last recorded VM result below predates this candidate. New regression coverage includes stale account responses, trashed destinations, mailbox switches, lost import replies, verification pagination and simulated container upgrades.
