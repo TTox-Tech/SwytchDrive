@@ -15,6 +15,23 @@ export function el(tag, props = {}, ...kids) {
   return n;
 }
 
+// VNC runs the app on a different computer. Copy only on a deliberate click.
+export function signInLink(url) {
+  const field = el("input", { value: url, readOnly: true, spellcheck: false, ariaLabel: "Sign-in link", onfocus: e => e.target.select() });
+  const hint = el("p", { className: "quiet small", role: "status" }, "Using VNC? Copy this private link into the browser on your own computer.");
+  const copy = button("Copy sign-in link", async () => {
+    field.focus();
+    field.select();
+    try {
+      await navigator.clipboard.writeText(url);
+      hint.textContent = "Paste the link into your own browser. Keep this window open.";
+    } catch {
+      hint.textContent = "Press Ctrl+C to copy the selected link, then paste it into your own browser.";
+    }
+  });
+  return el("div", { className: "field" }, hint, field, copy);
+}
+
 // Square line icons, 24 grid, drawn with paths only.
 const PATHS = {
   accounts: "M5 21V17L8 14H16L19 17V21 M8 3H16V10H8Z",
