@@ -24,20 +24,22 @@ read -r done || true
 '"""
 
 
-def allowed(url):
+def validated_state(url):
     if not re.fullmatch(r"https://auth\.swytchcode\.com/\?[!-~]{1,4050}", url):
-        return False
+        return None
     if "#" in url or "\\" in url:
-        return False
+        return None
     try:
         fields = parse_qsl(urlsplit(url).query, strict_parsing=True,
                            keep_blank_values=True, max_num_fields=2)
     except ValueError:
-        return False
+        return None
     params = dict(fields)
-    return (len(params) == len(fields) and params.keys() <= {"state", "api"}
-            and bool(re.fullmatch(r"[A-Za-z0-9._~-]+", params.get("state", "")))
-            and params.get("api", "https://api-v2.swytchcode.com/v3") == "https://api-v2.swytchcode.com/v3")
+    if (len(params) != len(fields) or params.keys() - {"state", "api"}
+            or not re.fullmatch(r"[A-Za-z0-9._~-]+", params.get("state", ""))
+            or params.get("api", "https://api-v2.swytchcode.com/v3") != "https://api-v2.swytchcode.com/v3"):
+        return None
+    return params["state"]
 
 
 def relay(stream, launch):
@@ -47,18 +49,25 @@ def relay(stream, launch):
         if len(line) > 4096 or not line.endswith(b"\n"):
             return
         url = line[:-1].decode("ascii", errors="replace")
-        if not allowed(url):
+        state = validated_state(url)
+        if not state:
+            print("Browser request rejected. Check the sign-in provider.", flush=True)
             continue
-        key = hashlib.sha256(line).digest()
+        key = hashlib.sha256(state.encode("ascii")).digest()
         now = time.monotonic()
-        if key in seen or now - last < 3:
+        if key in seen:
+            print("Duplicate sign-in blocked. Do not reopen the link.", flush=True)
+            continue
+        if now - last < 3:
+            print("Browser request too soon. Wait and reconnect.", flush=True)
             continue
         seen.add(key)
         last = now
         try:
             launch(url)
+            print(f"Sign-in request {len(seen)} sent to desktop. Do not paste or reload it.", flush=True)
         except Exception:
-            print("Browser unavailable. Use the sign-in link in the app.", file=sys.stderr)
+            print("Browser launch uncertain. Check open tabs before retrying.", file=sys.stderr)
 
 
 def open_uri(url):
