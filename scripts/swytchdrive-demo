@@ -34,7 +34,10 @@ fi
 
 [[ $ID == ubuntu && -n ${SSH_CONNECTION:-} ]] || { echo "Use a Linux desktop or SSH into swytch-vm."; exit 1; }
 [[ $mode == --check || ( -t 0 && -t 1 ) ]] || { echo "Interactive SSH terminal required."; exit 1; }
-cd "$HOME/SwytchDrive"
+for tool in git flock; do
+  command -v "$tool" >/dev/null || { echo "Missing $tool on Ubuntu. Install it before launching."; exit 1; }
+done
+cd "$HOME/SwytchDrive" || { echo "Need a reviewed ~/SwytchDrive main checkout."; exit 1; }
 exec 8>"${XDG_RUNTIME_DIR:-$HOME}/.swytchdrive-demo.lock"
 flock -n 8 || { echo "Demo already starting."; exit 1; }
 [[ $(git branch --show-current) == main && -z $(git status --porcelain) ]] || { echo "Need a clean main checkout."; exit 1; }
@@ -47,6 +50,14 @@ case $(uname -m) in
   aarch64) arch=arm64 ;;
   *) echo "Unsupported desktop architecture."; exit 1 ;;
 esac
+if ! type -P podman >/dev/null; then
+  echo "Podman is missing for the Ubuntu user. It is required to pull the desktop."
+  [[ $mode != --check ]] || exit 1
+  read -rp "Refresh apt indexes and install Podman with sudo? [y/N] " answer
+  [[ $answer == y || $answer == Y ]] || exit 1
+  sudo apt-get update
+  sudo apt-get install podman
+fi
 image=ghcr.io/ttox-tech/swytchdrive-desktop:$rev
 if [[ $mode == --build ]]; then
   image=localhost/swytchdrive-desktop:$rev
