@@ -1,5 +1,5 @@
 // 2. Accounts: A (source) and B (destination), the identity Google returned, and space.
-import { connectionProblem, el, button, chip, call, quiet, busy, head, meter, notice } from "../ui.js";
+import { signInLink, connectionProblem, el, button, chip, call, quiet, busy, head, meter, notice } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
 
@@ -34,7 +34,7 @@ function panel(side, rerender) {
       if (!out.isConnected) return;
       cancelled[side] = false;
       const stop = button("Cancel sign-in", () => (cancelled[side] = true), { flat: true });
-      out.replaceChildren(el("p", {}, "Waiting for Google sign-in in your browser…"), el("p", { className: "quiet" }, "If no browser opened, copy this link into one:"), el("input", { value: link, readOnly: true, onfocus: e => e.target.select(), ariaLabel: "Sign-in link" }), stop);
+      out.replaceChildren(el("p", {}, "Waiting for Google sign-in in your browser…"), signInLink(link), stop);
       const until = Date.now() + 10 * 60 * 1000;
       while (Date.now() < until && !cancelled[side]) {
         await new Promise(r => setTimeout(r, 3000));
