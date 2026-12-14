@@ -268,13 +268,19 @@ impl Swy {
         }
     }
 
-    /// Set up SwytchDrive's private Swytchcode project once (idempotent).
-    pub fn ensure_project(&self, provider: &str, methods: &[&str], policies: &str) -> Result<()> {
+    /// Create the local project before choosing an existing workspace.
+    pub fn init_project(&self) -> Result<()> {
         std::fs::create_dir_all(&self.project)?;
         if !self.project.join(".swytchcode").join("tooling.json").exists() {
             let dir = self.project.to_string_lossy().into_owned();
             self.run(&["init", "--non-interactive", "--mode", "production", "--editor", "none", "--project", &dir])?;
         }
+        Ok(())
+    }
+
+    /// Set up SwytchDrive's private Swytchcode project once (idempotent).
+    pub fn ensure_project(&self, provider: &str, methods: &[&str], policies: &str) -> Result<()> {
+        self.init_project()?;
         self.enable(provider, methods)?;
         // swy reads .swytchcode/integrations/policies.json; list files resolve next to it.
         let pol = self.policy_file("policies.json");

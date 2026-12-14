@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-36 | 2026-12-14 | Unassigned workspace | Offline production init with CLI 2.28.3 |
 | F-35 | 2026-12-14 | First demo launch | Stubbed Ubuntu and Podman |
 | F-34 | 2026-12-14 | Operator prerequisites | CLI and tenant guide review |
 | F-33 | 2026-12-14 | Stale assistant proposals | Docked panel review |
@@ -41,6 +42,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-36 · Fresh project can lack a workspace
+
+An isolated production init with CLI 2.28.3 wrote tooling.json without a workspace. Setup can now run workspace use for an existing name before enabling methods, only when unassigned. Reject flags and verify the written name. A later failure can leave this binding in place. Recheck before retrying. Rust validation and mocked UI cover input. Live workspace binding is pending.
 
 ### F-35 · Demo required an existing container
 

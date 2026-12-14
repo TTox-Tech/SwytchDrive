@@ -4,6 +4,8 @@ Update this page when something starts or stops working. Last update: 2026-12-14
 
 ## Demo checks · 14 December 2026
 
+Setup can bind a fresh project to an existing workspace (F-36). Live binding remains untested.
+
 Fresh demo provisioning (F-35) tested with stubs only. A real Ubuntu installation remains unverified.
 
 F-34 adds explicit operator authorization and preserves safe provider error codes locally. Live operator consent and the used-link cause remain unverified.

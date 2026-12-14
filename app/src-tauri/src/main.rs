@@ -91,12 +91,23 @@ async fn swytchcode_session() -> R<Option<String>> {
 }
 
 #[tauri::command]
-async fn setup(token: Option<String>) -> R<()> {
+async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
     let mut c = ctx()?;
     let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work before setup.")?;
     let candidate = candidate_key(token.as_deref())?;
     if let Some(t) = candidate {
         c.swy.token = Some(t.into());
+    }
+    if let Some(name) = workspace_name.as_deref() {
+        validate_workspace(name)?;
+        c.swy.init_project().map_err(|_| "Project setup failed. Check the local project.")?;
+        if workspace(&c).is_some() {
+            return Err("Workspace selection failed. Recheck the current workspace.".into());
+        }
+        c.swy.run(&["workspace", "use", name]).map_err(|_| "Workspace selection failed. Check the existing name and credentials.")?;
+        if workspace(&c).as_deref() != Some(name) {
+            return Err("Workspace selection failed. Recheck the local project.".into());
+        }
     }
     let pack = c.methods.policies(swytchdrive_core::POLICIES);
     c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
@@ -124,6 +135,13 @@ fn candidate_key(token: Option<&str>) -> R<Option<&str>> {
 
 fn environment_key() -> bool {
     std::env::var("SWYTCHCODE_TOKEN").is_ok_and(|v| !v.trim().is_empty())
+}
+
+fn validate_workspace(name: &str) -> R<()> {
+    if name.is_empty() || name.len() > 128 || name.starts_with('-') || name.trim() != name || name.chars().any(char::is_control) {
+        return Err("Workspace selection failed. Check the workspace name.".into());
+    }
+    Ok(())
 }
 
 fn workspace(c: &Ctx) -> Option<String> {
@@ -917,6 +935,14 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn workspace_is_a_single_name_and_never_a_flag() {
+        assert!(super::validate_workspace("my-drive").is_ok());
+        for bad in ["", " --create", "--create", "one\ntwo", "work\0space"] {
+            assert!(super::validate_workspace(bad).is_err());
+        }
+    }
+
     #[test]
     fn keys_are_optional_and_errors_do_not_echo_input() {
         assert_eq!(super::candidate_key(None).unwrap(), None);
