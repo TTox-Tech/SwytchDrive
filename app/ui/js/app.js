@@ -12,7 +12,7 @@ import approvals from "./screens/approvals.js";
 import audit from "./screens/audit.js";
 import settings from "./screens/settings.js";
 import mail from "./screens/mail.js";
-import { openAssistant } from "./screens/assistant.js";
+import { openAssistant, syncAssistant } from "./screens/assistant.js";
 
 const SCREENS = { power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
@@ -27,6 +27,7 @@ export async function go(name, opts = {}) {
   const screen = SCREENS[name];
   if (!screen) return;
   current = name;
+  syncAssistant(name === "setup");
   $("#app").classList.toggle("gate", name === "setup");
   $$("[data-go]").forEach(b => (b.dataset.go === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   // Each render gets its own box. If another go() starts before this one finishes, this box is
@@ -78,7 +79,7 @@ function buildChrome() {
   $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings & rules"));
   $("#session-state").append(icon("check", 15), "Local session");
   $("#rules-locked").append(icon("lock", 16), el("span", { className: "long" }, "Rule pack"));
-  $("#open-assistant").append(icon("chat"), "Assistant ", el("kbd", {}, "Alt J"));
+  window.addEventListener("assistant-change", () => syncAssistant(current === "setup"));
   $("#open-help").append(icon("keys"));
   document.addEventListener("click", ev => {
     const b = ev.target.closest("[data-go]");
@@ -95,6 +96,7 @@ function showShortcuts() {
 
 document.addEventListener("keydown", ev => {
   if ($("#app").classList.contains("gate")) return;
+  if (ev.key === "Escape" && !$("#drawer").hidden && !$("dialog[open]")) openAssistant();
   const typing = ev.target.closest("input, textarea, select");
   if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
     const k = ev.key.toLowerCase();

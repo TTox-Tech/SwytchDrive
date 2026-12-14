@@ -27,16 +27,18 @@
         <div class="trail"><span class="label long">Personal migration</span><span class="quiet">/</span><span class="mono" id="job-id">No plan yet</span></div>
         <button type="button" class="flat" data-go="settings" data-tab="rules" id="rules-locked"></button>
         <span class="divider"></span>
-        <button type="button" class="flat" id="open-assistant"></button>
+        <button type="button" class="flat" id="open-assistant" aria-controls="drawer"></button>
         <button type="button" class="flat" id="open-help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts · ?"></button>
       </header>
-      <main id="main" tabindex="-1"></main>
+      <div class="desk">
+        <main id="main" tabindex="-1"></main>
+        <section id="drawer" aria-labelledby="drawer-title" hidden></section>
+      </div>
       <footer class="statusbar"><span id="hint"></span><span>Governed by Swytchcode</span></footer>
     </div>
   </div>
 
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
-  <dialog id="drawer" class="drawer" aria-labelledby="drawer-title"></dialog>
   <div id="live" role="status" aria-live="polite"></div>
 </body>
 </html>
