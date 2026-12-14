@@ -2,6 +2,40 @@
 
 For a Linux server you reach over SSH, like an Ubuntu cloud VM. No desktop needed.
 
+## One-command desktop demo
+
+From a Linux desktop terminal, run `swytchdrive-demo`. The launcher uses the
+`swytch-vm` SSH alias, a private per-run Unix socket and TigerVNC. Keep that
+terminal open. Closing the viewer closes its tunnel and leaves the VM running.
+Inside an existing Ubuntu SSH session, the same command prepares the desktop
+and displays its password. A remote shell cannot start a viewer on the client.
+For that mode, run `ssh -NT -L 127.0.0.1:15901:127.0.0.1:5901 swytch-vm` on the
+client and `vncviewer -SendClipboard=0 -SendPrimary=0 127.0.0.1::15901` in another terminal.
+
+Install once from a reviewed checkout on both hosts with
+`install -Dm755 scripts/swytchdrive-demo ~/.local/bin/swytchdrive-demo`.
+On Ubuntu also run `install -Dm755 scripts/vm-setup.sh ~/.local/lib/swytchdrive/vm-setup.sh`.
+Start a new login shell if needed. Use the original rootless Podman user, a clean
+`~/SwytchDrive` main checkout and the standard desktop container described below.
+Reinstall the launcher after script changes. The VM prefers the checkout updater
+when it supports demo mode.
+
+- `swytchdrive-demo --check` fast-forwards the VM repo, pulls the exact main SHA
+  for amd64 or arm64 and compares image IDs without restarting or revealing credentials.
+- A normal run waits for the image before stopping the old desktop. Finish sign-ins,
+  back up the volume and let migrations finish first. A changed image requires
+  the existing encryption passphrase. Enter it only at the hidden terminal prompt.
+  The separate VNC password appears after health checks. A matching image still
+  restarts the app and VNC. A busy writer blocks restart.
+- If CI has not published the SHA, wait and retry. `--build` explicitly builds the
+  same revision on the VM. A one-thread, 2 GiB VM may exhaust memory during Rust
+  compilation. Prefer the published image there.
+- If clicking sign-in opens no browser, keep the app waiting. Use **Copy sign-in link**
+  or select the full link and press Ctrl+C. Paste into your client browser, check the
+  destination and approve there. The launcher starts the TigerVNC clipboard helper.
+  Keep clipboard reception enabled in the viewer. Clear private links from clipboard
+  history afterwards. Never paste them into logs or issues.
+
 ## Contents
 
 - [The short version](#the-short-version)
