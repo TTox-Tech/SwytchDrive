@@ -116,14 +116,22 @@ impl Methods {
     }
 
     /// Ids we need that `swy list methods` output does not mention.
-    pub fn missing_from(&self, listing: &str) -> Vec<String> {
-        self.all().into_iter().filter(|m| !listing.contains(*m)).map(String::from).collect()
+    pub fn missing_from(required: &[&str], listing: &str) -> Vec<String> {
+        let ids: std::collections::HashSet<_> = listing
+            .split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '_' | '-'))
+            .collect();
+        required.iter().copied().filter(|id| !ids.contains(id)).map(String::from).collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_method_ids() {
+        assert_eq!(Methods::missing_from(&["x.get", "x.list"], "x.get_extra  x.list"), vec!["x.get"]);
+    }
 
     #[test]
     fn policies_follow_configured_ids() {

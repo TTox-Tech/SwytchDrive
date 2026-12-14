@@ -95,7 +95,11 @@ enum Cmd {
     /// Save an agent API key (Hermes or OpenClaw) in the keychain (read from stdin).
     AgentKey { agent: String },
     /// Check that the Swytchcode methods SwytchDrive needs are installed.
-    Methods,
+    Methods {
+        /// Include the Gmail bundle after enabling Gmail.
+        #[arg(long)]
+        mail: bool,
+    },
     /// Log out of a Google account (or both) and forget it.
     Disconnect { side: Option<Side> },
     /// Ask on your phone before every move: `approvals telegram` (bot token from stdin) or `approvals off`.
@@ -335,9 +339,10 @@ fn mail_cmd(ctx: &Ctx, m: MailCmd) -> Result<()> {
             }
         }
         MailCmd::Plan { query } => {
+            let _lease = swytchdrive_core::lease::Lease::take(&ctx.data_dir)?;
             if let Some(old) = MailJob::load(&ctx.data_dir)? {
                 let p = old.progress();
-                if p.done > 0 && p.done + p.failed < p.total {
+                if old.has_uncertain_import() || (p.done > 0 && p.done + p.failed < p.total) {
                     bail!("a mail move is half done; finish it with `swytchdrive mail move`");
                 }
             }
@@ -537,6 +542,7 @@ fn run(cli: Cli) -> Result<()> {
             if !fit.fits {
                 bail!("not enough space in {}. Free up space or upgrade its Google storage plan, then plan again", b.email);
             }
+            let _lease = swytchdrive_core::lease::Lease::take(&ctx.data_dir)?;
             if let Some(old) = Job::load(&ctx.data_dir)? {
                 if old.progress().done > 0 && old.progress().done < old.progress().total {
                     bail!("a move is half done; finish it with `swytchdrive move` (or delete {} to start over)", Job::path(&ctx.data_dir).display());
@@ -675,14 +681,18 @@ fn run(cli: Cli) -> Result<()> {
             vault::secret_set(a.key_name(), &read_stdin_secret("Agent API key: ")?)?;
             println!("Saved (OS keychain, or an encrypted file when SWYTCHDRIVE_PASSPHRASE is set).");
         }
-        Cmd::Methods => {
+        Cmd::Methods { mail } => {
             let listing = ctx.swy.run(&["list", "methods"])?;
-            let missing = ctx.methods.missing_from(&listing);
+            let mut required = ctx.methods.all();
+            if mail {
+                required.extend(ctx.methods.mail.all());
+            }
+            let missing = swytchdrive_core::methods::Methods::missing_from(&required, &listing);
             if missing.is_empty() {
-                println!("All {} methods are installed.", ctx.methods.all().len());
+                println!("All {} methods found in local bundles.", required.len());
             } else {
                 println!("Not found in `swy list methods`:\n  {}", missing.join("\n  "));
-                println!("Set the right ids in {}", ctx.config_dir.join("methods.toml").display());
+                bail!("Check the fetched bundles and ids in {}", ctx.config_dir.join("methods.toml").display());
             }
         }
         Cmd::Mail(m) => mail_cmd(&ctx, m)?,
