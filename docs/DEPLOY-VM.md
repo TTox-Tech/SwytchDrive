@@ -17,6 +17,11 @@ Install once from a reviewed checkout on both hosts with
 On Ubuntu also run `install -Dm755 scripts/vm-setup.sh ~/.local/lib/swytchdrive/vm-setup.sh`.
 Start a new login shell if needed. Use the original rootless Podman user, a clean
 `~/SwytchDrive` main checkout and the standard desktop container described below.
+For browser handoff install the client helper on the Linux desktop with
+`install -Dm644 scripts/demo_browser.py ~/.local/lib/swytchdrive/demo_browser.py`
+and the opener on Ubuntu with
+`install -Dm755 scripts/demo-xdg-open ~/.local/lib/swytchdrive/demo-xdg-open`.
+The client needs system Python 3 with PyGObject and a desktop OpenURI portal.
 Reinstall the launcher after script changes. The VM prefers the checkout updater
 when it supports demo mode.
 
@@ -30,7 +35,13 @@ when it supports demo mode.
 - If CI has not published the SHA, wait and retry. `--build` explicitly builds the
   same revision on the VM. A one-thread, 2 GiB VM may exhaust memory during Rust
   compilation. Prefer the published image there.
-- If clicking sign-in opens no browser, keep the app waiting. Use **Copy sign-in link**
+- Start on the client, wait for “Drive browser handoff ready”, then click Connect
+  once. The first helper mount requires the existing passphrase even on the same
+  image. The desktop portal opens an accepted Swytchcode authorization URL in the
+  default browser. The browser decides whether to use a tab or window. Never
+  approve a request you did not start. Close the viewer to end the relay.
+- Plain SSH, unsupported URL formats and missing client helpers use manual sign-in.
+  If clicking sign-in opens no browser, keep the app waiting. Use **Copy sign-in link**
   or select the full link and press Ctrl+C. Paste into your client browser, check the
   destination and approve there. The launcher starts the TigerVNC clipboard helper.
   Keep clipboard reception enabled in the viewer. Clear private links from clipboard
