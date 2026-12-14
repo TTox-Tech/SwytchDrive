@@ -4,6 +4,8 @@ Update this page when something starts or stops working. Last update: 2026-12-14
 
 ## Demo checks · 14 December 2026
 
+Local Power Play shows session activity including background transfer counts. Maximize freeze and parallel-command research are tracked in ROADMAP.md.
+
 Local F-32 adds container access review in Setup and Settings. Browser-only sessions can continue explicitly. The published VM has not tested this change.
 
 Browser relay installed on the client and VM. An isolated, network-disabled Podman probe passed a synthetic link through the mounted opener and multiplexed SSH channel. The client reported Brave as default and exposed the OpenURI portal. The operator confirmed that Connect A automatically opened a Brave tab. On the first open, without manual paste or reload, Swytchcode reported an already-used link. The VM relay was present and source tenant status showed no connected accounts. Google approval remains blocked. With F-31 installed, the 06:41 IST run reported one desktop dispatch and no duplicate warning. The browser still showed the used-link rejection. Swytchcode session status was valid and the source tenant still had no connected accounts. The dispatch count does not measure browser HTTP requests. Isolate the browser profile and relay on the next attempt. Preflight passed after setup lock recovery (F-30).

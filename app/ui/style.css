@@ -207,3 +207,7 @@ dialog.wide { width: min(950px, 96vw); }
   aside nav { display: flex; } .tail { margin: 0; padding: 0; } .top .trail { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+
+#activity { overflow: auto; max-height: 55vh; }
+#activity > div { display: grid; grid-template-columns: 12ch 1fr 1.3fr; gap: 12px; border-top: var(--edge); padding: 10px 18px; font: 13px var(--m); overflow-wrap: anywhere; }
+#activity time { color: var(--q); }

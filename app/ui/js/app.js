@@ -1,6 +1,7 @@
 // SwytchDrive desktop shell: rail, top bar, keyboard, first-run gate. Screens live in their own files.
 import { $, $$, el, icon, quiet, say, dialog } from "./ui.js";
 import { S } from "./state.js";
+import power from "./screens/power.js";
 import setup from "./screens/setup.js";
 import accounts from "./screens/accounts.js";
 import inventory from "./screens/inventory.js";
@@ -13,11 +14,11 @@ import settings from "./screens/settings.js";
 import mail from "./screens/mail.js";
 import { openAssistant } from "./screens/assistant.js";
 
-const SCREENS = { setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
+const SCREENS = { power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
   ["Migration", [["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
   ["Mail", [["mail", "Gmail", "mail"]]],
-  ["Governance", [["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"]]],
+  ["Governance", [["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"], ["power", "Power Play", "power"]]],
 ];
 const ORDER = ["accounts", "inventory", "plan", "move", "verify", "approvals", "log", "settings", "mail"];
 let current = null;
@@ -54,8 +55,8 @@ function buildChrome() {
     nav.append(el("div", { className: "sect" }, section));
     for (const [id, label, ico] of items) {
       const key = ORDER.indexOf(id) + 1;
-      const b = el("button", { type: "button", "data-go": id, title: `${label} · Alt+${key}` }, icon(ico, 19), el("span", { className: "navcap" }, label));
-      b.append(id === "approvals" ? el("span", { className: "count", id: "approvals-count" }) : el("span", { className: "navnum" }, String(key).padStart(2, "0")));
+      const b = el("button", { type: "button", "data-go": id, ariaLabel: label, title: key ? `${label} · Alt+${key}` : label }, icon(ico, 19), el("span", { className: "navcap" }, label));
+      b.append(id === "approvals" ? el("span", { className: "count", id: "approvals-count" }) : el("span", { className: "navnum" }, key ? String(key).padStart(2, "0") : ""));
       nav.append(b);
     }
   }
