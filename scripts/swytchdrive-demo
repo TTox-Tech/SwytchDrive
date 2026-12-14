@@ -22,7 +22,13 @@ if [[ -z ${SSH_CONNECTION:-} ]]; then
   ssh -S "$dir/socket" -t swytch-vm "~/.local/bin/swytchdrive-demo $mode"
   ssh -S "$dir/socket" -O check swytch-vm
   [[ -S $dir/vnc ]] || exit 1
-  "$viewer" -SendClipboard=0 -SendPrimary=0 -AcceptClipboard=1 "$dir/vnc"
+  helper=$HOME/.local/lib/swytchdrive/demo_browser.py
+  if [[ -r $helper ]] && /usr/bin/python3 -I -c 'from gi.repository import Gio' 2>/dev/null; then
+    /usr/bin/python3 -I "$helper" "$dir" "$viewer"
+  else
+    echo "Browser handoff unavailable. Copy the sign-in link manually."
+    "$viewer" -SendClipboard=0 -SendPrimary=0 -AcceptClipboard=1 "$dir/vnc"
+  fi
   exit
 fi
 
@@ -55,7 +61,7 @@ target=$(podman image inspect --format '{{.Id}}' "$image")
 name=swytchdrive-desktop
 export SWYTCHDRIVE_IMAGE="$target" SWYTCHDRIVE_LOCAL_IMAGE=1
 updater=$HOME/.local/lib/swytchdrive/vm-setup.sh
-if grep -q -- '--demo)' scripts/vm-setup.sh; then updater=scripts/vm-setup.sh; fi
+if grep -q -- 'demo-xdg-open' scripts/vm-setup.sh; then updater=scripts/vm-setup.sh; fi
 if [[ $mode == --check ]]; then exec bash "$updater" --check; fi
 bash "$updater" --demo
 [[ $(podman inspect --format '{{.Image}}' "$name") == "$target" && $(podman port "$name" 5901/tcp) == 127.0.0.1:5901 ]] || { echo "Unexpected desktop image or port."; exit 1; }
