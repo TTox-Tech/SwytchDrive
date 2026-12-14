@@ -4,6 +4,9 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-26 | 2026-12-14 | Fix log index | Documentation review |
+| F-25 | 2026-12-14 | Drive v3 method IDs | Installed catalog and CLI regression |
+| F-24 | 2026-12-14 | Browser session detection | CachyOS sign-in |
 | F-23 | 2026-12-14 | Method detection | Local tooling fixture |
 | F-22 | 2026-12-14 | Sensitive output | Mocked sign-in and code review |
 | F-21 | 2026-12-14 | Verification pagination | Mocked desktop |
@@ -29,6 +32,26 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-26 · Two fixes were missing from the index
+
+F-24 and F-25 were appended below F-01 without index rows. Restore newest-first order and link the regression checks to the entries. Before merge, compare the IDs in the table and headings in order to catch omissions and duplicates.
+
+### F-25 · Drive bundle installed but no methods enabled
+
+- **Symptom.** Setup cannot resolve google-drive.about.get.
+- **Cause.** The provider slug differs from the Drive v3 method namespace. The fake accepted arbitrary suffixes.
+- **Fix.** Keep google-drive for authentication, align the method ids and rule pack, and restrict the fake to known Drive ids.
+- **Regression.** `drive_policy_matches_catalog` checks the rule pack. The final audit check in `tests/e2e.sh` failed on the old `files.update` suffix and passed with `drive.file.update`.
+- **Lesson.** Run `tests/drive_catalog.py` against the installed bundle. Verify the verb and path before enabling any write.
+
+### F-24 · Valid browser login displayed as signed out
+
+- **Symptom.** Setup kept waiting after a successful browser login on CachyOS.
+- **Cause.** A global search for “not ” matched unrelated provider status lines.
+- **Fix.** Parse the user authentication type, session validity and email separately.
+- **Regression.** `browser_session_ignores_provider_status` in `crates/core/src/swy.rs` covers the misleading provider status.
+- **Lesson.** Test account state both outside the project and before connecting Google.
 
 ### F-23 · A method mentioned in metadata looked enabled
 A text search matched IDs outside the tools map. Parse the file and require an object under the exact method ID. Test against a decoy ID in notes.
@@ -127,21 +150,6 @@ Detached renders could overwrite the new account state. Only apply results to a 
 - **Fix.** Make a fresh offer when the old one is missing, and ask B to review the new list (the review id changes).
 
 ---
-
-### F-25 · Drive bundle installed but no methods enabled
-- The audit regression now checks the catalog ID `drive.file.update` instead of the obsolete `files.update` suffix.
-
-- **Symptom.** Setup cannot resolve google-drive.about.get.
-- **Cause.** The provider slug differs from the Drive v3 method namespace. The fake accepted arbitrary suffixes.
-- **Fix.** Keep google-drive for authentication, align the method ids and rule pack, and restrict the fake to known Drive ids.
-- **Lesson.** Run tests/drive_catalog.py against the installed bundle. Verify the verb and path before enabling any write.
-
-### F-24 · Valid browser login displayed as signed out
-
-- **Symptom.** Setup kept waiting after a successful browser login on CachyOS.
-- **Cause.** A global search for “not ” matched unrelated provider status lines.
-- **Fix.** Parse the user authentication type, session validity and email separately.
-- **Lesson.** Test account state both outside the project and before connecting Google.
 
 ## What we learned (keep this list short)
 
