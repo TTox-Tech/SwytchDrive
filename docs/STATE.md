@@ -4,6 +4,8 @@ Update this page when something starts or stops working. Last update: 2026-12-14
 
 ## Demo checks · 14 December 2026
 
+Local F-32 adds container access review in Setup and Settings. Browser-only sessions can continue explicitly. The published VM has not tested this change.
+
 Browser relay installed on the client and VM. An isolated, network-disabled Podman probe passed a synthetic link through the mounted opener and multiplexed SSH channel. The client reported Brave as default and exposed the OpenURI portal. The operator confirmed that Connect A automatically opened a Brave tab. On the first open, without manual paste or reload, Swytchcode reported an already-used link. The VM relay was present and source tenant status showed no connected accounts. Google approval remains blocked. With F-31 installed, the 06:41 IST run reported one desktop dispatch and no duplicate warning. The browser still showed the used-link rejection. Swytchcode session status was valid and the source tenant still had no connected accounts. The dispatch count does not measure browser HTTP requests. Isolate the browser profile and relay on the next attempt. Preflight passed after setup lock recovery (F-30).
 
 [Demo launcher](DEPLOY-VM.md#one-command-desktop-demo) installed on CachyOS and Ubuntu. The SSH preflight fast-forwarded the VM checkout to `1bfae94` and pulled image `1a670f0f02f3`. The running image was still `2db2c0933a38`. Its VNC endpoint answered RFB 3.8 through a private socket. Restart and replacement passed with stubs. Clipboard success and denial passed in mocked Chromium. The new copy button is absent from that published revision. A later VM check confirmed image `1a670f0f02f3` running. Clipboard transfer and OAuth approval remain unverified.
