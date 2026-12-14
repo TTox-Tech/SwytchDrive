@@ -169,8 +169,6 @@ dt { color: var(--q); } dd { margin: 0; overflow-wrap: anywhere; }
 /* Dialogs, drawer, toast */
 dialog { padding: 0; max-height: 90dvh; width: min(600px, 94vw); background: var(--p); color: var(--t); border: 1px solid var(--q); overflow: auto; }
 dialog::backdrop { background: #161614cc; }
-dialog.drawer { margin: 0 0 0 auto; width: min(480px, 100vw); height: 100dvh; max-height: 100dvh; display: none; flex-direction: column; }
-dialog.drawer[open] { display: flex; }
 dialog.wide { width: min(950px, 96vw); }
 .dialoghead, .dialogfoot { display: flex; align-items: center; gap: 10px; padding: 12px 22px; background: var(--p); position: sticky; flex-wrap: wrap; z-index: 2; }
 .dialoghead { top: 0; justify-content: space-between; border-bottom: var(--edge); }
@@ -216,3 +214,23 @@ dialog.wide { width: min(950px, 96vw); }
 #transcript { max-height: 180px; overflow: auto; font: 13px var(--m); }
 #transcript > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-top: var(--edge); }
 #transcript button { font: inherit; color: var(--a); }
+
+.desk { display: flex; align-items: flex-start; flex: 1; min-width: 0; }
+#drawer { flex: 0 0 clamp(280px, 23vw, 360px); display: flex; flex-direction: column; border-left: var(--edge); background: var(--p); position: sticky; top: 0; height: calc(100dvh - 66px); min-width: 0; overflow: auto; }
+#drawer-title svg, #open-assistant[aria-expanded=true] svg { color: var(--a); }
+#drawer .dialoghead, #drawer .composer, #drawer .thread { padding: 16px; }
+#drawer .thread { min-height: 110px; }
+#drawer .actions { gap: 4px; }
+#drawer button { padding: 0 10px; }
+#drawer .composer textarea { background: var(--g); }
+@media (max-width: 1160px) {
+  .desk { flex-direction: column-reverse; justify-content: flex-end; }
+  #drawer { width: 100%; flex: none; position: static; height: auto; max-height: 50vh; border: 0; border-bottom: var(--edge); }
+  #drawer[data-agent=none] { flex-direction: row; align-items: center; }
+  #drawer[data-agent=none] .thread { min-height: 0; display: flex; align-items: center; justify-content: space-between; }
+  #drawer .dialoghead { position: static; border: 0; }
+}
+@media (max-width: 760px) {
+  #drawer[data-agent=none] .thread p, .top kbd { display: none; }
+  #drawer[data-agent=none] { flex-wrap: wrap; }
+}
