@@ -6,6 +6,8 @@ Update this page when something starts or stops working. Last update: 2026-12-14
 
 [Demo launcher](DEPLOY-VM.md#one-command-desktop-demo) installed on CachyOS and Ubuntu. The SSH preflight fast-forwarded the VM checkout to `1bfae94` and pulled image `1a670f0f02f3`. The running image was still `2db2c0933a38`. Its VNC endpoint answered RFB 3.8 through a private socket. Restart and replacement passed with stubs. Clipboard success and denial passed in mocked Chromium. The new copy button is absent from that published revision. Live replacement, viewer login, clipboard transfer and OAuth approval remain unverified.
 
+**Drive Connect retest (user report).** The client browser did not open automatically. Manually opening the URL reached Swytchcode, which reported “This link was already used”. The first request is unknown. Google approval and account confirmation remain pending. See [sign-in recovery](DEPLOY-VM.md#used-sign-in-link).
+
 ## Pilot preparation · 14 December 2026
 
 Local pilot at `1bfae94` (base `3d9010d`). [Test the exact image](VM-ACCEPTANCE.md) before recording a live pass. The last recorded VM result below predates this candidate. New regression coverage includes stale account responses, trashed destinations, mailbox switches, lost import replies, verification pagination and simulated container upgrades.
