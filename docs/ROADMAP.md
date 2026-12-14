@@ -56,3 +56,8 @@ Cross-provider moves are not server-side: data flows through the user's machine.
 | ZeroClaw | Pairing code → bearer token (`POST /pair`) | Next |
 | Instinct | No public API | Waiting on Instinct |
 | Any OpenAI-style local server | Base URL + key | Works today through the custom URL field |
+
+### Desktop follow-up · 14 December 2026
+
+- Maximize freeze reported during VM testing. Reproduce on a test volume. Compare viewer fullscreen, remote window maximize and local desktop resizing separately. Record resolution, VM memory, swap, CPU, WebKit and viewer responsiveness before and after. Cause unknown.
+- Before allowing parallel console work, study read-only vs writer conflicts across Drive, Gmail, approvals and the CLI lease. Compare a compact activity view with split panes at 800×600 and 1280×800. Keep command execution exclusive during migrations pending evidence.
