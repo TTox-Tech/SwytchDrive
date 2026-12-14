@@ -36,11 +36,11 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
-### F-29 · Reload cleared the typed Drive email after a failed sign-in
+### F-29 · Reload cleared the typed Drive email after a cancelled sign-in
 
-The Accounts screen rebuilt its inputs from provider data alone. A failed attempt left no confirmed address to display. Keep A and B drafts separately in session storage, clear each when erased or connected, and use provider data for identity. Storage-disabled webviews still allow typing. Never restore OAuth links or resume polling from a draft.
+The Accounts screen rebuilt its inputs from provider data alone. The screenshot showed “Sign-in cancelled.” with the address still present before Reload. The cancellation message comes from the local cancel flag. Keep A and B drafts separately in session storage, clear each when erased or connected, and use provider data for identity. Storage-disabled webviews still allow typing. Never restore OAuth links or resume polling from a draft.
 
-In `tests/desktop_smoke.py`, fail Connect, reload, check both drafts and disabled Scan, then return a different verified address and check that the old draft is gone. The provider sign-in failure is still under investigation.
+In `tests/desktop_smoke.py`, fail Connect, retry, cancel, check the address before reload, reload, check both drafts and disabled Scan, then return a different verified address and check that the old draft is gone. The earlier used-link error is separate. Its first use remains unknown.
 
 ### F-28 · Sign-in opened no browser on the viewer machine
 
