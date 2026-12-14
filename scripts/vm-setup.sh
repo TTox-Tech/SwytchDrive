@@ -22,11 +22,12 @@ case "$mode" in
   *) echo "Usage: bash vm-setup.sh [--status|--check|--update|--demo|--rollback]" >&2; exit 2 ;;
 esac
 
+browser_mount=()
 launch() {
   podman run -d --name "$NAME" -p 127.0.0.1:5901:5901 \
     --read-only --cap-drop=all --security-opt no-new-privileges --memory 1g \
     -e SWYTCHDRIVE_GEOMETRY=1280x800 -e SWYTCHDRIVE_PASSPHRASE \
-    -v swytchdrive:/data "$1" >/dev/null
+    "${browser_mount[@]}" -v swytchdrive:/data "$1" >/dev/null
 }
 
 healthy() {
@@ -64,12 +65,20 @@ if type -P podman >/dev/null && podman container exists "$NAME"; then
   fi
   volume=$(podman inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$NAME")
   [[ $volume == swytchdrive ]] || { echo "Nonstandard /data volume. Update manually."; exit 1; }
+  replace=0
+  if [[ ${target#sha256:} != "${current#sha256:}" ]]; then replace=1; fi
   if [[ $mode == --demo ]]; then
+    opener=$HOME/.local/lib/swytchdrive/demo-xdg-open
+    if [[ -x $opener ]]; then
+      browser_mount=(-v "$opener:/usr/local/bin/xdg-open:ro")
+      mounted=$(podman inspect --format '{{range .Mounts}}{{if eq .Destination "/usr/local/bin/xdg-open"}}{{.Source}}{{end}}{{end}}' "$NAME")
+      if [[ $mounted != "$opener" ]]; then replace=1; fi
+    fi
     if [[ $(podman inspect --format '{{.State.Running}}' "$NAME") != true ]]; then podman start "$NAME"; fi
     [[ $(podman port "$NAME" 5901/tcp) == 127.0.0.1:5901 ]] || { echo "Unexpected VNC binding."; exit 1; }
   fi
-  # Same-image demos restart the existing container with its original environment.
-  if [[ ${target#sha256:} != "${current#sha256:}" ]]; then
+  # The initial read-only browser mount also requires container replacement.
+  if (( replace )); then
     echo "Close sign-in windows and back up the volume first. Rollback restores the image only."
     read -rsp "Existing SwytchDrive passphrase: " SWYTCHDRIVE_PASSPHRASE; echo
     [[ -n $SWYTCHDRIVE_PASSPHRASE ]] || exit 1
@@ -91,7 +100,7 @@ if type -P podman >/dev/null && podman container exists "$NAME"; then
   guard_in=${GUARD[1]}
   backup="$NAME-backup-$(date +%s)"
   podman stop "$NAME"
-  if [[ ${target#sha256:} == "${current#sha256:}" ]]; then
+  if (( ! replace )); then
     echo release >&"$guard_in"
     podman start "$NAME"
     healthy || { echo "Restarted desktop failed its health check."; exit 1; }
