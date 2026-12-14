@@ -137,3 +137,16 @@ export function dialog({ title, body, actions, wide = false }) {
 
 export const plural = (n, one, many = one + "s") => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 export const n = v => Number(v).toLocaleString("en-US");
+
+/** Never echo a CLI response, login link or OAuth state in a connection error. */
+export function connectionProblem(error, polling = false) {
+  const message = String(error).toLowerCase();
+  if (message.includes("setup_required")) return "Provider setup required. Configure this integration in Swytchcode first.";
+  if (message.includes("plan_limit")) return "Check the Swytchcode workspace limit or provider app requirements.";
+  if (message.includes("blocked by")) return "Swytchcode blocked this check. Inspect the effective policy and audit.";
+  if (message.includes("needs approval") || message.includes("waiting for approval")) return "This check needs approval in Swytchcode.";
+  if (message.includes("wrong account") || message.includes("you typed")) return "Google returned a different account. Retry with the intended email.";
+  if (message.includes("no usable https")) return "Missing sign-in link. Check the desktop build and Swytchcode version.";
+  if (message.includes("another swytchdrive")) return "Wait for the active migration to finish before changing accounts.";
+  return polling ? null : "Could not start sign-in. Check Swytchcode login, enabled methods and tenant access.";
+}

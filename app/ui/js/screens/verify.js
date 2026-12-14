@@ -24,7 +24,7 @@ function outcome(g) {
 export default {
   hint: "Your originals stay in A. Cleanup is optional, off by default, and asks for each group.",
   async render(main) {
-    const v = await quiet("job_view", { filter: "done", query: "", offset: 0, limit: 200 }).catch(() => null);
+    const v = await quiet("job_view", { filter: "unchecked", query: "", offset: 0, limit: 200 }).catch(() => null);
     if (!v || !v.progress.done) {
       main.append(head("Verify results", chip("quiet", "Nothing yet")), notice("No completed items to verify.", "", button("Open move", () => go("move"))));
       return;
@@ -39,9 +39,9 @@ export default {
       go("verify", { focus: false });
     }), { primary: true, disabled: S.running });
     const status = el("p", { role: "status", className: "quiet" });
-    main.append(head("Verify results", passed && !unchecked.length ? chip("ok", "Checked") : chip("pending", "Needs a check"), [el("b", {}, "B"), v.dest],
+    main.append(head("Verify results", passed && !v.matched && !failed && v.progress.done === v.progress.total ? chip("ok", "Checked") : chip("pending", "Needs a check"), [el("b", {}, "B"), v.dest],
       button("Export report", () => go("log")), run), status);
-    main.append(metrics([["Passed", n(passed)], ["Not passed yet", n(unchecked.length)], ["Failed", n(failed)], ["Held", n(v.progress.waiting)]]));
+    main.append(metrics([["Passed", n(passed)], ["Not passed yet", n(v.matched)], ["Failed", n(failed)], ["Held", n(v.progress.waiting)]]));
     main.append(el("div", { className: "box" },
       el("div", { className: "boxhead" }, el("h2", {}, "By folder")),
       table(["Folder or file", "#Items", "#Verified", "Evidence", "Outcome"], v.groups.map(g => [{ name: g.name }, { num: n(g.items - g.skipped) }, { num: n(g.verified) }, evidence(g), outcome(g)]), "Verification by folder")));
@@ -52,6 +52,6 @@ export default {
     }
     const unhashed = v.groups.reduce((s, g) => s + g.unhashed, 0);
     if (unhashed) main.append(notice(`${n(unhashed)} copies have no checksum from Google (Docs, Sheets and similar). B owns them, but their content can't be compared byte for byte. Keep those originals.`, "warn"));
-    main.append(notice("Originals stay in A. This version never trashes or deletes anything.", ""));
+    main.append(notice("Cleanup is optional and off by default. Review each group before moving originals to Trash.", ""));
   },
 };

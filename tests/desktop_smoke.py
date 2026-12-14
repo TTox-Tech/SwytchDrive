@@ -1,0 +1,54 @@
+"""Optional UI regression test. From repo root run python3 tests/desktop_smoke.py with Playwright and Chromium."""
+from pathlib import Path
+from shutil import which
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+
+root = Path("app/ui").resolve()
+
+def route(request):
+    file = (root / urlsplit(request.request.url).path.lstrip("/")).resolve()
+    if file.is_relative_to(root) and file.is_file():
+        request.fulfill(path=file)
+    else:
+        request.abort()
+
+with sync_playwright() as pl:
+    browser = pl.chromium.launch(executable_path=which("chromium"))
+    page = browser.new_page()
+    page.set_default_timeout(5000)
+    page.route("**/*", route)
+    page.add_init_script("""
+    window.queue = [];
+    window.__TAURI__ = {event:{listen:async()=>{}},core:{invoke:async (name,opts)=>{
+      if(name==='doctor') return {cli:true,configured:true,token:false,session:'test'};
+      if(name==='connect') throw new Error('No usable HTTPS link https://auth.invalid/?state=synthetic-secret');
+      if(name==='accounts') return new Promise(resolve=>queue.push(resolve));
+      if(name==='job_view' && opts.filter==='unchecked') return {
+        id:'review',dest:'b@example.org',matched:1,progress:{done:201,total:201,waiting:0},
+        groups:[{name:'Photos',items:201,verified:200,copy:201,transfer:0,failed:0,waiting:0,skipped:0,unhashed:0}],
+        rows:[{status:'placed',path:'photo201',size:'10 KB'}]};
+      return null;
+    }}};
+    """)
+    page.goto("http://localhost/index.html")
+    page.wait_for_function("queue.length===1")
+    page.locator('[data-go=accounts]').click()
+    page.wait_for_function("queue.length===2")
+    page.evaluate("queue[1]({source:{email:'a@example.org',used:0},dest:{email:'b@example.org',used:0}})")
+    page.get_by_text("Both connected", exact=True).wait_for()
+    page.evaluate("queue[0]({source:null,dest:null})")
+    assert page.locator("#main .accounts").count() == 1
+    assert page.evaluate("import('/js/state.js').then(m=>m.S.accounts.dest.email)") == "b@example.org"
+    page.locator('[data-go=accounts]').click()
+    page.wait_for_function("queue.length===3")
+    page.evaluate("queue[2]({source:null,dest:null})")
+    page.locator('input[type=email]').first.fill('a@example.org')
+    page.get_by_text("Connect A in browser", exact=True).click()
+    page.get_by_text("Missing sign-in link.", exact=False).wait_for()
+    assert "synthetic-secret" not in page.locator("body").inner_text()
+    page.locator('[data-go=verify]').click()
+    page.get_by_text("Needs a check", exact=True).wait_for()
+    page.get_by_text("photo201", exact=True).wait_for()
+    print("PASS session startup, overlapping Accounts reads, OAuth redaction, pending file after 200 verified items")
+    browser.close()

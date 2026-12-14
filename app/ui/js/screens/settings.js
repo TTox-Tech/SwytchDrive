@@ -27,21 +27,27 @@ export default {
       const key = el("input", { type: "password", autocomplete: "off", placeholder: "Paste a new Swytchcode API key", ariaLabel: "New Swytchcode API key" });
       main.append(el("div", { className: "box" }, el("dl", { style: "padding:0 20px" },
         el("div", {}, el("dt", {}, "Swytchcode CLI"), el("dd", { className: "row" }, d?.cli ? chip("ok", "Found") : chip("bad", "Not found"), el("code", { className: "quiet" }, d?.cli ?? ""))),
-        el("div", {}, el("dt", {}, "API key"), el("dd", { className: "row" }, d?.token ? chip("ok", "OS keychain") : chip("bad", "Missing"), el("div", { className: "inline grow" }, key,
+        el("div", {}, el("dt", {}, "API key"), el("dd", { className: "row" }, d?.token ? chip("ok", "Saved key") : chip("quiet", d?.session ? "Browser session" : "Optional"), el("div", { className: "inline grow" }, key,
           button("Replace key", async ev => busy(ev.currentTarget, async () => { await call("save_token", { token: key.value }); key.value = ""; await call("setup"); out.textContent = "Key replaced. Rules reloaded."; }))))),
+        d?.token && el("div", {}, el("dt", {}, "Sign-in preference"), el("dd", {}, button("Forget saved key", async ev => busy(ev.currentTarget, async () => {
+          if (S.running) { out.textContent = "Stop the active move first."; return; }
+          await call("clear_token");
+          S.doctor = await quiet("doctor");
+          go("setup");
+        })))),
         el("div", {}, el("dt", {}, "Local execution"), el("dd", {}, "Moves run in this app on this device. No TTox.Tech server.")),
         el("div", {}, el("dt", {}, "Online policy checks"), el("dd", {}, "Every Google call goes through Swytchcode, which needs the network.")))));
     }
 
     if (tab === "rules") {
       const rules = await call("rules").catch(() => []);
-      if (!rules.length) { main.append(notice("No active rules loaded. Start is unavailable.", "error", button("Check connection", () => { tab = "connections"; rerender(); }))); return; }
+      if (!rules.length) { main.append(notice("Cannot display the bundled rules.", "error", button("Check connection", () => { tab = "connections"; rerender(); }))); return; }
       main.append(el("div", { className: "box" },
-        el("div", { className: "boxhead" }, el("h2", { className: "row" }, el("span", { className: "label" }, "Rules / locked"), `${rules.length} rules`), el("span", { className: "sub" }, "Installed into SwytchDrive's Swytchcode project at setup")),
+        el("div", { className: "boxhead" }, el("h2", { className: "row" }, el("span", { className: "label" }, "Bundled rules"), `${rules.length} rules`), el("span", { className: "sub" }, "Installed into SwytchDrive's Swytchcode project at setup")),
         ...rules.map(r => el("div", { className: "rule" },
           el("div", {}, chip(EFFECT[r.effect] ?? "info", r.effect)),
           el("div", {}, el("p", {}, r.text || r.id), el("code", {}, `${r.id} · ${r.targets.join(", ")}`))))));
-      main.append(notice("These rules are locked. Changing them means a reviewed change to the rule pack in the repository, not a setting.", ""));
+      main.append(notice("This preview shows the bundled template. Workspace rules may differ. Check Swytchcode before migrating.", ""));
     }
 
     if (tab === "assistant") {

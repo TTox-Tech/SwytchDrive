@@ -1,5 +1,5 @@
 // 2. Accounts: A (source) and B (destination), the identity Google returned, and space.
-import { el, button, chip, call, quiet, busy, head, meter, notice } from "../ui.js";
+import { connectionProblem, el, button, chip, call, quiet, busy, head, meter, notice } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
 
@@ -18,8 +18,7 @@ function panel(side, rerender) {
       meter(`${label} storage`, a.used_bytes, a.limit_bytes, used), el("div", { className: "row" }, el("span", { className: "mono" }, used), el("span", { className: "mono quiet" }, a.free ? `${a.free} free` : "No storage limit")),
       button("Change account", async ev => busy(ev.currentTarget, async () => {
         await call("disconnect", { account: side });
-        S.accounts[side] = null;
-        S.plan = null;
+        if (!ev.target.isConnected) return;
         rerender();
       })));
   } else {
@@ -29,7 +28,10 @@ function panel(side, rerender) {
       const other = S.accounts[side === "source" ? "dest" : "source"];
       if (other && other.email.toLowerCase() === typed.toLowerCase()) { out.textContent = "These are the same Google account. Choose a different destination."; return; }
       email.removeAttribute("aria-invalid");
-      const link = await call("connect", { account: side });
+      let link;
+      try { link = await quiet("connect", { account: side }); }
+      catch (e) { out.textContent = connectionProblem(e); return; }
+      if (!out.isConnected) return;
       cancelled[side] = false;
       const stop = button("Cancel sign-in", () => (cancelled[side] = true), { flat: true });
       out.replaceChildren(el("p", {}, "Waiting for Google sign-in in your browser…"), el("p", { className: "quiet" }, "If no browser opened, copy this link into one:"), el("input", { value: link, readOnly: true, onfocus: e => e.target.select(), ariaLabel: "Sign-in link" }), stop);
@@ -37,16 +39,18 @@ function panel(side, rerender) {
       while (Date.now() < until && !cancelled[side]) {
         await new Promise(r => setTimeout(r, 3000));
         try {
-          S.accounts[side] = await quiet("confirm", { account: side, email: typed });
+          if (!out.isConnected || cancelled[side]) break;
+          await quiet("confirm", { account: side, email: typed });
+          if (!out.isConnected || cancelled[side]) break;
           return rerender();
         } catch (e) {
-          // The core names both addresses when Google returns another identity.
-          if (String(e).includes("you typed")) { out.replaceChildren(el("p", { className: "bad" }, String(e)), el("p", {}, "Try again with the right account.")); return; }
+          const problem = connectionProblem(e, true);
+          if (problem) { out.textContent = problem; return; }
         }
       }
       out.textContent = cancelled[side] ? "Sign-in cancelled." : "Sign-in timed out. Try again.";
     }), { primary: !S.accounts.source || side === "dest" });
-    body.push(el("p", { className: "quiet" }, emptyText), email, connect);
+    body.push(el("p", { className: "quiet" }, S.accounts[side + "_issue"] ? "Account unavailable. Connect below or check Swytchcode access and refresh." : emptyText), email, connect);
   }
   body.push(out);
   return el("section", { className: "panel", ariaLabel: label }, ...body);
@@ -56,17 +60,29 @@ export default {
   hint: "Connecting only signs in. Scanning won't change either account.",
   async render(main) {
     const rerender = () => go("accounts", { focus: false });
-    if (!S.accounts.source && !S.accounts.dest) {
-      try { const got = await quiet("accounts"); S.accounts = { source: got.source, dest: got.dest }; } catch { /* not connected yet */ }
+    main.replaceChildren(el("p", { role: "status" }, "Checking Google accounts…"));
+    const got = await quiet("accounts").catch(() => null);
+    if (!main.isConnected) return;
+    main.replaceChildren();
+    if (!got) {
+      main.append(notice("Account check failed. Check Swytchcode login and setup.", "error"), button("Retry", rerender));
+      return;
     }
+    if (S.accounts.source?.email !== got.source?.email || S.accounts.dest?.email !== got.dest?.email) {
+      S.scan = S.plan = null;
+      S.nodes.clear();
+      S.picked.clear();
+      S.per = {};
+    }
+    S.accounts = got;
     const { source: a, dest: b } = S.accounts;
     const ready = a && b && a.email.toLowerCase() !== b.email.toLowerCase();
     const scan = button("Scan account A", () => go("inventory", { rescan: !S.scan }), { primary: !!ready, disabled: !a });
-    main.append(head("Accounts", ready ? chip("ok", "Both connected") : chip("pending", "Setup needed"), [el("b", {}, "A"), "source", el("span", {}, "→"), el("b", {}, "B"), "destination"], scan));
+    main.append(head("Accounts", ready ? chip("ok", "Both connected") : chip("pending", !a && !b ? "Connect A and B" : !a ? "Connect A" : !b ? "Connect B" : "Choose different accounts"), [el("b", {}, "A"), "source", el("span", {}, "→"), el("b", {}, "B"), "destination"], scan));
     main.append(el("div", { className: "accounts" }, panel("source", rerender), panel("dest", rerender)));
 
     const capacity = el("div", { className: "box" }, el("div", { className: "boxhead" }, el("h2", {}, "Capacity check"),
-      button("Refresh", async ev => busy(ev.currentTarget, async () => { const got = await call("accounts"); S.accounts = { source: got.source, dest: got.dest }; rerender(); }))));
+      button("Refresh", rerender)));
     if (a && b) {
       const room = b.free_bytes == null || b.free_bytes >= a.used_bytes;
       capacity.append(el("div", { className: "boxfoot" }, room
