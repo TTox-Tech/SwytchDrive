@@ -1,6 +1,12 @@
 # Current state
 
-Update this page when something starts or stops working. Last update: 2026-12-13.
+Update this page when something starts or stops working. Last update: 2026-12-14.
+
+## Pilot preparation · 14 December 2026
+
+Local candidate based on 3d9010d. [Test the exact image](VM-ACCEPTANCE.md) before recording a live pass. The last recorded VM result below predates this candidate. New regression coverage includes stale account responses, trashed destinations, mailbox switches, lost import replies, verification pagination and simulated container upgrades.
+
+Keep Cleanup off. Outstanding checks include provider method IDs and field mappings, effective policies, native desktop startup, VM rollback with a backup, and a real Drive and Gmail round trip. Account checks run at job boundaries. Do not switch credentials during an active job. A unique RFC Message-ID is recovery evidence only and cannot prove content equality.
 
 ## Phases
 
@@ -31,7 +37,7 @@ Update this page when something starts or stops working. Last update: 2026-12-13
 - `auth connect --json` returns `authorization_url`.
 - With an API key, policies are read-only and workspace rules replace local ones.
 - `exec` only runs methods added with `swy add method`.
-- Exit codes: 2 not configured, 4 HTTP error, 6 blocked by a rule, 7 waiting for approval.
+- Exit codes include 2 for a missing tool, 3 for authentication, 4 for transport failure or HTTP error with `--fail-on-http-error`, 6 for a policy block or withheld response and 7 for approval waiting.
 
 ## Open
 
