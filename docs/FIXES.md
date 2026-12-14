@@ -4,6 +4,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-28 | 2026-12-14 | Browser handoff over VNC | User report and VM inspection |
+| F-27 | 2026-12-14 | Stale demo session | User report and updater review |
 | F-26 | 2026-12-14 | Fix log index | Documentation review |
 | F-25 | 2026-12-14 | Drive v3 method IDs | Installed catalog and CLI regression |
 | F-24 | 2026-12-14 | Browser session detection | CachyOS sign-in |
@@ -32,6 +34,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-28 · Sign-in opened no browser on the viewer machine
+
+The opener runs in the container. VM inspection found no Firefox or xdg-open and an installed but idle TigerVNC clipboard helper. Start the helper during demo launch and offer an explicit private link copy on Setup, Drive and Mail. If clipboard access fails, select the link for Ctrl+C. The mocked browser test covers both paths. Verify cross-machine paste and live sign-in separately using the [demo guide](DEPLOY-VM.md#one-command-desktop-demo).
+
+### F-27 · An existing VNC session survived a demo update
+
+Pulling an image alone leaves the old process running. The regular updater also skips replacement for identical image IDs. Demo mode now stops the named desktop under the writer guard, restarts or replaces it, and checks the app, VNC and image before showing a password. The client uses a fresh private socket. See `tests/vm_update.sh` for busy, same-image and changed-image cases. Live replacement remains pending.
 
 ### F-26 · Two fixes were missing from the index
 
