@@ -11,7 +11,12 @@ export default {
     const status = el("p", { role: "status", className: "small" });
     const cliRow = el("div", { className: "row" });
     const checks = el("div", { className: "inset field" });
+    const workspace = el("input", { id: "workspace-name", maxLength: 128, autocomplete: "off", placeholder: "Existing workspace name" });
+    const chooseWorkspace = el("div", { className: "field" },
+      el("label", { for: "workspace-name" }, "Use an existing workspace"),
+      workspace, el("small", {}, "Optional. Save links this project before installing methods. Leave blank for CLI defaults. No new workspace is requested by this field."));
     const showCli = d => {
+      chooseWorkspace.hidden = !!d.workspace;
       checks.replaceChildren(
         el("span", { className: "label" }, [d.demo ? "Container" : "Device", d.runtime].filter(Boolean).join(" · ")),
         el("div", {}, `Workspace · ${d.workspace || "Not configured"}`),
@@ -30,7 +35,7 @@ export default {
           status.textContent = S.doctor.cli ? "" : "Swytchcode CLI wasn't found. Install it and check again.";
         })));
     };
-    showCli(S.doctor ?? { cli: null });
+
 
     // Swytchcode access: browser sign-in (recommended) or an API key. A saved key wins over a sign-in.
     const who = el("div", { className: "row" });
@@ -96,7 +101,7 @@ export default {
       el("summary", {}, "Workspace operator · Google Drive setup"),
       el("p", {}, "Only for workspace operators. This starts a separate Google authorization for the current workspace and active credentials. Save any new key first. Accounts A and B stay separate."),
       button("Start operator authorization", async ev => busy(ev.currentTarget, async () => {
-        if (!S.doctor?.configured || key.value.trim()) {
+        if (!S.doctor?.configured || key.value.trim() || (!S.doctor.workspace && workspace.value.trim())) {
           operator.textContent = "Save setup first, then return via Settings → Review setup.";
           return;
         }
@@ -115,7 +120,7 @@ export default {
         status.textContent = "Installing methods and rules, then checking access…";
         const token = key.value.trim() || null;
         key.value = "";
-        await quiet("setup", { token });
+        await quiet("setup", { token, workspaceName: S.doctor.workspace ? null : workspace.value.trim() || null });
         S.doctor = await quiet("doctor");
         showWho(S.doctor);
         if (!S.doctor.configured || !(S.doctor.token || S.doctor.environment || (!token && S.doctor.session))) {
@@ -128,7 +133,7 @@ export default {
         setAssistant(v);
         go("accounts");
       } catch (e) {
-        status.textContent = /^(Check the API key format|Project setup failed|Check the project workspace|Tenant status failed|Unlock credential storage|Device busy)\./.test(String(e))
+        status.textContent = /^(Workspace selection failed|Check the API key format|Project setup failed|Check the project workspace|Tenant status failed|Unlock credential storage|Device busy)\./.test(String(e))
           ? String(e) : "Setup could not finish. Check access and credential storage, then check again.";
       }
     }), { primary: true });
@@ -137,7 +142,7 @@ export default {
     main.append(el("div", { className: "setup" },
       el("div", { className: "identity" }, el("img", { src: "img/lockup.svg", alt: "SwytchDrive", width: 200 })),
       el("div", {}, el("span", { className: "label" }, "Setup / 1 of 2"), el("h1", { id: "screen-title" }, "Set up this device")),
-      checks, cliRow,
+      checks, cliRow, chooseWorkspace,
       el("div", { className: "field" }, el("span", { className: "label" }, "Swytchcode account"), who, el("div", { className: "row" }, signIn, link), el("small", {}, "On a remote desktop, open the sign-in link on your own computer.")),
       el("div", { className: "field" }, el("label", { for: "sc-key" }, el("span", { className: "label" }, "Or an API key")), el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "Use a workspace key you select in Swytchcode. Stored in the OS keychain or encrypted demo volume.")),
       provider,
