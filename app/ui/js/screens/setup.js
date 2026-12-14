@@ -1,5 +1,5 @@
 // 1. First run: Swytchcode CLI, API key, optional assistant. A gate, not a rail destination.
-import { el, button, chip, call, quiet, busy } from "../ui.js";
+import { signInLink, el, button, chip, call, quiet, busy } from "../ui.js";
 import { S, setAssistant } from "../state.js";
 import { go } from "../app.js";
 
@@ -38,14 +38,14 @@ export default {
       })));
       who.replaceChildren(...items);
     };
-    const link = el("code", { className: "quiet small" });
+    const link = el("div", { className: "grow" });
     let polling = null;
     const signIn = button("Sign in with browser", async ev => busy(ev.currentTarget, async () => {
       status.textContent = "Starting Swytchcode sign-in…";
       try {
         const url = await call("swytchcode_login");
         if (!url) { S.doctor = await quiet("doctor"); showWho(S.doctor); status.textContent = "This device is already signed in to Swytchcode."; return; }
-        link.textContent = url;
+        link.replaceChildren(signInLink(url));
         status.textContent = "Approve the sign-in in your browser. If no browser opened, open the link shown.";
         clearInterval(polling);
         const until = Date.now() + 10 * 60 * 1000;
@@ -53,8 +53,8 @@ export default {
           const s = await quiet("swytchcode_session");
           if (s || Date.now() > until || !main.isConnected) {
             clearInterval(polling);
+            link.replaceChildren();
             if (!s) { if (main.isConnected) status.textContent = "Sign-in timed out. Try again."; return; }
-            link.textContent = "";
             S.doctor = await quiet("doctor");
             showWho(S.doctor);
             status.textContent = S.doctor.token ? "Signed in. A saved key is still used first: forget it to use this sign-in." : "Signed in to Swytchcode.";
@@ -110,7 +110,7 @@ export default {
       el("div", { className: "identity" }, el("img", { src: "img/lockup.svg", alt: "SwytchDrive", width: 200 })),
       el("div", {}, el("span", { className: "label" }, "Setup / 1 of 2"), el("h1", { id: "screen-title" }, "Set up this device")),
       cliRow,
-      el("div", { className: "field" }, el("span", { className: "label" }, "Swytchcode account"), who, el("div", { className: "row" }, signIn, link), el("small", {}, "Recommended. Opens Swytchcode in your browser; nothing to copy.")),
+      el("div", { className: "field" }, el("span", { className: "label" }, "Swytchcode account"), who, el("div", { className: "row" }, signIn, link), el("small", {}, "On a remote desktop, open the sign-in link on your own computer.")),
       el("div", { className: "field" }, el("label", { for: "sc-key" }, el("span", { className: "label" }, "Or an API key")), el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "Saved in your OS keychain. Never written to a file or a log.")),
       el("fieldset", {}, el("legend", {}, "Assistant"), el("div", { className: "radios" }, ...radios), el("small", {}, "Optional. You can enable an assistant later. It can propose plan changes, never run them."), agentBox),
       el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Your Google accounts connect in your browser on the next step."), save),
