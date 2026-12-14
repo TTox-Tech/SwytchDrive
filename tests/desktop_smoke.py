@@ -22,6 +22,7 @@ with sync_playwright() as pl:
     window.queue = [];
     window.__TAURI__ = {event:{listen:async()=>{}},core:{invoke:async (name,opts)=>{
       if(name==='doctor') return {cli:true,configured:true,token:false,session:'test'};
+      if(name==='connect' && window.retry) return 'https://auth.invalid/?state=synthetic-secret';
       if(name==='connect') throw new Error('No usable HTTPS link https://auth.invalid/?state=synthetic-secret');
       if(name==='accounts') return new Promise(resolve=>queue.push(resolve));
       if(name==='job_view' && opts.filter==='unchecked') return {
@@ -48,6 +49,11 @@ with sync_playwright() as pl:
     page.get_by_text("Missing sign-in link.", exact=False).wait_for()
     assert "synthetic-secret" not in page.locator("body").inner_text()
     page.locator('input[type=email]').last.fill('b@example.org')
+    page.evaluate("window.retry = true")
+    page.get_by_text("Connect A in browser", exact=True).click()
+    page.get_by_role("button", name="Cancel sign-in").click()
+    page.get_by_text("Sign-in cancelled.", exact=True).wait_for()
+    assert page.locator('input[type=email]').first.input_value() == 'a@example.org'
     page.reload()
     page.wait_for_function("queue.length===1")
     page.evaluate("queue[0]({source:null,dest:null})")
