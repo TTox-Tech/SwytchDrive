@@ -10,7 +10,7 @@ Keep Cleanup off. Outstanding checks include provider method IDs and field mappi
 
 ## Phases
 
-Browser login detection now checks the account fields in CLI 2.28.3 even before a Google account is connected. Provider method availability remains a separate check.
+Browser login detection now checks the account fields in CLI 2.28.3 even before a Google account is connected. Drive uses drive.* tool ids. Eight routes were observed in the captured listing. Verify all nine including PATCH /files/{fileId} with tests/drive_catalog.py before setup. Live execution remains unverified.
 
 | Phase | What | Code | Tested with fakes | Tested for real |
 |---|---|---|---|---|

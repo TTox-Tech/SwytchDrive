@@ -15,6 +15,19 @@ EMAILS = {"swytchdrive-source": os.environ.get("FAKE_A", "a@example.com"),
           "swytchdrive-dest": os.environ.get("FAKE_B", "b@example.com")}
 
 
+DRIVE_ACTIONS = {
+    "drive.about.list": "about.get",
+    "drive.file.list": "files.list",
+    "drive.file.get": "files.get",
+    "drive.file.create": "files.create",
+    "drive.file.copy.create": "files.copy",
+    "drive.file.update": "files.update",
+    "drive.file.permissions.create": "permissions.create",
+    "drive.file.permissions.get": "permissions.list",
+    "drive.file.permissions.update": "permissions.update"
+}
+
+
 def load():
     with open(STATE) as f:
         return json.load(f)
@@ -75,7 +88,7 @@ def main():
     if argv[:2] == ["add", "method"]:
         # Like real swy: only ids in the fetched bundle can be added; added ids land in tooling.json.
         tool = argv[2]
-        if not tool.startswith(("google-drive.", "gmail.")):
+        if tool not in DRIVE_ACTIONS and not tool.startswith("gmail."):
             print(f'Error: canonical ID "{tool}" not found in any fetched providers.')
             sys.exit(0)
         if tool not in s["methods"]:
@@ -115,7 +128,7 @@ def main():
         gmail(s, tool[len("gmail.users."):], f, t, me)
 
     files = s["files"]
-    action = tool.split(".", 1)[1]
+    action = DRIVE_ACTIONS[tool]
     fid = f["input"].get("fileId")
     body = f["body"] or {}
 

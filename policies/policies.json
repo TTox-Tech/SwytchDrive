@@ -6,15 +6,15 @@
   },
   "lists": {
     "drive_methods": [
-      "google-drive.about.get",
-      "google-drive.files.list",
-      "google-drive.files.get",
-      "google-drive.files.create",
-      "google-drive.files.copy",
-      "google-drive.files.update",
-      "google-drive.permissions.create",
-      "google-drive.permissions.list",
-      "google-drive.permissions.update"
+      "drive.about.list",
+      "drive.file.list",
+      "drive.file.get",
+      "drive.file.create",
+      "drive.file.copy.create",
+      "drive.file.update",
+      "drive.file.permissions.create",
+      "drive.file.permissions.get",
+      "drive.file.permissions.update"
     ],
     "dest_accounts": {
       "file": "lists/dest_accounts.txt"
@@ -39,7 +39,7 @@
       "id": "sd-allow-only-migration-methods",
       "description": "Fail-closed allowlist: only the methods a move needs can run.",
       "target": [
-        "google-drive.*"
+        "drive.*"
       ],
       "when": {
         "field": "$tool",
@@ -53,7 +53,7 @@
       },
       "tests": [
         {
-          "tool": "google-drive.files.list",
+          "tool": "drive.file.list",
           "args": {},
           "expect": "allow"
         }
@@ -62,7 +62,7 @@
     {
       "id": "sd-never-delete",
       "target": [
-        "google-drive.*"
+        "drive.*"
       ],
       "when": {
         "field": "$http_method",
@@ -76,7 +76,7 @@
       },
       "tests": [
         {
-          "tool": "google-drive.files.delete",
+          "tool": "drive.file.delete",
           "args": {
             "fileId": "x",
             "$http_method": "DELETE"
@@ -88,7 +88,7 @@
     {
       "id": "sd-never-trash",
       "target": [
-        "google-drive.files.update"
+        "drive.file.update"
       ],
       "when": {
         "operator": "all",
@@ -124,7 +124,7 @@
       },
       "tests": [
         {
-          "tool": "google-drive.files.update",
+          "tool": "drive.file.update",
           "args": {
             "fileId": "planned-1",
             "trashed": true,
@@ -134,7 +134,7 @@
           "expect": "block"
         },
         {
-          "tool": "google-drive.files.update",
+          "tool": "drive.file.update",
           "args": {
             "fileId": "not-approved",
             "trashed": true,
@@ -144,7 +144,7 @@
           "expect": "block"
         },
         {
-          "tool": "google-drive.files.update",
+          "tool": "drive.file.update",
           "args": {
             "fileId": "approved-1",
             "trashed": true,
@@ -160,7 +160,7 @@
       "id": "sd-source-is-read-only",
       "description": "Account A is only read, except the call that offers B ownership or read access, and an approved cleanup's trash call.",
       "target": [
-        "google-drive.*"
+        "drive.*"
       ],
       "when": {
         "operator": "all",
@@ -181,7 +181,7 @@
           {
             "field": "$tool",
             "operator": "!=",
-            "value": "google-drive.permissions.create"
+            "value": "drive.file.permissions.create"
           },
           {
             "operator": "any",
@@ -189,7 +189,7 @@
               {
                 "field": "$tool",
                 "operator": "!=",
-                "value": "google-drive.files.update"
+                "value": "drive.file.update"
               },
               {
                 "field": "fileId",
@@ -213,7 +213,7 @@
       },
       "tests": [
         {
-          "tool": "google-drive.files.update",
+          "tool": "drive.file.update",
           "args": {
             "fileId": "planned-1",
             "$tenant": "swytchdrive-source",
@@ -222,7 +222,7 @@
           "expect": "block"
         },
         {
-          "tool": "google-drive.files.list",
+          "tool": "drive.file.list",
           "args": {
             "$tenant": "swytchdrive-source",
             "$http_method": "GET"
@@ -230,7 +230,7 @@
           "expect": "allow"
         },
         {
-          "tool": "google-drive.files.update",
+          "tool": "drive.file.update",
           "args": {
             "fileId": "approved-1",
             "name": "renamed",
@@ -244,7 +244,7 @@
     {
       "id": "sd-no-public-links",
       "target": [
-        "google-drive.permissions.create"
+        "drive.file.permissions.create"
       ],
       "when": {
         "field": "type",
@@ -261,7 +261,7 @@
       },
       "tests": [
         {
-          "tool": "google-drive.permissions.create",
+          "tool": "drive.file.permissions.create",
           "args": {
             "fileId": "planned-1",
             "type": "anyone",
@@ -276,7 +276,7 @@
     {
       "id": "sd-share-only-to-destination",
       "target": [
-        "google-drive.permissions.create"
+        "drive.file.permissions.create"
       ],
       "when": {
         "field": "emailAddress",
@@ -292,7 +292,7 @@
       },
       "tests": [
         {
-          "tool": "google-drive.permissions.create",
+          "tool": "drive.file.permissions.create",
           "args": {
             "fileId": "planned-1",
             "type": "user",
@@ -303,7 +303,7 @@
           "expect": "block"
         },
         {
-          "tool": "google-drive.permissions.create",
+          "tool": "drive.file.permissions.create",
           "args": {
             "fileId": "planned-1",
             "type": "user",
@@ -321,7 +321,7 @@
       "id": "sd-no-share-emails",
       "description": "Moving files must not email anyone.",
       "target": [
-        "google-drive.permissions.create"
+        "drive.file.permissions.create"
       ],
       "when": {
         "field": "sendNotificationEmail",
@@ -336,7 +336,7 @@
       },
       "tests": [
         {
-          "tool": "google-drive.permissions.create",
+          "tool": "drive.file.permissions.create",
           "args": {
             "fileId": "planned-1",
             "type": "user",
@@ -352,10 +352,10 @@
       "id": "sd-only-planned-files",
       "description": "Writes may touch only the files in the plan the user approved (lists/job_files.txt) or the one cleanup file being trashed (lists/cleanup_files.txt). No job, no writes.",
       "target": [
-        "google-drive.files.copy",
-        "google-drive.files.update",
-        "google-drive.permissions.create",
-        "google-drive.permissions.update"
+        "drive.file.copy.create",
+        "drive.file.update",
+        "drive.file.permissions.create",
+        "drive.file.permissions.update"
       ],
       "when": {
         "operator": "all",
@@ -383,7 +383,7 @@
       },
       "tests": [
         {
-          "tool": "google-drive.files.copy",
+          "tool": "drive.file.copy.create",
           "args": {
             "fileId": "not-in-any-plan",
             "$tenant": "swytchdrive-dest",
@@ -392,7 +392,7 @@
           "expect": "block"
         },
         {
-          "tool": "google-drive.files.copy",
+          "tool": "drive.file.copy.create",
           "args": {
             "fileId": "planned-1",
             "$tenant": "swytchdrive-dest",
@@ -406,7 +406,7 @@
       "id": "sd-cleanup-trash-only",
       "description": "A file open for cleanup can only be moved to Trash in A. No copy, share, rename or move.",
       "target": [
-        "google-drive.*"
+        "drive.*"
       ],
       "when": {
         "operator": "all",
@@ -432,7 +432,7 @@
               {
                 "field": "$tool",
                 "operator": "!=",
-                "value": "google-drive.files.update"
+                "value": "drive.file.update"
               },
               {
                 "field": "$tenant",
@@ -454,7 +454,7 @@
       },
       "tests": [
         {
-          "tool": "google-drive.files.copy",
+          "tool": "drive.file.copy.create",
           "args": {
             "fileId": "approved-1",
             "$tenant": "swytchdrive-dest",
@@ -463,7 +463,7 @@
           "expect": "block"
         },
         {
-          "tool": "google-drive.permissions.create",
+          "tool": "drive.file.permissions.create",
           "args": {
             "fileId": "approved-1",
             "type": "user",
@@ -475,7 +475,7 @@
           "expect": "block"
         },
         {
-          "tool": "google-drive.files.get",
+          "tool": "drive.file.get",
           "args": {
             "fileId": "approved-1",
             "$tenant": "swytchdrive-source",
@@ -488,11 +488,11 @@
     {
       "id": "sd-write-speed-limit",
       "target": [
-        "google-drive.permissions.create",
-        "google-drive.permissions.update",
-        "google-drive.files.copy",
-        "google-drive.files.create",
-        "google-drive.files.update"
+        "drive.file.permissions.create",
+        "drive.file.permissions.update",
+        "drive.file.copy.create",
+        "drive.file.create",
+        "drive.file.update"
       ],
       "when": {
         "operator": "rate",
@@ -510,7 +510,7 @@
     {
       "id": "sd-no-copy-loops",
       "target": [
-        "google-drive.files.copy"
+        "drive.file.copy.create"
       ],
       "when": {
         "operator": "repeat",
@@ -528,7 +528,7 @@
     {
       "id": "sd-redact-secrets",
       "target": [
-        "google-drive.*"
+        "drive.*"
       ],
       "stage": "response",
       "when": {

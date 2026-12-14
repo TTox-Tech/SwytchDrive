@@ -154,7 +154,7 @@ $BIN log --jsonl "$T/log.jsonl" >/dev/null; python3 -I -c "import json,sys;[json
 
 # State on disk is encrypted.
 if grep -aq "a.jpg" "$SWYTCHDRIVE_HOME/scan.sdv"; then echo "FAIL: scan stored in clear"; exit 1; fi
-if grep -aq "google-drive" "$SWYTCHDRIVE_HOME/calls.log"; then echo "FAIL: audit log stored in clear"; exit 1; fi
+if grep -aEq 'google-drive|drive[.](about|file)[.]' "$SWYTCHDRIVE_HOME/calls.log"; then echo "FAIL: audit log stored in clear"; exit 1; fi
 ok "local state is encrypted"
 # Gmail: plan reads A, move imports into B with labels, a lost reply is not imported twice,
 # A stays read-only, and a big message goes through a body file.
@@ -212,5 +212,5 @@ PY
 ok "cleanup trashes only verified originals, keeps a changed one, survives a lost reply, deletes nothing"
 [ ! -s "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/cleanup_files.txt" ]; ok "cleanup list is empty after a run"
 $BIN cleanup keep TR-02 >/dev/null; $BIN cleanup review | grep -q "^TR-01 .* 1 files"; ! $BIN cleanup review | grep -q "My Drive"; ok "kept originals are not offered again"
-$BIN log | grep -q "files.update"; ok "trash calls are in the audit log"
+$BIN log | grep -F "drive.file.update" >/dev/null; ok "trash calls are in the audit log"
 echo "all e2e tests passed"
