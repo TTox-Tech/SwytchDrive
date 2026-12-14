@@ -51,6 +51,8 @@ when it supports demo mode.
 
 If Swytchcode reports “This link was already used”, close that tab. Check Accounts for the expected email. If still waiting, cancel the pending sign-in, wait for cancellation, then refresh. If disconnected, click Connect once for the same side. Open only the newly displayed URL once on the client. Keep the app waiting until it confirms the expected email. If the first open fails again, record the time and browser, omitting the URL and OAuth state.
 
+On an automatic first-open failure, record the number of “sent to desktop” messages and any duplicate warning for one Connect click. A dispatch counts a portal request, not HTTP traffic. Do not paste the same link again. If only one dispatch occurred, try a fresh Connect with a different default browser to isolate browser-specific behavior.
+
 The bundled `swy auth connect --json` returns a URL without opening it. The desktop opener runs on the VM. Neither fact identifies who first requested the URL.
 
 ## Contents
