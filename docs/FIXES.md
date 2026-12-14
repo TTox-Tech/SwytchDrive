@@ -4,6 +4,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-23 | 2026-12-14 | Method detection | Local tooling fixture |
+| F-22 | 2026-12-14 | Sensitive output | Mocked sign-in and code review |
+| F-21 | 2026-12-14 | Verification pagination | Mocked desktop |
+| F-20 | 2026-12-14 | Gmail delivery | Synthetic CLI |
+| F-19 | 2026-12-14 | Account binding | Synthetic CLI |
+| F-18 | 2026-12-14 | VM replacement | Deployment script review and stub |
+| F-17 | 2026-12-14 | Migration safety | Synthetic CLI |
+| F-16 | 2026-12-14 | Account and verification state | Mocked desktop |
 | F-15 | 2026-12-13 | Connect link | Real run on the VM |
 | F-14 | 2026-12-13 | UI rendering | Real run on the VM |
 | F-13 | 2026-12-13 | Commit signing | GitHub "Unverified" badges |
@@ -21,6 +29,30 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-23 · A method mentioned in metadata looked enabled
+A text search matched IDs outside the tools map. Parse the file and require an object under the exact method ID. Test against a decoy ID in notes.
+
+### F-22 · Connection errors could expose sign-in details
+Raw provider responses can contain OAuth state. Return a safe diagnostic on failed connect or missing links. Keep raw Gmail messages out of command arguments even for short bodies. Test with synthetic values and check the rendered error.
+
+### F-21 · Verify missed a pending item after 200 rows
+The screen inferred totals from the first page of completed items. Filter for unchecked items before pagination and use the full match count. Test with item 201 still pending.
+
+### F-20 · A lost Gmail reply could cause a duplicate
+A failed or withheld response can follow a successful import. Stop on ambiguous delivery and review destination evidence before retrying. Include lost replies in regression tests.
+
+### F-19 · A saved job could outlive its mailbox connection
+A current tenant can point to a different mailbox after sign-in. Check live identities against the reviewed job at operation boundaries. Keep identities stable during a run.
+
+### F-18 · A pull left the old desktop running
+Starting an existing container reused its old image. Compare IDs, acquire the writer lock and replace the standard container only when necessary. Check the VNC banner and app process. See tests/vm_update.sh. Real VM retest pending.
+
+### F-17 · A trashed copy counted as evidence
+Ownership and checksum alone can still match a trashed copy. Require an explicit active destination and refresh previous checks. Keep the original if trash status is missing. See tests/migration_safety.py.
+
+### F-16 · Stale responses after navigation
+Detached renders could overwrite the new account state. Only apply results to a connected screen. Resolve two requests out of order in the regression test. See tests/desktop_smoke.py.
 
 ### F-15 · Connect A fails: "Swytchcode did not return a connect link"
 - **Symptom.** Setup passed, but **Connect A in browser** showed the error with a JSON blob.
@@ -100,7 +132,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 1. **Test against the real binary early.** Three of the worst bugs (F-08, F-12, F-15) only showed up on the first real run.
 2. **A fake must be at least as strict as the real thing.**
-3. **Show the upstream error verbatim.**
+3. **Preserve safe error details.** Exclude secrets, sign-in URLs and file contents from diagnostics.
 4. **Every write can succeed silently.** Tag, look up, then retry.
 5. **API key vs signed-in session matter in Swytchcode.** With a key, workspace rules win and local rules are read-only.
 6. **After a merge, the VM needs the new image** (`podman pull`, recreate). The image is built about 10 minutes after main changes.
