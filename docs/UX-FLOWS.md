@@ -173,3 +173,5 @@ The console accepts five exact in-app phrases. Select a gallery action or type i
 ### Workspace navigation
 
 Toggle sidebar switches between full labels and named icons. The preference stays local. Windows up to 960 px automatically use icons.
+
+Hermes is visible by default after Setup. Alt+J toggles the panel. Collapse is saved locally. Smaller windows stack the panel above the workspace. The selected provider stays off until configured. Changing providers resets the conversation. A proposal is tied to the scan that produced it.

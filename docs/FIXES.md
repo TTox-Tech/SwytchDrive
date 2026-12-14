@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-33 | 2026-12-14 | Stale assistant proposals | Docked panel review |
 | F-32 | 2026-12-14 | Demo access review and key replacement | Setup review and mocked Chromium |
 | F-31 | 2026-12-14 | Equivalent OAuth links | Relay review and synthetic test |
 | F-30 | 2026-12-14 | Setup locks after launch | Live SSH preflight |
@@ -38,6 +39,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-33 · Assistant selection outlived the scan
+
+A persistent panel lets the user change scans while a proposal is visible. Apply now checks the current scan and move state again. Mocked Chromium replaces the scan before Apply and verifies no stale ID enters the selection.
 
 ### F-32 · Review access before replacing a key
 

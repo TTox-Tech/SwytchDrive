@@ -21,6 +21,7 @@ with sync_playwright() as pl:
     page.add_init_script("""
     window.queue = []; window.events = {};
     window.__TAURI__ = {event:{listen:async(name,fn)=>(window.events[name]??=[]).push(fn)},core:{invoke:async (name,opts)=>{
+      if(name==='agent_pick') return ['stale'];
       if(name==='console') { window.ran=opts.input; throw 'Another task is running. synthetic-secret'; }
       if(name==='setup') { window.attempts++; throw 'synthetic-secret'; }
       if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,session:'test'};
@@ -85,6 +86,14 @@ with sync_playwright() as pl:
     page.get_by_text("Needs a check", exact=True).wait_for()
     page.get_by_text("photo201", exact=True).wait_for()
     print("PASS session startup, overlapping Accounts reads, OAuth redaction, pending file after 200 verified items")
+    assert page.get_by_role("heading", name="Hermes").is_visible()
+    page.get_by_role("button", name="Collapse", exact=True).click()
+    assert not page.locator("#drawer").is_visible()
+    page.keyboard.press("Alt+j")
+    assert page.locator("#drawer").is_visible()
+    page.set_viewport_size({"width":800,"height":600})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width":1280,"height":800})
     page.locator("#toggle-nav").click()
     assert not page.locator("#nav .navcap").first.is_visible()
     page.locator("#toggle-nav").click()
@@ -102,6 +111,15 @@ with sync_playwright() as pl:
     page.get_by_text("Another task is running", exact=False).wait_for()
     assert page.evaluate("window.ran") == "swy whoami"
     assert "synthetic-secret" not in page.locator("#transcript").inner_text()
+    assert "undefined" not in page.locator("#drawer").inner_text()
+    page.evaluate("import('/js/state.js').then(m=>{m.S.scan={};m.setAssistant('hermes')})")
+    page.get_by_label("Message the assistant").fill("pick photos")
+    page.get_by_text("Propose selection", exact=True).click()
+    page.get_by_text("Apply to plan", exact=True).wait_for()
+    page.evaluate("import('/js/state.js').then(m=>{m.S.scan={}})")
+    page.get_by_text("Apply to plan", exact=True).click()
+    page.get_by_text("The scan changed", exact=False).wait_for()
+    assert page.evaluate("import('/js/state.js').then(m=>!m.S.picked.has('stale'))")
     page.goto("http://localhost/index.html?demo")
     page.get_by_text("Set up this device").wait_for()
     page.evaluate("window.attempts=0")
