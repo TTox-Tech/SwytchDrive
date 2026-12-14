@@ -1,5 +1,5 @@
 // 1. First run: Swytchcode CLI, API key, optional assistant. A gate, not a rail destination.
-import { signInLink, el, button, chip, call, quiet, busy } from "../ui.js";
+import { connectionProblem, signInLink, el, button, chip, call, quiet, busy } from "../ui.js";
 import { S, setAssistant } from "../state.js";
 import { go } from "../app.js";
 
@@ -91,6 +91,22 @@ export default {
     radios.forEach(l => (l.firstChild.onchange = syncAgent));
     syncAgent();
 
+    const operator = el("div", { role: "status", className: "small" });
+    const provider = el("details", { className: "inset" },
+      el("summary", {}, "Workspace operator · Google Drive setup"),
+      el("p", {}, "Only for workspace operators. This starts a separate Google authorization for the current workspace and active credentials. Save any new key first. Accounts A and B stay separate."),
+      button("Start operator authorization", async ev => busy(ev.currentTarget, async () => {
+        if (!S.doctor?.configured || key.value.trim()) {
+          operator.textContent = "Save setup first, then return via Settings → Review setup.";
+          return;
+        }
+        operator.textContent = "Requesting a single-use link…";
+        try {
+          const url = await quiet("operator_login");
+          operator.replaceChildren(el("p", {}, "Use the link once. If a tab opened, do not copy or reload it."), signInLink(url));
+        } catch (err) { operator.textContent = connectionProblem(err); }
+      })), operator);
+
     const save = button("Save and continue", async ev => busy(ev.currentTarget, async () => {
       key.removeAttribute("aria-invalid");
       if (!S.doctor?.cli) { status.textContent = "Swytchcode CLI wasn't found. Install it and check again."; return; }
@@ -124,6 +140,7 @@ export default {
       checks, cliRow,
       el("div", { className: "field" }, el("span", { className: "label" }, "Swytchcode account"), who, el("div", { className: "row" }, signIn, link), el("small", {}, "On a remote desktop, open the sign-in link on your own computer.")),
       el("div", { className: "field" }, el("label", { for: "sc-key" }, el("span", { className: "label" }, "Or an API key")), el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "Use a workspace key you select in Swytchcode. Stored in the OS keychain or encrypted demo volume.")),
+      provider,
       el("fieldset", {}, el("legend", {}, "Assistant"), el("div", { className: "radios" }, ...radios), el("small", {}, "Optional. You can enable an assistant later. It can propose plan changes, never run them."), agentBox),
       el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Save installs Drive methods and refreshes local rules. Connect Google accounts separately in the next step."), save),
       status,
