@@ -9,7 +9,7 @@ use std::process::Command;
 /// Why a call did not run. Policy outcomes are first-class: the UI shows them as-is.
 #[derive(Debug)]
 pub enum SwyError {
-    /// A Swytchcode policy blocked the call (exit 6). Nothing reached Google.
+    /// A policy blocked the request or withheld its response (exit 6).
     Blocked(String),
     /// The call is held until a human approves it (exit 7).
     NeedsApproval(String),
@@ -173,6 +173,9 @@ impl Swy {
     pub fn run(&self, args: &[&str]) -> Result<String> {
         let out = self.command().args(args).output().with_context(|| format!("running {}", self.bin.display()))?;
         if !out.status.success() {
+            if args.starts_with(&["auth", "connect"]) {
+                return Err(anyhow!("Swytchcode connection failed ({}). Check login, provider and tenant.", out.status));
+            }
             return Err(anyhow!("swy {} failed: {}", args.first().unwrap_or(&""), said(&out.stdout, &out.stderr)));
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
@@ -185,11 +188,11 @@ impl Swy {
         if let Some(dir) = &self.audit_dir {
             let (decision, result, code) = match &r {
                 Ok(_) => ("ALLOW", "Succeeded", None),
-                Err(SwyError::Blocked(_)) => ("BLOCK", "Not sent", None),
+                Err(SwyError::Blocked(_)) => ("BLOCK", "Blocked or withheld", None),
                 Err(SwyError::NeedsApproval(_)) => ("REQUIRES APPROVAL", "Held", None),
                 Err(SwyError::Http(c, _)) => ("ALLOW", "Failed", Some(*c)),
                 Err(SwyError::Truncated) => ("ALLOW", "Failed", None),
-                Err(SwyError::Other(_)) => ("UNAVAILABLE", "Not sent", None),
+                Err(SwyError::Other(_)) => ("UNAVAILABLE", "Outcome unknown", None),
             };
             let ev = crate::audit::Event {
                 at: crate::audit::now(),
@@ -223,7 +226,7 @@ impl Swy {
         let mut body_file = None;
         if let Some(b) = &call.body {
             let text = b.to_string();
-            if text.len() > BODY_INLINE_MAX {
+            if b.get("raw").is_some() || text.len() > BODY_INLINE_MAX {
                 let f = BodyFile::write(&self.project, &text).map_err(SwyError::Other)?;
                 c.arg("--body").arg(&f.0);
                 body_file = Some(f);
@@ -280,6 +283,12 @@ impl Swy {
         Ok(())
     }
 
+    pub fn missing_methods<'a>(&self, methods: &[&'a str]) -> Vec<&'a str> {
+        let tooling = std::fs::read(self.project.join(".swytchcode/tooling.json")).unwrap_or_default();
+        let config: Value = serde_json::from_slice(&tooling).unwrap_or_default();
+        methods.iter().copied().filter(|id| !config["tools"][*id].is_object()).collect()
+    }
+
     /// Fetch a provider and enable the methods we call. swy exec only runs methods listed in
     /// tooling.json. swy can report a missing id on stdout and still exit 0: check the file.
     pub fn enable(&self, provider: &str, methods: &[&str]) -> Result<()> {
@@ -299,8 +308,7 @@ impl Swy {
                 }
             }
         }
-        let tooling = std::fs::read_to_string(self.project.join(".swytchcode").join("tooling.json")).unwrap_or_default();
-        let missing: Vec<&str> = methods.iter().copied().filter(|id| !tooling.contains(&format!("\"{id}\""))).collect();
+        let missing = self.missing_methods(methods);
         if !missing.is_empty() {
             if let Err(e) = got {
                 return Err(anyhow!("Swytchcode couldn't fetch the {provider} provider. {e}"));
@@ -423,6 +431,15 @@ fn first_message(stdout: &str, stderr: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn method_ids_must_be_enabled_in_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Swy { bin: PathBuf::new(), project: dir.path().to_owned(), token: None, audit_dir: None };
+        std::fs::create_dir(dir.path().join(".swytchcode")).unwrap();
+        std::fs::write(dir.path().join(".swytchcode/tooling.json"), r#"{"tools":{"a.get":{}},"notes":"b.get"}"#).unwrap();
+        assert_eq!(s.missing_methods(&["a.get", "b.get"]), ["b.get"]);
+    }
 
     #[test]
     fn swy_errors_are_kept_readable() {

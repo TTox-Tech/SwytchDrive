@@ -2,6 +2,12 @@
 
 Method: STRIDE per trust boundary, ranked by likelihood × impact. Scope: SwytchDrive v0.1 (desktop + CLI, Google Drive). Reporting a vulnerability: [SECURITY.md](../SECURITY.md).
 
+## Pilot boundaries
+
+Raw Gmail imports pass through the host process and a temporary file in the private project folder. A process crash may leave plaintext mail encoded as base64 on disk. Restrict host access and review orphan files before reuse. Use synthetic messages only. Do not expose OAuth responses, screenshots or VNC credentials in logs. CLI credentials and retained containers require the same host protections as the data volume.
+
+A start-time identity check cannot prevent an external account change during an in-flight operation. Keep one operator, no concurrent sign-ins, and separate test identities. Review effective policy in Swytchcode. A pre-request block and a withheld response can both produce exit 6. Check provider state before retrying writes.
+
 ## Contents
 
 - [1. Assets](#1-assets)
