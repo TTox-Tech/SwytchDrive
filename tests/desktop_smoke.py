@@ -47,6 +47,18 @@ with sync_playwright() as pl:
     page.get_by_text("Connect A in browser", exact=True).click()
     page.get_by_text("Missing sign-in link.", exact=False).wait_for()
     assert "synthetic-secret" not in page.locator("body").inner_text()
+    page.evaluate("""async () => {
+      const {signInLink} = await import('/js/ui.js');
+      Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async text => { window.copied = text; }}});
+      document.body.append(signInLink('https://auth.invalid/?state=sample'));
+    }""")
+    assert page.evaluate("window.copied") is None
+    page.get_by_role("button", name="Copy sign-in link").click()
+    assert page.evaluate("window.copied") == "https://auth.invalid/?state=sample"
+    page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied') }; }")
+    page.get_by_role("button", name="Copy sign-in link").click()
+    page.get_by_text("Press Ctrl+C", exact=False).wait_for()
+    assert page.evaluate("document.activeElement.selectionEnd === document.activeElement.value.length")
     page.locator('[data-go=verify]').click()
     page.get_by_text("Needs a check", exact=True).wait_for()
     page.get_by_text("photo201", exact=True).wait_for()
