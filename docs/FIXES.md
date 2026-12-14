@@ -128,6 +128,14 @@ Detached renders could overwrite the new account state. Only apply results to a 
 
 ---
 
+### F-25 · Drive bundle installed but no methods enabled
+- The audit regression now checks the catalog ID `drive.file.update` instead of the obsolete `files.update` suffix.
+
+- **Symptom.** Setup cannot resolve google-drive.about.get.
+- **Cause.** The provider slug differs from the Drive v3 method namespace. The fake accepted arbitrary suffixes.
+- **Fix.** Keep google-drive for authentication, align the method ids and rule pack, and restrict the fake to known Drive ids.
+- **Lesson.** Run tests/drive_catalog.py against the installed bundle. Verify the verb and path before enabling any write.
+
 ### F-24 · Valid browser login displayed as signed out
 
 - **Symptom.** Setup kept waiting after a successful browser login on CachyOS.

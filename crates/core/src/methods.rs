@@ -1,5 +1,5 @@
 //! Which Swytchcode canonical method ids SwytchDrive calls.
-//! The defaults follow Swytchcode's `<provider>.<resource>.<action>` pattern. Run
+//! Drive v3 method ids use a different namespace from the OAuth slug. Run
 //! `swytchdrive methods` after `swy get google-drive` to check them; override any id in
 //! `methods.toml` in the SwytchDrive config folder.
 
@@ -60,18 +60,17 @@ impl MailMethods {
 
 impl Default for Methods {
     fn default() -> Self {
-        let p = "google-drive";
         Methods {
-            provider: p.into(),
-            about_get: format!("{p}.about.get"),
-            files_list: format!("{p}.files.list"),
-            files_get: format!("{p}.files.get"),
-            files_create: format!("{p}.files.create"),
-            files_copy: format!("{p}.files.copy"),
-            files_update: format!("{p}.files.update"),
-            permissions_create: format!("{p}.permissions.create"),
-            permissions_list: format!("{p}.permissions.list"),
-            permissions_update: format!("{p}.permissions.update"),
+            provider: "google-drive".into(),
+            about_get: "drive.about.list".into(),
+            files_list: "drive.file.list".into(),
+            files_get: "drive.file.get".into(),
+            files_create: "drive.file.create".into(),
+            files_copy: "drive.file.copy.create".into(),
+            files_update: "drive.file.update".into(),
+            permissions_create: "drive.file.permissions.create".into(),
+            permissions_list: "drive.file.permissions.get".into(),
+            permissions_update: "drive.file.permissions.update".into(),
             mail: MailMethods::default(),
         }
     }
@@ -104,7 +103,9 @@ impl Methods {
     /// in `methods.toml` reaches the allowlist too. Only quoted ids are replaced.
     pub fn policies(&self, base: &str) -> String {
         let d = Methods::default();
-        let mut out = base.replace(&format!("\"{}.*\"", d.provider), &format!("\"{}.*\"", self.provider));
+        // Policy targets refer to the method namespace, not the OAuth provider.
+        let namespace = self.about_get.split('.').next().unwrap_or_default();
+        let mut out = base.replace("\"drive.*\"", &format!("\"{}.*\"", namespace));
         for (from, to) in d.all().into_iter().zip(self.all()) {
             out = out.replace(&format!("\"{from}\""), &format!("\"{to}\""));
         }
@@ -135,8 +136,18 @@ mod tests {
 
     #[test]
     fn policies_follow_configured_ids() {
-        let m = Methods { files_get: "gdrive.files.fetch".into(), provider: "gdrive".into(), ..Methods::default() };
-        let out = m.policies(r#"{"allow":["google-drive.files.get","google-drive.files.get_extra","google-drive.*"]}"#);
-        assert_eq!(out, r#"{"allow":["gdrive.files.fetch","google-drive.files.get_extra","gdrive.*"]}"#);
+        let m = Methods { files_get: "gdrive.files.fetch".into(), about_get: "gdrive.about.list".into(), ..Methods::default() };
+        let out = m.policies(r#"{"allow":["drive.file.get","drive.file.get_extra","drive.*"]}"#);
+        assert_eq!(out, r#"{"allow":["gdrive.files.fetch","drive.file.get_extra","gdrive.*"]}"#);
+    }
+
+    #[test]
+    fn drive_policy_matches_catalog() {
+        let m = Methods::default();
+        assert_eq!(m.provider, "google-drive");
+        let pack: serde_json::Value = serde_json::from_str(&m.policies(crate::POLICIES)).unwrap();
+        assert_eq!(pack["lists"]["drive_methods"], serde_json::json!(m.all()));
+        assert_eq!(pack["policies"][0]["target"][0], "drive.*");
+        assert_eq!(m.permissions_list, "drive.file.permissions.get");
     }
 }
