@@ -2,6 +2,89 @@
 
 For a Linux server you reach over SSH, like an Ubuntu cloud VM. No desktop needed.
 
+## One-command desktop demo
+
+From a Linux desktop terminal, run `swytchdrive-demo`. The launcher uses the
+`swytch-vm` SSH alias, a private per-run Unix socket and TigerVNC. Keep that
+terminal open. Closing the viewer closes its tunnel and leaves the VM running.
+Inside an existing Ubuntu SSH session, the same command prepares the desktop
+and displays its password. A remote shell cannot start a viewer on the client.
+For that mode, run `ssh -NT -L 127.0.0.1:15901:127.0.0.1:5901 swytch-vm` on the
+client and `vncviewer -SendClipboard=0 -SendPrimary=0 127.0.0.1::15901` in another terminal.
+
+Install once from a reviewed checkout on both hosts with
+`install -Dm755 scripts/swytchdrive-demo ~/.local/bin/swytchdrive-demo`.
+On Ubuntu also run `install -Dm755 scripts/vm-setup.sh ~/.local/lib/swytchdrive/vm-setup.sh`.
+Start a new login shell if needed. Use the original rootless Podman user, a clean
+`~/SwytchDrive` main checkout. If Podman is missing, the launcher offers to refresh apt indexes and install it before pulling. Check mode never installs. With no standard container or existing volume, confirm first launch and enter the new passphrase twice. This path leaves system upgrades, swap and linger unchanged. If a volume already exists without its container, recover the original deployment before proceeding.
+For browser handoff install the client helper on the Linux desktop with
+`install -Dm644 scripts/demo_browser.py ~/.local/lib/swytchdrive/demo_browser.py`
+and the opener on Ubuntu with
+`install -Dm755 scripts/demo-xdg-open ~/.local/lib/swytchdrive/demo-xdg-open`.
+The client needs system Python 3 with PyGObject and a desktop OpenURI portal.
+Reinstall the launcher after script changes. The VM prefers the checkout updater
+when it supports demo mode.
+
+- `swytchdrive-demo --check` fast-forwards the VM repo, pulls the exact main SHA
+  for amd64 or arm64 and compares image IDs without restarting or revealing credentials.
+- A normal run waits for the image before stopping the old desktop. Finish sign-ins,
+  back up the volume and let migrations finish first. A changed image requires
+  the existing encryption passphrase. Enter it only at the hidden terminal prompt.
+  The separate VNC password appears after health checks. A matching image still
+  restarts the app and VNC. A busy writer blocks restart.
+- If CI has not published the SHA, wait and retry. `--build` explicitly builds the
+  same revision on the VM. A one-thread, 2 GiB VM may exhaust memory during Rust
+  compilation. Prefer the published image there.
+- Start on the client, wait for “Drive browser handoff ready”, then click Connect
+  once. The first helper mount requires the existing passphrase even on the same
+  image. The desktop portal opens an accepted Swytchcode authorization URL in the
+  default browser. The browser decides whether to use a tab or window. Never
+  approve a request you did not start. Close the viewer to end the relay.
+- Plain SSH, unsupported URL formats and missing client helpers use manual sign-in.
+  If clicking sign-in opens no browser, keep the app waiting. Use **Copy sign-in link**
+  or select the full link and press Ctrl+C. Paste into your client browser, check the
+  destination and approve there. The launcher starts the TigerVNC clipboard helper.
+  Keep clipboard reception enabled in the viewer. Clear private links from clipboard
+  history afterwards. Never paste them into logs or issues.
+
+### Tenant OAuth preflight
+
+After image startup, Setup checks the container CLI, workspace, methods, rule pack, list files and available access. A browser-only demo prompts again on launch. Choose Continue without changes to keep an existing setup, or Save and continue to refresh it. Settings → Connections → Review setup returns here. Paste a workspace key selected in Swytchcode to replace the saved one. No host keyring import. Forget removes the saved key. An environment key still overrides login. The relay path alone cannot prove a viewer is listening.
+
+SwytchDrive uses two end-user tenants even on a personal VM. The
+[official multi-tenant guide](https://docs.swytchcode.com/guides/multi-tenant/)
+specifies a workspace-linked server API key and a one-time OAuth app choice for
+each provider. A browser login alone does not demonstrate these prerequisites.
+
+1. In the container's `/data/swytchdrive/swy-project`, check `swy workspace`.
+   If unassigned, enter the existing workspace name in Setup. Save requests `swy workspace use` without `--create`. Check again after any failure because the project binding can persist.
+   Confirm the intended workspace before changing anything. A key takes precedence
+   over browser login. Verify the effective workspace policies before using it
+   (F-12). Keep credentials out of shell history and support reports.
+2. Confirm the operator has selected the OAuth app for `google-drive`. The documented
+   In a build with F-34, expand Workspace operator in Setup and start authorization only if needed. This uses the current saved access, not an unsaved key.
+   setup command is `swy auth connect google-drive` without a tenant. This can start
+   an operator authorization. An empty operator account list alone does not prove
+   the app choice is missing. Never use operator access in place of A or B.
+3. For each explicit Connect click, generate one fresh tenant link and open it once
+   within ten minutes. Check `swy auth status --tenant swytchdrive-source` or
+   `swy auth status --tenant swytchdrive-dest` in the same workspace and auth mode.
+   Verify the email through SwytchDrive before trusting the connection.
+4. Use the [error categories](https://docs.swytchcode.com/reference/troubleshooting/).
+   `tenant_not_connected` means the tenant still needs authorization. Repeated Drive
+   calls cannot complete it. `setup_required` points to operator setup and
+   `plan_limit` to plan or provider restrictions. A first-open rejection with
+   confirmed prerequisites warrants provider investigation with UTC time, CLI
+   version, provider, tenant role and sanitized error only. Never send the URL.
+
+### Used sign-in link
+
+If Swytchcode reports “This link was already used”, close that tab. Check Accounts for the expected email. If still waiting, cancel the pending sign-in, wait for cancellation, then refresh. If disconnected, click Connect once for the same side. Open only the newly displayed URL once on the client. Keep the app waiting until it confirms the expected email. If the first open fails again, record the time and browser, omitting the URL and OAuth state.
+
+On an automatic first-open failure, record the number of “sent to desktop” messages and any duplicate warning for one Connect click. A dispatch counts a portal request, not HTTP traffic. Do not paste the same link again. If only one dispatch occurred, try a fresh Connect with a different default browser to isolate browser-specific behavior.
+
+The bundled `swy auth connect --json` returns a URL without opening it. The desktop opener runs on the VM. Neither fact identifies who first requested the URL.
+
 ## Contents
 
 - [The short version](#the-short-version)

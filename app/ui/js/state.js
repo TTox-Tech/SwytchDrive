@@ -19,4 +19,5 @@ export const S = {
 export function setAssistant(v) {
   S.assistant = v;
   localStorage.setItem("assistant", v);
+  window.dispatchEvent(new Event("assistant-change"));
 }

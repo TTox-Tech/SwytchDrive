@@ -1,5 +1,5 @@
 // 1. First run: Swytchcode CLI, API key, optional assistant. A gate, not a rail destination.
-import { el, button, chip, call, quiet, busy } from "../ui.js";
+import { connectionProblem, signInLink, el, button, chip, call, quiet, busy } from "../ui.js";
 import { S, setAssistant } from "../state.js";
 import { go } from "../app.js";
 
@@ -10,22 +10,37 @@ export default {
   async render(main) {
     const status = el("p", { role: "status", className: "small" });
     const cliRow = el("div", { className: "row" });
+    const checks = el("div", { className: "inset field" });
+    const workspace = el("input", { id: "workspace-name", maxLength: 128, autocomplete: "off", placeholder: "Existing workspace name" });
+    const chooseWorkspace = el("div", { className: "field" },
+      el("label", { for: "workspace-name" }, "Use an existing workspace"),
+      workspace, el("small", {}, "Optional. Save links this project before installing methods. Leave blank for CLI defaults. No new workspace is requested by this field."));
     const showCli = d => {
+      chooseWorkspace.hidden = !!d.workspace;
+      checks.replaceChildren(
+        el("span", { className: "label" }, [d.demo ? "Container" : "Device", d.runtime].filter(Boolean).join(" · ")),
+        el("div", {}, `Workspace · ${d.workspace || "Not configured"}`),
+        el("div", {}, `Drive methods missing · ${d.missing ?? "Unknown"} · Local setup ${d.configured ? "ready" : "incomplete"}`),
+        el("div", {}, `Access · ${d.token ? "Saved key" : d.environment ? "Environment key" : d.session ? "Browser session" : "Required"}`),
+        el("small", {}, "A pasted key replaces the saved key after setup and a tenant status check. Saved keys take priority over environment keys and browser sessions."),
+        el("small", {}, "For tenant sign-in, confirm the workspace API key, effective rules and Google Drive OAuth app in Swytchcode. Browser login alone does not verify them."),
+        ...(d.demo ? [el("small", {}, d.relay ? "Browser relay path present. Use swytchdrive-demo for automatic Drive links." : "No relay detected. Use the private link on your desktop.")] : []));
       cliRow.replaceChildren(
         d.cli ? chip("ok", "Swytchcode CLI found") : chip("bad", "Swytchcode CLI not found"),
         el("code", { className: "grow quiet" }, d.cli ?? "Install it (npm i -g swytchcode), then check again."),
         button("Check again", async ev => busy(ev.currentTarget, async () => {
           status.textContent = "Checking the Swytchcode CLI…";
           S.doctor = await quiet("doctor");
-          showCli(S.doctor);
+          showWho(S.doctor);
           status.textContent = S.doctor.cli ? "" : "Swytchcode CLI wasn't found. Install it and check again.";
         })));
     };
-    showCli(S.doctor ?? { cli: null });
+
 
     // Swytchcode access: browser sign-in (recommended) or an API key. A saved key wins over a sign-in.
     const who = el("div", { className: "row" });
     const showWho = d => {
+      showCli(d);
       const items = [];
       if (d.session) items.push(chip("ok", "Signed in"), el("code", { className: "grow quiet" }, d.session));
       else items.push(chip("bad", "Not signed in"), el("span", { className: "grow quiet small" }, "Sign in once in your browser, or paste an API key below."));
@@ -34,18 +49,18 @@ export default {
         S.doctor = await quiet("doctor");
         showWho(S.doctor);
         key.placeholder = "Paste your Swytchcode API key";
-        status.textContent = "Saved key removed. The browser sign-in is used now.";
+        status.textContent = "Saved key removed. Check the active access method above.";
       })));
       who.replaceChildren(...items);
     };
-    const link = el("code", { className: "quiet small" });
+    const link = el("div", { className: "grow" });
     let polling = null;
     const signIn = button("Sign in with browser", async ev => busy(ev.currentTarget, async () => {
       status.textContent = "Starting Swytchcode sign-in…";
       try {
-        const url = await call("swytchcode_login");
+        const url = await quiet("swytchcode_login");
         if (!url) { S.doctor = await quiet("doctor"); showWho(S.doctor); status.textContent = "This device is already signed in to Swytchcode."; return; }
-        link.textContent = url;
+        link.replaceChildren(signInLink(url));
         status.textContent = "Approve the sign-in in your browser. If no browser opened, open the link shown.";
         clearInterval(polling);
         const until = Date.now() + 10 * 60 * 1000;
@@ -53,14 +68,14 @@ export default {
           const s = await quiet("swytchcode_session");
           if (s || Date.now() > until || !main.isConnected) {
             clearInterval(polling);
+            link.replaceChildren();
             if (!s) { if (main.isConnected) status.textContent = "Sign-in timed out. Try again."; return; }
-            link.textContent = "";
             S.doctor = await quiet("doctor");
             showWho(S.doctor);
             status.textContent = S.doctor.token ? "Signed in. A saved key is still used first: forget it to use this sign-in." : "Signed in to Swytchcode.";
           }
         }, 3000);
-      } catch (e) { status.textContent = `Swytchcode said: ${String(e)}`; }
+      } catch (e) { status.textContent = "Could not start browser login. Check the CLI and connection."; }
     }));
     showWho(S.doctor ?? {});
 
@@ -81,27 +96,45 @@ export default {
     radios.forEach(l => (l.firstChild.onchange = syncAgent));
     syncAgent();
 
+    const operator = el("div", { role: "status", className: "small" });
+    const provider = el("details", { className: "inset" },
+      el("summary", {}, "Workspace operator · Google Drive setup"),
+      el("p", {}, "Only for workspace operators. This starts a separate Google authorization for the current workspace and active credentials. Save any new key first. Accounts A and B stay separate."),
+      button("Start operator authorization", async ev => busy(ev.currentTarget, async () => {
+        if (!S.doctor?.configured || key.value.trim() || (!S.doctor.workspace && workspace.value.trim())) {
+          operator.textContent = "Save setup first, then return via Settings → Review setup.";
+          return;
+        }
+        operator.textContent = "Requesting a single-use link…";
+        try {
+          const url = await quiet("operator_login");
+          operator.replaceChildren(el("p", {}, "Use the link once. If a tab opened, do not copy or reload it."), signInLink(url));
+        } catch (err) { operator.textContent = connectionProblem(err); }
+      })), operator);
+
     const save = button("Save and continue", async ev => busy(ev.currentTarget, async () => {
       key.removeAttribute("aria-invalid");
       if (!S.doctor?.cli) { status.textContent = "Swytchcode CLI wasn't found. Install it and check again."; return; }
-      if (!key.value.trim() && !S.doctor?.token && !S.doctor?.session) { status.textContent = "Sign in with your browser, or paste a Swytchcode API key."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
+      if (!key.value.trim() && !S.doctor?.token && !S.doctor?.environment && !S.doctor?.session) { status.textContent = "Sign in with your browser, or paste a Swytchcode API key."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
       try {
-        if (key.value.trim()) await call("save_token", { token: key.value });
+        status.textContent = "Installing methods and rules, then checking access…";
+        const token = key.value.trim() || null;
         key.value = "";
-        status.textContent = "Checking the key and loading rules…";
-        await call("setup");
+        await quiet("setup", { token, workspaceName: S.doctor.workspace ? null : workspace.value.trim() || null });
+        S.doctor = await quiet("doctor");
+        showWho(S.doctor);
+        if (!S.doctor.configured || !(S.doctor.token || S.doctor.environment || (!token && S.doctor.session))) {
+          status.textContent = "Setup incomplete. Review access and workspace above.";
+          return;
+        }
         const v = syncAgent();
         if (v !== "none" && agentKey.value.trim()) await call("save_agent_key", { which: v, key: agentKey.value });
         agentKey.value = "";
         setAssistant(v);
-        S.doctor = await quiet("doctor");
-        status.textContent = "Rules loaded. Credentials saved in your OS keychain.";
         go("accounts");
       } catch (e) {
-        const msg = String(e);
-        if (/keychain|secret service|keyring/i.test(msg)) status.textContent = "Unlock your OS keychain to save credentials.";
-        else if (/polic/i.test(msg)) status.textContent = `Swytchcode said: ${msg.replace(/[.\s]*$/, ".")} With an API key, Swytchcode uses your workspace's saved rules instead of SwytchDrive's. Sign in with your browser instead, or remove the workspace rules.`;
-        else status.textContent = `Swytchcode said: ${msg}`;
+        status.textContent = /^(Workspace selection failed|Check the API key format|Project setup failed|Check the project workspace|Tenant status failed|Unlock credential storage|Device busy)\./.test(String(e))
+          ? String(e) : "Setup could not finish. Check access and credential storage, then check again.";
       }
     }), { primary: true });
     save.className = "primary";
@@ -109,11 +142,17 @@ export default {
     main.append(el("div", { className: "setup" },
       el("div", { className: "identity" }, el("img", { src: "img/lockup.svg", alt: "SwytchDrive", width: 200 })),
       el("div", {}, el("span", { className: "label" }, "Setup / 1 of 2"), el("h1", { id: "screen-title" }, "Set up this device")),
-      cliRow,
-      el("div", { className: "field" }, el("span", { className: "label" }, "Swytchcode account"), who, el("div", { className: "row" }, signIn, link), el("small", {}, "Recommended. Opens Swytchcode in your browser; nothing to copy.")),
-      el("div", { className: "field" }, el("label", { for: "sc-key" }, el("span", { className: "label" }, "Or an API key")), el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "Saved in your OS keychain. Never written to a file or a log.")),
+      checks, cliRow, chooseWorkspace,
+      el("div", { className: "field" }, el("span", { className: "label" }, "Swytchcode account"), who, el("div", { className: "row" }, signIn, link), el("small", {}, "On a remote desktop, open the sign-in link on your own computer.")),
+      el("div", { className: "field" }, el("label", { for: "sc-key" }, el("span", { className: "label" }, "Or an API key")), el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "Use a workspace key you select in Swytchcode. Stored in the OS keychain or encrypted demo volume.")),
+      provider,
       el("fieldset", {}, el("legend", {}, "Assistant"), el("div", { className: "radios" }, ...radios), el("small", {}, "Optional. You can enable an assistant later. It can propose plan changes, never run them."), agentBox),
-      el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Your Google accounts connect in your browser on the next step."), save),
-      status));
+      el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Save installs Drive methods and refreshes local rules. Connect Google accounts separately in the next step."), save),
+      status,
+      S.doctor?.configured && (S.doctor.token || S.doctor.environment || S.doctor.session) &&
+        button("Continue without changes", () => {
+          if (S.doctor.configured && (S.doctor.token || S.doctor.environment || S.doctor.session)) go("accounts");
+          else status.textContent = "Check access before continuing.";
+        })));
   },
 };

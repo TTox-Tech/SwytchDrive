@@ -1,0 +1,10 @@
+#!/bin/sh
+# Mounted read-only in the demo container. No disk queue or network listener.
+set -eu
+pipe=/tmp/swytchdrive-browser/requests
+[ "$#" -eq 1 ] && [ -p "$pipe" ] && [ "${#1}" -lt 4096 ] || exit 1
+case "$1" in
+  *[![:graph:]]*) exit 1 ;;
+  https://auth.swytchcode.com/\?*) printf '%s\n' "$1" 3<>"$pipe" >&3 ;;
+  *) exit 1 ;;
+esac

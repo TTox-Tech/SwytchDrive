@@ -4,23 +4,30 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-export XDG_RUNTIME_DIR="$T"
+export XDG_RUNTIME_DIR="$T" HOME="$T"
 export TRACE="$T/events"
 cat > "$T/podman" <<'STUB'
 #!/usr/bin/env bash
+for fd in 8 9; do
+  case $(readlink "/proc/$$/fd/$fd") in
+    *.swytchdrive-*.lock) echo "inherited setup lock" >&2; exit 1 ;;
+  esac
+done
 echo "$*" >> "$TRACE"
 case $1 in
-  container) [[ $3 == swytchdrive-desktop ]] ;;
+  port) echo "${BINDING:-127.0.0.1:5901}" ;;
+  container) [[ ${EMPTY:-0} == 0 && $3 == swytchdrive-desktop ]] ;;
   inspect)
     case $3 in
       *Running*) echo true ;;
+      *xdg-open*) echo "${MOUNTED:-}" ;;
       *Mounts*) echo swytchdrive ;;
       *) echo current ;;
     esac ;;
   image) echo "$TARGET" ;;
-  volume) echo /fake ;;
+  volume) if [[ $2 == exists ]]; then exit "${VOLUME_STATUS:-0}"; fi; echo /fake ;;
   exec) if [[ $2 == -i ]]; then read -r input; [[ $input == test ]]; fi ;;
-  unshare) [[ $TARGET != busy ]] || exit 1; echo locked; read -r release ;;
+  unshare) [[ $TARGET != busy && ${BUSY:-0} != 1 ]] || exit 1; echo locked; read -r release ;;
   run) [[ $TARGET != broken ]] ;;
   top) echo swytchdrive-app ;;
   pull|stop|start|rename) exit 0 ;;
@@ -46,3 +53,82 @@ grep -q '^rename .* swytchdrive-desktop-previous' "$TRACE"
 if check broken --update; then exit 1; fi
 grep -q '^start swytchdrive-desktop$' "$TRACE"
 echo "PASS check, unchanged, lock refusal, replacement, failed launch recovery"
+check current --demo
+[[ $(grep -E '^(stop|start) ' "$TRACE") == $'stop swytchdrive-desktop\nstart swytchdrive-desktop' ]]
+if BUSY=1 check current --demo; then exit 1; fi
+! grep '^stop ' "$TRACE" || exit 1
+if BINDING=0.0.0.0:5901 check current --demo; then exit 1; fi
+! grep '^stop ' "$TRACE" || exit 1
+check fresh --demo
+grep -q '^run .*swytchdrive:/data fresh' "$TRACE"
+echo "PASS demo restart, busy writer, non-loopback refusal and image replacement"
+
+# Simulate the SSH side with the same Podman stub. No real repository or credentials.
+export HOME="$T/home" SSH_CONNECTION=fixture SHELL=/bin/bash TARGET=current
+mkdir -p "$HOME/SwytchDrive/scripts" "$HOME/.local/lib/swytchdrive"
+cp scripts/vm-setup.sh "$HOME/SwytchDrive/scripts/"
+cp scripts/vm-setup.sh "$HOME/.local/lib/swytchdrive/"
+sed 's|^source /etc/os-release$|ID=ubuntu; PRETTY_NAME=Ubuntu|' scripts/swytchdrive-demo > "$T/demo"
+cat > "$T/git" <<'STUB'
+#!/bin/bash
+echo "git $*" >> "$TRACE"
+case "$1" in
+  branch) echo main ;;
+  status) echo "${DIRTY:-}" ;;
+  fetch|merge) exit 0 ;;
+  rev-parse) echo abc123 ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$T/git"
+: > "$TRACE"
+if DIRTY=changed bash "$T/demo" --check; then exit 1; fi
+! grep -Eq '^(git fetch|pull|stop)' "$TRACE" || exit 1
+bash "$T/demo" --check
+grep -q '^git merge --ff-only FETCH_HEAD' "$TRACE"
+grep -q '^pull --arch .*swytchdrive-desktop:abc123' "$TRACE"
+! grep -Eq '^(stop|exec .*password.txt)' "$TRACE" || exit 1
+script -qec "bash $T/demo" /dev/null </dev/null
+grep -q '^exec -d swytchdrive-desktop tigervncconfig -nowin' "$TRACE"
+grep -q '^exec swytchdrive-desktop cat /data/.vnc/password.txt' "$TRACE"
+echo "PASS dirty checkout, pinned image, preflight and interactive VNC handoff"
+
+opener="$HOME/.local/lib/swytchdrive/demo-xdg-open"
+cp scripts/demo-xdg-open "$opener"
+check current --demo
+grep -Fq -- "-v $opener:/usr/local/bin/xdg-open:ro" "$TRACE"
+MOUNTED="$opener" check current --demo
+grep -q '^start swytchdrive-desktop$' "$TRACE"
+! grep '^run ' "$TRACE" || exit 1
+python3 tests/demo_browser.py
+echo "PASS first browser mount and subsequent same-image restart"
+
+# No existing container. Check denial, orphaned data, failed inspection and first launch.
+fresh_demo() {
+  : > "$TRACE"
+  EMPTY=1 VOLUME_STATUS=$1 SWYTCHDRIVE_IMAGE=current bash scripts/vm-setup.sh --demo <<< "$2"
+}
+for status in 0 125; do
+  if fresh_demo "$status" $'y\ntest\ntest'; then exit 1; fi
+  ! grep -Eq '^(volume create|run )' "$TRACE" || exit 1
+done
+for answer in n $'y\ntest\ndifferent'; do
+  if fresh_demo 1 "$answer"; then exit 1; fi
+  ! grep -Eq '^(volume create|run )' "$TRACE" || exit 1
+done
+fresh_demo 1 $'y\ntest\ntest'
+grep -q '^volume create swytchdrive' "$TRACE"
+grep -q '^run .*127.0.0.1:5901:5901 .*swytchdrive:/data current' "$TRACE"
+echo "PASS fresh demo consent, volume safeguards and passphrase confirmation"
+
+# Force the missing-tool path even when the test host has Podman.
+sed 's/^if ! type -P podman >\/dev\/null; then$/if true; then/' "$T/demo" > "$T/no-podman"
+printf '#!/bin/bash\necho "sudo $*" >> "$TRACE"\n' > "$T/sudo"
+chmod +x "$T/sudo"
+: > "$TRACE"
+if bash "$T/no-podman" --check; then exit 1; fi
+if script -qec "bash $T/no-podman" /dev/null <<< n; then exit 1; fi
+! grep -q '^sudo ' "$TRACE" || exit 1
+MOUNTED="$opener" script -qec "bash $T/no-podman" /dev/null <<< y
+grep -q '^sudo apt-get install podman$' "$TRACE"
+echo "PASS missing Podman check, decline and explicit installation"

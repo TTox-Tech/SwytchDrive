@@ -4,6 +4,19 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-36 | 2026-12-14 | Unassigned workspace | Offline production init with CLI 2.28.3 |
+| F-35 | 2026-12-14 | First demo launch | Stubbed Ubuntu and Podman |
+| F-34 | 2026-12-14 | Operator prerequisites | CLI and tenant guide review |
+| F-33 | 2026-12-14 | Stale assistant proposals | Docked panel review |
+| F-32 | 2026-12-14 | Demo access review and key replacement | Setup review and mocked Chromium |
+| F-31 | 2026-12-14 | Equivalent OAuth links | Relay review and synthetic test |
+| F-30 | 2026-12-14 | Setup locks after launch | Live SSH preflight |
+| F-29 | 2026-12-14 | Drive email after reload | VM report and mocked Chromium |
+| F-28 | 2026-12-14 | Browser handoff over VNC | User report and VM inspection |
+| F-27 | 2026-12-14 | Stale demo session | User report and updater review |
+| F-26 | 2026-12-14 | Fix log index | Documentation review |
+| F-25 | 2026-12-14 | Drive v3 method IDs | Installed catalog and CLI regression |
+| F-24 | 2026-12-14 | Browser session detection | CachyOS sign-in |
 | F-23 | 2026-12-14 | Method detection | Local tooling fixture |
 | F-22 | 2026-12-14 | Sensitive output | Mocked sign-in and code review |
 | F-21 | 2026-12-14 | Verification pagination | Mocked desktop |
@@ -29,6 +42,70 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-36 · Fresh project can lack a workspace
+
+An isolated production init with CLI 2.28.3 wrote tooling.json without a workspace. Setup can now run workspace use for an existing name before enabling methods, only when unassigned. Reject flags and verify the written name. A later failure can leave this binding in place. Recheck before retrying. Rust validation and mocked UI cover input. Live workspace binding is pending.
+
+### F-35 · Demo required an existing container
+
+The launcher needed Podman to pull, then the updater required a standard container. Offer installation before pulling when necessary. Ask separately to initialize a clean volume. Stop on existing data or volume inspection errors. Stubbed tests cover refusal, passphrase mismatch and a loopback-only launch. See DEPLOY-VM.md for prerequisites.
+
+### F-34 · Provider errors lost their recovery hint
+
+The connection wrapper discarded setup_required and plan_limit on nonzero exit. Return only recognized codes or a generic failure. Explicit operator authorization now has a separate Setup action. A successful link request does not establish workspace configuration or explain a used-link rejection. Rust tests check redaction and Chromium checks the setup hint.
+
+### F-33 · Assistant selection outlived the scan
+
+A persistent panel lets the user change scans while a proposal is visible. Apply now checks the current scan and move state again. Mocked Chromium replaces the scan before Apply and verifies no stale ID enters the selection.
+
+### F-32 · Review access before replacing a key
+
+Browser login skipped demo review. Setup and Settings persisted new keys before project setup. Both now use one setup command under the writer lease. It installs methods and rules and checks tenant status for key access before writing a replacement. Failure can leave local project updates. CLI success does not establish Google consent or effective remote policy. See tests/desktop_smoke.py and candidate_key tests.
+
+### F-31 · Equivalent URLs could reopen one authorization state
+
+The relay compared raw URLs. Changing query order or percent encoding bypassed that comparison. Hash the validated state in memory for this viewer session and report dispatches and blocked duplicates without URLs. The equivalent-state case in `tests/demo_browser.py` dispatches once for three representations. This closes a local replay gap. It does not establish the cause of the live provider rejection.
+
+### F-30 · Demo already starting long after startup
+
+Podman’s conmon inherited file descriptors 8 and 9. A later preflight failed while the desktop was idle. Close both descriptors on Podman calls and check for leaks in `tests/vm_update.sh`. On the affected VM, verified the lock holders against the container monitor PID before renaming the stale setup locks. Preflight then passed. Never move the migration writer lock.
+
+### F-29 · Reload cleared the typed Drive email after a cancelled sign-in
+
+The Accounts screen rebuilt its inputs from provider data alone. The screenshot showed “Sign-in cancelled.” with the address still present before Reload. The cancellation message comes from the local cancel flag. Keep A and B drafts separately in session storage, clear each when erased or connected, and use provider data for identity. Storage-disabled webviews still allow typing. Never restore OAuth links or resume polling from a draft.
+
+In `tests/desktop_smoke.py`, fail Connect, retry, cancel, check the address before reload, reload, check both drafts and disabled Scan, then return a different verified address and check that the old draft is gone. The earlier used-link error is separate. Its first use remains unknown.
+
+### F-28 · Sign-in opened no browser on the viewer machine
+
+The demo now forwards recognized Connect requests through the viewer SSH master to the client desktop portal. See [browser handoff](THREAT-MODEL.md#demo-browser-handoff) and `tests/demo_browser.py`. Keep manual copy as a fallback.
+
+The opener runs in the container. VM inspection found no Firefox or xdg-open and an installed but idle TigerVNC clipboard helper. Start the helper during demo launch and offer an explicit private link copy on Setup, Drive and Mail. If clipboard access fails, select the link for Ctrl+C. The mocked browser test covers both paths. Verify cross-machine paste and live sign-in separately using the [demo guide](DEPLOY-VM.md#one-command-desktop-demo).
+
+### F-27 · An existing VNC session survived a demo update
+
+Pulling an image alone leaves the old process running. The regular updater also skips replacement for identical image IDs. Demo mode now stops the named desktop under the writer guard, restarts or replaces it, and checks the app, VNC and image before showing a password. The client uses a fresh private socket. See `tests/vm_update.sh` for busy, same-image and changed-image cases. Live replacement remains pending.
+
+### F-26 · Two fixes were missing from the index
+
+F-24 and F-25 were appended below F-01 without index rows. Restore newest-first order and link the regression checks to the entries. Before merge, compare the IDs in the table and headings in order to catch omissions and duplicates.
+
+### F-25 · Drive bundle installed but no methods enabled
+
+- **Symptom.** Setup cannot resolve google-drive.about.get.
+- **Cause.** The provider slug differs from the Drive v3 method namespace. The fake accepted arbitrary suffixes.
+- **Fix.** Keep google-drive for authentication, align the method ids and rule pack, and restrict the fake to known Drive ids.
+- **Regression.** `drive_policy_matches_catalog` checks the rule pack. The final audit check in `tests/e2e.sh` failed on the old `files.update` suffix and passed with `drive.file.update`.
+- **Lesson.** Run `tests/drive_catalog.py` against the installed bundle. Verify the verb and path before enabling any write.
+
+### F-24 · Valid browser login displayed as signed out
+
+- **Symptom.** Setup kept waiting after a successful browser login on CachyOS.
+- **Cause.** A global search for “not ” matched unrelated provider status lines.
+- **Fix.** Parse the user authentication type, session validity and email separately.
+- **Regression.** `browser_session_ignores_provider_status` in `crates/core/src/swy.rs` covers the misleading provider status.
+- **Lesson.** Test account state both outside the project and before connecting Google.
 
 ### F-23 · A method mentioned in metadata looked enabled
 A text search matched IDs outside the tools map. Parse the file and require an object under the exact method ID. Test against a decoy ID in notes.
@@ -127,21 +204,6 @@ Detached renders could overwrite the new account state. Only apply results to a 
 - **Fix.** Make a fresh offer when the old one is missing, and ask B to review the new list (the review id changes).
 
 ---
-
-### F-25 · Drive bundle installed but no methods enabled
-- The audit regression now checks the catalog ID `drive.file.update` instead of the obsolete `files.update` suffix.
-
-- **Symptom.** Setup cannot resolve google-drive.about.get.
-- **Cause.** The provider slug differs from the Drive v3 method namespace. The fake accepted arbitrary suffixes.
-- **Fix.** Keep google-drive for authentication, align the method ids and rule pack, and restrict the fake to known Drive ids.
-- **Lesson.** Run tests/drive_catalog.py against the installed bundle. Verify the verb and path before enabling any write.
-
-### F-24 · Valid browser login displayed as signed out
-
-- **Symptom.** Setup kept waiting after a successful browser login on CachyOS.
-- **Cause.** A global search for “not ” matched unrelated provider status lines.
-- **Fix.** Parse the user authentication type, session validity and email separately.
-- **Lesson.** Test account state both outside the project and before connecting Google.
 
 ## What we learned (keep this list short)
 
