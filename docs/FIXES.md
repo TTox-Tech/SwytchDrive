@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-34 | 2026-12-14 | Operator prerequisites | CLI and tenant guide review |
 | F-33 | 2026-12-14 | Stale assistant proposals | Docked panel review |
 | F-32 | 2026-12-14 | Demo access review and key replacement | Setup review and mocked Chromium |
 | F-31 | 2026-12-14 | Equivalent OAuth links | Relay review and synthetic test |
@@ -39,6 +40,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-34 · Provider errors lost their recovery hint
+
+The connection wrapper discarded setup_required and plan_limit on nonzero exit. Return only recognized codes or a generic failure. Explicit operator authorization now has a separate Setup action. A successful link request does not establish workspace configuration or explain a used-link rejection. Rust tests check redaction and Chromium checks the setup hint.
 
 ### F-33 · Assistant selection outlived the scan
 

@@ -59,6 +59,14 @@ impl Ctx {
         self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.policies(POLICIES))
     }
 
+    /// Explicit workspace operator setup. Never substitute this for either tenant.
+    pub fn operator_link(&self) -> Result<String> {
+        let _lease = lease::Lease::take(&self.data_dir)?;
+        let out = self.swy.run(&["auth", "connect", &self.methods.provider, "--json"])?;
+        operator_url(&out)
+            .ok_or_else(|| anyhow!("No usable HTTPS operator link. Check the workspace and CLI."))
+    }
+
     /// Start connecting a Google account. Returns the one-time link (valid 10 minutes) to open
     /// in the user's normal browser.
     pub fn connect_link(&self, role: Role) -> Result<String> {
@@ -142,6 +150,10 @@ pub fn open_in_browser(url: &str) -> Result<()> {
     status.map(|_| ()).map_err(|e| anyhow!("could not open the browser: {e}"))
 }
 
+fn operator_url(text: &str) -> Option<String> {
+    find_url(text).filter(|s| s.starts_with("https://auth.swytchcode.com/?") && s.bytes().all(|b| b.is_ascii_graphic()))
+}
+
 fn find_url(text: &str) -> Option<String> {
     // Only https links are ever opened.
     let https = |u: &str| u.starts_with("https://").then(|| u.to_string());
@@ -179,6 +191,9 @@ mod tests {
         assert_eq!(find_url("Open https://x.test/y to connect").unwrap(), "https://x.test/y");
         // The shape swy 2.28.3 really returns (seen on a real run).
         let real = r#"{"authorization_url":"https://auth.swytchcode.com/?state=eyJ\u0026api=https%3A%2F%2Fapi-v2.swytchcode.com%2Fv3","connected_account_uuid":"1f71443b","provider_slug":"google-drive","tenant_id":"swytchdrive-source"}"#;
+        assert_eq!(operator_url(real), find_url(real));
+        assert_eq!(operator_url("https://auth.swytchcode.com.evil.invalid/?state=x"), None);
+        assert_eq!(operator_url(r#"{"url":"https://auth.swytchcode.com/?state=x y"}"#), None);
         assert_eq!(find_url(real).unwrap(), "https://auth.swytchcode.com/?state=eyJ&api=https%3A%2F%2Fapi-v2.swytchcode.com%2Fv3");
         assert_eq!(find_url(r#"{"authorization_url":"javascript:alert(1)"}"#), None);
     }

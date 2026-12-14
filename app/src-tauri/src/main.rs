@@ -139,6 +139,17 @@ fn ready(c: &Ctx) -> bool {
         && swytchdrive_core::swy::LIST_FILES.iter().all(|p| c.swy.policy_file(p).is_file())
 }
 
+#[tauri::command]
+async fn operator_login() -> R<String> {
+    let c = ctx()?;
+    if !ready(&c) {
+        return Err("setup_required".into());
+    }
+    let url = c.operator_link().map_err(e)?;
+    let _ = swytchdrive_core::open_in_browser(&url);
+    Ok(url)
+}
+
 /// Opens Google sign-in (via Swytchcode) in the user's normal browser. Returns the link too,
 /// so the window can show it if no browser could be opened.
 #[tauri::command]
@@ -894,7 +905,7 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            has_token, clear_token, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
+            has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
             power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,

@@ -60,6 +60,7 @@ Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every comman
 | `swytchcode_login` | | `string \| null` (sign-in link) | Starts `swy login`, opens the browser; `null` if already signed in |
 | `swytchcode_session` | | `string \| null` (email) | Account from `swy whoami` without a key; the UI polls this |
 | `doctor` | | `{cli, token, session, configured, demo, runtime, relay, environment, workspace, missing}` | First-run checks |
+| `operator_login` | | Single-use HTTPS link | Explicit non-tenant Drive setup, separate from A and B |
 | `console` | `input: string` | Sanitized summary | Exact Power Play gallery phrases only, shared migration flag and writer lease |
 | `setup` | `token?: string` | `()` | Install local project, check tenant status for key access, then save candidate |
 | `connect` | `account: "source"\|"dest"` | `string` (sign-in link) | Also tries to open the browser |
