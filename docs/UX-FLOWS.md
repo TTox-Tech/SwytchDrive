@@ -159,3 +159,7 @@ swytchdrive plan --select <id> --select <id>
 swytchdrive move          # Ctrl-C pauses; run again to resume
 swytchdrive verify
 ```
+
+### Power Play
+
+App activity shows the last 200 desktop command starts, returns, failures and Drive/Gmail progress events. Pause view freezes rendering only. Reload clears the buffer. Results describe IPC completion, not Google approval. Use Audit log for persisted calls and item outcomes. No raw arguments, error bodies, names or sign-in links enter the activity buffer.
