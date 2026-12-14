@@ -4,13 +4,15 @@ Update this page when something starts or stops working. Last update: 2026-12-14
 
 ## Pilot preparation · 14 December 2026
 
-Local candidate based on 3d9010d. [Test the exact image](VM-ACCEPTANCE.md) before recording a live pass. The last recorded VM result below predates this candidate. New regression coverage includes stale account responses, trashed destinations, mailbox switches, lost import replies, verification pagination and simulated container upgrades.
+Local pilot at `1bfae94` (base `3d9010d`). [Test the exact image](VM-ACCEPTANCE.md) before recording a live pass. The last recorded VM result below predates this candidate. New regression coverage includes stale account responses, trashed destinations, mailbox switches, lost import replies, verification pagination and simulated container upgrades.
 
-Keep Cleanup off. Outstanding checks include provider method IDs and field mappings, effective policies, native desktop startup, VM rollback with a backup, and a real Drive and Gmail round trip. Account checks run at job boundaries. Do not switch credentials during an active job. A unique RFC Message-ID is recovery evidence only and cannot prove content equality.
+Keep Cleanup off. Outstanding checks include Gmail method IDs, live provider field mappings, effective policies, native desktop startup, VM rollback with a backup, and a real Drive and Gmail round trip. Account checks run at job boundaries. Do not switch credentials during an active job. A unique RFC Message-ID is recovery evidence only and cannot prove content equality.
 
 ## Phases
 
-Browser login detection now checks the account fields in CLI 2.28.3 even before a Google account is connected. Drive uses drive.* tool ids. Eight routes were observed in the captured listing. Verify all nine including PATCH /files/{fileId} with tests/drive_catalog.py before setup. Live execution remains unverified.
+Browser login detection now checks the account fields in CLI 2.28.3 even before a Google account is connected. The initial Drive listing showed eight routes. On CachyOS, `python3 tests/drive_catalog.py` matched all nine local `drive.*` IDs, verbs and paths including `PATCH /files/{fileId}` (F-25). The check executed no Google methods. Repeat it before setup on a different installation.
+
+The local workspace build, Clippy, 37 Rust tests, CLI E2E suite, four migration safety checks and 23 policy tests across 17 policies passed. The [desktop check](../tests/desktop_smoke.py) mocked Tauri and the [VM check](../tests/vm_update.sh) simulated Podman. Live acceptance remains pending.
 
 | Phase | What | Code | Tested with fakes | Tested for real |
 |---|---|---|---|---|
