@@ -4,7 +4,7 @@ Update this page when something starts or stops working. Last update: 2026-12-14
 
 ## Demo checks · 14 December 2026
 
-Local Power Play shows session activity including background transfer counts. Maximize freeze and parallel-command research are tracked in ROADMAP.md.
+Local Power Play includes an idle-only read console and shows session activity including background transfer counts. Maximize freeze and parallel-command research are tracked in ROADMAP.md.
 
 Local F-32 adds container access review in Setup and Settings. Browser-only sessions can continue explicitly. The published VM has not tested this change.
 
