@@ -47,6 +47,32 @@ when it supports demo mode.
   Keep clipboard reception enabled in the viewer. Clear private links from clipboard
   history afterwards. Never paste them into logs or issues.
 
+### Tenant OAuth preflight
+
+SwytchDrive uses two end-user tenants even on a personal VM. The
+[official multi-tenant guide](https://docs.swytchcode.com/guides/multi-tenant/)
+specifies a workspace-linked server API key and a one-time OAuth app choice for
+each provider. A browser login alone does not demonstrate these prerequisites.
+
+1. In the container's `/data/swytchdrive/swy-project`, check `swy workspace`.
+   Confirm the intended workspace before changing anything. A key takes precedence
+   over browser login. Verify the effective workspace policies before using it
+   (F-12). Keep credentials out of shell history and support reports.
+2. Confirm the operator has selected the OAuth app for `google-drive`. The documented
+   setup command is `swy auth connect google-drive` without a tenant. This can start
+   an operator authorization. An empty operator account list alone does not prove
+   the app choice is missing. Never use operator access in place of A or B.
+3. For each explicit Connect click, generate one fresh tenant link and open it once
+   within ten minutes. Check `swy auth status --tenant swytchdrive-source` or
+   `swy auth status --tenant swytchdrive-dest` in the same workspace and auth mode.
+   Verify the email through SwytchDrive before trusting the connection.
+4. Use the [error categories](https://docs.swytchcode.com/reference/troubleshooting/).
+   `tenant_not_connected` means the tenant still needs authorization. Repeated Drive
+   calls cannot complete it. `setup_required` points to operator setup and
+   `plan_limit` to plan or provider restrictions. A first-open rejection with
+   confirmed prerequisites warrants provider investigation with UTC time, CLI
+   version, provider, tenant role and sanitized error only. Never send the URL.
+
 ### Used sign-in link
 
 If Swytchcode reports “This link was already used”, close that tab. Check Accounts for the expected email. If still waiting, cancel the pending sign-in, wait for cancellation, then refresh. If disconnected, click Connect once for the same side. Open only the newly displayed URL once on the client. Keep the app waiting until it confirms the expected email. If the first open fails again, record the time and browser, omitting the URL and OAuth state.
