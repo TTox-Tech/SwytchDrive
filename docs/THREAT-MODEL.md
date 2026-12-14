@@ -15,7 +15,7 @@ opener writes to a private FIFO in the container. A second channel on the launch
 SSH master carries requests while the viewer runs. No public listener, clipboard
 watcher or shell evaluation is needed. The client accepts only HTTPS at
 `auth.swytchcode.com/` with one state and optionally the exact API v3 endpoint.
-It bounds frames, suppresses repeated URLs and limits launch frequency. The portal
+It bounds frames, suppresses repeated decoded states within a viewer session and limits launch frequency. The portal
 receives the URL over D-Bus. The existing app still passes the URL as an argument to
 the container opener. Protect process visibility, browser history and the VM account.
 
