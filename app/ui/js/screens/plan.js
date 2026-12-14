@@ -25,7 +25,9 @@ export default {
     const status = el("p", { role: "status", className: "quiet" }, "Checking methods and available space. No changes are being made.");
     main.append(status);
     try {
-      S.plan = await call("plan", { select: [...S.picked], copy: S.mode === "copy", per: S.per });
+      const candidate = await call("plan", { select: [...S.picked], copy: S.mode === "copy", per: S.per });
+      if (!main.isConnected) return;
+      S.plan = candidate;
     } catch (e) {
       status.replaceWith(notice(String(e), "error", button("Refresh plan", rerender)));
       return;
@@ -74,7 +76,7 @@ function confirmStart(p) {
   const a = S.accounts.source, b = S.accounts.dest;
   const go_ = button("Start move", async ev => busy(ev.currentTarget, async () => {
     d.close();
-    go("move", { start: true });
+    go("move", { start: true, plan: p.job });
   }), { primary: true });
   const cancel = button("Cancel", () => d.close());
   const d = dialog({

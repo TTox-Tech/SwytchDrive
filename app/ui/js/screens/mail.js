@@ -1,6 +1,6 @@
 // Gmail: connect both mailboxes, list A (read-only), import into B with labels and dates, verify.
 // Mail in A is never changed. Swytchcode rules block send, delete and edits on either side.
-import { $, el, button, chip, call, quiet, busy, head, notice, table, listen, metrics, dialog, n, say } from "../ui.js";
+import { connectionProblem, $, el, button, chip, call, quiet, busy, head, notice, table, listen, metrics, dialog, n, say } from "../ui.js";
 import { go, currentScreen } from "../app.js";
 
 const SIDES = { source: "A / SOURCE", dest: "B / DESTINATION" };
@@ -48,7 +48,10 @@ function panel(side) {
       const typed = email.value.trim();
       if (!/^[^@\s]+@[^@\s]+$/.test(typed)) { out.textContent = "Type the account's email first."; email.setAttribute("aria-invalid", "true"); return email.focus(); }
       email.removeAttribute("aria-invalid");
-      const link = await call("mail_connect", { account: side });
+      let link;
+      try { link = await quiet("mail_connect", { account: side }); }
+      catch (e) { out.textContent = connectionProblem(e); return; }
+      if (!out.isConnected) return;
       cancelled[side] = false;
       out.replaceChildren(el("p", {}, "Waiting for Google sign-in in your browser…"), el("p", { className: "quiet" }, "If no browser opened, copy this link into one:"),
         el("input", { value: link, readOnly: true, onfocus: e => e.target.select(), ariaLabel: "Sign-in link" }), button("Cancel sign-in", () => (cancelled[side] = true), { flat: true }));
@@ -56,10 +59,14 @@ function panel(side) {
       while (Date.now() < until && !cancelled[side]) {
         await new Promise(r => setTimeout(r, 3000));
         try {
-          boxes[side] = await quiet("mail_confirm", { account: side, email: typed });
+          if (!out.isConnected || cancelled[side]) break;
+          await quiet("mail_confirm", { account: side, email: typed });
+          if (!out.isConnected || cancelled[side]) break;
+          boxes = null;
           return go("mail", { focus: false });
         } catch (e) {
-          if (String(e).includes("you typed")) { out.replaceChildren(el("p", { className: "bad" }, String(e))); return; }
+          const problem = connectionProblem(e, true);
+          if (problem) { out.textContent = problem; return; }
         }
       }
       out.textContent = cancelled[side] ? "Sign-in cancelled." : "Sign-in timed out. Try again.";
@@ -73,7 +80,7 @@ function panel(side) {
 async function start(btn) {
   await busy(btn, async () => {
     failure = null;
-    await call("mail_start");
+    await call("mail_start", { plan: view.id });
     running = true;
     go("mail", { focus: false });
   });
@@ -81,12 +88,12 @@ async function start(btn) {
 
 function confirmStart(btn) {
   const p = view.progress;
-  const left = p.total - p.done - p.failed;
+  const left = p.total - p.done;
   const d = dialog({
     title: "Import mail into B?",
     body: [
       el("p", {}, `${n(left)} messages from ${view.source} will be added to ${view.dest}, with their labels and original dates.`),
-      el("p", { className: "quiet" }, "Nothing in A changes. Swytchcode blocks sending, deleting and editing mail on both sides. Imported mail can't be taken back by SwytchDrive; you'd remove it in Gmail."),
+      el("p", { className: "quiet" }, "The import reads A and adds messages to B. Check your effective Swytchcode rules first. Imported mail can't be taken back by SwytchDrive; you'd remove it in Gmail."),
     ],
     actions: [button("Cancel", () => d.close()), button("Import", async () => { d.close(); await start(btn); }, { primary: true })],
   });
@@ -96,11 +103,15 @@ export default {
   hint: "Read-only on A. B only receives imports; nothing is sent, deleted or changed.",
   async render(main) {
     if (!boxes) boxes = await quiet("mail_accounts").catch(() => ({ source: null, dest: null }));
-    if (!view) view = await quiet("mail_status").catch(() => null);
+    if (!running) {
+      const saved = await quiet("mail_status").catch(() => null);
+      if (!main.isConnected || running) return;
+      view = saved;
+    }
     const both = boxes.source && boxes.dest;
     const p = view?.progress;
     const complete = p && p.total && p.done + p.failed === p.total;
-    const state = running ? chip("info", "In progress") : !view ? chip("quiet", "Not planned") : complete ? chip("ok", p.failed ? "Finished with failures" : "Complete") : p.done ? chip("pending", "Paused") : chip("pending", "Planned");
+    const state = running ? chip("info", "In progress") : !view ? chip("quiet", "Not planned") : complete && p.failed ? chip("bad", "Finished with failures") : complete ? chip("ok", "Complete") : p.done ? chip("pending", "Paused") : chip("pending", "Planned");
 
     const actions = [];
     if (running) actions.push(button("Pause import", async ev => busy(ev.currentTarget, async () => { await call("stop_move"); say("Pausing after the current message…"); }), { primary: true }));
