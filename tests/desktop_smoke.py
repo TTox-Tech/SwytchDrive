@@ -21,6 +21,7 @@ with sync_playwright() as pl:
     page.add_init_script("""
     window.queue = []; window.events = {};
     window.__TAURI__ = {event:{listen:async(name,fn)=>(window.events[name]??=[]).push(fn)},core:{invoke:async (name,opts)=>{
+      if(name==='console') { window.ran=opts.input; throw 'Another task is running. synthetic-secret'; }
       if(name==='setup') { window.attempts++; throw 'synthetic-secret'; }
       if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,session:'test'};
       if(name==='connect' && window.retry) return 'https://auth.invalid/?state=synthetic-secret';
@@ -89,6 +90,14 @@ with sync_playwright() as pl:
     page.evaluate("events.progress.forEach(fn=>fn({payload:{done:4,total:10,current:'synthetic-secret'}}))")
     page.locator("#activity").get_by_text("4/10", exact=False).wait_for()
     assert "synthetic-secret" not in page.locator("#activity").inner_text()
+    page.get_by_label("Console command").fill("swy whoami; id")
+    page.get_by_role("button", name="Run", exact=True).click()
+    assert page.evaluate("window.ran") is None
+    page.get_by_role("button", name="Check access").click()
+    page.get_by_label("Console command").press("Enter")
+    page.get_by_text("Another task is running", exact=False).wait_for()
+    assert page.evaluate("window.ran") == "swy whoami"
+    assert "synthetic-secret" not in page.locator("#transcript").inner_text()
     page.goto("http://localhost/index.html?demo")
     page.get_by_text("Set up this device").wait_for()
     page.evaluate("window.attempts=0")

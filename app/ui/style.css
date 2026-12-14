@@ -211,3 +211,6 @@ dialog.wide { width: min(950px, 96vw); }
 #activity { overflow: auto; max-height: 55vh; }
 #activity > div { display: grid; grid-template-columns: 12ch 1fr 1.3fr; gap: 12px; border-top: var(--edge); padding: 10px 18px; font: 13px var(--m); overflow-wrap: anywhere; }
 #activity time { color: var(--q); }
+#transcript { max-height: 180px; overflow: auto; font: 13px var(--m); }
+#transcript > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-top: var(--edge); }
+#transcript button { font: inherit; color: var(--a); }

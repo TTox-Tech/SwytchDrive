@@ -2,6 +2,7 @@
 // swytchdrive-core, shared with the CLI. Secrets never reach the webview.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod power;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -894,7 +895,7 @@ fn main() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             has_token, clear_token, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
-            job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
+            power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
             mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify
