@@ -17,7 +17,7 @@ pub struct Event {
     pub target: Option<String>,
     /// Swytchcode's decision: ALLOW, BLOCK or REQUIRES APPROVAL.
     pub decision: String,
-    /// What happened: Succeeded, Failed, Held or Not sent.
+    /// The observed outcome. An unknown or withheld response does not prove non-delivery.
     pub result: String,
     /// Google's HTTP status when it answered with an error.
     pub code: Option<u16>,
