@@ -36,6 +36,12 @@ when it supports demo mode.
   Keep clipboard reception enabled in the viewer. Clear private links from clipboard
   history afterwards. Never paste them into logs or issues.
 
+### Used sign-in link
+
+If Swytchcode reports “This link was already used”, close that tab. Check Accounts for the expected email. If still waiting, cancel the pending sign-in, wait for cancellation, then refresh. If disconnected, click Connect once for the same side. Open only the newly displayed URL once on the client. Keep the app waiting until it confirms the expected email. If the first open fails again, record the time and browser, omitting the URL and OAuth state.
+
+The bundled `swy auth connect --json` returns a URL without opening it. The desktop opener runs on the VM. Neither fact identifies who first requested the URL.
+
 ## Contents
 
 - [The short version](#the-short-version)
