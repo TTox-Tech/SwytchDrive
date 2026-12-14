@@ -20,6 +20,7 @@ case $1 in
   inspect)
     case $3 in
       *Running*) echo true ;;
+      *xdg-open*) echo "${MOUNTED:-}" ;;
       *Mounts*) echo swytchdrive ;;
       *) echo current ;;
     esac ;;
@@ -91,3 +92,13 @@ script -qec "bash $T/demo" /dev/null </dev/null
 grep -q '^exec -d swytchdrive-desktop tigervncconfig -nowin' "$TRACE"
 grep -q '^exec swytchdrive-desktop cat /data/.vnc/password.txt' "$TRACE"
 echo "PASS dirty checkout, pinned image, preflight and interactive VNC handoff"
+
+opener="$HOME/.local/lib/swytchdrive/demo-xdg-open"
+cp scripts/demo-xdg-open "$opener"
+check current --demo
+grep -Fq -- "-v $opener:/usr/local/bin/xdg-open:ro" "$TRACE"
+MOUNTED="$opener" check current --demo
+grep -q '^start swytchdrive-desktop$' "$TRACE"
+! grep '^run ' "$TRACE" || exit 1
+python3 tests/demo_browser.py
+echo "PASS first browser mount and subsequent same-image restart"
