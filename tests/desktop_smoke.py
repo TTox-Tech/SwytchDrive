@@ -21,7 +21,8 @@ with sync_playwright() as pl:
     page.add_init_script("""
     window.queue = [];
     window.__TAURI__ = {event:{listen:async()=>{}},core:{invoke:async (name,opts)=>{
-      if(name==='doctor') return {cli:true,configured:true,token:false,session:'test'};
+      if(name==='setup') { window.attempts++; throw 'synthetic-secret'; }
+      if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,session:'test'};
       if(name==='connect' && window.retry) return 'https://auth.invalid/?state=synthetic-secret';
       if(name==='connect') throw new Error('No usable HTTPS link https://auth.invalid/?state=synthetic-secret');
       if(name==='accounts') return new Promise(resolve=>queue.push(resolve));
@@ -83,4 +84,16 @@ with sync_playwright() as pl:
     page.get_by_text("Needs a check", exact=True).wait_for()
     page.get_by_text("photo201", exact=True).wait_for()
     print("PASS session startup, overlapping Accounts reads, OAuth redaction, pending file after 200 verified items")
+    page.goto("http://localhost/index.html?demo")
+    page.get_by_text("Set up this device").wait_for()
+    page.evaluate("window.attempts=0")
+    page.get_by_text("Check again", exact=True).click()
+    assert page.evaluate("attempts") == 0
+    page.locator("#sc-key").fill("synthetic-secret")
+    page.get_by_text("Save and continue", exact=True).click()
+    page.get_by_text("Setup could not finish", exact=False).wait_for()
+    assert page.evaluate("attempts") == 1 and not page.locator("#sc-key").input_value()
+    assert "synthetic-secret" not in page.locator("body").inner_text()
+    page.get_by_text("Continue without changes").click()
+    page.wait_for_function("queue.length===1")
     browser.close()
