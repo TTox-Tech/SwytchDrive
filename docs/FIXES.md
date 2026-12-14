@@ -128,6 +128,13 @@ Detached renders could overwrite the new account state. Only apply results to a 
 
 ---
 
+### F-24 · Valid browser login displayed as signed out
+
+- **Symptom.** Setup kept waiting after a successful browser login on CachyOS.
+- **Cause.** A global search for “not ” matched unrelated provider status lines.
+- **Fix.** Parse the user authentication type, session validity and email separately.
+- **Lesson.** Test account state both outside the project and before connecting Google.
+
 ## What we learned (keep this list short)
 
 1. **Test against the real binary early.** Three of the worst bugs (F-08, F-12, F-15) only showed up on the first real run.
