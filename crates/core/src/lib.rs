@@ -55,14 +55,16 @@ impl Ctx {
 
     /// First-run setup of the private Swytchcode project + policy pack.
     pub fn setup(&self) -> Result<()> {
+        let _lease = lease::Lease::take(&self.data_dir)?;
         self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.policies(POLICIES))
     }
 
     /// Start connecting a Google account. Returns the one-time link (valid 10 minutes) to open
     /// in the user's normal browser.
     pub fn connect_link(&self, role: Role) -> Result<String> {
+        let _lease = lease::Lease::take(&self.data_dir)?;
         let out = self.swy.run(&["auth", "connect", &self.methods.provider, "--tenant", role.tenant(), "--json"])?;
-        find_url(&out).ok_or_else(|| anyhow!("Swytchcode did not return a connect link: {}", out.trim()))
+        find_url(&out).ok_or_else(|| anyhow!("No usable HTTPS sign-in link from Swytchcode. Check the CLI version and retry."))
     }
 
     /// After the browser step: read the account and make sure it's the one the user typed.
@@ -94,8 +96,9 @@ impl Ctx {
 
     /// Gmail is its own Swytchcode connection, even for the same Google account.
     pub fn connect_mail_link(&self, role: Role) -> Result<String> {
+        let _lease = lease::Lease::take(&self.data_dir)?;
         let out = self.swy.run(&["auth", "connect", &self.methods.mail.provider, "--tenant", role.tenant(), "--json"])?;
-        find_url(&out).ok_or_else(|| anyhow!("Swytchcode did not return a connect link: {}", out.trim()))
+        find_url(&out).ok_or_else(|| anyhow!("No usable HTTPS sign-in link from Swytchcode. Check the CLI version and retry."))
     }
 
     /// After the browser step: the mailbox must be the one the user typed.
@@ -109,6 +112,7 @@ impl Ctx {
     }
 
     pub fn disconnect(&self, role: Role) -> Result<()> {
+        let _lease = lease::Lease::take(&self.data_dir)?;
         self.swy.run(&["auth", "disconnect", &self.methods.provider, "--tenant", role.tenant()]).map(|_| ())
     }
 }

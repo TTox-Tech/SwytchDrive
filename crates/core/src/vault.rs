@@ -284,6 +284,12 @@ pub fn open(secret_b64: &str, data: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 pub(crate) static TEST_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+fn random32() -> [u8; 32] {
+    let mut b = [0u8; 32];
+    OsRng.fill_bytes(&mut b);
+    b
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,10 +334,4 @@ mod tests {
         assert!(unlock(&locked).is_err());
         std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
     }
-}
-
-fn random32() -> [u8; 32] {
-    let mut b = [0u8; 32];
-    OsRng.fill_bytes(&mut b);
-    b
 }
