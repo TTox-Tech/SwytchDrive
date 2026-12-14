@@ -14,6 +14,8 @@ Thanks for helping. SwytchDrive moves people's files, so the bar is: no data los
 
 ## Ground rules
 
+Before implementing a feature, follow the [feasibility check](AGENTS.md). Document what works on the free tier, what requires paid access and what remains unverified.
+
 We follow [Ponytail](https://github.com/DietrichGebert/ponytail): be lazy about the solution, never about reading. The full ladder is in [AGENTS.md](AGENTS.md).
 
 | Never | Always |

@@ -2,6 +2,8 @@
 
 We follow [Ponytail](https://github.com/DietrichGebert/ponytail): be lazy about the solution, never about reading.
 
+Before a new feature, check feasibility against official Swytchcode docs and the pinned CLI. Check free-tier quotas, paid dependencies, open-source licensing, security and the end-to-end workflow. Record sources, tested versions, fallback options and unknowns in the change record.
+
 Before writing code, stop at the first rung that holds:
 1. Does this need to exist?
 2. Is it already in this codebase?
