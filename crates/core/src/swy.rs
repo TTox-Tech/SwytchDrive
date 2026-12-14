@@ -58,6 +58,16 @@ pub struct Call<'a> {
     pub body: Option<Value>,
 }
 
+// Only account fields describe login. Provider credentials can still be "not set".
+fn browser_session(text: &str) -> Option<String> {
+    let field = |name: &str| text.lines().find_map(|line| line.trim().strip_prefix(name).map(str::trim));
+    if field("auth:")? != "user session" || field("session:")?.split_whitespace().next()? != "valid" {
+        return None;
+    }
+    let email = field("email:")?;
+    email.contains('@').then(|| email.to_owned())
+}
+
 impl Swy {
     /// Find `swy`: $SWYTCHDRIVE_SWY, next to our own executable (bundled sidecar), then PATH.
     pub fn locate() -> Result<PathBuf> {
@@ -102,11 +112,10 @@ impl Swy {
     /// Who swy is signed in as with its own browser login (not the API key), if anyone.
     pub fn session(&self) -> Option<String> {
         let out = Command::new(&self.bin).arg("whoami").env("SWYTCHCODE_NO_TELEMETRY", "1").env_remove("SWYTCHCODE_TOKEN").output().ok()?;
-        let text = String::from_utf8_lossy(&out.stdout);
-        if !out.status.success() || text.to_ascii_lowercase().contains("not ") {
+        if !out.status.success() {
             return None;
         }
-        text.split_whitespace().find(|w| w.contains('@')).map(|w| w.trim_matches(|c: char| !c.is_ascii_graphic() || c == '.').to_string())
+        browser_session(&String::from_utf8_lossy(&out.stdout))
     }
 
     /// Start swy's browser sign-in (device code). Answers its prompts (no usage data; has an
@@ -445,6 +454,18 @@ mod tests {
     fn swy_errors_are_kept_readable() {
         let s = said(b"", b"\x1b[31m\xc3\x97 Failed to fetch\x1b[0m\n  hint: check   network\n");
         assert_eq!(s, "× Failed to fetch hint: check network");
+    }
+
+    #[test]
+    fn browser_session_ignores_provider_status() {
+        let account = "auth:   user session\nemail:   a@example.org\nsession: valid (expires in 50 minutes)";
+        for note in ["Google Drive not set", "not inside a Swytchcode project"] {
+            let output = format!("{account}\nProvider credentials: {note}");
+            assert_eq!(browser_session(&output).as_deref(), Some("a@example.org"));
+        }
+        assert_eq!(browser_session(&account.replace("valid", "expired")), None);
+        assert_eq!(browser_session(&account.replace("user session", "API key")), None);
+        assert_eq!(browser_session("Not logged in.\nProvider credentials: a@example.org"), None);
     }
 
     #[test]
