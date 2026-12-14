@@ -145,7 +145,7 @@ echo "attacker@example.com" > "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integra
 move_yes > "$T/blocked.txt" || true
 grep -q "blocked by Swytchcode policy: Files can only be shared with the destination account" "$T/blocked.txt"
 grep -q "3 failed" "$T/blocked.txt"; ok "policy block is shown and nothing moves"
-$BIN log > "$T/log.txt"; grep -q "BLOCK  *Not sent" "$T/log.txt"; grep -q "ALLOW  *Succeeded" "$T/log.txt"
+$BIN log > "$T/log.txt"; grep -q "BLOCK  *Blocked or withheld" "$T/log.txt"; grep -q "ALLOW  *Succeeded" "$T/log.txt"
 $BIN log --csv "$T/log.csv" >/dev/null; ! grep -q "a.jpg" "$T/log.csv"; ok "audit log records every call, the export has no file names"
 $BIN log --jsonl "$T/log.jsonl" >/dev/null; python3 -I -c "import json,sys;[json.loads(l)['decision'] for l in open(sys.argv[1])]" "$T/log.jsonl"; ! grep -q "a.jpg" "$T/log.jsonl"; ok "JSONL export parses and has no file names"
 

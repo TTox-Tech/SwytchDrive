@@ -134,6 +134,7 @@ impl Job {
             bail!("Cleanup is off. Turn it on in Settings (or `swytchdrive cleanup on`) first.");
         }
         let _lease = crate::lease::Lease::take(dir)?;
+        self.validate_accounts(d)?;
         let g = self.reviewed(review)?;
         let mut report = Report::default();
         let result = self.trash_files(&g, d, stop, &mut report);
@@ -203,7 +204,9 @@ fn recheck(f: &Candidate, d: &Drive) -> std::result::Result<Check, SwyError> {
 }
 
 fn decide(f: &Candidate, a: &serde_json::Value, b: &serde_json::Value) -> Check {
-    if b["ownedByMe"].as_bool() != Some(true) {
+    if b["trashed"].as_bool() != Some(false) {
+        Check::Keep("the copy in B is trashed or its status is unknown")
+    } else if b["ownedByMe"].as_bool() != Some(true) {
         Check::Keep("B doesn't own the copy")
     } else if b["md5Checksum"].as_str() != Some(f.md5.as_str()) {
         Check::Keep("the copy in B no longer matches")
@@ -272,8 +275,11 @@ mod tests {
     #[test]
     fn recheck_keeps_the_original_unless_both_sides_still_match() {
         let f = Candidate { source: "s".into(), dest: "d".into(), path: "p".into(), md5: "m".into() };
-        let b_ok = json!({ "ownedByMe": true, "md5Checksum": "m" });
+        let b_ok = json!({ "ownedByMe": true, "md5Checksum": "m", "trashed": false });
         let a_ok = json!({ "ownedByMe": true, "md5Checksum": "m", "trashed": false });
+        for unsafe_b in [json!({"ownedByMe": true, "md5Checksum": "m", "trashed": true}), json!({"ownedByMe": true, "md5Checksum": "m"})] {
+            assert!(matches!(decide(&f, &a_ok, &unsafe_b), Check::Keep(_)));
+        }
         assert!(matches!(decide(&f, &a_ok, &b_ok), Check::Ok));
         assert!(matches!(decide(&f, &a_ok, &json!({ "ownedByMe": false, "md5Checksum": "m" })), Check::Keep(_)));
         assert!(matches!(decide(&f, &a_ok, &json!({ "ownedByMe": true, "md5Checksum": "x" })), Check::Keep(_)));
