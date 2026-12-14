@@ -4,6 +4,8 @@ Update this page when something starts or stops working. Last update: 2026-12-14
 
 ## Demo checks · 14 December 2026
 
+Browser relay installed on the client and VM. An isolated, network-disabled Podman probe passed a synthetic link through the mounted opener and multiplexed SSH channel. The client reported Brave as default and exposed the OpenURI portal. Live browser launch and Google approval await the next interactive demo with the new mount. Preflight passed after setup lock recovery (F-30).
+
 [Demo launcher](DEPLOY-VM.md#one-command-desktop-demo) installed on CachyOS and Ubuntu. The SSH preflight fast-forwarded the VM checkout to `1bfae94` and pulled image `1a670f0f02f3`. The running image was still `2db2c0933a38`. Its VNC endpoint answered RFB 3.8 through a private socket. Restart and replacement passed with stubs. Clipboard success and denial passed in mocked Chromium. The new copy button is absent from that published revision. A later VM check confirmed image `1a670f0f02f3` running. Clipboard transfer and OAuth approval remain unverified.
 
 **Drive Connect retest (user report).** The client browser did not open automatically. Manually opening the URL reached Swytchcode, which reported “This link was already used”. The first request is unknown. Google approval and account confirmation remain pending. See [sign-in recovery](DEPLOY-VM.md#used-sign-in-link).
