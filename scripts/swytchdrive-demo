@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Run from a Linux desktop or inside the Ubuntu SSH session.
+set -euo pipefail
+
+# conmon outlives the launcher. Never let it inherit either setup lock.
+podman() { command podman "$@" 8>&- 9>&-; }
+mode=${1:---run}
+case "$mode" in
+  --run|--check|--build) ;;
+  *) echo "Usage: swytchdrive-demo [--check|--build]" >&2; exit 2 ;;
+esac
+[[ $# -le 1 ]] || exit 2
+source /etc/os-release
+printf '%s · %s · %s · %s\n' "$PRETTY_NAME" "$(uname -m)" "${SHELL##*/}" "${TERM:-unknown}"
+if [[ -z ${SSH_CONNECTION:-} ]]; then
+  if [[ $mode == --check ]]; then exec ssh swytch-vm '~/.local/bin/swytchdrive-demo --check'; fi
+  [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} && -t 0 && -t 1 ]] || { echo "Run in a graphical desktop terminal." >&2; exit 1; }
+  viewer=$(command -v vncviewer || command -v xtigervncviewer) || { echo "Install TigerVNC viewer."; exit 1; }
+  dir=$(mktemp -d /tmp/swytchdrive.XXXXXXXX)
+  trap 'ssh -S "$dir/socket" -O exit swytch-vm 2>/dev/null || true; unlink "$dir/vnc" 2>/dev/null || true; rmdir "$dir"' EXIT
+  ssh -M -S "$dir/socket" -o ExitOnForwardFailure=yes -fNT -L "$dir/vnc:127.0.0.1:5901" swytch-vm
+  ssh -S "$dir/socket" -t swytch-vm "~/.local/bin/swytchdrive-demo $mode"
+  ssh -S "$dir/socket" -O check swytch-vm
+  [[ -S $dir/vnc ]] || exit 1
+  helper=$HOME/.local/lib/swytchdrive/demo_browser.py
+  if [[ -r $helper ]] && /usr/bin/python3 -I -c 'from gi.repository import Gio' 2>/dev/null; then
+    /usr/bin/python3 -I "$helper" "$dir" "$viewer"
+  else
+    echo "Browser handoff unavailable. Copy the sign-in link manually."
+    "$viewer" -SendClipboard=0 -SendPrimary=0 -AcceptClipboard=1 "$dir/vnc"
+  fi
+  exit
+fi
+
+[[ $ID == ubuntu && -n ${SSH_CONNECTION:-} ]] || { echo "Use a Linux desktop or SSH into swytch-vm."; exit 1; }
+[[ $mode == --check || ( -t 0 && -t 1 ) ]] || { echo "Interactive SSH terminal required."; exit 1; }
+for tool in git flock; do
+  command -v "$tool" >/dev/null || { echo "Missing $tool on Ubuntu. Install it before launching."; exit 1; }
+done
+cd "$HOME/SwytchDrive" || { echo "Need a reviewed ~/SwytchDrive main checkout."; exit 1; }
+exec 8>"${XDG_RUNTIME_DIR:-$HOME}/.swytchdrive-demo.lock"
+flock -n 8 || { echo "Demo already starting."; exit 1; }
+[[ $(git branch --show-current) == main && -z $(git status --porcelain) ]] || { echo "Need a clean main checkout."; exit 1; }
+git fetch --no-tags origin main
+git merge --ff-only FETCH_HEAD
+rev=$(git rev-parse HEAD)
+[[ $rev == "$(git rev-parse FETCH_HEAD)" ]] || { echo "Local main is ahead. Stopping."; exit 1; }
+case $(uname -m) in
+  x86_64) arch=amd64 ;;
+  aarch64) arch=arm64 ;;
+  *) echo "Unsupported desktop architecture."; exit 1 ;;
+esac
+if ! type -P podman >/dev/null; then
+  echo "Podman is missing for the Ubuntu user. It is required to pull the desktop."
+  [[ $mode != --check ]] || exit 1
+  read -rp "Refresh apt indexes and install Podman with sudo? [y/N] " answer
+  [[ $answer == y || $answer == Y ]] || exit 1
+  sudo apt-get update
+  sudo apt-get install podman
+fi
+image=ghcr.io/ttox-tech/swytchdrive-desktop:$rev
+if [[ $mode == --build ]]; then
+  image=localhost/swytchdrive-desktop:$rev
+  context=$(mktemp -d)
+  trap 'rm -rf -- "$context"' EXIT
+  git archive "$rev" | tar -x -C "$context"
+  podman build --build-arg TARGETARCH="$arch" -f "$context/packaging/container/desktop.Containerfile" -t "$image" "$context"
+else
+  podman pull --arch "$arch" "$image" || { echo "Check registry access or wait for CI. Use --build for a source build."; exit 1; }
+fi
+target=$(podman image inspect --format '{{.Id}}' "$image")
+name=swytchdrive-desktop
+export SWYTCHDRIVE_IMAGE="$target" SWYTCHDRIVE_LOCAL_IMAGE=1
+updater=$HOME/.local/lib/swytchdrive/vm-setup.sh
+if grep -q -- 'demo-xdg-open' scripts/vm-setup.sh; then updater=scripts/vm-setup.sh; fi
+if [[ $mode == --check ]]; then exec bash "$updater" --check; fi
+bash "$updater" --demo
+[[ $(podman inspect --format '{{.Image}}' "$name") == "$target" && $(podman port "$name" 5901/tcp) == 127.0.0.1:5901 ]] || { echo "Unexpected desktop image or port."; exit 1; }
+# Only the remote-to-viewer clipboard is needed for sign-in links.
+podman exec -d "$name" tigervncconfig -nowin
+printf 'Desktop %s ready. VNC password: ' "${rev:0:12}"
+podman exec "$name" cat /data/.vnc/password.txt
+echo "For a separate viewer, forward localhost:5901 over SSH."

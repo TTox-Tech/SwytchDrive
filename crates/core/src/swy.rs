@@ -183,7 +183,7 @@ impl Swy {
         let out = self.command().args(args).output().with_context(|| format!("running {}", self.bin.display()))?;
         if !out.status.success() {
             if args.starts_with(&["auth", "connect"]) {
-                return Err(anyhow!("Swytchcode connection failed ({}). Check login, provider and tenant.", out.status));
+                return Err(anyhow!("{}", connection_failure(&said(&out.stdout, &out.stderr))));
             }
             return Err(anyhow!("swy {} failed: {}", args.first().unwrap_or(&""), said(&out.stdout, &out.stderr)));
         }
@@ -268,13 +268,19 @@ impl Swy {
         }
     }
 
-    /// Set up SwytchDrive's private Swytchcode project once (idempotent).
-    pub fn ensure_project(&self, provider: &str, methods: &[&str], policies: &str) -> Result<()> {
+    /// Create the local project before choosing an existing workspace.
+    pub fn init_project(&self) -> Result<()> {
         std::fs::create_dir_all(&self.project)?;
         if !self.project.join(".swytchcode").join("tooling.json").exists() {
             let dir = self.project.to_string_lossy().into_owned();
             self.run(&["init", "--non-interactive", "--mode", "production", "--editor", "none", "--project", &dir])?;
         }
+        Ok(())
+    }
+
+    /// Set up SwytchDrive's private Swytchcode project once (idempotent).
+    pub fn ensure_project(&self, provider: &str, methods: &[&str], policies: &str) -> Result<()> {
+        self.init_project()?;
         self.enable(provider, methods)?;
         // swy reads .swytchcode/integrations/policies.json; list files resolve next to it.
         let pol = self.policy_file("policies.json");
@@ -353,6 +359,17 @@ impl Swy {
 }
 
 /// What a failed swy command printed, without colour codes, cut to a readable length.
+fn connection_failure(message: &str) -> &'static str {
+    for word in message.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+        match word {
+            "setup_required" => return "setup_required",
+            "plan_limit" => return "plan_limit",
+            _ => {}
+        }
+    }
+    "Swytchcode connection failed. Check login, provider and tenant."
+}
+
 fn said(stdout: &[u8], stderr: &[u8]) -> String {
     let text = format!("{} {}", String::from_utf8_lossy(stderr).trim(), String::from_utf8_lossy(stdout).trim());
     let mut out = String::new();
@@ -454,6 +471,15 @@ mod tests {
     fn swy_errors_are_kept_readable() {
         let s = said(b"", b"\x1b[31m\xc3\x97 Failed to fetch\x1b[0m\n  hint: check   network\n");
         assert_eq!(s, "× Failed to fetch hint: check network");
+    }
+
+    #[test]
+    fn connection_failures_expose_only_known_codes() {
+        for code in ["setup_required", "plan_limit"] {
+            assert_eq!(connection_failure(&format!(r#"{{"code":"{code}","state":"private"}}"#)), code);
+        }
+        let other = connection_failure("private plan_limit_suffix");
+        assert!(!other.contains("private") && !other.contains("plan_limit"));
     }
 
     #[test]
