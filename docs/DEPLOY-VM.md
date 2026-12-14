@@ -49,6 +49,8 @@ when it supports demo mode.
 
 ### Tenant OAuth preflight
 
+After image startup, Setup checks the container CLI, workspace, methods, rule pack, list files and available access. A browser-only demo prompts again on launch. Choose Continue without changes to keep an existing setup, or Save and continue to refresh it. Settings → Connections → Review setup returns here. Paste a workspace key selected in Swytchcode to replace the saved one. No host keyring import. Forget removes the saved key. An environment key still overrides login. The relay path alone cannot prove a viewer is listening.
+
 SwytchDrive uses two end-user tenants even on a personal VM. The
 [official multi-tenant guide](https://docs.swytchcode.com/guides/multi-tenant/)
 specifies a workspace-linked server API key and a one-time OAuth app choice for
