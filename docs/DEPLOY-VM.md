@@ -16,7 +16,7 @@ Install once from a reviewed checkout on both hosts with
 `install -Dm755 scripts/swytchdrive-demo ~/.local/bin/swytchdrive-demo`.
 On Ubuntu also run `install -Dm755 scripts/vm-setup.sh ~/.local/lib/swytchdrive/vm-setup.sh`.
 Start a new login shell if needed. Use the original rootless Podman user, a clean
-`~/SwytchDrive` main checkout and the standard desktop container described below.
+`~/SwytchDrive` main checkout. If Podman is missing, the launcher offers to refresh apt indexes and install it before pulling. Check mode never installs. With no standard container or existing volume, confirm first launch and enter the new passphrase twice. This path leaves system upgrades, swap and linger unchanged. If a volume already exists without its container, recover the original deployment before proceeding.
 For browser handoff install the client helper on the Linux desktop with
 `install -Dm644 scripts/demo_browser.py ~/.local/lib/swytchdrive/demo_browser.py`
 and the opener on Ubuntu with

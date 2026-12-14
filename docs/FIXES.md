@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-35 | 2026-12-14 | First demo launch | Stubbed Ubuntu and Podman |
 | F-34 | 2026-12-14 | Operator prerequisites | CLI and tenant guide review |
 | F-33 | 2026-12-14 | Stale assistant proposals | Docked panel review |
 | F-32 | 2026-12-14 | Demo access review and key replacement | Setup review and mocked Chromium |
@@ -40,6 +41,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-35 · Demo required an existing container
+
+The launcher needed Podman to pull, then the updater required a standard container. Offer installation before pulling when necessary. Ask separately to initialize a clean volume. Stop on existing data or volume inspection errors. Stubbed tests cover refusal, passphrase mismatch and a loopback-only launch. See DEPLOY-VM.md for prerequisites.
 
 ### F-34 · Provider errors lost their recovery hint
 
