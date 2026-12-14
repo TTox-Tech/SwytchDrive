@@ -9,7 +9,20 @@ let cancelled = {};
 function panel(side, rerender) {
   const a = S.accounts[side];
   const [label, emptyText] = SIDES[side];
-  const email = el("input", { type: "email", autocomplete: "email", placeholder: side === "source" ? "you@gmail.com" : "other@gmail.com", value: a?.email ?? "", ariaLabel: `${label} email`, disabled: !!a });
+  // A draft survives a webview reload. Only the provider can establish identity.
+  const key = "drive-email-" + side;
+  let draft = "";
+  try {
+    if (a) sessionStorage.removeItem(key);
+    else draft = sessionStorage.getItem(key) ?? "";
+  } catch { /* Storage may be disabled in the webview. */ }
+  const email = el("input", { type: "email", autocomplete: "email", placeholder: side === "source" ? "you@gmail.com" : "other@gmail.com", value: a?.email ?? draft, ariaLabel: `${label} email`, disabled: !!a });
+  email.oninput = () => {
+    try {
+      if (email.value) sessionStorage.setItem(key, email.value);
+      else sessionStorage.removeItem(key);
+    } catch { /* Keep the form usable without storage. */ }
+  };
   const out = el("div", { role: "status", className: "small" });
   const body = [el("span", { className: "label" }, label)];
   if (a) {
@@ -50,6 +63,7 @@ function panel(side, rerender) {
       }
       out.textContent = cancelled[side] ? "Sign-in cancelled." : "Sign-in timed out. Try again.";
     }), { primary: !S.accounts.source || side === "dest" });
+    if (draft) out.textContent = "Email restored. Not connected yet. Click Connect for a new sign-in link.";
     body.push(el("p", { className: "quiet" }, S.accounts[side + "_issue"] ? "Account unavailable. Connect below or check Swytchcode access and refresh." : emptyText), email, connect);
   }
   body.push(out);
