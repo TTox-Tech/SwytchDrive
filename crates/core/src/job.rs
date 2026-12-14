@@ -235,10 +235,26 @@ impl Job {
             .collect()
     }
 
+    pub(crate) fn validate_accounts(&self, d: &Drive) -> Result<()> {
+        let a = d.account(Role::Source)?.email;
+        let b = d.account(Role::Dest)?.email;
+        if a.is_empty() || b.is_empty() || a.eq_ignore_ascii_case(&b)
+            || !a.eq_ignore_ascii_case(&self.source_email) || !b.eq_ignore_ascii_case(&self.dest_email) {
+            return Err(anyhow!("Drive accounts differ from this plan. Reconnect the original accounts or review a new plan."));
+        }
+        Ok(())
+    }
+
     /// Run (or resume) the move. Stops cleanly when `stop` is set. Safe to call again.
     /// The plan's file ids are open for writing only while this runs.
     pub fn run(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, on_progress: impl FnMut(&Progress) + Send) -> Result<()> {
         let _lease = crate::lease::Lease::take(dir)?;
+        let saved = Self::load(dir)?.ok_or_else(|| anyhow!("No saved Drive plan"))?;
+        if saved.id != self.id {
+            return Err(anyhow!("Drive plan changed. Review the current plan first."));
+        }
+        *self = saved;
+        self.validate_accounts(d)?;
         d.swy.set_list(JOB_FILES, &self.allowed_ids())?;
         let result = self.run_open(d, dir, stop, on_progress);
         // No job, no writes: close the list even when the run failed.
@@ -374,8 +390,11 @@ impl Job {
     /// One listing of everything the job tagged in B; a per-file read only for what it misses.
     pub fn verify(&mut self, d: &Drive, dir: &Path) -> Result<Progress> {
         let _lease = crate::lease::Lease::take(dir)?;
+        self.validate_accounts(d)?;
         let listed = d.job_files(&self.id)?;
-        for e in self.entries.iter_mut().filter(|e| e.status == Status::Placed) {
+        for e in self.entries.iter_mut().filter(|e| matches!(e.status, Status::Placed | Status::Verified)) {
+            e.status = Status::Placed;
+            e.note = None;
             let Some(id) = e.dest_id.clone() else { continue };
             let found = match listed.get(&id) {
                 Some(v) => Ok(v.clone()),
@@ -515,6 +534,9 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
 
 /// Does B's view of the file match what this entry should have produced?
 fn check(e: &Entry, v: &serde_json::Value) -> std::result::Result<(), &'static str> {
+    if v["trashed"].as_bool() != Some(false) || v["id"].as_str() != e.dest_id.as_deref() {
+        return Err("B's active item could not be confirmed");
+    }
     let owned = v["ownedByMe"].as_bool().unwrap_or(false);
     let md5_ok = e.item.md5.is_none() || v["md5Checksum"].as_str() == e.item.md5.as_deref();
     match e.action {
