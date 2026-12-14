@@ -15,8 +15,8 @@ step() { printf '\n== %s\n' "$*"; }
 # Only upgrade the standard deployment, in place, as its original rootless user.
 mode=${1:---update}
 case "$mode" in
-  --status|--check|--update|--rollback) ;;
-  *) echo "Usage: bash vm-setup.sh [--status|--check|--update|--rollback]" >&2; exit 2 ;;
+  --status|--check|--update|--demo|--rollback) ;;
+  *) echo "Usage: bash vm-setup.sh [--status|--check|--update|--demo|--rollback]" >&2; exit 2 ;;
 esac
 
 launch() {
@@ -54,22 +54,29 @@ if command -v podman >/dev/null && podman container exists "$NAME"; then
   target=$(podman image inspect --format '{{.Id}}' "$IMAGE")
   echo "Target image $target"
   [[ $mode != --check ]] || exit 0
-  if [[ ${target#sha256:} == "${current#sha256:}" ]]; then
+  if [[ $mode != --demo && ${target#sha256:} == "${current#sha256:}" ]]; then
     echo "Same image. No replacement required."
     if [[ $(podman inspect --format '{{.State.Running}}' "$NAME") != true ]]; then podman start "$NAME"; fi
     exit 0
   fi
   volume=$(podman inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$NAME")
   [[ $volume == swytchdrive ]] || { echo "Nonstandard /data volume. Update manually."; exit 1; }
-  echo "Close sign-in windows and back up the volume first. Rollback restores the image only."
-  read -rsp "Existing SwytchDrive passphrase: " SWYTCHDRIVE_PASSPHRASE; echo
-  [[ -n $SWYTCHDRIVE_PASSPHRASE ]] || exit 1
-  if [[ $(podman inspect --format '{{.State.Running}}' "$NAME") != true ]]; then
-    echo "Start the current container to verify the passphrase before replacement."; exit 1
+  if [[ $mode == --demo ]]; then
+    if [[ $(podman inspect --format '{{.State.Running}}' "$NAME") != true ]]; then podman start "$NAME"; fi
+    [[ $(podman port "$NAME" 5901/tcp) == 127.0.0.1:5901 ]] || { echo "Unexpected VNC binding."; exit 1; }
   fi
-  printf '%s\n' "$SWYTCHDRIVE_PASSPHRASE" | podman exec -i "$NAME" sh -c 'IFS= read -r supplied && [ "$supplied" = "$SWYTCHDRIVE_PASSPHRASE" ]' ||
-    { echo "Could not verify passphrase. No changes made."; exit 1; }
-  export SWYTCHDRIVE_PASSPHRASE
+  # Same-image demos restart the existing container with its original environment.
+  if [[ ${target#sha256:} != "${current#sha256:}" ]]; then
+    echo "Close sign-in windows and back up the volume first. Rollback restores the image only."
+    read -rsp "Existing SwytchDrive passphrase: " SWYTCHDRIVE_PASSPHRASE; echo
+    [[ -n $SWYTCHDRIVE_PASSPHRASE ]] || exit 1
+    if [[ $(podman inspect --format '{{.State.Running}}' "$NAME") != true ]]; then
+      echo "Start the current container to verify the passphrase before replacement."; exit 1
+    fi
+    printf '%s\n' "$SWYTCHDRIVE_PASSPHRASE" | podman exec -i "$NAME" sh -c 'IFS= read -r supplied && [ "$supplied" = "$SWYTCHDRIVE_PASSPHRASE" ]' ||
+      { echo "Could not verify passphrase. No changes made."; exit 1; }
+    export SWYTCHDRIVE_PASSPHRASE
+  fi
   # First use must create this file as the app UID, not the host namespace root.
   podman exec "$NAME" sh -c 'umask 077; test -d "$SWYTCHDRIVE_HOME" && : >>"$SWYTCHDRIVE_HOME/writer.lock"'
   mount=$(podman volume inspect --format '{{.Mountpoint}}' "$volume")
@@ -81,6 +88,12 @@ if command -v podman >/dev/null && podman container exists "$NAME"; then
   guard_in=${GUARD[1]}
   backup="$NAME-backup-$(date +%s)"
   podman stop "$NAME"
+  if [[ ${target#sha256:} == "${current#sha256:}" ]]; then
+    echo release >&"$guard_in"
+    podman start "$NAME"
+    healthy || { echo "Restarted desktop failed its health check."; exit 1; }
+    exit 0
+  fi
   if ! podman rename "$NAME" "$backup"; then podman start "$NAME"; exit 1; fi
   echo release >&"$guard_in"
   if launch "$target" && healthy; then
