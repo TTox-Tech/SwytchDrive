@@ -4,6 +4,8 @@ Update this page when something starts or stops working. Last update: 2026-12-14
 
 ## Demo checks · 14 December 2026
 
+F-34 adds explicit operator authorization and preserves safe provider error codes locally. Live operator consent and the used-link cause remain unverified.
+
 Local desktop shows the assistant by default after Setup. Mocked UI coverage includes compact navigation, panel visibility and stale proposal rejection. Live agent connectivity is unverified.
 
 Local Power Play includes an idle-only read console and shows session activity including background transfer counts. Maximize freeze and parallel-command research are tracked in ROADMAP.md.
