@@ -12,6 +12,97 @@ SWAP_GB=${SWAP_GB:-2}
 
 step() { printf '\n== %s\n' "$*"; }
 
+# Only upgrade the standard deployment, in place, as its original rootless user.
+mode=${1:---update}
+case "$mode" in
+  --status|--check|--update|--rollback) ;;
+  *) echo "Usage: bash vm-setup.sh [--status|--check|--update|--rollback]" >&2; exit 2 ;;
+esac
+
+launch() {
+  podman run -d --name "$NAME" -p 127.0.0.1:5901:5901 \
+    --read-only --cap-drop=all --security-opt no-new-privileges --memory 1g \
+    -e SWYTCHDRIVE_GEOMETRY=1280x800 -e SWYTCHDRIVE_PASSPHRASE \
+    -v swytchdrive:/data "$1" >/dev/null
+}
+
+healthy() {
+  local attempt
+  for attempt in {1..30}; do
+    if podman top "$NAME" comm | grep -q '^swytchdrive-app' &&
+       [[ $(timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/5901; head -c 3 <&3' 2>/dev/null || true) == RFB ]]; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+# Serialize replacements even after the writer lock is released for the new app.
+exec 9>"${XDG_RUNTIME_DIR:-$HOME}/.swytchdrive-vm.lock"
+flock -n 9 || { echo "Another setup or update is running."; exit 1; }
+
+if command -v podman >/dev/null && podman container exists "$NAME"; then
+  current=$(podman inspect --format '{{.Image}}' "$NAME")
+  echo "Current image $current"
+  [[ $mode != --status ]] || exit 0
+  if [[ $mode == --rollback ]]; then
+    IMAGE=$(podman inspect --format '{{.Image}}' "$NAME-previous")
+  else
+    if [[ ${SWYTCHDRIVE_LOCAL_IMAGE:-0} != 1 ]]; then podman pull "$IMAGE"; fi
+  fi
+  target=$(podman image inspect --format '{{.Id}}' "$IMAGE")
+  echo "Target image $target"
+  [[ $mode != --check ]] || exit 0
+  if [[ ${target#sha256:} == "${current#sha256:}" ]]; then
+    echo "Same image. No replacement required."
+    if [[ $(podman inspect --format '{{.State.Running}}' "$NAME") != true ]]; then podman start "$NAME"; fi
+    exit 0
+  fi
+  volume=$(podman inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$NAME")
+  [[ $volume == swytchdrive ]] || { echo "Nonstandard /data volume. Update manually."; exit 1; }
+  echo "Close sign-in windows and back up the volume first. Rollback restores the image only."
+  read -rsp "Existing SwytchDrive passphrase: " SWYTCHDRIVE_PASSPHRASE; echo
+  [[ -n $SWYTCHDRIVE_PASSPHRASE ]] || exit 1
+  if [[ $(podman inspect --format '{{.State.Running}}' "$NAME") != true ]]; then
+    echo "Start the current container to verify the passphrase before replacement."; exit 1
+  fi
+  printf '%s\n' "$SWYTCHDRIVE_PASSPHRASE" | podman exec -i "$NAME" sh -c 'IFS= read -r supplied && [ "$supplied" = "$SWYTCHDRIVE_PASSPHRASE" ]' ||
+    { echo "Could not verify passphrase. No changes made."; exit 1; }
+  export SWYTCHDRIVE_PASSPHRASE
+  # First use must create this file as the app UID, not the host namespace root.
+  podman exec "$NAME" sh -c 'umask 077; test -d "$SWYTCHDRIVE_HOME" && : >>"$SWYTCHDRIVE_HOME/writer.lock"'
+  mount=$(podman volume inspect --format '{{.Mountpoint}}' "$volume")
+  # Hold the same Linux flock as Rust Lease until the old process is gone.
+  coproc GUARD { podman unshare flock -n "$mount/swytchdrive/writer.lock" sh -c 'echo locked; read -r release'; }
+  if ! read -rt 10 -u "${GUARD[0]}" result || [[ $result != locked ]]; then
+    echo "Writer busy or lock unavailable. Leaving the current app running."; exit 1
+  fi
+  guard_in=${GUARD[1]}
+  backup="$NAME-backup-$(date +%s)"
+  podman stop "$NAME"
+  if ! podman rename "$NAME" "$backup"; then podman start "$NAME"; exit 1; fi
+  echo release >&"$guard_in"
+  if launch "$target" && healthy; then
+    if podman container exists "$NAME-previous"; then
+      podman rename "$NAME-previous" "$NAME-history-$(date +%s)"
+    fi
+    podman rename "$backup" "$NAME-previous"
+    echo "Updated. Previous container retained. VNC on localhost:5901."
+    exit 0
+  fi
+  echo "Replacement failed its startup check. Restoring previous container." >&2
+  if podman container exists "$NAME"; then
+    podman stop "$NAME"
+    podman rename "$NAME" "$NAME-failed-$(date +%s)"
+  fi
+  podman rename "$backup" "$NAME"
+  podman start "$NAME"
+  healthy || echo "Check the restored container manually." >&2
+  exit 1
+fi
+[[ $# == 0 ]] || { echo "No standard desktop container found."; exit 1; }
+
 step "1/5 Update the system"
 sudo apt-get update
 sudo DEBIAN_FRONTEND=noninteractive apt-get -y upgrade
@@ -34,22 +125,14 @@ echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-swytchdrive.conf >/dev/null
 sudo sysctl -q --system
 
 step "4/5 Download the app image (built and scanned by CI)"
-podman pull "$IMAGE"
+if [[ ${SWYTCHDRIVE_LOCAL_IMAGE:-0} != 1 ]]; then podman pull "$IMAGE"; fi
 
 step "5/5 Start the app"
-if podman container exists "$NAME"; then
-  podman start "$NAME" >/dev/null
-  echo "started the existing container (your data and passphrase are unchanged)"
-else
-  read -rsp "Choose a SwytchDrive passphrase (encrypts tokens and job state; keep it safe): " SWYTCHDRIVE_PASSPHRASE; echo
-  [ -n "$SWYTCHDRIVE_PASSPHRASE" ] || { echo "empty passphrase"; exit 1; }
-  export SWYTCHDRIVE_PASSPHRASE
-  podman run -d --name "$NAME" -p 127.0.0.1:5901:5901 \
-    --read-only --cap-drop=all --security-opt no-new-privileges --memory 1g \
-    -e SWYTCHDRIVE_GEOMETRY=1280x800 -e SWYTCHDRIVE_PASSPHRASE \
-    -v swytchdrive:/data "$IMAGE" >/dev/null
-fi
-sleep 3
+read -rsp "Choose a SwytchDrive passphrase (keep it safe): " SWYTCHDRIVE_PASSPHRASE; echo
+[[ -n $SWYTCHDRIVE_PASSPHRASE ]] || exit 1
+export SWYTCHDRIVE_PASSPHRASE
+launch "$IMAGE"
+healthy || { echo "Desktop or VNC startup failed."; exit 1; }
 # Keep the container running after you log out.
 loginctl enable-linger "$USER" 2>/dev/null || true
 
@@ -63,5 +146,5 @@ On your Pi or PC:
   then open a VNC viewer at localhost:5901 and type the password above.
 
 Every day:  podman start $NAME  /  podman stop $NAME
-Update:     podman pull $IMAGE && podman rm -f $NAME && bash vm-setup.sh   (data stays in the volume)
+Update:     bash vm-setup.sh --update   (data stays in the volume)
 EOF

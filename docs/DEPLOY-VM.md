@@ -33,7 +33,7 @@ The server does the work. Your PC's browser is only used to sign in to Google, o
 | Why a container? | One command gives you the exact build CI tested and scanned: our binary, the checked Swytchcode binary, nothing else. No Rust or Node on the server. |
 | Why not build it on the server? | Compiling Rust needs more memory than a 2 GB VM has. CI builds the image for x64 and arm64; the server only downloads it. |
 | Where is my data? | In one Docker volume called `swytchdrive`: Swytchcode's sign-in tokens, the job file and the scan. All of it encrypted or 0600. Delete the volume and it's gone. |
-| What protects the tokens without a keychain? | Your passphrase. Secrets and state are sealed with a key made from it (Argon2id + XChaCha20-Poly1305). Lose it and you reconnect; nothing else is lost. |
+| What protects the tokens without a keychain? | Your passphrase. Secrets and state are sealed with a key made from it (Argon2id + XChaCha20-Poly1305). Losing it can make encrypted jobs and checkpoints unrecoverable. |
 
 ## Step 1: install Docker on the server (once)
 
@@ -47,6 +47,8 @@ docker run --rm hello-world       # should print "Hello from Docker!"
 ```
 
 > Being in the `docker` group is the same as having root on that machine. Fine on a demo VM you alone use. On a shared box, skip `usermod` and put `sudo` before every `docker` command instead.
+
+For desktop deployment, upgrades and rollback, follow the [VM acceptance guide](VM-ACCEPTANCE.md).
 
 ## Step 2: get the image
 
@@ -98,7 +100,7 @@ sd --help
 ## Step 4: set up and connect the two accounts
 
 ```sh
-sd token                                   # paste your Swytchcode token, press Enter
+sd login                                   # browser sign-in, saved API keys take precedence
 sd setup                                   # creates the private Swytchcode project + rules
 sd methods                                 # checks Swytchcode has the Drive methods we call
 sd connect source --email old@gmail.com    # prints a link
@@ -215,7 +217,7 @@ The VNC connection is encrypted by SSH, not by VNC, so always go through the tun
 |---|---|
 | `permission denied ... docker.sock` | You skipped the log-out after `usermod`. Exit and SSH in again. |
 | `this file needs SWYTCHDRIVE_PASSPHRASE` | You opened a new SSH session. Run the `read -rsp` line again. |
-| `cannot decrypt: wrong key` | Wrong passphrase. Same passphrase every time, or `docker volume rm swytchdrive` and start over. |
+| `cannot decrypt: wrong key` | Wrong passphrase. Use the original passphrase and preserve the volume for recovery. |
 | `Blocked by Swytchcode rule ...` | A guardrail stopped a call. That's working as designed; the message names the rule. |
 | `no matching manifest for linux/...` | The image wasn't built for that CPU. Build with the matching `--platform` (Step 2). |
 | Process killed during `move` | Memory. `move` resumes where it stopped; run it again. |
