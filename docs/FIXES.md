@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-30 | 2026-12-14 | Setup locks after launch | Live SSH preflight |
 | F-29 | 2026-12-14 | Drive email after reload | VM report and mocked Chromium |
 | F-28 | 2026-12-14 | Browser handoff over VNC | User report and VM inspection |
 | F-27 | 2026-12-14 | Stale demo session | User report and updater review |
@@ -36,6 +37,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-30 · Demo already starting long after startup
+
+Podman’s conmon inherited file descriptors 8 and 9. A later preflight failed while the desktop was idle. Close both descriptors on Podman calls and check for leaks in `tests/vm_update.sh`. On the affected VM, verified the lock holders against the container monitor PID before renaming the stale setup locks. Preflight then passed. Never move the migration writer lock.
+
 ### F-29 · Reload cleared the typed Drive email after a cancelled sign-in
 
 The Accounts screen rebuilt its inputs from provider data alone. The screenshot showed “Sign-in cancelled.” with the address still present before Reload. The cancellation message comes from the local cancel flag. Keep A and B drafts separately in session storage, clear each when erased or connected, and use provider data for identity. Storage-disabled webviews still allow typing. Never restore OAuth links or resume polling from a draft.
@@ -43,6 +48,8 @@ The Accounts screen rebuilt its inputs from provider data alone. The screenshot 
 In `tests/desktop_smoke.py`, fail Connect, retry, cancel, check the address before reload, reload, check both drafts and disabled Scan, then return a different verified address and check that the old draft is gone. The earlier used-link error is separate. Its first use remains unknown.
 
 ### F-28 · Sign-in opened no browser on the viewer machine
+
+The demo now forwards recognized Connect requests through the viewer SSH master to the client desktop portal. See [browser handoff](THREAT-MODEL.md#demo-browser-handoff) and `tests/demo_browser.py`. Keep manual copy as a fallback.
 
 The opener runs in the container. VM inspection found no Firefox or xdg-open and an installed but idle TigerVNC clipboard helper. Start the helper during demo launch and offer an explicit private link copy on Setup, Drive and Mail. If clipboard access fails, select the link for Ctrl+C. The mocked browser test covers both paths. Verify cross-machine paste and live sign-in separately using the [demo guide](DEPLOY-VM.md#one-command-desktop-demo).
 
