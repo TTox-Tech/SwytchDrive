@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Run from a Linux desktop or inside the Ubuntu SSH session.
 set -euo pipefail
+
+# conmon outlives the launcher. Never let it inherit either setup lock.
+podman() { command podman "$@" 8>&- 9>&-; }
 mode=${1:---run}
 case "$mode" in
   --run|--check|--build) ;;
