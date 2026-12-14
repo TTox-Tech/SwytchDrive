@@ -61,6 +61,7 @@ each provider. A browser login alone does not demonstrate these prerequisites.
    over browser login. Verify the effective workspace policies before using it
    (F-12). Keep credentials out of shell history and support reports.
 2. Confirm the operator has selected the OAuth app for `google-drive`. The documented
+   In a build with F-34, expand Workspace operator in Setup and start authorization only if needed. This uses the current saved access, not an unsaved key.
    setup command is `swy auth connect google-drive` without a tenant. This can start
    an operator authorization. An empty operator account list alone does not prove
    the app choice is missing. Never use operator access in place of A or B.
