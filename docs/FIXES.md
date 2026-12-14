@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-29 | 2026-12-14 | Drive email after reload | VM report and mocked Chromium |
 | F-28 | 2026-12-14 | Browser handoff over VNC | User report and VM inspection |
 | F-27 | 2026-12-14 | Stale demo session | User report and updater review |
 | F-26 | 2026-12-14 | Fix log index | Documentation review |
@@ -34,6 +35,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-29 · Reload cleared the typed Drive email after a failed sign-in
+
+The Accounts screen rebuilt its inputs from provider data alone. A failed attempt left no confirmed address to display. Keep A and B drafts separately in session storage, clear each when erased or connected, and use provider data for identity. Storage-disabled webviews still allow typing. Never restore OAuth links or resume polling from a draft.
+
+In `tests/desktop_smoke.py`, fail Connect, reload, check both drafts and disabled Scan, then return a different verified address and check that the old draft is gone. The provider sign-in failure is still under investigation.
 
 ### F-28 · Sign-in opened no browser on the viewer machine
 
