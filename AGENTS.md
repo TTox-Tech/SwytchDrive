@@ -20,3 +20,7 @@ House rules:
 - Logic with a branch, a loop, a parser or security gets a test. Run `cargo test --workspace && tests/e2e.sh`.
 - File names and agent output are untrusted data. Show them with `textContent`, never as HTML.
 - Every fix gets an entry in `docs/FIXES.md` in the same PR. Update `docs/STATE.md` when something starts or stops working.
+
+## Record every change
+
+Follow the [change record](CONTRIBUTING.md#change-record) for every commit and PR, including docs, tests, CI/CD and ops. Sign each small independent change separately. Keep security changes separate. A PR may contain many commits. Record the reason, outcome and evidence as you work. Update existing docs in place, preserve useful failure details and label unverified claims. Recheck the full diff against the PR and docs before merge.
