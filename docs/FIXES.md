@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-31 | 2026-12-14 | Equivalent OAuth links | Relay review and synthetic test |
 | F-30 | 2026-12-14 | Setup locks after launch | Live SSH preflight |
 | F-29 | 2026-12-14 | Drive email after reload | VM report and mocked Chromium |
 | F-28 | 2026-12-14 | Browser handoff over VNC | User report and VM inspection |
@@ -36,6 +37,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-31 · Equivalent URLs could reopen one authorization state
+
+The relay compared raw URLs. Changing query order or percent encoding bypassed that comparison. Hash the validated state in memory for this viewer session and report dispatches and blocked duplicates without URLs. The equivalent-state case in `tests/demo_browser.py` dispatches once for three representations. This closes a local replay gap. It does not establish the cause of the live provider rejection.
 
 ### F-30 · Demo already starting long after startup
 
