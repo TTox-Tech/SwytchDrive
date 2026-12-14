@@ -2,6 +2,18 @@
 
 Most bugs in a mover don't crash anything. They show up as a file that's missing, duplicated or shared with the wrong person. So the tests check outcomes in the destination, not just return codes.
 
+See the [VM checklist](VM-ACCEPTANCE.md) for current live acceptance steps. From a Linux checkout run:
+
+~~~sh
+cargo build --locked -p swytchdrive
+python3 tests/migration_safety.py
+bash tests/vm_update.sh
+# Optional, with Python Playwright and Chromium
+python3 tests/desktop_smoke.py
+~~~
+
+Migration tests use synthetic accounts. The VM test stubs Podman. The browser test mocks Tauri. None establish a live Google result.
+
 ## Contents
 
 - [1. Test pyramid](#1-test-pyramid)
@@ -18,9 +30,9 @@ Most bugs in a mover don't crash anything. They show up as a file that's missing
 
 | Layer | Count today | Runs on | Proves |
 |---|---|---|---|
-| Unit (Rust) | 7 | every push | Plan order, fit margin, crypto round-trip and tamper, agent id filtering, output parsing |
-| End-to-end (CLI + fakes) | 13 checks | every push | The whole move, crash recovery, policy blocks, encryption at rest |
-| UI walkthrough | manual + headless script | before release | All 6 screens with test accounts |
+| Unit (Rust) | See cargo test | every push | Plan order, fit margin, crypto round-trip and tamper, agent id filtering, output parsing |
+| End-to-end (CLI + fakes) | 37 baseline checks | every push | The whole move, crash recovery, policy blocks, encryption at rest |
+| UI walkthrough | manual + headless script | before release | Account races, verification counts and manual walkthrough |
 | Real-account acceptance | 0 (blocked: needs real accounts) | before v1.0 | Swytchcode method ids, Google behaviour |
 
 ## 2. Unit tests
@@ -76,15 +88,15 @@ Setup, in order:
 2. Swytchcode access: `swytchdrive login` (or "Sign in with browser" in setup) and approve the link. An API key also works (`swytchdrive token`), but with a key Swytchcode uses your workspace's saved rules, which replace SwytchDrive's. A saved key wins over a sign-in; `swytchdrive token --clear` forgets it.
 3. `swytchdrive setup`, then `swytchdrive methods`. If ids are missing, compare with `swy list methods`, put the right ones in `methods.toml` in the SwytchDrive config folder, and run `setup` again. The allowlist follows.
 4. Google sign-in goes through Swytchcode's managed auth (`swy auth connect`), so no OAuth client of your own is needed. If Swytchcode asks for one, create a Desktop OAuth client in Google Cloud Console (Drive API on, consent screen in Testing, both test accounts added as test users) and give its id to Swytchcode as its docs say.
-5. Plan in copy mode first (`plan --mode copy`). Copy leaves Account A untouched, so a wrong id or rule costs nothing.
+5. Plan in copy mode first (`plan --mode copy`). Executing Copy may grant B access to originals. Use synthetic files and compare sharing before and after.
 
 | Step | Expected | Answers |
 |---|---|---|
 | `swytchdrive methods` | No missing ids | Are the method ids right? |
 | `swy policy validate` in the project | Valid | Are the rule field names right? |
 | Connect A and B | Both show the right email and storage | Can one project hold two Google accounts? |
-| Move 3 files: a Google Doc, a PDF, an MP4 | All three owned by B | Can personal accounts transfer non-Google files? |
-| Try sharing to a third address (debug flag) | Blocked, receipt shown | Do rules fire on the real runtime? |
+| Move 3 files: a Google Doc, a PDF, an MP4 | All three owned by B | Can B own and read these copies? |
+| Dry-run a denied share with synthetic inputs | Blocked, receipt shown | Do rules fire on the real runtime? |
 | Kill the app mid-move, restart | Resumes, no duplicates | Crash recovery on real Google |
 | Verify | 3 of 3 | Verify logic |
 

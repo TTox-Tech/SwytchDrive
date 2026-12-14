@@ -13,6 +13,8 @@ jobs:
       - run: cargo clippy --workspace -- -D warnings
       - run: cargo test --workspace
       - run: cargo build -p swytchdrive && tests/e2e.sh
+      - run: python3 tests/migration_safety.py
+      - run: bash tests/vm_update.sh
 
   build:
     needs: test

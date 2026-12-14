@@ -32,7 +32,7 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `mail connect <source\|dest>` | `--email <addr>` | Enables Gmail in Swytchcode once, opens Google sign-in for mail, checks the email | Connects a mailbox |
 | `mail plan` | `--query "<gmail search>"` | Lists A's messages (Spam and Trash left out), saves encrypted `mail.sdv` | Read-only |
 | `mail move` | | Imports into B with labels and original dates; asks `[y/N]` on a terminal; resumes after a stop | **Yes, adds mail to B** |
-| `mail verify` · `mail status` | | Finds each message in B by Message-ID · shows counts | No |
+| `mail verify` · `mail status` | | Checks stored destination Gmail IDs in B · shows counts | No |
 | `cleanup on` · `cleanup off` | | Allows or stops cleanup of A. Off by default | Local only |
 | `cleanup review` | | Groups of up to 100 verified originals (TR-01…), with a review id | No |
 | `cleanup trash <TR-id>` | | Prints the exact files, asks `[y/N]` on a terminal, rechecks both sides per file, moves originals to Trash in A | **Yes, Trash in A** |
@@ -42,7 +42,7 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `keygen` | | Makes a recipient key pair; prints the `sdpk1:` public key | Local only |
 | `unseal <file>` | | Decrypts a sealed report with your keyring secret | No |
 | `agent-key <hermes\|openclaw>` | stdin | Saves an assistant key in the keyring | Local only |
-| `methods` | | Checks that the needed Swytchcode method ids exist | No |
+| `methods` | `--mail` includes Gmail, missing IDs exit nonzero | Checks that the needed Swytchcode method ids exist | No |
 | `disconnect [source\|dest]` | | Logs out one or both accounts | Disconnects |
 
 `move`, `verify` and `approve` take `writer.lock` in the data folder: if the desktop app is running the move, the CLI says so and stops, and the other way round.
@@ -60,18 +60,20 @@ Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every comman
 | `clear_token` | | `()` | Forgets the saved key, so the browser sign-in is used |
 | `swytchcode_login` | | `string \| null` (sign-in link) | Starts `swy login`, opens the browser; `null` if already signed in |
 | `swytchcode_session` | | `string \| null` (email) | Account from `swy whoami` without a key; the UI polls this |
-| `doctor` | | `{cli, token, session}` | First-run checks |
+| `doctor` | | `{cli, token, session, configured}` | First-run checks |
 | `setup` | | `()` | Same as CLI `setup` |
 | `connect` | `account: "source"\|"dest"` | `string` (sign-in link) | Also tries to open the browser |
 | `confirm` | `account`, `email: string` | `Account` | Fails if the signed-in email differs |
 | `disconnect` | `account` | `()` | |
+| `accounts` | | `{source, dest, source_issue, dest_issue}` | A lookup failure flags the corresponding side |
+| `job_view` | `filter, query, offset, limit` | `JobView` | Filter `unchecked` selects placed files. `matched` counts every page. |
 | `scan` | | `Node[]` (top level) | Fills `AppState.scan` |
 | `children` | `folder?: string` | `Node[]` | Folder sizes include all children |
 | `plan` | `select: string[]`, `copy: bool` | `PlanView` | Saves the job only if it fits |
 | `agent_pick` | `which: "hermes"\|"openclaw"`, `ask: string`, `url?: string`, `key?: string` | `string[]` (ids) | Key saved to the keyring if given; ids validated |
-| `start_move` | | `()` | Errors if already running |
+| `start_move` | `plan` (reviewed job ID) | `()` | Errors if already running |
 | `stop_move` | | `()` | Pauses after the current item |
-| `verify` | | `string` ("N of M items verified in B") | |
+| `verify` | | `()` | Reload `job_view` for counts |
 | `plan` `per` | `{ <id>: "copy"\|"transfer" }` | | Method per top folder; overrides `copy` for that folder and everything in it |
 | `cleanup_info` | | `{enabled, trashed, kept, source, dest, groups: [{id, folder, review, files: [{source, dest, path, md5}]}]}` or `null` | |
 | `cleanup_enable` | `on: bool` | `()` | |
@@ -82,7 +84,7 @@ Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every comman
 | `mail_confirm` | `account`, `email` | `{email, total}` | Fails if the signed-in email differs |
 | `mail_plan` | `query: string` | `MailView` | Refused while a run is active or a mail move is half done |
 | `mail_status` | | `MailView \| null` | |
-| `mail_start` | | `()` | Background run; events `mail-progress`, `mail-finished`, `mail-failed`. `stop_move` pauses it |
+| `mail_start` | `plan` (reviewed job ID) | `()` | Background run; events `mail-progress`, `mail-finished`, `mail-failed`. `stop_move` pauses it |
 | `mail_verify` | | `MailView` | |
 | `ownership_review` | | `{ id, actor, source, rows: [{ item, path }] }` or `null` | The exact list B reviews; `id` changes if the list does |
 | `accept_ownership` | `review` | `number` accepted | Refused if the list changed since `ownership_review`, or while a run is active |
@@ -114,7 +116,7 @@ Every call is `swy exec <method> --tenant <tenant> --json --fail-on-http-error`.
 | Step | Method id (default) | Tenant | Key arguments |
 |---|---|---|---|
 | Account info | `google-drive.about.get` | A or B | `fields=user(emailAddress),storageQuota` |
-| Scan | `google-drive.files.list` | A | `q="trashed = false"`, `pageSize=1000`, `pageToken`, fields incl. `quotaBytesUsed, md5Checksum, ownedByMe, capabilities/canCopy, parents, shortcutDetails` |
+| Scan | `google-drive.files.list` | A | `q="trashed = false"`, `pageSize=200`, `pageToken`, fields incl. `quotaBytesUsed, md5Checksum, ownedByMe, capabilities/canCopy, parents, shortcutDetails` |
 | Make folder in B | `google-drive.files.create` | B | body `{name, mimeType: folder, parents}` |
 | Offer ownership | `google-drive.permissions.create` | A | `fileId`, body `{type:user, role:writer, emailAddress:B, pendingOwner:true}`, `sendNotificationEmail=false` |
 | Share for copy | `google-drive.permissions.create` | A | body `{type:user, role:reader, emailAddress:B}` |
@@ -126,7 +128,7 @@ Every call is `swy exec <method> --tenant <tenant> --json --fail-on-http-error`.
 | List mail | `gmail.users.messages.list` | A | `q`, `maxResults=500`, `pageToken` |
 | Read mail | `gmail.users.messages.get` | A | `format=raw` |
 | Labels | `gmail.users.labels.list` / `labels.create` | A / B | user labels are recreated in B by name |
-| Import | `gmail.users.messages.import` | B | `internalDateSource=dateHeader`, `neverMarkSpam=true`, body `{raw, labelIds}`; bodies over 64 KiB go through a 0600 temp file |
+| Import | `gmail.users.messages.import` | B | `internalDateSource=dateHeader`, `neverMarkSpam=true`, body `{raw, labelIds}`; raw email uses a private temporary file at every size (0600 on Unix) |
 | Find in B | `gmail.users.messages.list` | B | `q=rfc822msgid:<id>`, used after a lost reply and by verify |
 | Recheck A (cleanup) | `google-drive.files.get` | A | `fields=id,md5Checksum,ownedByMe,trashed` |
 | Trash original (cleanup) | `google-drive.files.update` | A | `fileId`, body `{trashed: true}`; only while that id is the one line in `cleanup_files.txt` |

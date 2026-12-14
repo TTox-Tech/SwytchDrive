@@ -11,6 +11,8 @@ The core (plan, job, verify, rule pack, assistant pairing) stays the same for ev
 
 ## 1. Phases
 
+The table records the original planning order. For implemented features and live evidence use [STATE](STATE.md). The current milestone is a disposable-account Drive copy and a separate Gmail pilot. Interactive policy editing, additional agents and cross-cloud transfers remain exploratory.
+
 | Phase | Ships | Gate to start the next phase |
 |---|---|---|
 | 0. Plan (now) | Docs, design direction, v0.1 code | Design approved; Swytchcode answers on two-account projects |

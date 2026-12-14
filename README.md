@@ -63,14 +63,14 @@ Sources and details: [docs/RESEARCH.md](docs/RESEARCH.md#1-why-not-just-use-goog
 
 | Step | Screen | What happens |
 |---|---|---|
-| 01 | Key | Paste your Swytchcode key; it goes into the OS keyring |
+| 01 | Setup | Sign in with Swytchcode in your browser. A saved API key takes precedence. |
 | 02 | Accounts | Type A's and B's email, sign in with Google in your browser; a wrong account is refused; storage shown for both |
 | 03 | Pick | Tick files and folders; a meter shows whether they fit in B; optionally ask your assistant |
 | 04 | Review | Counts, skips (shortcuts, files you can't copy), mode: transfer ownership or copy |
 | 05 | Move | Google moves the files server-side; a live log; receipts for anything Swytchcode blocked |
 | 06 | Check | Re-reads B and confirms each file arrived and is owned by B |
 
-Nothing is ever deleted from A. You clear A yourself once Check is green.
+Optional cleanup moves reviewed groups of verified originals in A to Trash. It defaults to off. Leave it off during testing. No permanent deletion is offered.
 
 ## How it works
 
@@ -89,16 +89,19 @@ Full design: [HLD](docs/architecture/HLD.md) · [LLD](docs/architecture/LLD.md).
 
 ## Status
 
+Start with the [VM acceptance checklist](docs/VM-ACCEPTANCE.md), [current state](docs/STATE.md) and [fix history](docs/FIXES.md). Use disposable accounts only.
+
 | Part | Code | Tested against fakes | Tested for real |
 |---|---|---|---|
-| Desktop app (6 screens) and CLI | Yes | Yes | Linux UI only |
+| Desktop app and CLI | Yes | Yes | Linux UI only |
 | Google sign-in via Swytchcode | Yes | Yes | No |
 | Drive move (transfer + copy), resume, verify | Yes | Yes | No |
 | Swytchcode rule pack | Yes | Yes | No (field names unverified) |
 | Local encryption, post-quantum sealed reports | Yes | Yes (unit tests) | Yes |
 | Assistant: Hermes, OpenClaw | Yes | Yes (unit tests) | No |
 | Assistant: ZeroClaw pairing | No | | |
-| Gmail, Dropbox, Notion | No | | |
+| Gmail import and optional Drive cleanup | Yes | Yes | Pending |
+| Dropbox, Notion | No | | |
 | Signed releases, macOS | No | | |
 
 Before v1.0 we run the [real-account acceptance test](docs/TESTING.md#5-real-account-acceptance).
@@ -122,6 +125,7 @@ AppImage: `chmod +x SwytchDrive_*.AppImage && ./SwytchDrive_*.AppImage`
 ## Quick start
 
 ```sh
+swytchdrive login                                  # browser sign-in
 swytchdrive setup                                  # private Swytchcode project + rule pack
 swytchdrive connect source --email a@gmail.com     # browser opens; must be this account
 swytchdrive connect dest   --email b@gmail.com
@@ -136,7 +140,7 @@ All commands: [docs/API.md](docs/API.md#1-cli).
 
 ## Safety rules
 
-Enforced by Swytchcode on every call, not by trusting the app.
+The table describes the bundled policy pack. Verify the effective workspace policy separately before running a migration.
 
 | Rule | Stops |
 |---|---|
