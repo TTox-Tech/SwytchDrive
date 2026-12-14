@@ -34,6 +34,7 @@ export function signInLink(url) {
 
 // Square line icons, 24 grid, drawn with paths only.
 const PATHS = {
+  power: "M3 4H21V20H3Z M7 9L10 12L7 15 M13 15H17",
   accounts: "M5 21V17L8 14H16L19 17V21 M8 3H16V10H8Z",
   inventory: "M3 4H21V20H3Z M3 13H21 M7 17H9 M15 17H17",
   plan: "M4 3H20V21H4Z M8 8H9 M13 8H16 M8 12H9 M13 12H16 M8 16H9 M13 16H16",
@@ -94,12 +95,46 @@ export function say(text, error = false) {
 const { invoke, event } = window.__TAURI__ ? { invoke: window.__TAURI__.core.invoke, event: window.__TAURI__.event } : {};
 export const listen = (name, fn) => event.listen(name, fn);
 
+// Record fixed operation names and numeric counts only. Never capture IPC data or errors.
+export const activity = [];
+let frame;
+function record(operation, outcome) {
+  activity.push([new Date().toLocaleTimeString(), operation.replaceAll("_", " "), outcome]);
+  if (activity.length > 200) activity.shift();
+  if (!frame && $("#activity")) frame = requestAnimationFrame(() => {
+    frame = null;
+    $("#activity")?.onactivity?.();
+  });
+}
+for (const prefix of ["", "mail-"]) {
+  const label = prefix ? "Gmail move" : "Drive move";
+  for (const eventName of ["progress", "finished", "failed"]) {
+    listen(prefix + eventName, ({ payload }) => {
+      if (eventName === "failed") return record(label, "Failed");
+      const p = eventName === "finished" ? payload.progress : payload;
+      const count = key => Number.isSafeInteger(p[key]) ? p[key] : 0;
+      record(label, `${eventName === "finished" ? "Stopped · " : ""}${count("done")}/${count("total")} · ${count("failed")} failed · ${count("waiting")} held`);
+    });
+  }
+}
+
 /** Call the Rust core. Errors come back as plain text, shown with say() and rethrown. */
 export async function call(cmd, args) {
-  try { return await invoke(cmd, args); } catch (e) { say(String(e), true); throw e; }
+  try { return await quiet(cmd, args); } catch (e) { say(String(e), true); throw e; }
 }
 /** Same, without the toast: for polling and checks where failure is expected. */
-export const quiet = (cmd, args) => invoke(cmd, args);
+export async function quiet(cmd, args) {
+  record(cmd, "Started");
+  try {
+    const result = await invoke(cmd, args);
+    const partial = cmd === "accounts" && (result?.source_issue || result?.dest_issue);
+    record(cmd, partial ? "Account unavailable" : ["start_move", "mail_start"].includes(cmd) ? "Accepted" : "Returned");
+    return result;
+  } catch (error) {
+    record(cmd, ["confirm", "mail_confirm"].includes(cmd) ? "Unconfirmed" : "Failed");
+    throw error;
+  }
+}
 
 export function head(title, stateChip, loc, ...actions) {
   return el("div", { className: "head" },
