@@ -10,6 +10,8 @@ Keep Cleanup off. Outstanding checks include provider method IDs and field mappi
 
 ## Phases
 
+Browser login detection now checks the account fields in CLI 2.28.3 even before a Google account is connected. Provider method availability remains a separate check.
+
 | Phase | What | Code | Tested with fakes | Tested for real |
 |---|---|---|---|---|
 | 1 | Desktop UI to the UX spec | Done | Browser, mocked | VM: setup screen |
