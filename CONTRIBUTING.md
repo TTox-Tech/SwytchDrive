@@ -66,6 +66,8 @@ npx @tauri-apps/cli@2.13.0 dev -c app/src-tauri/tauri.conf.json   # desktop app
 
 ## Pull request checklist
 
+- [ ] Follow [Ponytail and public attribution rules](AGENTS.md#public-attribution). Verify project-authored commits use `TTox.Tech <contact@ttox.tech>` for author and committer, with a verified maintainer signature. Preserve external authorship.
+- [ ] Check the branch name, title, description, commit messages and trailers for assistant credits, chat links and session identifiers. Remove them before publishing.
 - [ ] `cargo clippy --workspace -- -D warnings`
 - [ ] `cargo test --workspace`
 - [ ] `tests/e2e.sh`
