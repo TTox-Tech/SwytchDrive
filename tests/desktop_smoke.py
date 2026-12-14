@@ -47,6 +47,20 @@ with sync_playwright() as pl:
     page.get_by_text("Connect A in browser", exact=True).click()
     page.get_by_text("Missing sign-in link.", exact=False).wait_for()
     assert "synthetic-secret" not in page.locator("body").inner_text()
+    page.locator('input[type=email]').last.fill('b@example.org')
+    page.reload()
+    page.wait_for_function("queue.length===1")
+    page.evaluate("queue[0]({source:null,dest:null})")
+    page.get_by_text("Email restored.", exact=False).first.wait_for()
+    assert page.locator('input[type=email]').first.input_value() == 'a@example.org'
+    assert page.locator('input[type=email]').last.input_value() == 'b@example.org'
+    assert page.get_by_text("Scan account A", exact=True).is_disabled()
+    assert "synthetic-secret" not in page.evaluate("JSON.stringify(sessionStorage)")
+    page.get_by_text("Refresh", exact=True).click()
+    page.wait_for_function("queue.length===2")
+    page.evaluate("queue[1]({source:{email:'verified@example.org',used:0},dest:null})")
+    page.get_by_text("verified@example.org", exact=True).wait_for()
+    assert "a@example.org" not in page.evaluate("JSON.stringify(sessionStorage)")
     page.evaluate("""async () => {
       const {signInLink} = await import('/js/ui.js');
       Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async text => { window.copied = text; }}});
