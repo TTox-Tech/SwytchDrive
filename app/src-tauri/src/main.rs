@@ -231,6 +231,7 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
     let fit = p.fit(&b);
     let mut job = String::new();
     if fit.fits {
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         if let Some(old) = Job::load(&c.data_dir).map_err(e)? {
             let pr = old.progress();
             if pr.done > 0 && pr.done < pr.total {
@@ -299,7 +300,7 @@ async fn agent_chat(which: String, history: Vec<(String, String)>) -> R<String> 
 
 /// Start (or resume) the move in the background. Progress arrives as "progress" events.
 #[tauri::command]
-fn start_move(app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
+fn start_move(plan: String, app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
     if state.running.swap(true, Ordering::SeqCst) {
         return Err("already running".into());
     }
@@ -309,6 +310,9 @@ fn start_move(app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
         let result = (|| -> anyhow::Result<Job> {
             let c = Ctx::open()?;
             let mut job = Job::load(&c.data_dir)?.ok_or_else(|| anyhow::anyhow!("no plan saved"))?;
+            if plan != job.id {
+                anyhow::bail!("Drive plan changed. Reopen Move and review the current plan.");
+            }
             if let Some(tg) = swytchdrive_core::approve::Telegram::load()? {
                 let mut p = job.progress();
                 let fp = swytchdrive_core::approve::fingerprint(&job);
@@ -422,6 +426,7 @@ fn row_matches(x: &swytchdrive_core::job::Entry, filter: &str, query: &str) -> b
     let f = match filter {
         "failed" => x.status == Status::Failed,
         "waiting" => x.status == Status::Waiting,
+        "unchecked" => x.status == Status::Placed,
         "done" => matches!(x.status, Status::Placed | Status::Verified),
         "skipped" => x.status == Status::Skipped,
         _ => true,
@@ -462,6 +467,7 @@ async fn job_view(filter: String, query: String, offset: usize, limit: usize) ->
 
 #[derive(Serialize)]
 struct Doctor {
+    configured: bool,
     cli: Option<String>,
     token: bool,
     session: Option<String>,
@@ -474,12 +480,16 @@ async fn doctor() -> Doctor {
         let v = std::process::Command::new(&p).arg("--version").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
         format!("{} {}", p.display(), v.unwrap_or_default()).trim().to_string()
     });
-    let session = ctx().ok().and_then(|c| c.swy.session());
-    Doctor { cli, token: has_token(), session }
+    let context = ctx().ok();
+    let session = context.as_ref().and_then(|c| c.swy.session());
+    let configured = context.is_some_and(|c| c.swy.policy_file("policies.json").is_file() && c.swy.missing_methods(&c.methods.all()).is_empty());
+    Doctor { configured, cli, token: has_token(), session }
 }
 
 #[derive(Serialize)]
 struct Accounts {
+    source_issue: bool,
+    dest_issue: bool,
     source: Option<Account>,
     dest: Option<Account>,
 }
@@ -489,7 +499,12 @@ struct Accounts {
 async fn accounts() -> R<Accounts> {
     let c = ctx()?;
     let d = c.drive();
-    Ok(Accounts { source: d.account(Role::Source).ok().map(Into::into), dest: d.account(Role::Dest).ok().map(Into::into) })
+    let source = d.account(Role::Source);
+    let dest = d.account(Role::Dest);
+    Ok(Accounts {
+        source_issue: source.is_err(), dest_issue: dest.is_err(),
+        source: source.ok().map(Into::into), dest: dest.ok().map(Into::into),
+    })
 }
 
 #[derive(Serialize)]
@@ -737,6 +752,7 @@ async fn mail_confirm(account: String, email: String) -> R<Mailbox> {
 
 #[derive(Serialize, Clone)]
 struct MailView {
+    id: String,
     source: String,
     dest: String,
     query: String,
@@ -747,6 +763,7 @@ struct MailView {
 
 fn mail_view(j: &swytchdrive_core::mail::MailJob) -> MailView {
     MailView {
+        id: j.id.clone(),
         source: j.source_email.clone(),
         dest: j.dest_email.clone(),
         query: j.query.clone(),
@@ -763,9 +780,10 @@ async fn mail_plan(query: String, state: State<'_, AppState>) -> R<MailView> {
         return Err("Wait for the current run to stop.".into());
     }
     let c = ctx()?;
+    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
     if let Some(old) = MailJob::load(&c.data_dir).map_err(e)? {
         let p = old.progress();
-        if p.done > 0 && p.done + p.failed < p.total {
+        if old.has_uncertain_import() || (p.done > 0 && p.done + p.failed < p.total) {
             return Err("A mail move is half done. Resume it before planning a new one.".into());
         }
     }
@@ -788,7 +806,7 @@ async fn mail_status() -> R<Option<MailView>> {
 
 /// Run the mail move in the background. Events: mail-progress, mail-finished, mail-failed.
 #[tauri::command]
-fn mail_start(app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
+fn mail_start(plan: String, app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
     if state.running.swap(true, Ordering::SeqCst) {
         return Err("already running".into());
     }
@@ -798,6 +816,9 @@ fn mail_start(app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
         let result = (|| -> anyhow::Result<swytchdrive_core::mail::MailJob> {
             let c = Ctx::open()?;
             let mut job = swytchdrive_core::mail::MailJob::load(&c.data_dir)?.ok_or_else(|| anyhow::anyhow!("no mail plan saved"))?;
+            if job.id != plan {
+                anyhow::bail!("The mail plan changed. Reopen Gmail and review the new plan.");
+            }
             job.run(&c.mail(), &c.data_dir, &stop, |p| {
                 let _ = app.emit("mail-progress", p);
             })?;
