@@ -24,7 +24,7 @@ with sync_playwright() as pl:
       if(name==='agent_pick') return ['stale'];
       if(name==='console') { window.ran=opts.input; throw 'Another task is running. synthetic-secret'; }
       if(name==='operator_login') throw 'setup_required synthetic-secret';
-      if(name==='setup') { window.attempts++; throw 'synthetic-secret'; }
+      if(name==='setup') { window.workspace=opts.workspaceName; window.attempts++; throw 'synthetic-secret'; }
       if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,session:'test'};
       if(name==='connect' && window.retry) return 'https://auth.invalid/?state=synthetic-secret';
       if(name==='connect') throw new Error('No usable HTTPS link https://auth.invalid/?state=synthetic-secret');
@@ -129,9 +129,11 @@ with sync_playwright() as pl:
     page.get_by_text("Workspace operator · Google Drive setup").click()
     page.get_by_text("Start operator authorization").click()
     page.get_by_text("Provider setup required", exact=False).wait_for()
+    page.locator("#workspace-name").fill("my-drive")
     page.locator("#sc-key").fill("synthetic-secret")
     page.get_by_text("Save and continue", exact=True).click()
     page.get_by_text("Setup could not finish", exact=False).wait_for()
+    assert page.evaluate("workspace") == "my-drive"
     assert page.evaluate("attempts") == 1 and not page.locator("#sc-key").input_value()
     assert "synthetic-secret" not in page.locator("body").inner_text()
     page.get_by_text("Continue without changes").click()

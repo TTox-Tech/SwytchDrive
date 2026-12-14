@@ -57,6 +57,7 @@ specifies a workspace-linked server API key and a one-time OAuth app choice for
 each provider. A browser login alone does not demonstrate these prerequisites.
 
 1. In the container's `/data/swytchdrive/swy-project`, check `swy workspace`.
+   If unassigned, enter the existing workspace name in Setup. Save requests `swy workspace use` without `--create`. Check again after any failure because the project binding can persist.
    Confirm the intended workspace before changing anything. A key takes precedence
    over browser login. Verify the effective workspace policies before using it
    (F-12). Keep credentials out of shell history and support reports.
