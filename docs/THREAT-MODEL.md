@@ -8,6 +8,21 @@ Raw Gmail imports pass through the host process and a temporary file in the priv
 
 A start-time identity check cannot prevent an external account change during an in-flight operation. Keep one operator, no concurrent sign-ins, and separate test identities. Review effective policy in Swytchcode. A pre-request block and a withheld response can both produce exit 6. Check provider state before retrying writes.
 
+### Demo browser handoff
+
+Treat authorization URLs as secrets and container output as untrusted. The read-only
+opener writes to a private FIFO in the container. A second channel on the launcher’s
+SSH master carries requests while the viewer runs. No public listener, clipboard
+watcher or shell evaluation is needed. The client accepts only HTTPS at
+`auth.swytchcode.com/` with one state and optionally the exact API v3 endpoint.
+It bounds frames, suppresses repeated URLs and limits launch frequency. The portal
+receives the URL over D-Bus. The existing app still passes the URL as an argument to
+the container opener. Protect process visibility, browser history and the VM account.
+
+This authenticates the transport, not a human click or the OAuth state. A compromised
+VM could still trigger an allowed sign-in page. Verify the account and request before
+approving. Unknown forms require manual review. Do not forward arbitrary browser URLs.
+
 ## Contents
 
 - [1. Assets](#1-assets)
