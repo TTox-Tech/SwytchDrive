@@ -16,7 +16,7 @@ done
 echo "$*" >> "$TRACE"
 case $1 in
   port) echo "${BINDING:-127.0.0.1:5901}" ;;
-  container) [[ $3 == swytchdrive-desktop ]] ;;
+  container) [[ ${EMPTY:-0} == 0 && $3 == swytchdrive-desktop ]] ;;
   inspect)
     case $3 in
       *Running*) echo true ;;
@@ -25,7 +25,7 @@ case $1 in
       *) echo current ;;
     esac ;;
   image) echo "$TARGET" ;;
-  volume) echo /fake ;;
+  volume) if [[ $2 == exists ]]; then exit "${VOLUME_STATUS:-0}"; fi; echo /fake ;;
   exec) if [[ $2 == -i ]]; then read -r input; [[ $input == test ]]; fi ;;
   unshare) [[ $TARGET != busy && ${BUSY:-0} != 1 ]] || exit 1; echo locked; read -r release ;;
   run) [[ $TARGET != broken ]] ;;
@@ -102,3 +102,33 @@ grep -q '^start swytchdrive-desktop$' "$TRACE"
 ! grep '^run ' "$TRACE" || exit 1
 python3 tests/demo_browser.py
 echo "PASS first browser mount and subsequent same-image restart"
+
+# No existing container. Check denial, orphaned data, failed inspection and first launch.
+fresh_demo() {
+  : > "$TRACE"
+  EMPTY=1 VOLUME_STATUS=$1 SWYTCHDRIVE_IMAGE=current bash scripts/vm-setup.sh --demo <<< "$2"
+}
+for status in 0 125; do
+  if fresh_demo "$status" $'y\ntest\ntest'; then exit 1; fi
+  ! grep -Eq '^(volume create|run )' "$TRACE" || exit 1
+done
+for answer in n $'y\ntest\ndifferent'; do
+  if fresh_demo 1 "$answer"; then exit 1; fi
+  ! grep -Eq '^(volume create|run )' "$TRACE" || exit 1
+done
+fresh_demo 1 $'y\ntest\ntest'
+grep -q '^volume create swytchdrive' "$TRACE"
+grep -q '^run .*127.0.0.1:5901:5901 .*swytchdrive:/data current' "$TRACE"
+echo "PASS fresh demo consent, volume safeguards and passphrase confirmation"
+
+# Force the missing-tool path even when the test host has Podman.
+sed 's/^if ! type -P podman >\/dev\/null; then$/if true; then/' "$T/demo" > "$T/no-podman"
+printf '#!/bin/bash\necho "sudo $*" >> "$TRACE"\n' > "$T/sudo"
+chmod +x "$T/sudo"
+: > "$TRACE"
+if bash "$T/no-podman" --check; then exit 1; fi
+if script -qec "bash $T/no-podman" /dev/null <<< n; then exit 1; fi
+! grep -q '^sudo ' "$TRACE" || exit 1
+MOUNTED="$opener" script -qec "bash $T/no-podman" /dev/null <<< y
+grep -q '^sudo apt-get install podman$' "$TRACE"
+echo "PASS missing Podman check, decline and explicit installation"

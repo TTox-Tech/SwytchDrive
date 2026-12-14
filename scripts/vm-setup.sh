@@ -126,6 +126,30 @@ if type -P podman >/dev/null && podman container exists "$NAME"; then
   healthy || echo "Check the restored container manually." >&2
   exit 1
 fi
+# A first demo must never initialize over an orphaned or inaccessible data volume.
+if [[ $mode == --demo ]]; then
+  type -P podman >/dev/null || { echo "Podman is required."; exit 1; }
+  if podman volume exists swytchdrive; then
+    echo "Existing data without the standard container. Restore the original deployment first."
+    exit 1
+  else
+    [[ $? == 1 ]] || { echo "Cannot check the data volume."; exit 1; }
+  fi
+  read -rp "Create a new local swytchdrive volume and loopback-only desktop? [y/N] " answer
+  [[ $answer == y || $answer == Y ]] || exit 1
+  read -rsp "Choose a SwytchDrive passphrase (keep it safe): " SWYTCHDRIVE_PASSPHRASE; echo
+  [[ -n $SWYTCHDRIVE_PASSPHRASE ]] || exit 1
+  read -rsp "Confirm passphrase: " confirmation; echo
+  [[ $confirmation == "$SWYTCHDRIVE_PASSPHRASE" ]] || { echo "Passphrases differ."; exit 1; }
+  unset confirmation
+  export SWYTCHDRIVE_PASSPHRASE
+  opener=$HOME/.local/lib/swytchdrive/demo-xdg-open
+  if [[ -x $opener ]]; then browser_mount=(-v "$opener:/usr/local/bin/xdg-open:ro"); fi
+  podman volume create swytchdrive >/dev/null
+  launch "$IMAGE"
+  healthy || { echo "Desktop or VNC startup failed. Inspect the retained container and volume."; exit 1; }
+  exit 0
+fi
 [[ $# == 0 ]] || { echo "No standard desktop container found."; exit 1; }
 
 step "1/5 Update the system"

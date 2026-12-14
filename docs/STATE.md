@@ -4,6 +4,8 @@ Update this page when something starts or stops working. Last update: 2026-12-14
 
 ## Demo checks · 14 December 2026
 
+Fresh demo provisioning (F-35) tested with stubs only. A real Ubuntu installation remains unverified.
+
 F-34 adds explicit operator authorization and preserves safe provider error codes locally. Live operator consent and the used-link cause remain unverified.
 
 Local desktop shows the assistant by default after Setup. Mocked UI coverage includes compact navigation, panel visibility and stale proposal rejection. Live agent connectivity is unverified.
