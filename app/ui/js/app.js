@@ -51,6 +51,21 @@ export function refreshChrome() {
 
 function buildChrome() {
   const nav = $("#nav");
+  const toggle = $("#toggle-nav");
+  toggle.append(icon("rail"));
+  const narrow = matchMedia("(max-width: 960px)");
+  const syncRail = () => {
+    const compact = localStorage.getItem("rail") === "compact" || narrow.matches;
+    $("#app").classList.toggle("compact", compact);
+    toggle.hidden = narrow.matches;
+    toggle.setAttribute("aria-expanded", String(!compact));
+  };
+  toggle.onclick = () => {
+    localStorage.setItem("rail", $("#app").classList.contains("compact") ? "full" : "compact");
+    syncRail();
+  };
+  narrow.onchange = syncRail;
+  syncRail();
   for (const [section, items] of NAV) {
     nav.append(el("div", { className: "sect" }, section));
     for (const [id, label, ico] of items) {

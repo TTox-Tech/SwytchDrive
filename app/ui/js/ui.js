@@ -34,6 +34,7 @@ export function signInLink(url) {
 
 // Square line icons, 24 grid, drawn with paths only.
 const PATHS = {
+  rail: "M3 4H21V20H3Z M9 4V20",
   power: "M3 4H21V20H3Z M7 9L10 12L7 15 M13 15H17",
   accounts: "M5 21V17L8 14H16L19 17V21 M8 3H16V10H8Z",
   inventory: "M3 4H21V20H3Z M3 13H21 M7 17H9 M15 17H17",
