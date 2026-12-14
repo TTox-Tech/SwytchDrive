@@ -23,6 +23,12 @@ House rules:
 - File names and agent output are untrusted data. Show them with `textContent`, never as HTML.
 - Every fix gets an entry in `docs/FIXES.md` in the same PR. Update `docs/STATE.md` when something starts or stops working.
 
+## Public attribution
+
+Ponytail and the house rules apply to every change. For project-maintained commits use `TTox.Tech <contact@ttox.tech>` as author and committer, sign with a trusted maintainer key and verify the signature. Preserve external contributors’ authorship.
+
+Keep PR titles, descriptions, source branch names, commit messages and trailers free of assistant names, generated-by credits, chat links and session IDs. Check the complete outgoing range before opening a PR. Use the project contact only where an email is needed.
+
 ## Record every change
 
 Follow the [change record](CONTRIBUTING.md#change-record) for every commit and PR, including docs, tests, CI/CD and ops. Sign each small independent change separately. Keep security changes separate. A PR may contain many commits. Record the reason, outcome and evidence as you work. Update existing docs in place, preserve useful failure details and label unverified claims. Recheck the full diff against the PR and docs before merge.
