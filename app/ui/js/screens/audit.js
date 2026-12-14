@@ -46,7 +46,7 @@ export default {
   },
 };
 
-const RESULT = { Succeeded: "ok", Failed: "bad", Held: "pending", "Not sent": "quiet" };
+const RESULT = { Succeeded: "ok", Failed: "bad", Held: "pending", "Not sent": "quiet", "Outcome unknown": "pending", "Blocked or withheld": "bad" };
 const DECISION = { ALLOW: "ok", BLOCK: "bad", "REQUIRES APPROVAL": "pending", UNAVAILABLE: "quiet" };
 
 // Every Swytchcode call, newest first, from the encrypted calls log. Ids only, never names.

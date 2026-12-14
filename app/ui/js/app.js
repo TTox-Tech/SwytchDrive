@@ -61,7 +61,7 @@ function buildChrome() {
   }
   $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings & rules"));
   $("#session-state").append(icon("check", 15), "Local session");
-  $("#rules-locked").append(icon("lock", 16), el("span", { className: "long" }, "Rules locked"));
+  $("#rules-locked").append(icon("lock", 16), el("span", { className: "long" }, "Rule pack"));
   $("#open-assistant").append(icon("chat"), "Assistant ", el("kbd", {}, "Alt J"));
   $("#open-help").append(icon("keys"));
   document.addEventListener("click", ev => {
@@ -94,7 +94,7 @@ document.addEventListener("keydown", ev => {
 async function start() {
   buildChrome();
   S.doctor = await quiet("doctor").catch(() => ({ cli: null, token: false }));
-  if (!S.doctor.cli || !S.doctor.token) return go("setup");
+  if (!S.doctor.cli || !S.doctor.configured || !(S.doctor.token || S.doctor.session)) return go("setup");
   // Pick up where the last session stopped: a saved job opens on Move.
   try {
     S.job = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 });

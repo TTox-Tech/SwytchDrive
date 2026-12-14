@@ -51,7 +51,7 @@ async function loadLedger() {
   const holder = $("#ledger");
   if (!holder) return;
   const v = await quiet("job_view", { filter, query, offset, limit: PAGE }).catch(() => null);
-  if (!v) return;
+  if (!v || !holder.isConnected) return;
   S.job = v;
   S.approvalsWaiting = v.progress.waiting;
   refreshChrome();
@@ -69,7 +69,7 @@ async function loadLedger() {
 async function startOrResume(btn) {
   await busy(btn, async () => {
     failure = null;
-    await call("start_move");
+    await call("start_move", { plan: S.job?.id });
     S.running = true;
     go("move", { focus: false });
   });
@@ -78,7 +78,7 @@ async function startOrResume(btn) {
 export default {
   hint: "Pause stops new calls after the ones in flight. It can't undo what Google already accepted.",
   async render(main, opts = {}) {
-    if (opts.start && !S.running) { try { failure = null; await call("start_move"); S.running = true; } catch (e) { failure = String(e); } }
+    if (opts.start && !S.running) { try { failure = null; await call("start_move", { plan: opts.plan }); S.running = true; } catch (e) { failure = String(e); } }
     if (!S.job?.id && !S.running) {
       const v = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 }).catch(() => null);
       if (v) S.job = v;

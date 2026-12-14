@@ -40,7 +40,7 @@ export default {
       actions: [button("Back to review", ev => ev.currentTarget.closest("dialog").close())],
     }));
     const retry = button("Retry held calls", async ev => busy(ev.currentTarget, async () => {
-      await call("start_move");
+      await call("start_move", { plan: v.id });
       S.running = true;
       go("move");
     }), { primary: true, disabled: S.running });
