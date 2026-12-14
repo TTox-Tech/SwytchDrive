@@ -94,7 +94,7 @@ document.addEventListener("keydown", ev => {
 async function start() {
   buildChrome();
   S.doctor = await quiet("doctor").catch(() => ({ cli: null, token: false }));
-  if (!S.doctor.cli || !S.doctor.configured || !(S.doctor.token || S.doctor.session)) return go("setup");
+  if (!S.doctor.cli || !S.doctor.configured || !(S.doctor.token || S.doctor.environment || (!S.doctor.demo && S.doctor.session))) return go("setup");
   // Pick up where the last session stopped: a saved job opens on Move.
   try {
     S.job = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 });

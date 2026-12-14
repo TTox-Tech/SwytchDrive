@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-32 | 2026-12-14 | Demo access review and key replacement | Setup review and mocked Chromium |
 | F-31 | 2026-12-14 | Equivalent OAuth links | Relay review and synthetic test |
 | F-30 | 2026-12-14 | Setup locks after launch | Live SSH preflight |
 | F-29 | 2026-12-14 | Drive email after reload | VM report and mocked Chromium |
@@ -37,6 +38,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-32 · Review access before replacing a key
+
+Browser login skipped demo review. Setup and Settings persisted new keys before project setup. Both now use one setup command under the writer lease. It installs methods and rules and checks tenant status for key access before writing a replacement. Failure can leave local project updates. CLI success does not establish Google consent or effective remote policy. See tests/desktop_smoke.py and candidate_key tests.
 
 ### F-31 · Equivalent URLs could reopen one authorization state
 

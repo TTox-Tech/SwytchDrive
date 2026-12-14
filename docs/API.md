@@ -56,12 +56,11 @@ Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every comman
 | Command | Args | Returns | Notes |
 |---|---|---|---|
 | `has_token` | | `bool` | Whether a Swytchcode token is in the keyring |
-| `save_token` | `token: string` | `()` | Trimmed; empty is refused |
 | `clear_token` | | `()` | Forgets the saved key, so the browser sign-in is used |
 | `swytchcode_login` | | `string \| null` (sign-in link) | Starts `swy login`, opens the browser; `null` if already signed in |
 | `swytchcode_session` | | `string \| null` (email) | Account from `swy whoami` without a key; the UI polls this |
-| `doctor` | | `{cli, token, session, configured}` | First-run checks |
-| `setup` | | `()` | Same as CLI `setup` |
+| `doctor` | | `{cli, token, session, configured, demo, runtime, relay, environment, workspace, missing}` | First-run checks |
+| `setup` | `token?: string` | `()` | Install local project, check tenant status for key access, then save candidate |
 | `connect` | `account: "source"\|"dest"` | `string` (sign-in link) | Also tries to open the browser |
 | `confirm` | `account`, `email: string` | `Account` | Fails if the signed-in email differs |
 | `disconnect` | `account` | `()` | |
