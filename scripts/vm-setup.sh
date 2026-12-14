@@ -6,6 +6,9 @@
 # Safe to run again: each step checks whether it is already done.
 set -euo pipefail
 
+# conmon outlives the launcher. Never let it inherit either setup lock.
+podman() { command podman "$@" 8>&- 9>&-; }
+
 IMAGE=${SWYTCHDRIVE_IMAGE:-ghcr.io/ttox-tech/swytchdrive-desktop:latest}
 NAME=swytchdrive-desktop
 SWAP_GB=${SWAP_GB:-2}
@@ -42,7 +45,7 @@ healthy() {
 exec 9>"${XDG_RUNTIME_DIR:-$HOME}/.swytchdrive-vm.lock"
 flock -n 9 || { echo "Another setup or update is running."; exit 1; }
 
-if command -v podman >/dev/null && podman container exists "$NAME"; then
+if type -P podman >/dev/null && podman container exists "$NAME"; then
   current=$(podman inspect --format '{{.Image}}' "$NAME")
   echo "Current image $current"
   [[ $mode != --status ]] || exit 0

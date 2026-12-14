@@ -4,10 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-export XDG_RUNTIME_DIR="$T"
+export XDG_RUNTIME_DIR="$T" HOME="$T"
 export TRACE="$T/events"
 cat > "$T/podman" <<'STUB'
 #!/usr/bin/env bash
+for fd in 8 9; do
+  case $(readlink "/proc/$$/fd/$fd") in
+    *.swytchdrive-*.lock) echo "inherited setup lock" >&2; exit 1 ;;
+  esac
+done
 echo "$*" >> "$TRACE"
 case $1 in
   port) echo "${BINDING:-127.0.0.1:5901}" ;;
