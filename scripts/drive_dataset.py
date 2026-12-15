@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Offline synthetic Drive fixture. No network, AI, credentials or account access."""
-import argparse, csv, hashlib, json, os, shutil, subprocess, sys, wave
+import argparse, csv, hashlib, json, shutil, subprocess, sys, wave
 from pathlib import Path
 try:
     import numpy as np
@@ -9,10 +9,7 @@ try:
     from openpyxl import Workbook
     from reportlab.pdfgen.canvas import Canvas
 except ImportError:
-    runtime = Path.home()/".cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python"
-    if not runtime.is_file() or Path(sys.executable) == runtime:
-        sys.exit("Requires numpy pillow python-docx openpyxl reportlab and ffmpeg.")
-    os.execv(runtime, [str(runtime), *sys.argv])
+    sys.exit("Use a Python environment with numpy, pillow, python-docx, openpyxl and reportlab. See docs/TESTING.md.")
 
 TREE = [
     ("Personal/Family Photos", "Birthdays"), ("Travel/India", "Goa"),

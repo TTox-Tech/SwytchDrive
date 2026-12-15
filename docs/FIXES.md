@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-50 | 2026-12-16 | Dataset interpreter selection | Pre-push review |
 | F-49 | 2026-12-16 | Repeated inventory traversal | Nested count test |
 | F-48 | 2026-12-16 | Assistant metadata and malformed responses | Agent parser tests |
 | F-47 | 2026-12-16 | Rule persistence and plan scope | Studio tests |
@@ -55,6 +56,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-50 · Keep the dataset generator on the selected Python interpreter
+
+A missing import used to launch a machine-specific cached executable. Report the dependencies and exit instead. Verify the missing-package path with `python3 -S scripts/drive_dataset.py --help` and the normal help screen using a provisioned interpreter.
 
 ### F-49 · Inventory rebuilt a plan for every visible item
 
