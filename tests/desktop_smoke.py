@@ -236,6 +236,7 @@ with sync_playwright() as pl:
     print("PASS device login, tenant, mail and operator handoffs")
     page.locator('#nav-settings').click()
     page.get_by_role("group", name="Settings section").get_by_text("Assistant", exact=True).click()
+    page.get_by_text("Selection shares your request", exact=False).wait_for()
     page.get_by_role("combobox", name="Assistant").select_option("hermes")
     probe.click()
     page.get_by_text("Port open.", exact=False).wait_for()

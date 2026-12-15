@@ -162,7 +162,7 @@ Leave **None** selected to run without AI. The app starts no agent or model. In 
 
 Choosing Hermes or OpenClaw checks only that CLI in the app's PATH and ~/.local/bin. On native Linux with Konsole, **Install** opens a separate terminal if the CLI is missing. Review the source and type the selected name to download. This runs third-party software under your account. Choose **Recheck CLI** after it exits. Configure the gateway separately. Existing installations are never upgraded by this button. See [installation limits](docs/TESTING.md#assistant-installation).
 
-Use a separate agent profile with tools disabled. A cloud model behind a local gateway may receive scan names, IDs, parent IDs, folder flags and sizes for selection, or messages, progress and error notes including paths for chat. Check its privacy and billing settings first. Review proposed IDs before applying them.
+Use a separate agent profile with tools disabled. A cloud model behind a local gateway may receive your selection request, scan names, temporary references, folder hierarchy and sizes. Chat sends recent messages, job counts and rule status. Rule drafting sends your instructions. Check its privacy and billing settings first. Review proposed IDs before applying them.
 
 | Assistant | Runs | Pairing | Status |
 |---|---|---|---|
