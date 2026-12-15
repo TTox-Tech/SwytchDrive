@@ -1,6 +1,86 @@
 # Current state
 
-Update this page when something starts or stops working. Last update: 2026-12-14.
+Update this page when something starts or stops working. Last update: 2026-12-16.
+
+## Local Drive planner
+
+16 December 2026 · CachyOS debug workspace. The Inventory method column supports nested copy, transfer, review and exclude choices. The app and CLI apply the same local restrictions before calculating capacity. Plan IDs are checked against the current policy revision on run. Rule updates validate the installed pack without changing it. See [behavior and limits](ux/SPEC.md#local-drive-rules).
+
+55 Rust tests and the browser suite with mocked IPC passed, including encrypted reopening, stale rules, nested holds, activation cancellation, retirement and assistant draft isolation. Local catalog scenarios passed 26, 31 and 31 checks respectively. 40 fake-provider E2E checks and six safety checks passed with the earlier mail verification limitation unchanged. No Google migration, workspace sync, real agent inference or production rule changes were performed. Native UI and provider acceptance are pending.
+
+A synthetic 10,000-file test over 100 folders and 5,000,000,000 logical bytes excluded one folder, transferred the method setting on another and held back PDFs in copy groups. The planned totals were 4,900 copies and 100 ownership requests with 5,000 permitted IDs. One debug run took 109 ms for in-memory row aggregation, planning and job construction. This excludes network, persistence, rendering and Drive operations.
+
+## Desktop rehearsal · 15 December 2026
+
+Debug build passed with 48 Rust tests, 40 fake-provider E2E checks, six migration safety checks and the desktop smoke suite. The lost-reply mail fixture prevented duplicate import but still reported zero verified messages out of one. No live migration was attempted.
+
+Inventory supports bulk method selection. Policy Studio and Security Center are available after setup. [Rehearsal steps and limits](ux/SPEC.md#desktop-rehearsal) describe the sample-only workflow. Chromium with mocked desktop calls showed no document or main-panel horizontal overflow at 480, 800 and 1280 px for Builder, Security Center and sample folders. Native WebKit, large inventories, live enforcement and real migration remain unverified.
+
+## Phase 2 read-only pilot
+
+15 December 2026, CachyOS, swy-project. Swytchcode reported a valid user session and no connected accounts. The app queried drive.about.list through Swy::exec for A and B. Both returned tenant_not_connected. Account identity, destination capacity and remote inventory remain pending. Connect each role and repeat status before scanning. The current scan covers the entire source Drive and saves an encrypted snapshot. Use a dedicated pilot account or a folder-scoped reader. Compare logical sizes separately from quota usage.
+
+Local baseline for Drive-Pilot-5GB: 10,000 paths matched the SHA-256 manifest, zero digest mismatches, 5,000,000,000 bytes and 968 subdirectories excluding the root. This checks local files only.
+
+The active pack passed 26 tests with all three lists empty. Isolated runs with installed Drive definitions passed 31 cases each with empty and synthetic approvals. Three agent unit tests passed (gateway selection, invented IDs and remote rejection, chat role checks). Neither Hermes nor OpenClaw was on PATH or listening on its default loopback port. Live model behavior and workspace enforcement remain unverified. Use synthetic filenames first with tools disabled. The 15 December picker included names and Drive IDs. On 16 December the picker switched to temporary references. No listing was sent to an agent and no migration started.
+
+## Drive policy validation · 15 December 2026
+
+After a private backup, the local project received the repository pack under the writer lock. With swy 2.28.3, all 26 tests passed across 17 policies. The three empty approval lists stayed byte-identical. Drive field warnings fell from five to zero. Six unmatched Gmail warnings remain with the optional integration absent.
+
+The isolated dry run lacked OAuth credentials. No workspace sync, Google request or migration took place during the update. Verify effective workspace rules before a live write. See [validation scenarios](TESTING.md#drive-policy-validation).
+
+## Local assistant checks · 15 December 2026
+
+F-43 adds provider-specific command detection and a user-confirmed native Linux installer launch. On the development machine Node 26.15.0, npm 12.2.3 and Konsole were present. No agent was installed. 48 Rust tests, 38 synthetic E2E checks, the build, Clippy, Chromium and the stubbed installer checks passed. See [installation limits](TESTING.md#assistant-installation). The [two-account text fixture](VM-ACCEPTANCE.md#text-only-pilot) was hash-checked locally. Live copy remains pending.
+
+F-42 adds a manual port check for Hermes and OpenClaw. No assistant executable was on PATH and no listener was found on the three candidate ports. An existing Ollama model was listed but never loaded. No assistant was installed or started. A port check cannot confirm identity, credentials, model quality or gateway memory. ZeroClaw remains unpaired.
+
+CachyOS x86_64, debug build on cb92eed with local changes. Each test started one isolated systemd user service with temporary home and state, CLI replaced by /usr/bin/false and no AI. Systemd MemoryCurrent includes child processes and charged cache. Rounded MiB at 9, 18 and 27 seconds on the setup screen follow.
+
+| Run | 9 s | 18 s | 27 s | Peak MiB |
+|---|---:|---:|---:|---:|
+| Initial baseline, default | 339 | 336 | 335 | 340 |
+| Updated, compositing flag 0 | 183 | 179 | 179 | 184 |
+| Updated, compositing flag 1 | 179 | 177 | 177 | 181 |
+| Updated, default | 183 | 179 | 179 | 184 |
+
+Cache state was uncontrolled. No causal speedup or memory savings inferred. The VM, display server, VNC viewer, real CLI, scans, transfers and model inference were outside this test. Measure those separately before imposing limits. Workspace build, Clippy, 47 Rust tests, 38 synthetic E2E checks and mocked Chromium passed.
+
+## Native Drive investigation · 15 December 2026
+
+**Hosted page retest passed (F-41).** On 15 December 2026, CLI 2.28.3 issued a separate fresh source link for each clean Playwright browser. Each page showed Google Drive and Continue with no used-link message after ten seconds. Client observations in UTC follow.
+
+| Browser | Session POST sent | HTTP 200 received | POST count |
+|---|---|---|---|
+| Chromium 160.0.8195.19 | 07:32:02.399 | 07:32:03.713 | 1 |
+| Firefox 162.0 | 07:32:21.940 | 07:32:23.114 | 1 |
+
+Service workers and external origins remained blocked as before. Both runs blocked an external script. We stopped before consent and verified that the source tenant remained empty. Native app sign-in and account verification still require a live user test.
+
+### Before the hosted fix
+
+F-40 adds [manual desktop sign-in](TESTING.md#manual-desktop-sign-in) for a controlled retest. Rust tests cover relay selection. Mocked Chromium covers both channels for device login, operator, Drive and Gmail, including Drive cancellation and email recovery.
+
+Local checks passed with 46 Rust tests, 38 synthetic E2E checks, workspace build, Clippy, mocked Chromium, 23 fixture policy tests and 9 Drive catalog checks. The subsequent CachyOS manual retest showed the same used-link refusal after copying. The screenshot shows no request sequence or HTTP status for this attempt. The earlier standalone CLI timeout and reported session HTTP 410 remain separate observations. Automatic launch is not required to reproduce the symptom.
+
+F-37 separates automatic and manual handoff. F-38 checks Drive response bindings. F-39 covers complete device links and redacted dispatch. Native approval remains a manual acceptance step. CLI 2.28.3 returned a source link with the expected host, provider, tenant and roughly ten minutes remaining by unverified timestamps. It was never opened. The project alias matched its workspace metadata. Browser-only and key-only checks found no connected operator or source. This does not prove an OAuth app choice. With both credentials, `whoami` reported a user session. Treat that as a display observation, not proof of the credential used by Connect.
+
+The tester reported HTTP 410 with standalone CLI and native desktop. [Tenant prerequisites](https://docs.swytchcode.com/guides/multi-tenant/) and [credential order](https://docs.swytchcode.com/guides/authentication/) are distinct from the browser session probe. The hosted page reproduced the refusal independently of the desktop. No Google approval or migration was performed.
+
+### One navigation, two session requests
+
+With pinned CLI 2.28.3, session alone, saved key alone and both selected the configured workspace as the current project. Operator and both tenant connection lists were empty in all three checks. Key alone reported service token. Both live tenant requests below issued links without `setup_required`. The operator OAuth app choice remains unverified.
+
+Two isolated Chromium 160.0.8195.19 runs each opened a different fresh source link once, without SwytchDrive, clipboard or reload. Service workers and external origins were blocked. The Swytchcode page sent two session POSTs before either response arrived. Key alone showed a 4 ms gap. With both credentials, the requests were 2 ms apart with identical URLs and nonempty byte-identical bodies compared in memory. POST 2 returned 410 before POST 1 returned 200. Both runs displayed the used-link error. This isolates duplicate submission on the hosted page. The internal trigger and server redemption order require provider confirmation.
+
+A separate Playwright Firefox 162.0 check reproduced the same two POSTs and error under the same network restrictions. See the [unsent support draft](SWYTCHCODE-OAUTH-REPORT.md). Switching browser engines did not resolve the issue. No supported fresh tenant login alternative was identified in CLI 2.28.3 or the tenant guide.
+
+Run D (14 December 19:56 UTC) reproduced the duplicate submission with POST 1 returning 410 and POST 2 returning 200. CLI issuance succeeded but tenant status stayed empty. See the support report for the audit comparison.
+
+The earlier support draft documents the pre-fix behavior. Record UTC timing and statuses only. Never forward a state, session body, HAR or authorization link. Retest after a fix with one fresh link and verify the intended account before scanning.
+
+Before F-44 and F-45, four embedded positive policy tests failed with empty runtime lists and passed with isolated fixtures. Keep test data out of live lists.
 
 ## Demo checks · 14 December 2026
 
