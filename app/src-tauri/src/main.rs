@@ -365,6 +365,13 @@ async fn agent_pick(which: String, ask: String, url: Option<String>, key: Option
     agent::pick(url.as_deref().unwrap_or(a.default_url()), a.model(), &key, &ask, &items).map_err(e)
 }
 
+/// Connect only to the selected built-in loopback port. No credentials or HTTP.
+#[tauri::command]
+async fn agent_port_open(which: String) -> R<bool> {
+    let agent = agent::Agent::parse(&which).map_err(e)?;
+    Ok(agent.port_open())
+}
+
 /// Save the local assistant's API key in the keychain. The window never reads it back.
 #[tauri::command]
 fn save_agent_key(which: String, key: String) -> R<()> {
@@ -952,7 +959,7 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
+            has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_port_open, agent_chat, start_move, stop_move, verify,
             power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
