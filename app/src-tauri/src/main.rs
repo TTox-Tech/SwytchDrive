@@ -3,6 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod power;
+mod studio;
+mod assistant_setup;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -73,15 +75,18 @@ fn clear_token() -> R<()> {
     vault::secret_delete("swytchcode-token").map_err(e)
 }
 
-/// Starts Swytchcode's browser sign-in. Returns the link (also opened in the browser), or
-/// None when this device is already signed in.
+/// No pending login means the device already has a session.
+#[derive(Serialize)]
+struct PendingLogin {
+    manual: Option<String>,
+}
+
 #[tauri::command]
-async fn swytchcode_login() -> R<Option<String>> {
-    let link = ctx()?.swy.login_start().map_err(e)?;
-    if let Some(l) = &link {
-        let _ = swytchdrive_core::open_in_browser(l);
-    }
-    Ok(link)
+async fn swytchcode_login() -> R<Option<PendingLogin>> {
+    let Some(link) = ctx()?.swy.login_start().map_err(e)? else { return Ok(None) };
+    // The demo relay accepts provider authorization only, not device links.
+    let manual = browser_handoff(link, manual_login() || demo_home(), swytchdrive_core::open_in_browser)?;
+    Ok(Some(PendingLogin { manual }))
 }
 
 /// The Swytchcode account this device is signed in to with `swy login`, if any.
@@ -112,6 +117,7 @@ async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
     let pack = c.methods.policies(swytchdrive_core::POLICIES);
     c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
         .map_err(|_| "Project setup failed. Check access, network, provider methods and workspace rules.")?;
+    c.swy.validate_drive_policy(&c.methods).map_err(e)?;
     if !ready(&c) {
         return Err("Check the project workspace, methods and rule files.".into());
     }
@@ -158,24 +164,49 @@ fn ready(c: &Ctx) -> bool {
 }
 
 #[tauri::command]
-async fn operator_login() -> R<String> {
+async fn operator_login() -> R<Option<String>> {
     let c = ctx()?;
     if !ready(&c) {
         return Err("setup_required".into());
     }
-    let url = c.operator_link().map_err(e)?;
-    let _ = swytchdrive_core::open_in_browser(&url);
-    Ok(url)
+    browser_handoff(c.operator_link().map_err(e)?, manual_provider_login(), swytchdrive_core::open_in_browser)
 }
 
-/// Opens Google sign-in (via Swytchcode) in the user's normal browser. Returns the link too,
-/// so the window can show it if no browser could be opened.
+/// Drive links are single-use. Return a manual link only on a remote desktop
+/// without an opener. A successful dispatch never sends the URL to the webview.
 #[tauri::command]
-async fn connect(account: String) -> R<String> {
+async fn connect(account: String) -> R<Option<String>> {
     let c = ctx()?;
     let link = c.connect_link(role(&account)?).map_err(e)?;
-    let _ = swytchdrive_core::open_in_browser(&link);
-    Ok(link)
+    browser_handoff(link, manual_provider_login(), swytchdrive_core::open_in_browser)
+}
+
+fn browser_handoff(link: String, manual: bool, open: impl FnOnce(&str) -> anyhow::Result<()>) -> R<Option<String>> {
+    if manual {
+        return Ok(Some(link));
+    }
+    open(&link).map_err(|_| "Browser launch failed.")?;
+    Ok(None)
+}
+
+fn manual_login() -> bool {
+    std::env::var("SWYTCHDRIVE_MANUAL_LOGIN").as_deref() == Ok("1")
+}
+
+fn manual_provider_login() -> bool {
+    use_private_link(manual_login(), demo_home(), relay_present())
+}
+
+fn use_private_link(explicit: bool, demo: bool, relay: bool) -> bool {
+    explicit || (demo && !relay)
+}
+
+fn demo_home() -> bool {
+    std::env::var("SWYTCHDRIVE_HOME").as_deref() == Ok("/data/swytchdrive")
+}
+
+fn relay_present() -> bool {
+    std::path::Path::new("/tmp/swytchdrive-browser/requests").exists()
 }
 
 /// Polled by the UI after `connect`: succeeds once the right account is signed in.
@@ -223,33 +254,50 @@ async fn scan(state: State<'_, AppState>) -> R<ScanView> {
         restricted: files.iter().filter(|p| matches!(p.action, Action::Skip(_))).count(),
         top: vec![],
     };
+    drop(all);
+    let top = inventory_rows(&items, None)?;
     *state.scan.lock().unwrap() = items;
-    Ok(ScanView { top: children(None, state)?, ..view })
+    Ok(ScanView { top, ..view })
 }
 
 /// Folder contents with total sizes (a folder's size includes everything inside it).
 #[tauri::command]
 fn children(folder: Option<String>, state: State<'_, AppState>) -> R<Vec<Node>> {
     let items = state.scan.lock().unwrap();
+    inventory_rows(&items, folder.as_deref())
+}
+
+fn inventory_rows(items: &[Item], folder: Option<&str>) -> R<Vec<Node>> {
+    // One post-order aggregation per view, instead of a full index rebuild per visible row.
+    let plan = Plan::build(items, &[], Mode::Transfer);
+    if plan.items.len() != items.len() || items.iter().any(|item| item.parents.len() > 1) {
+        return Err("Ambiguous inventory hierarchy. Scan again before planning.".into());
+    }
+    let mut totals: HashMap<&str, (usize, usize, u64)> = HashMap::new();
     let ids: std::collections::HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
-    let mut out: Vec<Node> = items
-        .iter()
-        .filter(|i| match &folder {
-            Some(f) => i.parents.iter().any(|p| p == f),
-            None => !i.parents.iter().any(|p| ids.contains(p.as_str())),
-        })
-        .map(|i| {
-            let p = Plan::build(&items, std::slice::from_ref(&i.id), Mode::Transfer);
-            let files = p.count(|a| *a != Action::Folder);
-            let restricted = p.count(|a| matches!(a, Action::Skip(_)));
-            let reason = match &p.items[0].action {
-                Action::Skip(r) => Some(r.clone()),
-                _ => None,
-            };
-            let bytes = if i.is_folder() { p.bytes() } else { i.bytes };
-            Node { id: i.id.clone(), name: i.name.clone(), folder: i.is_folder(), size: human_bytes(bytes), bytes, files, restricted, reason }
-        })
-        .collect();
+    let mut out = vec![];
+    for entry in plan.items.iter().rev() {
+        let i = &entry.item;
+        let reason = match &entry.action {
+            Action::Skip(r) => Some(r.clone()),
+            _ => None,
+        };
+        let (files, restricted, bytes) = if i.is_folder() {
+            totals.remove(i.id.as_str()).unwrap_or_default()
+        } else {
+            (1, usize::from(reason.is_some()), i.bytes)
+        };
+        let parent = i.parents.first().map(String::as_str).filter(|id| ids.contains(id));
+        if let Some(id) = parent {
+            let total = totals.entry(id).or_default();
+            total.0 += files;
+            total.1 += restricted;
+            if reason.is_none() { total.2 = total.2.saturating_add(bytes); }
+        }
+        if parent == folder {
+            out.push(Node { id: i.id.clone(), name: i.name.clone(), folder: i.is_folder(), size: human_bytes(bytes), bytes, files, restricted, reason });
+        }
+    }
     out.sort_by(|a, b| b.folder.cmp(&a.folder).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     Ok(out)
 }
@@ -278,16 +326,11 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
     if items.is_empty() {
         return Err("scan first".into());
     }
-    let per: HashMap<String, Mode> = per
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(id, m)| match m.as_str() {
-            "copy" => Ok((id, Mode::Copy)),
-            "transfer" => Ok((id, Mode::Transfer)),
-            _ => Err(format!("unknown method {m}")),
-        })
-        .collect::<Result<_, _>>()?;
-    let p = Plan::build_with(&items, &select, if copy { Mode::Copy } else { Mode::Transfer }, &per);
+    let library = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
+    let p = studio::scoped(&items, &select, copy, per.unwrap_or_default(), &library.active)?;
+    if !p.items.iter().any(|i| matches!(i.action, Action::Copy | Action::Transfer)) {
+        return Err("No eligible files. Review holds, exclusions and active local rules.".into());
+    }
     let d = c.drive();
     let (a, b) = (d.account(Role::Source).map_err(e)?, d.account(Role::Dest).map_err(e)?);
     if a.email == b.email {
@@ -303,7 +346,9 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
                 return Err("A move is half done. Finish or resume it on Move before planning a new one.".into());
             }
         }
-        let j = Job::new(&p, &a.email, &b.email);
+        swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?.check_revision(&library.revision).map_err(e)?;
+        let mut j = Job::new(&p, &a.email, &b.email);
+        j.rule_revision = library.revision;
         j.save(&c.data_dir).map_err(e)?;
         job = j.id;
     }
@@ -336,6 +381,13 @@ async fn agent_pick(which: String, ask: String, url: Option<String>, key: Option
     agent::pick(url.as_deref().unwrap_or(a.default_url()), a.model(), &key, &ask, &items).map_err(e)
 }
 
+/// Connect only to the selected built-in loopback port. No credentials or HTTP.
+#[tauri::command]
+async fn agent_port_open(which: String) -> R<bool> {
+    let agent = agent::Agent::parse(&which).map_err(e)?;
+    Ok(agent.port_open())
+}
+
 /// Save the local assistant's API key in the keychain. The window never reads it back.
 #[tauri::command]
 fn save_agent_key(which: String, key: String) -> R<()> {
@@ -353,13 +405,16 @@ async fn agent_chat(which: String, history: Vec<(String, String)>) -> R<String> 
     let a = agent::Agent::parse(&which).map_err(e)?;
     let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first (step 3)")?;
     let c = ctx()?;
-    let context = match Job::load(&c.data_dir).map_err(e)? {
-        Some(job) => {
-            let notes: Vec<String> = job.entries.iter().filter_map(|x| x.note.as_ref().map(|n| format!("{}: {n}", x.path))).take(20).collect();
-            serde_json::json!({ "progress": job.progress(), "problems": notes })
-        }
-        None => serde_json::json!({ "progress": "no plan yet" }),
-    };
+    let job = Job::load(&c.data_dir).map_err(e)?;
+    let rules = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
+    let context = serde_json::json!({
+        "active_local_rules": rules.active.len(),
+        "plan": job.map(|j| {
+            let p = j.progress();
+            serde_json::json!({"total":p.total,"done":p.done,"failed":p.failed,"waiting":p.waiting,
+                "rules_current": j.rule_revision == rules.revision})
+        })
+    });
     agent::chat(a.default_url(), a.model(), &key, &context, &history).map_err(e)
 }
 
@@ -533,6 +588,7 @@ async fn job_view(filter: String, query: String, offset: usize, limit: usize) ->
 #[derive(Serialize)]
 struct Doctor {
     runtime: String,
+    manual_login: bool,
     demo: bool,
     relay: bool,
     environment: bool,
@@ -555,10 +611,10 @@ async fn doctor() -> Doctor {
     let session = context.as_ref().and_then(|c| c.swy.session());
     let configured = context.as_ref().is_some_and(ready);
     let runtime = format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH);
-    let demo = std::env::var("SWYTCHDRIVE_HOME").as_deref() == Ok("/data/swytchdrive");
-    let relay = std::path::Path::new("/tmp/swytchdrive-browser/requests").exists();
+    let demo = demo_home();
+    let relay = relay_present();
     let missing = context.as_ref().map(|c| c.swy.missing_methods(&c.methods.all()).len());
-    Doctor { configured, cli, token: has_token(), session, runtime, demo, relay, environment: environment_key(), workspace: context.as_ref().and_then(workspace), missing }
+    Doctor { configured, cli, token: has_token(), session, runtime, manual_login: manual_login(), demo, relay, environment: environment_key(), workspace: context.as_ref().and_then(workspace), missing }
 }
 
 #[derive(Serialize)]
@@ -809,14 +865,13 @@ async fn mail_accounts() -> R<Mailboxes> {
     Ok(Mailboxes { source: get(Role::Source), dest: get(Role::Dest) })
 }
 
-/// Enable Gmail in Swytchcode (once) and start its sign-in. Returns the link.
+/// Enable Gmail and request a single browser handoff.
 #[tauri::command]
-async fn mail_connect(account: String) -> R<String> {
+async fn mail_connect(account: String) -> R<Option<String>> {
     let c = ctx()?;
     c.setup_mail().map_err(e)?;
     let link = c.connect_mail_link(role(&account)?).map_err(e)?;
-    let _ = swytchdrive_core::open_in_browser(&link);
-    Ok(link)
+    browser_handoff(link, manual_provider_login(), swytchdrive_core::open_in_browser)
 }
 
 #[tauri::command]
@@ -923,8 +978,9 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_chat, start_move, stop_move, verify,
-            power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
+            studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
+            has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_port_open, agent_chat, start_move, stop_move, verify,
+            assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
             mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify
@@ -935,6 +991,30 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn manual_override_takes_priority_over_demo_relay() {
+        for demo in [false, true] {
+            for relay in [false, true] {
+                assert!(super::use_private_link(true, demo, relay));
+            }
+        }
+        assert!(!super::use_private_link(false, false, false));
+        assert!(!super::use_private_link(false, false, true));
+        assert!(super::use_private_link(false, true, false));
+        assert!(!super::use_private_link(false, true, true));
+    }
+
+    #[test]
+    fn browser_handoff_uses_one_channel() {
+        let manual = super::browser_handoff("private".into(), true, |_| panic!("manual mode must not dispatch"));
+        assert_eq!(manual.unwrap().as_deref(), Some("private"));
+        let mut sent = false;
+        let auto = super::browser_handoff("private".into(), false, |_| { sent = true; Ok(()) });
+        assert!(sent && auto.unwrap().is_none());
+        let failure = super::browser_handoff("private".into(), false, |_| anyhow::bail!("private"));
+        assert_eq!(failure.unwrap_err(), "Browser launch failed.");
+    }
+
     #[test]
     fn workspace_is_a_single_name_and_never_a_flag() {
         assert!(super::validate_workspace("my-drive").is_ok());

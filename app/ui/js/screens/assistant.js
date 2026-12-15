@@ -31,7 +31,13 @@ export function syncAssistant(gate) {
       thread.append(el("p", {}, "Ask about a move or propose a file selection."), button("Set up Hermes", () => go("settings", { tab: "assistant" })));
       return;
     }
-    if (!history.length && !proposal) thread.append(el("p", { className: "quiet" }, "Ask how to change this plan. I can propose changes, but I can't run them."));
+    if (!history.length && !proposal) thread.append(
+      el("p", { className: "quiet" }, "Chat shares your messages and job counts. File proposals also share names and sizes with your gateway."),
+      ...[["Explain my plan", "Explain my job counts and any pending decisions."],
+        ["Review risks", "What should I check before approving a copy or transfer?"],
+        ["Troubleshoot", "Explain likely causes of the failed count. Separate assumptions from facts."]].map(([label, prompt]) =>
+        button(label, () => { ask.value = prompt; ask.focus(); }, { flat: true })),
+      button("Draft a rule", () => go("studio", { tab: "Assistant" })));
     for (const [who, text] of history) thread.append(el("p", { className: `msg ${who === "user" ? "you" : ""}` }, who === "user" ? `You: ${text}` : text));
     if (proposal) {
       thread.append(el("div", { className: "inset" },
@@ -50,11 +56,12 @@ export function syncAssistant(gate) {
     thread.scrollTop = thread.scrollHeight;
   };
 
-  const ask = el("textarea", { placeholder: name ? "Message, e.g. move only my Photos folder first" : "No assistant selected", disabled: !name, ariaLabel: "Message the assistant" });
+  const ask = el("textarea", { maxLength: 4000, placeholder: name ? "Message, e.g. move only my Photos folder first" : "No assistant selected", disabled: !name, ariaLabel: "Message the assistant" });
   const status = el("p", { role: "status", className: "small quiet" });
   const send = async kind => {
     const text = ask.value.trim();
     if (!text || !name || ask.disabled) return;
+    if (kind === "pick") proposal = null;
     ask.disabled = true;
     ask.value = "";
     history.push(["user", text]);
@@ -74,8 +81,10 @@ export function syncAssistant(gate) {
       status.textContent = "";
     } catch (e) {
       history.pop();
-      status.textContent = `The assistant is unavailable. Your plan is unchanged. (${e.message ?? e})`;
+      ask.value = text;
+      status.textContent = !S.scan && kind === "pick" ? "Scan account A first." : "Request failed. Check the local gateway, model and API key. Your plan is unchanged.";
     }
+    history.splice(0, Math.max(0, history.length - 20));
     ask.disabled = false;
     paint();
   };
@@ -87,6 +96,10 @@ export function syncAssistant(gate) {
       button("Collapse", openAssistant, { flat: true, ico: "right" })),
     thread);
   if (name) d.append(el("div", { className: "composer" }, ask, status,
-      el("div", { className: "actions" }, button("Propose selection", () => send("pick"), { disabled: !name }), button("Send", () => send("chat"), { disabled: !name }))));
+      el("div", { className: "actions" }, button("Propose selection", () => send("pick"), { disabled: !name }), button("Send", () => send("chat"), { disabled: !name }),
+        button("Clear chat", () => {
+          if (ask.disabled) return;
+          history.length = 0; proposal = null; ask.value = ""; status.textContent = ""; paint();
+        }, { flat: true }))));
   paint();
 }

@@ -26,7 +26,8 @@ def check(folder, case):
     stub = folder / "swy"
     stub.write_text('#!/bin/sh\nexec python3 -I "$FAKE_SCRIPT" "$@"\n')
     stub.chmod(0o700)
-    env = dict(PATH="/usr/bin:/bin", HOME=str(folder), SWYTCHDRIVE_HOME=str(home),
+    (folder / "xdg-open").symlink_to("/usr/bin/true")
+    env = dict(PATH=f"{folder}:/usr/bin:/bin", HOME=str(folder), SWYTCHDRIVE_HOME=str(home),
                SWYTCHDRIVE_PASSPHRASE="throwaway", SWYTCHDRIVE_SWY=str(stub),
                FAKE_STATE=str(state), FAKE_SCRIPT=str(fake))
     def run(args, yes=False, allow_error=False, **extra):
@@ -55,6 +56,23 @@ def check(folder, case):
     if case == "drive":
         run("scan")
         run("plan --mode copy")
+        project = home / "swy-project/.swytchcode"
+        for file, message in [(project/"integrations/policies.json", "Local policy pack differs"),
+                              (project/"tooling.json", "Drive schema mismatch")]:
+            original = file.read_text()
+            changed = json.loads(original)
+            if file.name == "policies.json":
+                changed["defaults"]["on_no_match"] = "allow"
+            else:
+                props = changed["tools"]["drive.file.permissions.create"]["inputs"][0]["body"]["schema"]["properties"]
+                props["emailAddress"]["type"] = "boolean"
+            file.write_text(json.dumps(changed))
+            before = read()
+            result = run("move", yes=True, allow_error=True)
+            assert message in result and before == read(), result
+            assert not (project/"integrations/lists/job_files.txt").read_text()
+            file.write_text(original)
+            record(message, True, "no provider call or open job list")
         run("move",yes=True)
         assert "1 of 1 items verified" in run("verify")
         data=read()

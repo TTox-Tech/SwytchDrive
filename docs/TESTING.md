@@ -14,6 +14,50 @@ python3 tests/desktop_smoke.py
 
 Migration tests use synthetic accounts. The VM test stubs Podman. The browser test mocks Tauri. None establish a live Google result.
 
+### Studio and bulk controls
+
+On 16 December 2026, checked [policy v2](https://docs.swytchcode.com/configuration/policy-json/) and [validation guidance](https://docs.swytchcode.com/policies/best-practices/) against swy 2.28.3. The installed v2 pack remains mandatory. Local file conditions constrain IDs supplied to its existing job list. No new connector, paid entitlement or dependency is needed for local evaluation. Gateway inference cost, remote workspace rules and quotas remain deployment-specific. Templates work without an agent.
+
+Run `cargo test --workspace --locked` and `python3 tests/desktop_smoke.py` with Playwright. Check the same-scan preset, parent hold over a child transfer, read-only Impact, cancel versus confirm, encrypted history and invalid model output. Use synthetic data. The browser substitutes IPC. Validate the pack separately with the catalog scenarios below.
+
+### Drive policy validation
+
+Run `scripts/validate-policies.sh` in CI and the following from a configured Linux checkout for the Drive schema check.
+
+~~~sh
+scripts/validate-policies.sh app/src-tauri/binaries/swy-x86_64-unknown-linux-gnu \
+  "$HOME/.local/share/swytchdrive/swy-project/.swytchcode/tooling.json"
+~~~
+
+The test copies only the nine tool definitions into an isolated project. Both paths exercise the pinned CLI with empty lists (26 embedded cases), the same lists with five denied controls (31), then synthetic authorizations (31). Counts overlap. The notification test checks the complete modified arguments. The empty CI project lacks a provider catalog. The schema run must supply tooling.json. Gmail target warnings are expected in Drive-only projects.
+
+[Policy v2](https://docs.swytchcode.com/configuration/policy-json/) defines nested fields, missing-value behavior and whole-pack testing after MODIFY. [Best practices](https://docs.swytchcode.com/policies/best-practices/) recommend schema checks and dry runs. A separate synthetic CLI preview stopped at missing preview credentials, before any provider execution. Sandbox mode alone does not isolate Drive. Use only policy tests for offline proof. No new Google method, connector dependency, paid plan or tenant required.
+
+Before a live pilot, review the local diff and workspace policies. Setup rewrites the project pack. Preserve custom changes before proceeding. Confirm the active CLI validation and identity bindings. The project pack is local evidence only.
+
+### Assistant installation
+
+From the repo root, run `bash tests/assistant_install.sh` for a stubbed consent, package selection and lock test. The Chromium suite mocks launch and recheck. A real install is a separate opt-in test. Choose a single agent in Setup or Settings. If missing, open Install on native Linux with Konsole. Type the exact lowercase name to proceed or close to cancel. Wait for completion and recheck. If PATH misses a custom installation, correct PATH and restart the app instead of installing again.
+
+- [OpenClaw](https://docs.openclaw.ai/install) uses npm's published latest tag with a user prefix and the upstream allow-scripts flag. Check upstream Node and npm requirements. Avoid source builds on small VMs. Onboarding and daemon startup remain separate.
+- [Hermes](https://hermes-agent.nousresearch.com/docs/getting-started/installation/) uses the official HTTPS installer and stable channel with extra browser, computer use, setup and gateway service skipped. It may fetch dependencies or change shell configuration. Existing profiles require manual review.
+- Both require bash, flock and a writable user environment. Hermes needs curl. The terminal lock serializes installer runs, not running agents. Upstream releases are mutable. HTTPS does not independently verify release signatures or exclude malicious packages. Use an isolated account for a first trial. Do not run as root. Hosted model costs depend on provider. No new Swytchcode method, paid dependency or tenant is required for discovery. See [license and gateway notes](ROADMAP.md#optional-local-assistants--15-december-2026).
+- Configure a tool-disabled profile and a dedicated gateway key. Check the local port, then test with synthetic data only. The VNC demo does not install software on its host. A container needs an independently prepared gateway. Leave None selected to skip AI.
+
+### Manual desktop sign-in
+
+Close the old app first. On CachyOS x86_64 with the pinned sidecar, run from the repo root after building the workspace.
+
+~~~sh
+env SWYTCHDRIVE_MANUAL_LOGIN=1 SWYTCHDRIVE_SWY="$PWD/app/src-tauri/binaries/swy-x86_64-unknown-linux-gnu" ./target/debug/swytchdrive-app
+~~~
+
+Expect no automatic tab. Click Connect A once, copy once and open in a trusted external browser. Avoid synced clipboard history. If refused, cancel and record only time, browser and status. Check that the link disappears and the draft email survives reload. The draft alone must never enable Scan. Omit the manual flag on the next launch to restore automatic dispatch. Always request a fresh link.
+
+### Automatic desktop sign-in
+
+For a native Drive retest, run `cargo build --workspace --locked`, then `target/debug/swytchdrive-app`. Check the workspace and operator prerequisites in Setup. Use one Connect A click and one fresh tab. On refusal, cancel and record only the time, browser, status and request count. Never attach URLs, raw browser traces or credentials. Confirm the expected account after Refresh. Do not start a migration as part of this check.
+
 ## Contents
 
 - [1. Test pyramid](#1-test-pyramid)
@@ -31,7 +75,9 @@ Migration tests use synthetic accounts. The VM test stubs Podman. The browser te
 | Layer | Count today | Runs on | Proves |
 |---|---|---|---|
 | Unit (Rust) | See cargo test | every push | Plan order, fit margin, crypto round-trip and tamper, agent id filtering, output parsing |
-| End-to-end (CLI + fakes) | 37 baseline checks | every push | The whole move, crash recovery, policy blocks, encryption at rest |
+| End-to-end (CLI + fakes) | 40 checks | every push | The whole move, crash recovery, policy blocks, encryption at rest |
+| Migration safety | 6 checks | local regression | Simulated refusals before provider calls |
+| Policy pack | 26 shipped, 31 per extended scenario | validation script | Empty lists and isolated approvals |
 | UI walkthrough | manual + headless script | before release | Account races, verification counts and manual walkthrough |
 | Real-account acceptance | 0 (blocked: needs real accounts) | before v1.0 | Swytchcode method ids, Google behaviour |
 
@@ -133,3 +179,7 @@ cargo clippy --workspace -- -D warnings
 cargo test --workspace
 cargo build -p swytchdrive && tests/e2e.sh
 ```
+
+### Offline bulk fixture
+
+Run `python3 scripts/drive_dataset.py --sample` for 100 files (50 MB) or omit the flag for 10,000 files (5,000,000,000 bytes). Use an existing directory with `--output` or default to the home folder. Requires ffmpeg with libx264 and Python with Pillow, NumPy, ReportLab, python-docx and openpyxl. Run with the interpreter that has the dependencies installed. Missing imports stop the run before any files are written. No downloads or live accounts. Images and clips are synthetic test patterns. Each batch adjusts WAV duration to fit. The script refuses to overwrite outputs. Interrupted runs leave partial data. Check the final Done message, expected count and SHA-256 manifest from the parent directory before copying. The 50 MB sample passed format and hash checks. The full CachyOS run produced 10,000 files in 968 subdirectories, totaling 5,000,000,000 bytes. All paths and SHA-256 hashes matched the manifest. Cloud upload and destination verification remain separate checks.
