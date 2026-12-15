@@ -56,7 +56,8 @@ impl Ctx {
     /// First-run setup of the private Swytchcode project + policy pack.
     pub fn setup(&self) -> Result<()> {
         let _lease = lease::Lease::take(&self.data_dir)?;
-        self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.policies(POLICIES))
+        self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.policies(POLICIES))?;
+        self.swy.validate_drive_policy(&self.methods)
     }
 
     /// Explicit workspace operator setup. Never substitute this for either tenant.

@@ -311,6 +311,23 @@ impl Swy {
         methods.iter().copied().filter(|id| !config["tools"][*id].is_object()).collect()
     }
 
+    /// Validate the installed pack and the Drive body schemas before opening a write list.
+    /// The CLI can warn about an unknown field and still return success.
+    pub fn validate_drive_policy(&self, methods: &crate::methods::Methods) -> Result<()> {
+        let expected = methods.policies(crate::POLICIES);
+        if std::fs::read_to_string(self.policy_file("policies.json"))? != expected {
+            return Err(anyhow!("Local policy pack differs from this build. Review it before setup."));
+        }
+        let config: Value = serde_json::from_slice(&std::fs::read(self.project.join(".swytchcode/tooling.json"))?)?;
+        check_drive_schema(&config, methods)?;
+        let out = self.command().args(["policy", "validate"]).output()?;
+        let warnings = [out.stdout, out.stderr].iter().any(|buf| String::from_utf8_lossy(buf).contains("is not an input of the target"));
+        if !out.status.success() || warnings {
+            return Err(anyhow!("Local policy validation failed. Check swy policy validate before continuing."));
+        }
+        Ok(())
+    }
+
     /// Fetch a provider and enable the methods we call. swy exec only runs methods listed in
     /// tooling.json. swy can report a missing id on stdout and still exit 0: check the file.
     pub fn enable(&self, provider: &str, methods: &[&str]) -> Result<()> {
@@ -375,6 +392,23 @@ fn connection_failure(message: &str) -> &'static str {
         }
     }
     "Swytchcode connection failed. Check login, provider and tenant."
+}
+
+fn check_drive_schema(config: &Value, methods: &crate::methods::Methods) -> Result<()> {
+    for (tool, field, kind) in [
+        (&methods.permissions_create, "type", "string"),
+        (&methods.permissions_create, "emailAddress", "string"),
+        (&methods.files_update, "trashed", "boolean"),
+        (&methods.files_update, "name", "string"),
+        (&methods.files_update, "appProperties", "map[STRING]STRING"),
+    ] {
+        let inputs = config["tools"][tool]["inputs"].as_array();
+        let body = inputs.and_then(|items| items.iter().find_map(|item| item.get("body")));
+        if !body.is_some_and(|b| b["LOCATION"] == "body" && b["schema"]["properties"][field]["type"] == kind) {
+            return Err(anyhow!("Drive schema mismatch for body.{field}. Review the installed catalog."));
+        }
+    }
+    Ok(())
 }
 
 fn said(stdout: &[u8], stderr: &[u8]) -> String {
