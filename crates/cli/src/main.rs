@@ -322,8 +322,8 @@ fn mail_cmd(ctx: &Ctx, m: MailCmd) -> Result<()> {
             ctx.setup_mail()?;
             let role: Role = side.into();
             let link = ctx.connect_mail_link(role)?;
-            println!("Opening your browser to sign in to Gmail as {email}.\nIf it doesn't open, visit:\n  {link}");
-            swytchdrive_core::open_in_browser(&link).ok();
+            swytchdrive_core::open_in_browser(&link)?;
+            println!("Gmail sign-in sent to the browser. Waiting for confirmation.");
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(3));
@@ -443,8 +443,8 @@ fn run(cli: Cli) -> Result<()> {
             match ctx.swy.login_start()? {
                 None => {}
                 Some(link) => {
-                    println!("Open this link in a browser and confirm the code there:\n  {link}");
-                    swytchdrive_core::open_in_browser(&link).ok();
+                    swytchdrive_core::open_in_browser(&link)?;
+                    println!("Confirm sign-in in your browser.");
                 }
             }
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
@@ -473,8 +473,8 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Connect { side, email } => {
             let role: Role = side.into();
             let link = ctx.connect_link(role)?;
-            println!("Opening your browser to sign in as {email}.\nIf it doesn't open, visit:\n  {link}");
-            swytchdrive_core::open_in_browser(&link).ok();
+            swytchdrive_core::open_in_browser(&link)?;
+            println!("Sign-in sent to the browser. Open it only once. Waiting for account confirmation.");
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(3));
