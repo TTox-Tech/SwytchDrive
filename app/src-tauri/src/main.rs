@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod power;
+mod studio;
 mod assistant_setup;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -325,16 +326,11 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
     if items.is_empty() {
         return Err("scan first".into());
     }
-    let per: HashMap<String, Mode> = per
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(id, m)| match m.as_str() {
-            "copy" => Ok((id, Mode::Copy)),
-            "transfer" => Ok((id, Mode::Transfer)),
-            _ => Err(format!("unknown method {m}")),
-        })
-        .collect::<Result<_, _>>()?;
-    let p = Plan::build_with(&items, &select, if copy { Mode::Copy } else { Mode::Transfer }, &per);
+    let library = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
+    let p = studio::scoped(&items, &select, copy, per.unwrap_or_default(), &library.active)?;
+    if !p.items.iter().any(|i| matches!(i.action, Action::Copy | Action::Transfer)) {
+        return Err("No eligible files. Review holds, exclusions and active local rules.".into());
+    }
     let d = c.drive();
     let (a, b) = (d.account(Role::Source).map_err(e)?, d.account(Role::Dest).map_err(e)?);
     if a.email == b.email {
@@ -350,7 +346,9 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
                 return Err("A move is half done. Finish or resume it on Move before planning a new one.".into());
             }
         }
-        let j = Job::new(&p, &a.email, &b.email);
+        swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?.check_revision(&library.revision).map_err(e)?;
+        let mut j = Job::new(&p, &a.email, &b.email);
+        j.rule_revision = library.revision;
         j.save(&c.data_dir).map_err(e)?;
         job = j.id;
     }
@@ -977,6 +975,7 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
+            studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
             has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_port_open, agent_chat, start_move, stop_move, verify,
             assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
