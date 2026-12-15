@@ -254,6 +254,7 @@ impl Job {
             return Err(anyhow!("Drive plan changed. Review the current plan first."));
         }
         *self = saved;
+        d.swy.validate_drive_policy(d.m)?;
         self.validate_accounts(d)?;
         d.swy.set_list(JOB_FILES, &self.allowed_ids())?;
         let result = self.run_open(d, dir, stop, on_progress);

@@ -115,6 +115,7 @@ async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
     let pack = c.methods.policies(swytchdrive_core::POLICIES);
     c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
         .map_err(|_| "Project setup failed. Check access, network, provider methods and workspace rules.")?;
+    c.swy.validate_drive_policy(&c.methods).map_err(e)?;
     if !ready(&c) {
         return Err("Check the project workspace, methods and rule files.".into());
     }
