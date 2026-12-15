@@ -253,33 +253,50 @@ async fn scan(state: State<'_, AppState>) -> R<ScanView> {
         restricted: files.iter().filter(|p| matches!(p.action, Action::Skip(_))).count(),
         top: vec![],
     };
+    drop(all);
+    let top = inventory_rows(&items, None)?;
     *state.scan.lock().unwrap() = items;
-    Ok(ScanView { top: children(None, state)?, ..view })
+    Ok(ScanView { top, ..view })
 }
 
 /// Folder contents with total sizes (a folder's size includes everything inside it).
 #[tauri::command]
 fn children(folder: Option<String>, state: State<'_, AppState>) -> R<Vec<Node>> {
     let items = state.scan.lock().unwrap();
+    inventory_rows(&items, folder.as_deref())
+}
+
+fn inventory_rows(items: &[Item], folder: Option<&str>) -> R<Vec<Node>> {
+    // One post-order aggregation per view, instead of a full index rebuild per visible row.
+    let plan = Plan::build(items, &[], Mode::Transfer);
+    if plan.items.len() != items.len() || items.iter().any(|item| item.parents.len() > 1) {
+        return Err("Ambiguous inventory hierarchy. Scan again before planning.".into());
+    }
+    let mut totals: HashMap<&str, (usize, usize, u64)> = HashMap::new();
     let ids: std::collections::HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
-    let mut out: Vec<Node> = items
-        .iter()
-        .filter(|i| match &folder {
-            Some(f) => i.parents.iter().any(|p| p == f),
-            None => !i.parents.iter().any(|p| ids.contains(p.as_str())),
-        })
-        .map(|i| {
-            let p = Plan::build(&items, std::slice::from_ref(&i.id), Mode::Transfer);
-            let files = p.count(|a| *a != Action::Folder);
-            let restricted = p.count(|a| matches!(a, Action::Skip(_)));
-            let reason = match &p.items[0].action {
-                Action::Skip(r) => Some(r.clone()),
-                _ => None,
-            };
-            let bytes = if i.is_folder() { p.bytes() } else { i.bytes };
-            Node { id: i.id.clone(), name: i.name.clone(), folder: i.is_folder(), size: human_bytes(bytes), bytes, files, restricted, reason }
-        })
-        .collect();
+    let mut out = vec![];
+    for entry in plan.items.iter().rev() {
+        let i = &entry.item;
+        let reason = match &entry.action {
+            Action::Skip(r) => Some(r.clone()),
+            _ => None,
+        };
+        let (files, restricted, bytes) = if i.is_folder() {
+            totals.remove(i.id.as_str()).unwrap_or_default()
+        } else {
+            (1, usize::from(reason.is_some()), i.bytes)
+        };
+        let parent = i.parents.first().map(String::as_str).filter(|id| ids.contains(id));
+        if let Some(id) = parent {
+            let total = totals.entry(id).or_default();
+            total.0 += files;
+            total.1 += restricted;
+            if reason.is_none() { total.2 = total.2.saturating_add(bytes); }
+        }
+        if parent == folder {
+            out.push(Node { id: i.id.clone(), name: i.name.clone(), folder: i.is_folder(), size: human_bytes(bytes), bytes, files, restricted, reason });
+        }
+    }
     out.sort_by(|a, b| b.folder.cmp(&a.folder).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     Ok(out)
 }
