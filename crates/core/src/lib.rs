@@ -13,6 +13,7 @@ pub mod drive;
 pub mod job;
 pub mod methods;
 pub mod plan;
+pub mod studio;
 pub mod summary;
 pub mod swy;
 pub mod vault;
@@ -56,14 +57,15 @@ impl Ctx {
     /// First-run setup of the private Swytchcode project + policy pack.
     pub fn setup(&self) -> Result<()> {
         let _lease = lease::Lease::take(&self.data_dir)?;
-        self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.policies(POLICIES))
+        self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.policies(POLICIES))?;
+        self.swy.validate_drive_policy(&self.methods)
     }
 
     /// Explicit workspace operator setup. Never substitute this for either tenant.
     pub fn operator_link(&self) -> Result<String> {
         let _lease = lease::Lease::take(&self.data_dir)?;
         let out = self.swy.run(&["auth", "connect", &self.methods.provider, "--json"])?;
-        operator_url(&out)
+        drive_url(&out, &self.methods.provider, None)
             .ok_or_else(|| anyhow!("No usable HTTPS operator link. Check the workspace and CLI."))
     }
 
@@ -72,7 +74,7 @@ impl Ctx {
     pub fn connect_link(&self, role: Role) -> Result<String> {
         let _lease = lease::Lease::take(&self.data_dir)?;
         let out = self.swy.run(&["auth", "connect", &self.methods.provider, "--tenant", role.tenant(), "--json"])?;
-        find_url(&out).ok_or_else(|| anyhow!("No usable HTTPS sign-in link from Swytchcode. Check the CLI version and retry."))
+        drive_url(&out, &self.methods.provider, Some(role.tenant())).ok_or_else(|| anyhow!("No usable HTTPS sign-in link from Swytchcode. Check the CLI version and retry."))
     }
 
     /// After the browser step: read the account and make sure it's the one the user typed.
@@ -140,18 +142,52 @@ pub fn open_in_browser(url: &str) -> Result<()> {
     if !url.starts_with("https://") {
         return Err(anyhow!("refusing to open a non-https link"));
     }
-    let status = if cfg!(windows) {
-        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).status()
-    } else if cfg!(target_os = "macos") {
-        std::process::Command::new("open").arg(url).status()
-    } else {
-        std::process::Command::new("xdg-open").arg(url).status()
-    };
-    status.map(|_| ()).map_err(|e| anyhow!("could not open the browser: {e}"))
+    let mut opener = std::process::Command::new(if cfg!(windows) { "rundll32" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
+    if cfg!(windows) {
+        opener.arg("url.dll,FileProtocolHandler");
+    }
+    dispatch(opener.arg(url))
 }
 
-fn operator_url(text: &str) -> Option<String> {
-    find_url(text).filter(|s| s.starts_with("https://auth.swytchcode.com/?") && s.bytes().all(|b| b.is_ascii_graphic()))
+// An opener may echo its arguments. Never forward its output to the terminal.
+fn dispatch(opener: &mut std::process::Command) -> Result<()> {
+    use std::process::Stdio;
+    let status = opener.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    if status.is_ok_and(|s| s.success()) {
+        Ok(())
+    } else {
+        Err(anyhow!("Browser launch failed. Check the default browser and retry with a fresh link."))
+    }
+}
+
+// Check the pinned CLI response before sending a single-use link to the OS.
+// Preserve the original bytes. Parsing the query must never request the URL.
+fn drive_url(text: &str, provider: &str, tenant: Option<&str>) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Authorization {
+        authorization_url: String,
+        provider_slug: Option<String>,
+        tenant_id: Option<String>,
+    }
+    let reply: Authorization = serde_json::from_str(text).ok()?;
+    if reply.tenant_id.as_deref() != tenant || reply.provider_slug.as_deref().is_some_and(|slug| slug != provider)
+        || (tenant.is_some() && reply.provider_slug.is_none()) {
+        return None;
+    }
+    let link = reply.authorization_url;
+    let query = link.strip_prefix("https://auth.swytchcode.com/?")?;
+    if link.len() >= 4096 || !query.bytes().all(|b| b.is_ascii_graphic()) || query.contains(['#', '\\']) {
+        return None;
+    }
+    let (mut state, mut api) = (false, false);
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        match key.as_ref() {
+            "state" if !state && !value.is_empty() && value.bytes().all(|c| c.is_ascii_alphanumeric() || b"._~-".contains(&c)) => state = true,
+            "api" if !api && value == "https://api-v2.swytchcode.com/v3" => api = true,
+            _ => return None,
+        }
+    }
+    state.then_some(link)
 }
 
 fn find_url(text: &str) -> Option<String> {
@@ -183,6 +219,17 @@ pub fn human_bytes(b: u64) -> String {
 mod tests {
     use super::*;
     #[test]
+    #[cfg(unix)]
+    fn opener_requires_a_successful_exit() {
+        use std::process::Command;
+        assert!(dispatch(&mut Command::new("true")).is_ok());
+        for program in ["false", "missing-synthetic-opener"] {
+            let error = dispatch(Command::new(program).arg("private-state")).unwrap_err();
+            assert!(!error.to_string().contains("private-state"));
+        }
+    }
+
+    #[test]
     fn bytes_and_links() {
         assert_eq!(human_bytes(15 * (1 << 30)), "15 GB");
         assert_eq!(human_bytes(2 * (1u64 << 40)), "2 TB");
@@ -191,9 +238,20 @@ mod tests {
         assert_eq!(find_url("Open https://x.test/y to connect").unwrap(), "https://x.test/y");
         // The shape swy 2.28.3 really returns (seen on a real run).
         let real = r#"{"authorization_url":"https://auth.swytchcode.com/?state=eyJ\u0026api=https%3A%2F%2Fapi-v2.swytchcode.com%2Fv3","connected_account_uuid":"1f71443b","provider_slug":"google-drive","tenant_id":"swytchdrive-source"}"#;
-        assert_eq!(operator_url(real), find_url(real));
-        assert_eq!(operator_url("https://auth.swytchcode.com.evil.invalid/?state=x"), None);
-        assert_eq!(operator_url(r#"{"url":"https://auth.swytchcode.com/?state=x y"}"#), None);
+        let source = Some(Role::Source.tenant());
+        assert_eq!(drive_url(real, "google-drive", source), find_url(real));
+        assert!(drive_url(real, "google-drive", None).is_none());
+        assert!(drive_url(real, "google-drive", Some(Role::Dest.tenant())).is_none());
+        assert!(drive_url(real, "gmail", source).is_none());
+        assert!(drive_url("not JSON", "google-drive", source).is_none());
+        let operator = r#"{"authorization_url":"https://auth.swytchcode.com/?state=one"}"#;
+        assert!(drive_url(operator, "google-drive", None).is_some());
+        assert!(drive_url(operator, "google-drive", source).is_none());
+        for bad in ["state=", "state=a&state=b", "state=x&%61pi=https://other.invalid", "state=x#y",
+                    "state=x&next=y", "state=%0a", "state=x&api=https://api-v2.swytchcode.com/v3&api=x"] {
+            assert!(drive_url(&operator.replace("state=one", bad), "google-drive", None).is_none());
+        }
+        assert!(drive_url(&operator.replace(".com/", ".com.evil.invalid/"), "google-drive", None).is_none());
         assert_eq!(find_url(real).unwrap(), "https://auth.swytchcode.com/?state=eyJ&api=https%3A%2F%2Fapi-v2.swytchcode.com%2Fv3");
         assert_eq!(find_url(r#"{"authorization_url":"javascript:alert(1)"}"#), None);
     }

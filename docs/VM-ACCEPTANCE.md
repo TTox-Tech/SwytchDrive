@@ -2,6 +2,12 @@
 
 Use a disposable workspace and two disposable Google accounts. Keep Cleanup off. No personal data, third-party files or real inboxes. Use a private SSH tunnel for VNC. Never share login links, raw CLI responses or unredacted screens.
 
+### Text-only pilot
+
+For a first test on native desktop or VM, use two distinct disposable Google accounts you control and one isolated project with two tenant connections. No agent is required. Verify the four locally authored UTF-8 files with `(cd tests/fixtures && sha256sum -c SwytchDrive-Pilot.sha256)`. Inspect the folder for unexpected files before upload. The manifest checks integrity only.
+
+Upload only [SwytchDrive-Pilot](../tests/fixtures/SwytchDrive-Pilot) to A as ordinary files without conversion. Keep B empty. A and B inside this folder are subfolders with different notes.txt contents. Keep the manifest outside the upload. Use the identity checks in section 2. Substitute this folder for the mixed-media set on the first pass. Scan and review the four files, including the Hindi filename. Stop at the plan unless a real copy has been explicitly authorized. For an approved copy follow section 3, keep Cleanup off and compare the downloaded folder against the original manifest from its parent directory. Keep the later mixed-media test separate.
+
 ## 1. Confirm what is running
 
 The account screen duplication and an error containing a valid authorization_url match F-14 and F-15. A tag alone cannot identify the running image. A registry pull leaves existing containers on their original image. A local source patch is not in a published image.

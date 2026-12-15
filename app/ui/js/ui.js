@@ -18,13 +18,13 @@ export function el(tag, props = {}, ...kids) {
 // VNC runs the app on a different computer. Copy only on a deliberate click.
 export function signInLink(url) {
   const field = el("input", { value: url, readOnly: true, spellcheck: false, ariaLabel: "Sign-in link", onfocus: e => e.target.select() });
-  const hint = el("p", { className: "quiet small", role: "status" }, "Using VNC? Copy this private link into the browser on your own computer.");
+  const hint = el("p", { className: "quiet small", role: "status" }, "Manual sign-in. No tab was opened. Open this private link once in your own browser.");
   const copy = button("Copy sign-in link", async () => {
     field.focus();
     field.select();
     try {
       await navigator.clipboard.writeText(url);
-      hint.textContent = "Paste the link into your own browser. Keep this window open.";
+      hint.textContent = "Paste once into your own browser. Keep this window open.";
     } catch {
       hint.textContent = "Press Ctrl+C to copy the selected link, then paste it into your own browser.";
     }
@@ -34,6 +34,8 @@ export function signInLink(url) {
 
 // Square line icons, 24 grid, drawn with paths only.
 const PATHS = {
+  studio: "M4 4H20V20H4Z M4 10H20 M10 10V20 M14 15L16 17L19 13",
+  shield: "M12 2L21 6V12Q21 18 12 22Q3 18 3 12V6Z M8 12L11 15L16 9",
   rail: "M3 4H21V20H3Z M9 4V20",
   power: "M3 4H21V20H3Z M7 9L10 12L7 15 M13 15H17",
   accounts: "M5 21V17L8 14H16L19 17V21 M8 3H16V10H8Z",
@@ -194,6 +196,7 @@ export const n = v => Number(v).toLocaleString("en-US");
 /** Never echo a CLI response, login link or OAuth state in a connection error. */
 export function connectionProblem(error, polling = false) {
   const message = String(error).toLowerCase();
+  if (message.includes("browser launch failed")) return "Browser launch failed. Check your default browser and click Connect again.";
   if (message.includes("setup_required")) return "Provider setup required. Configure this integration in Swytchcode first.";
   if (message.includes("plan_limit")) return "Check the Swytchcode workspace limit or provider app requirements.";
   if (message.includes("blocked by")) return "Swytchcode blocked this check. Inspect the effective policy and audit.";

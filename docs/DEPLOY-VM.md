@@ -40,8 +40,9 @@ when it supports demo mode.
   image. The desktop portal opens an accepted Swytchcode authorization URL in the
   default browser. The browser decides whether to use a tab or window. Never
   approve a request you did not start. Close the viewer to end the relay.
-- Plain SSH, unsupported URL formats and missing client helpers use manual sign-in.
-  If clicking sign-in opens no browser, keep the app waiting. Use **Copy sign-in link**
+- The demo offers manual sign-in for device login and for provider links when the
+  relay path is absent. If dispatch fails, check the relay and start a fresh attempt.
+  Only when the app offers a manual link, use **Copy sign-in link**
   or select the full link and press Ctrl+C. Paste into your client browser, check the
   destination and approve there. The launcher starts the TigerVNC clipboard helper.
   Keep clipboard reception enabled in the viewer. Clear private links from clipboard
@@ -79,7 +80,7 @@ each provider. A browser login alone does not demonstrate these prerequisites.
 
 ### Used sign-in link
 
-If Swytchcode reports “This link was already used”, close that tab. Check Accounts for the expected email. If still waiting, cancel the pending sign-in, wait for cancellation, then refresh. If disconnected, click Connect once for the same side. Open only the newly displayed URL once on the client. Keep the app waiting until it confirms the expected email. If the first open fails again, record the time and browser, omitting the URL and OAuth state.
+If Swytchcode reports “This link was already used”, close that tab. Check Accounts for the expected email. If still waiting, cancel the pending sign-in, wait for cancellation, then refresh. If disconnected, click Connect once for the same side. Use the automatically opened tab or the new manual link once. Keep the app waiting until it confirms the expected email. If the first open fails again, record the time and browser, omitting the URL and OAuth state.
 
 On an automatic first-open failure, record the number of “sent to desktop” messages and any duplicate warning for one Connect click. A dispatch counts a portal request, not HTTP traffic. Do not paste the same link again. If only one dispatch occurred, try a fresh Connect with a different default browser to isolate browser-specific behavior.
 
@@ -103,7 +104,7 @@ The bundled `swy auth connect --json` returns a URL without opening it. The desk
 ```
 your PC ──ssh──▶ server ──▶ docker container (swytchdrive + swy) ──▶ Swytchcode ──▶ Google
    ▲                                   │
-   └──── you open the sign-in link ◀───┘  (printed in the terminal)
+   └──── desktop browser handoff ◀─────┘
 ```
 
 The server does the work. Your PC's browser is only used to sign in to Google, once per account.
@@ -186,14 +187,12 @@ sd --help
 sd login                                   # browser sign-in, saved API keys take precedence
 sd setup                                   # creates the private Swytchcode project + rules
 sd methods                                 # checks Swytchcode has the Drive methods we call
-sd connect source --email old@gmail.com    # prints a link
-sd connect dest   --email new@gmail.com    # prints a link
+sd connect source --email old@gmail.com    # requires a working browser opener
+sd connect dest   --email new@gmail.com    # requires a working browser opener
 sd status                                  # both accounts and their storage
 ```
 
-For each `connect`, copy the printed link into the browser **on your PC** and sign in as that account. SwytchDrive then checks you signed in as the email you typed; if not, it disconnects and asks again.
-
-> If the browser ends on a `localhost` page that doesn't load, the sign-in wants to call back to the server. Keep the command running, open a second terminal on your PC and run `ssh -N -L <port>:localhost:<port> you@your-server` with the port from that page's address, then reload the page.
+The CLI requires a working desktop browser opener for new interactive logins and connections. It never prints a fallback URL. On a headless server use the [desktop image](#desktop-window-from-the-server) for sign-in with the same data volume and passphrase, then stop that instance before using the CLI. Do not assume Docker and rootless Podman share volumes. Confirm the expected addresses with `sd status` before planning.
 
 ## Step 5: scan, plan, move, verify
 
@@ -274,7 +273,7 @@ ssh -N -L 5901:127.0.0.1:5901 you@your-server &    # or your ssh alias
 xtigervncviewer localhost:5901                      # type the VNC password
 ```
 
-Sign-in links: the app shows a link; copy it and open it in the Pi's browser.
+If the app offers manual sign-in, use the private link once in the Pi’s browser.
 
 | Do | Command (on the server) |
 |---|---|

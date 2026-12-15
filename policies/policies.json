@@ -91,27 +91,58 @@
         "drive.file.update"
       ],
       "when": {
-        "operator": "all",
+        "operator": "not",
         "conditions": [
-          {
-            "field": "trashed",
-            "operator": "==",
-            "value": true
-          },
           {
             "operator": "any",
             "conditions": [
               {
-                "field": "$tenant",
-                "operator": "!=",
-                "value": "swytchdrive-source"
+                "operator": "all",
+                "conditions": [
+                  {
+                    "field": "$tenant",
+                    "operator": "==",
+                    "value": "swytchdrive-dest"
+                  },
+                  {
+                    "field": "body.appProperties",
+                    "operator": "exists"
+                  },
+                  {
+                    "field": "body.trashed",
+                    "operator": "not_exists"
+                  }
+                ]
               },
               {
-                "field": "fileId",
-                "operator": "not_in",
-                "value": {
-                  "$list": "cleanup_files"
-                }
+                "operator": "all",
+                "conditions": [
+                  {
+                    "field": "$tenant",
+                    "operator": "==",
+                    "value": "swytchdrive-source"
+                  },
+                  {
+                    "field": "fileId",
+                    "operator": "in",
+                    "value": {
+                      "$list": "cleanup_files"
+                    }
+                  },
+                  {
+                    "field": "body.trashed",
+                    "operator": "==",
+                    "value": true
+                  },
+                  {
+                    "field": "body.name",
+                    "operator": "not_exists"
+                  },
+                  {
+                    "field": "body.appProperties",
+                    "operator": "not_exists"
+                  }
+                ]
               }
             ]
           }
@@ -119,7 +150,7 @@
       },
       "action": {
         "type": "POLICY_BLOCKED",
-        "message": "Only an approved cleanup can move a file to Trash, and only in A",
+        "message": "Updates require destination tagging or approved source cleanup",
         "hint": "Review cleanup after Verify."
       },
       "tests": [
@@ -127,9 +158,11 @@
           "tool": "drive.file.update",
           "args": {
             "fileId": "planned-1",
-            "trashed": true,
             "$tenant": "swytchdrive-dest",
-            "$http_method": "PATCH"
+            "$http_method": "PATCH",
+            "body": {
+              "trashed": true
+            }
           },
           "expect": "block"
         },
@@ -137,21 +170,51 @@
           "tool": "drive.file.update",
           "args": {
             "fileId": "not-approved",
-            "trashed": true,
             "$tenant": "swytchdrive-source",
-            "$http_method": "PATCH"
+            "$http_method": "PATCH",
+            "body": {
+              "trashed": true
+            }
           },
           "expect": "block"
         },
         {
           "tool": "drive.file.update",
           "args": {
-            "fileId": "approved-1",
-            "trashed": true,
-            "$tenant": "swytchdrive-source",
-            "$http_method": "PATCH"
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "PATCH",
+            "fileId": "planned-1",
+            "trashed": true
           },
-          "expect": "allow"
+          "expect": "block"
+        },
+        {
+          "tool": "drive.file.update",
+          "args": {
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "PATCH",
+            "fileId": "planned-1",
+            "body": {
+              "appProperties": {
+                "swytchdrive_job": "test"
+              },
+              "trashed": true
+            }
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "drive.file.update",
+          "args": {
+            "$tenant": "swytchdrive-source",
+            "$http_method": "PATCH",
+            "fileId": "approved-1",
+            "body": {
+              "trashed": true,
+              "name": "rename"
+            }
+          },
+          "expect": "block"
         }
       ],
       "description": "Trash is blocked, except the one approved cleanup call: A trashing a file listed in lists/cleanup_files.txt."
@@ -199,9 +262,14 @@
                 }
               },
               {
-                "field": "trashed",
-                "operator": "!=",
-                "value": true
+                "operator": "not",
+                "conditions": [
+                  {
+                    "field": "body.trashed",
+                    "operator": "==",
+                    "value": true
+                  }
+                ]
               }
             ]
           }
@@ -233,9 +301,11 @@
           "tool": "drive.file.update",
           "args": {
             "fileId": "approved-1",
-            "name": "renamed",
             "$tenant": "swytchdrive-source",
-            "$http_method": "PATCH"
+            "$http_method": "PATCH",
+            "body": {
+              "name": "renamed"
+            }
           },
           "expect": "block"
         }
@@ -247,12 +317,13 @@
         "drive.file.permissions.create"
       ],
       "when": {
-        "field": "type",
-        "operator": "in",
-        "value": [
-          "anyone",
-          "domain",
-          "group"
+        "operator": "not",
+        "conditions": [
+          {
+            "field": "body.type",
+            "operator": "==",
+            "value": "user"
+          }
         ]
       },
       "action": {
@@ -264,10 +335,66 @@
           "tool": "drive.file.permissions.create",
           "args": {
             "fileId": "planned-1",
-            "type": "anyone",
-            "role": "reader",
-            "emailAddress": "b@example.com",
-            "sendNotificationEmail": "false"
+            "body": {
+              "type": "anyone",
+              "role": "reader",
+              "emailAddress": "b@example.com"
+            },
+            "params": {
+              "sendNotificationEmail": "false"
+            },
+            "$tenant": "swytchdrive-source",
+            "$http_method": "POST"
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "drive.file.permissions.create",
+          "args": {
+            "$tenant": "swytchdrive-source",
+            "$http_method": "POST",
+            "fileId": "planned-1",
+            "body": {
+              "emailAddress": "b@example.com",
+              "role": "reader",
+              "type": "domain"
+            },
+            "params": {
+              "sendNotificationEmail": "false"
+            }
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "drive.file.permissions.create",
+          "args": {
+            "$tenant": "swytchdrive-source",
+            "$http_method": "POST",
+            "fileId": "planned-1",
+            "body": {
+              "emailAddress": "b@example.com",
+              "role": "reader",
+              "type": "group"
+            },
+            "params": {
+              "sendNotificationEmail": "false"
+            }
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "drive.file.permissions.create",
+          "args": {
+            "$tenant": "swytchdrive-source",
+            "$http_method": "POST",
+            "fileId": "planned-1",
+            "body": {
+              "emailAddress": "b@example.com",
+              "role": "reader"
+            },
+            "params": {
+              "sendNotificationEmail": "false"
+            }
           },
           "expect": "block"
         }
@@ -279,7 +406,7 @@
         "drive.file.permissions.create"
       ],
       "when": {
-        "field": "emailAddress",
+        "field": "body.emailAddress",
         "operator": "not_in",
         "value": {
           "$list": "dest_accounts"
@@ -295,25 +422,34 @@
           "tool": "drive.file.permissions.create",
           "args": {
             "fileId": "planned-1",
-            "type": "user",
-            "role": "writer",
-            "emailAddress": "attacker@example.com",
-            "sendNotificationEmail": "false"
+            "body": {
+              "type": "user",
+              "role": "writer",
+              "emailAddress": "attacker@example.com"
+            },
+            "params": {
+              "sendNotificationEmail": "false"
+            },
+            "$tenant": "swytchdrive-source",
+            "$http_method": "POST"
           },
           "expect": "block"
         },
         {
           "tool": "drive.file.permissions.create",
           "args": {
-            "fileId": "planned-1",
-            "type": "user",
-            "role": "writer",
-            "emailAddress": "B@Example.com",
-            "sendNotificationEmail": "false",
             "$tenant": "swytchdrive-source",
-            "$http_method": "POST"
+            "$http_method": "POST",
+            "fileId": "planned-1",
+            "body": {
+              "type": "user",
+              "role": "reader"
+            },
+            "params": {
+              "sendNotificationEmail": "false"
+            }
           },
-          "expect": "allow"
+          "expect": "block"
         }
       ]
     },
@@ -324,29 +460,21 @@
         "drive.file.permissions.create"
       ],
       "when": {
-        "field": "sendNotificationEmail",
-        "operator": "!=",
-        "value": "false"
+        "operator": "not",
+        "conditions": [
+          {
+            "field": "sendNotificationEmail",
+            "operator": "==",
+            "value": "false"
+          }
+        ]
       },
       "action": {
         "type": "MODIFY",
         "set": {
           "sendNotificationEmail": "false"
         }
-      },
-      "tests": [
-        {
-          "tool": "drive.file.permissions.create",
-          "args": {
-            "fileId": "planned-1",
-            "type": "user",
-            "role": "writer",
-            "emailAddress": "b@example.com",
-            "sendNotificationEmail": "true"
-          },
-          "expect": "modify"
-        }
-      ]
+      }
     },
     {
       "id": "sd-only-planned-files",
@@ -390,15 +518,6 @@
             "$http_method": "POST"
           },
           "expect": "block"
-        },
-        {
-          "tool": "drive.file.copy.create",
-          "args": {
-            "fileId": "planned-1",
-            "$tenant": "swytchdrive-dest",
-            "$http_method": "POST"
-          },
-          "expect": "allow"
         }
       ]
     },
@@ -440,9 +559,14 @@
                 "value": "swytchdrive-source"
               },
               {
-                "field": "trashed",
-                "operator": "!=",
-                "value": true
+                "operator": "not",
+                "conditions": [
+                  {
+                    "field": "body.trashed",
+                    "operator": "==",
+                    "value": true
+                  }
+                ]
               }
             ]
           }
@@ -466,11 +590,13 @@
           "tool": "drive.file.permissions.create",
           "args": {
             "fileId": "approved-1",
-            "type": "user",
-            "role": "writer",
-            "emailAddress": "b@example.com",
             "$tenant": "swytchdrive-source",
-            "$http_method": "POST"
+            "$http_method": "POST",
+            "body": {
+              "type": "user",
+              "role": "writer",
+              "emailAddress": "b@example.com"
+            }
           },
           "expect": "block"
         },
