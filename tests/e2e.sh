@@ -7,6 +7,10 @@ T=$(mktemp -d); TG_PID=""; trap '[ -n "$TG_PID" ] && kill "$TG_PID"; rm -rf "$T"
 export SWYTCHDRIVE_HOME=$T/home SWYTCHDRIVE_PASSPHRASE=test-pass FAKE_STATE=$T/state.json
 printf '#!/bin/sh\nexec python3 -I %s "$@"\n' "$ROOT/tests/fake_swy.py" > "$T/swy"; chmod +x "$T/swy"
 export SWYTCHDRIVE_SWY=$T/swy
+# Synthetic OAuth tests must never contact a real desktop browser.
+printf '#!/bin/sh\necho "$1" >&2\nexit "${OPENER_CODE:-0}"\n' > "$T/xdg-open"
+chmod +x "$T/xdg-open"
+export PATH="$T:$PATH"
 G=$((1<<30))
 python3 -I - "$T" "$G" <<'PY'
 import json, sys
@@ -33,10 +37,21 @@ ok() { echo "ok - $*"; }
 move_yes() { printf 'y\n' | script -qec "$BIN move" /dev/null | tr -d '\r'; }
 approve_yes() { printf 'y\n' | script -qec "$BIN approve" /dev/null | tr -d '\r'; }
 
+if FAKE_BAD_SCHEMA=1 $BIN setup >"$T/schema" 2>&1; then exit 1; fi
+grep -q 'Drive schema mismatch for body.trashed' "$T/schema"
+ok "setup refuses a missing Drive body field"
 $BIN setup >/dev/null; ok setup
+$BIN login >"$T/login" 2>&1
+grep -q "Signed in to Swytchcode" "$T/login"
+if grep -q "synthetic-only" "$T/login"; then exit 1; fi
+ok "device sign-in never prints its URL"
 if $BIN connect dest --email someone-else@example.com >/dev/null 2>&1; then echo "FAIL: wrong email accepted"; exit 1; fi
 ok "wrong account is refused"
-$BIN connect source --email a@example.com >/dev/null; ok "connect A"
+if OPENER_CODE=1 $BIN connect source --email a@example.com >"$T/failed" 2>&1; then exit 1; fi
+grep -q "Browser launch failed" "$T/failed"
+$BIN connect source --email a@example.com >"$T/sent" 2>&1
+if grep -q 'https://' "$T/sent" "$T/failed"; then exit 1; fi
+ok "connect A, reject failed opener and suppress private links"
 $BIN connect dest --email B@Example.com >/dev/null; ok "connect B (email check ignores case)"
 $BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows plan from limit"
 FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging, smaller pages when a response is cut"
@@ -49,6 +64,13 @@ printf 'n\n' | script -qec "$BIN move" /dev/null > "$T/no.txt" || true
 grep -q "not started" "$T/no.txt"
 python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]));assert all(x['owner']=='a@example.com' for x in s['files'].values()),'moved without a yes'" "$FAKE_STATE"
 ok "move needs a yes on a terminal; no terminal or N moves nothing"
+
+for flag in FAKE_POLICY_FAIL FAKE_POLICY_WARNING; do
+  if (export "$flag=1"; move_yes) > "$T/guard"; then exit 1; fi
+  grep -q 'Local policy validation failed' "$T/guard"
+  test ! -s "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/job_files.txt"
+done
+ok "validation errors and schema warnings stop a move before the write list opens"
 
 # Approvals on a phone (fake Telegram): bind with a one-time code, then Deny, then Approve.
 python3 -I "$ROOT/tests/fake_telegram.py" > "$T/tg.port" & TG_PID=$!
@@ -159,7 +181,10 @@ ok "local state is encrypted"
 # Gmail: plan reads A, move imports into B with labels, a lost reply is not imported twice,
 # A stays read-only, and a big message goes through a body file.
 mail_yes() { printf 'y\n' | script -qec "$BIN mail move" /dev/null | tr -d '\r'; }
-$BIN mail connect source --email a@example.com >/dev/null && $BIN mail connect dest --email b@example.com >/dev/null; ok "mail: both mailboxes connected"
+$BIN mail connect source --email a@example.com >"$T/mail-login" 2>&1
+$BIN mail connect dest --email b@example.com >>"$T/mail-login" 2>&1
+if grep -q 'https://' "$T/mail-login"; then exit 1; fi
+ok "mail: both mailboxes connected without logging links"
 $BIN mail plan > "$T/mplan.txt"; grep -q "^Messages  3" "$T/mplan.txt"; ok "mail plan lists 3 messages, spam stays in A"
 if setsid -w $BIN mail move < /dev/null >/dev/null 2>&1; then echo "FAIL: mail move started without a yes"; exit 1; fi
 FAKE_LOSE_IMPORT_REPLY_EVERY=2 mail_yes > /dev/null 2>&1 || true
