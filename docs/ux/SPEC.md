@@ -4,6 +4,22 @@
 
 Move between two personal Google accounts. Let the operator inspect the work before the first write, resume a large job, and prove what reached B before touching originals in A.
 
+## Local Drive rules
+
+Inventory → choose roots → expand a folder → choose a method. Copy and Transfer inherit until overridden. Review and Exclude hold the entire subtree, even when a child has a different method. Bulk changes affect checked roots including filtered ones. Save selection retains one preset for this scan. Undo reverses one edit. Rescanning clears it. Inventory totals describe the source. Plan shows effective methods after restrictions and ownership fallback.
+
+Policy Studio → Builder or JSON → Save version → Impact → Review activation. Select a real inventory scope for Impact. The backend evaluates existing restrictions first and shows additional holds and up to 25 exclusion reasons. Activation is device-wide across future Drive plans, including other selections. It never starts a job. In Rules, validate the installed pack or retire a local rule with confirmation. History restores a draft for review. Block and Review both exclude matching files. A Review hold is not a Swytchcode approval request. Folder matches use case-insensitive substring search over known parent names in the last scan. Extensions come from names. Folder creation, Gmail and cleanup are outside these file filters.
+
+Assistant draft sends the instruction to the selected gateway. Inspect its response before loading it. Ordinary chat receives counts and conversation history. Propose selection additionally shares names, sizes, temporary references and hierarchy. Check the gateway's upstream configuration before sharing metadata. The assistant cannot activate a rule.
+
+## Desktop rehearsal
+
+Open Inventory → Try sample folders or Security Center → Sample folders. Edit methods for six examples, save one in-memory preset and choose Test against draft. Policy Studio offers a visual draft, local JSON, templates and up to 20 encrypted versions. Simulation uses case-insensitive folder substrings, extension and method. Review and Exclude hold examples out first. Rehearse migration steps through a synthetic scope, checkpoint, verification and report. No Drive access, durable approval, hash verification or agent dispatch occurs in this path.
+
+**Live inventory.** Shift-click selects eligible siblings. Matching and inversion operate on filtered top-level names. Bulk methods affect all selected roots, even hidden ones. Selecting a parent supersedes loaded child selections. Choose nested overrides in the Method column. Undo reverts the last inventory edit. Review method overrides and final counts in Plan. Destination mapping remains sample-only.
+
+**Compatibility.** The local draft format is separate from the [Swytchcode policy schema](https://docs.swytchcode.com/configuration/policy-json/) checked on 15 December 2026 with CLI baseline 2.28.3. No new tools, dependencies, licenses, paid services or quota consumption are required for simulation. The sample view cannot publish. Local activation and AI drafting are separate controls. Reloading clears unsaved drafts.
+
 ## 01 · Information architecture
 
 ### Operating assumptions
@@ -386,7 +402,7 @@ Each diagram uses the shared shell above. Brackets denote a control, asterisk de
 | ALLOW                Read metadata, copy owned files, import mail        |
 | REQUIRES APPROVAL    Accept ownership, trash verified source copies      |
 | BLOCK                Restricted copies, permanent deletion               |
-| Assistant [Hermes v]    Local endpoint [................] [Test]         |
+| Assistant [Hermes v]    Local endpoint [Check local port]         |
 | Local records        {path}                            [Open folder]     |
 +--------------------------------------------------------------------------+
 ~~~
