@@ -158,12 +158,16 @@ Threat model: [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
 
 ## Pair your assistant
 
-The assistant helps you **choose**. It can't move, share or delete. It sees names and sizes, returns ids, and you approve on Review.
+Leave **None** selected to run without AI. The app starts no agent or model. In Setup or Settings → Assistant, select one gateway and click **Check local port**. This connects once without a password or prompt. An open port cannot verify the service, key or model. Confirm the gateway identity before saving a dedicated token. Inside a container, localhost means that container.
+
+Choosing Hermes or OpenClaw checks only that CLI in the app's PATH and ~/.local/bin. On native Linux with Konsole, **Install** opens a separate terminal if the CLI is missing. Review the source and type the selected name to download. This runs third-party software under your account. Choose **Recheck CLI** after it exits. Configure the gateway separately. Existing installations are never upgraded by this button. See [installation limits](docs/TESTING.md#assistant-installation).
+
+Use a separate agent profile with tools disabled. A cloud model behind a local gateway may receive scan names, IDs, parent IDs, folder flags and sizes for selection, or messages, progress and error notes including paths for chat. Check its privacy and billing settings first. Review proposed IDs before applying them.
 
 | Assistant | Runs | Pairing | Status |
 |---|---|---|---|
-| [Hermes](https://hermesagent.com/) | your PC | API key | built |
-| [OpenClaw](https://openclaw.ai/) | your PC | gateway token | built |
+| [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server/) | app loopback, port 8642 | API server key | built |
+| [OpenClaw](https://docs.openclaw.ai/gateway/config-gateway) | app loopback, port 18789 | gateway token, enable Chat Completions | built |
 | [ZeroClaw](https://www.zeroclaw.com/) | your PC | pairing code | next |
 | [Instinct](https://instinct.com/) | cloud | no public API yet | waiting |
 
