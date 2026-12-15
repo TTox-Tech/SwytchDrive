@@ -13,6 +13,7 @@ pub mod drive;
 pub mod job;
 pub mod methods;
 pub mod plan;
+pub mod studio;
 pub mod summary;
 pub mod swy;
 pub mod vault;
