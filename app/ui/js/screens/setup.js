@@ -1,9 +1,8 @@
 // 1. First run: Swytchcode CLI, API key, optional assistant. A gate, not a rail destination.
 import { connectionProblem, signInLink, el, button, chip, call, quiet, busy } from "../ui.js";
 import { S, setAssistant } from "../state.js";
+import { gatewayCheck } from "../gateway.js";
 import { go } from "../app.js";
-
-const ENDPOINTS = { hermes: "http://127.0.0.1:8642/v1", openclaw: "http://127.0.0.1:18789/v1" };
 
 export default {
   hint: "Nothing is read from Google until setup is done.",
@@ -81,14 +80,12 @@ export default {
     const toggle = button("Show", () => { const hidden = key.type === "password"; key.type = hidden ? "text" : "password"; toggle.textContent = hidden ? "Hide" : "Show"; });
     toggle.setAttribute("aria-controls", "sc-key");
 
-    const agentKey = el("input", { type: "password", autocomplete: "off", placeholder: "Assistant API key (saved in your OS keychain)" });
-    const endpoint = el("code", { className: "quiet" });
-    const agentBox = el("div", { className: "field" }, el("span", {}, "Local endpoint"), endpoint, agentKey);
+    const agentKey = el("input", { type: "password", autocomplete: "off", ariaLabel: "Assistant gateway key", placeholder: "Gateway key (optional during setup)" });
+    const gateway = gatewayCheck(agentKey);
     const radios = ["none", "hermes", "openclaw"].map(v => el("label", {}, el("input", { type: "radio", name: "assistant", value: v, checked: S.assistant === v }), { none: "None", hermes: "Hermes", openclaw: "OpenClaw" }[v]));
     const syncAgent = () => {
       const v = radios.map(l => l.firstChild).find(r => r.checked).value;
-      agentBox.hidden = v === "none";
-      endpoint.textContent = ENDPOINTS[v] ?? "";
+      gateway.select(v);
       return v;
     };
     radios.forEach(l => (l.firstChild.onchange = syncAgent));
@@ -144,7 +141,7 @@ export default {
       el("div", { className: "field" }, el("span", { className: "label" }, "Swytchcode account"), who, el("div", { className: "row" }, signIn, link), el("small", {}, "On a remote desktop, open the sign-in link on your own computer.")),
       el("div", { className: "field" }, el("label", { for: "sc-key" }, el("span", { className: "label" }, "Or an API key")), el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "Use a workspace key you select in Swytchcode. Stored in the OS keychain or encrypted demo volume.")),
       provider,
-      el("fieldset", {}, el("legend", {}, "Assistant"), el("div", { className: "radios" }, ...radios), el("small", {}, "Optional. You can enable an assistant later. It can propose plan changes, never run them."), agentBox),
+      el("fieldset", {}, el("legend", {}, "Assistant"), el("div", { className: "radios" }, ...radios), el("small", {}, "Optional. You can enable an assistant later. It can propose plan changes, never run them."), gateway.field),
       el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Save installs Drive methods and refreshes local rules. Connect Google accounts separately in the next step."), save),
       status,
       S.doctor?.configured && (S.doctor.token || S.doctor.environment || S.doctor.session) &&
