@@ -1,6 +1,7 @@
 // SwytchDrive desktop shell: rail, top bar, keyboard, first-run gate. Screens live in their own files.
 import { $, $$, el, icon, quiet, say, dialog } from "./ui.js";
 import { S } from "./state.js";
+import { studio, security, rehearsal } from "./screens/studio.js";
 import power from "./screens/power.js";
 import setup from "./screens/setup.js";
 import accounts from "./screens/accounts.js";
@@ -14,11 +15,11 @@ import settings from "./screens/settings.js";
 import mail from "./screens/mail.js";
 import { openAssistant, syncAssistant } from "./screens/assistant.js";
 
-const SCREENS = { power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
+const SCREENS = { studio, security, rehearsal, power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
   ["Migration", [["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
   ["Mail", [["mail", "Gmail", "mail"]]],
-  ["Governance", [["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"], ["power", "Power Play", "power"]]],
+  ["Governance", [["studio", "Policy Studio", "studio"], ["security", "Security Center", "shield"], ["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"], ["power", "Power Play", "power"]]],
 ];
 const ORDER = ["accounts", "inventory", "plan", "move", "verify", "approvals", "log", "settings", "mail"];
 let current = null;

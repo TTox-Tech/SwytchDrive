@@ -36,6 +36,7 @@ export default {
     }
 
     if (tab === "rules") {
+      main.append(notice("Draft and test new rules with sample data.", "", button("Open Policy Studio", () => go("studio"))));
       const rules = await call("rules").catch(() => []);
       if (!rules.length) { main.append(notice("Cannot display the bundled rules.", "error", button("Check connection", () => { tab = "connections"; rerender(); }))); return; }
       main.append(el("div", { className: "box" },
