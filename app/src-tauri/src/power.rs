@@ -64,7 +64,7 @@ pub async fn console(input: String, state: State<'_, AppState>) -> R<String> {
         }
         Action::Policy => {
             c.swy
-                .run(&["policy", "validate"])
+                .validate_drive_policy(&c.methods)
                 .map_err(|_| "Local rule validation failed.")?;
             Ok("Local policy validation passed. Workspace rules may differ.".into())
         }

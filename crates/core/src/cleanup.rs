@@ -134,6 +134,7 @@ impl Job {
             bail!("Cleanup is off. Turn it on in Settings (or `swytchdrive cleanup on`) first.");
         }
         let _lease = crate::lease::Lease::take(dir)?;
+        d.swy.validate_drive_policy(d.m)?;
         self.validate_accounts(d)?;
         let g = self.reviewed(review)?;
         let mut report = Report::default();
