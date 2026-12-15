@@ -1,6 +1,7 @@
 // 9. Settings & rules. Rules are read-only here: Swytchcode enforces them, the app can't loosen them.
 import { el, button, chip, call, quiet, busy, head, notice } from "../ui.js";
 import { S, setAssistant } from "../state.js";
+import { gatewayCheck } from "../gateway.js";
 import { go } from "../app.js";
 
 let tab = "connections";
@@ -35,6 +36,7 @@ export default {
     }
 
     if (tab === "rules") {
+      main.append(notice("Draft and test new rules with sample data.", "", button("Open Policy Studio", () => go("studio"))));
       const rules = await call("rules").catch(() => []);
       if (!rules.length) { main.append(notice("Cannot display the bundled rules.", "error", button("Check connection", () => { tab = "connections"; rerender(); }))); return; }
       main.append(el("div", { className: "box" },
@@ -48,10 +50,13 @@ export default {
     if (tab === "assistant") {
       const pick = el("select", { ariaLabel: "Assistant" }, ...[["none", "None"], ["hermes", "Hermes"], ["openclaw", "OpenClaw"]].map(([v, l]) => el("option", { value: v, selected: S.assistant === v }, l)));
       const key = el("input", { type: "password", autocomplete: "off", placeholder: "API key (saved in your OS keychain)", ariaLabel: "Assistant API key" });
+      const gateway = gatewayCheck(key);
+      const sync = () => gateway.select(pick.value);
+      pick.onchange = sync;
+      sync();
       main.append(el("div", { className: "box" }, el("dl", { style: "padding:0 20px" },
-        el("div", {}, el("dt", {}, "Assistant"), el("dd", {}, pick)),
-        el("div", {}, el("dt", {}, "API key"), el("dd", {}, key)),
-        el("div", {}, el("dt", {}, "What it sees"), el("dd", {}, "File names and sizes from the scan, and the job's counts and error notes. Never keys, tokens or file contents.")),
+        el("div", {}, el("dt", {}, "Assistant"), el("dd", {}, pick, gateway.field)),
+        el("div", {}, el("dt", {}, "What it sees"), el("dd", {}, "Selection shares your request, names, temporary references, folder hierarchy and sizes. Chat shares recent messages, job counts and rule status. Drafting sends your instructions. Keep secrets out of prompts.")),
         el("div", {}, el("dt", {}, "What it can do"), el("dd", {}, "Propose a selection or explain what happened. It can't start, approve or change a move.")))));
       save = async () => {
         if (pick.value !== "none" && key.value.trim()) await call("save_agent_key", { which: pick.value, key: key.value });

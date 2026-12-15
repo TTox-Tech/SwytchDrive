@@ -46,6 +46,8 @@ pub struct Entry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Job {
+    #[serde(default)]
+    pub rule_revision: String,
     /// Random id, tagged on every copy this job makes in B.
     #[serde(default = "new_id")]
     pub id: String,
@@ -109,7 +111,7 @@ impl Job {
                 tries: 0,
             })
             .collect();
-        Job { id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![] }
+        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![] }
     }
 
     pub fn path(dir: &Path) -> PathBuf {
@@ -254,6 +256,8 @@ impl Job {
             return Err(anyhow!("Drive plan changed. Review the current plan first."));
         }
         *self = saved;
+        crate::studio::Library::load(dir)?.check_revision(&self.rule_revision)?;
+        d.swy.validate_drive_policy(d.m)?;
         self.validate_accounts(d)?;
         d.swy.set_list(JOB_FILES, &self.allowed_ids())?;
         let result = self.run_open(d, dir, stop, on_progress);

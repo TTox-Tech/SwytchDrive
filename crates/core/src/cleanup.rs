@@ -134,6 +134,7 @@ impl Job {
             bail!("Cleanup is off. Turn it on in Settings (or `swytchdrive cleanup on`) first.");
         }
         let _lease = crate::lease::Lease::take(dir)?;
+        d.swy.validate_drive_policy(d.m)?;
         self.validate_accounts(d)?;
         let g = self.reviewed(review)?;
         let mut report = Report::default();
@@ -242,7 +243,7 @@ mod tests {
     }
 
     fn job(entries: Vec<Entry>) -> Job {
-        Job { id: "j".into(), source_email: "a@x".into(), dest_email: "b@x".into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![] }
+        Job { rule_revision: String::new(), id: "j".into(), source_email: "a@x".into(), dest_email: "b@x".into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![] }
     }
 
     #[test]

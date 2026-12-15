@@ -68,6 +68,17 @@ fn browser_session(text: &str) -> Option<String> {
     email.contains('@').then(|| email.to_owned())
 }
 
+// Wait for a delimiter. One stdout read may end halfway through a device code.
+fn device_link(text: &str) -> Option<&str> {
+    let complete = text.get(..text.rfind(char::is_whitespace)?)?;
+    complete.split_whitespace().find(|word| {
+        word.starts_with("https://") && url::Url::parse(word).is_ok_and(|u| {
+            u.username().is_empty() && u.password().is_none() && u.port().is_none()
+                && u.domain().is_some_and(|host| host == "swytchcode.com" || host.ends_with(".swytchcode.com"))
+        })
+    })
+}
+
 impl Swy {
     /// Find `swy`: $SWYTCHDRIVE_SWY, next to our own executable (bundled sidecar), then PATH.
     pub fn locate() -> Result<PathBuf> {
@@ -130,7 +141,7 @@ impl Swy {
             .env_remove("SWYTCHCODE_TOKEN")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()
             .with_context(|| format!("running {}", self.bin.display()))?;
         let mut stdin = child.stdin.take().unwrap();
@@ -146,7 +157,7 @@ impl Swy {
                 seen.push_str(&String::from_utf8_lossy(&buf[..n]));
                 if let Some(q) = seen.rfind("[y/N]") {
                     let asked = seen[..q].to_ascii_lowercase();
-                    let tail = &asked[asked.rfind('\n').map(|i| i.saturating_sub(200)).unwrap_or(0)..];
+                    let tail = &asked[asked.floor_char_boundary(asked.len().saturating_sub(200))..];
                     let answer = if tail.contains("account") { "y\n" } else { "n\n" };
                     let _ = stdin.write_all(answer.as_bytes());
                     let _ = stdin.flush();
@@ -156,25 +167,21 @@ impl Swy {
                     if seen.to_ascii_lowercase().contains("already logged in") {
                         let _ = tx.send(Ok(None));
                         sent = true;
-                    } else if let Some(url) = seen.split_whitespace().find(|w| w.starts_with("https://") && w.len() > 12) {
+                    } else if let Some(url) = device_link(&seen) {
                         let _ = tx.send(Ok(Some(url.to_string())));
                         sent = true;
                     }
                 }
             }
-            let mut err = String::new();
-            if let Some(mut e) = child.stderr.take() {
-                let _ = e.read_to_string(&mut err);
-            }
             let _ = child.wait();
             if !sent {
-                let _ = tx.send(Err(said(seen.as_bytes(), err.as_bytes())));
+                seen.push('\n');
+                let _ = tx.send(device_link(&seen).map(|link| Some(link.to_owned())).ok_or(()));
             }
         });
         match rx.recv_timeout(std::time::Duration::from_secs(30)) {
             Ok(Ok(link)) => Ok(link),
-            Ok(Err(text)) => Err(anyhow!("swy login stopped: {text}")),
-            Err(_) => Err(anyhow!("swy login didn't show a sign-in link")),
+            _ => Err(anyhow!("Swytchcode login did not return a usable device link.")),
         }
     }
 
@@ -304,6 +311,23 @@ impl Swy {
         methods.iter().copied().filter(|id| !config["tools"][*id].is_object()).collect()
     }
 
+    /// Validate the installed pack and the Drive body schemas before opening a write list.
+    /// The CLI can warn about an unknown field and still return success.
+    pub fn validate_drive_policy(&self, methods: &crate::methods::Methods) -> Result<()> {
+        let expected = methods.policies(crate::POLICIES);
+        if std::fs::read_to_string(self.policy_file("policies.json"))? != expected {
+            return Err(anyhow!("Local policy pack differs from this build. Review it before setup."));
+        }
+        let config: Value = serde_json::from_slice(&std::fs::read(self.project.join(".swytchcode/tooling.json"))?)?;
+        check_drive_schema(&config, methods)?;
+        let out = self.command().args(["policy", "validate"]).output()?;
+        let warnings = [out.stdout, out.stderr].iter().any(|buf| String::from_utf8_lossy(buf).contains("is not an input of the target"));
+        if !out.status.success() || warnings {
+            return Err(anyhow!("Local policy validation failed. Check swy policy validate before continuing."));
+        }
+        Ok(())
+    }
+
     /// Fetch a provider and enable the methods we call. swy exec only runs methods listed in
     /// tooling.json. swy can report a missing id on stdout and still exit 0: check the file.
     pub fn enable(&self, provider: &str, methods: &[&str]) -> Result<()> {
@@ -368,6 +392,23 @@ fn connection_failure(message: &str) -> &'static str {
         }
     }
     "Swytchcode connection failed. Check login, provider and tenant."
+}
+
+fn check_drive_schema(config: &Value, methods: &crate::methods::Methods) -> Result<()> {
+    for (tool, field, kind) in [
+        (&methods.permissions_create, "type", "string"),
+        (&methods.permissions_create, "emailAddress", "string"),
+        (&methods.files_update, "trashed", "boolean"),
+        (&methods.files_update, "name", "string"),
+        (&methods.files_update, "appProperties", "map[STRING]STRING"),
+    ] {
+        let inputs = config["tools"][tool]["inputs"].as_array();
+        let body = inputs.and_then(|items| items.iter().find_map(|item| item.get("body")));
+        if !body.is_some_and(|b| b["LOCATION"] == "body" && b["schema"]["properties"][field]["type"] == kind) {
+            return Err(anyhow!("Drive schema mismatch for body.{field}. Review the installed catalog."));
+        }
+    }
+    Ok(())
 }
 
 fn said(stdout: &[u8], stderr: &[u8]) -> String {
@@ -480,6 +521,15 @@ mod tests {
         }
         let other = connection_failure("private plan_limit_suffix");
         assert!(!other.contains("private") && !other.contains("plan_limit"));
+    }
+
+    #[test]
+    fn device_links_wait_for_complete_trusted_urls() {
+        let partial = "Sign in at https://app.swytchcode.com/device?code=part";
+        assert_eq!(device_link(partial), None);
+        assert_eq!(device_link(&format!("{partial}ial\n")), Some("https://app.swytchcode.com/device?code=partial"));
+        assert_eq!(device_link("https://swytchcode.com.other.invalid/\n"), None);
+        assert_eq!(device_link("https://other.invalid@swytchcode.com/\n"), None);
     }
 
     #[test]

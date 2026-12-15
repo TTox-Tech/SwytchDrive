@@ -71,10 +71,26 @@ def main():
     LOCK = open(STATE + ".lock", "w")
     fcntl.flock(LOCK, fcntl.LOCK_EX)
     s = load()
+    if argv == ["policy", "validate"]:
+        if os.getenv("FAKE_POLICY_WARNING"):
+            print('field "type" is not an input of the target tool(s)', file=sys.stderr)
+        sys.exit(1 if os.getenv("FAKE_POLICY_FAIL") else 0)
+    if argv == ["whoami"]:
+        if s.get("logged_in"):
+            print("auth: user session\nemail: user@example.org\nsession: valid")
+        return
+    if argv == ["login"]:
+        s["logged_in"] = True
+        save(s)
+        print("https://app.swytchcode.com/device?code=synthetic-only")
+        return
     if argv[:2] == ["auth", "connect"]:
         t = flags(argv)["tenant"]
         s["connected"][t] = EMAILS[t]
         save(s)
+        if argv[2] == "google-drive":
+            out({"authorization_url": "https://auth.swytchcode.com/?state=synthetic",
+                 "provider_slug": argv[2], "tenant_id": t})
         out({"authorization_url": f"https://fake.test/connect/{t}"})
     if argv[:2] == ["auth", "disconnect"]:
         s["connected"].pop(flags(argv)["tenant"], None)
@@ -97,7 +113,14 @@ def main():
         tj = os.path.join(".swytchcode", "tooling.json")
         os.makedirs(".swytchcode", exist_ok=True)
         cfg = json.load(open(tj)) if os.path.exists(tj) else {"tools": {}}
-        cfg["tools"][tool] = {}
+        properties = {
+            "drive.file.permissions.create": {"type": "string", "emailAddress": "string"},
+            "drive.file.update": {"name": "string", "trashed": "boolean", "appProperties": "map[STRING]STRING"},
+        }.get(tool, {})
+        if os.getenv("FAKE_BAD_SCHEMA"):
+            properties.pop("trashed", None)
+        body = {"LOCATION": "body", "schema": {"properties": {k: {"type": v} for k, v in properties.items()}}}
+        cfg["tools"][tool] = {"inputs": [{"body": body}]}
         json.dump(cfg, open(tj, "w"))
         sys.exit(0)
     if argv[0] != "exec":

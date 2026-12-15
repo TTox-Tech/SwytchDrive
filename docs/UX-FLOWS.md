@@ -60,7 +60,7 @@ flowchart LR
 │ FROM · ACCOUNT A  ● │  ──▶  │ TO · ACCOUNT B  ◌    │
 │ Email [a@gmail.com ] │      │ Email [b@gmail.com ] │
 │ 196.4 GB of 200 GB   │      │ waiting for browser  │
-│ ████████████████░    │      │ copy the sign-in link│
+│ ████████████████░    │      │ use the new tab once │
 │ Drive · Gmail · Photos│     │ expires in 9:41      │
 │ [Disconnect]         │      │ [Cancel]             │
 └──────────────────────┘      └──────────────────────┘
@@ -121,7 +121,8 @@ Everything arrived
 
 | Situation | What the user sees | Way out |
 |---|---|---|
-| Browser didn't open | Sign-in link with a Copy button | Paste the link in any browser |
+| Browser launch failed | Launch error | Check the default browser or restart in manual mode and request a new link |
+| Manual sign-in | Private link with a Copy button | Open once in your own browser. Cancel and reconnect if refused |
 | Signed in as the wrong account | "You typed a@… but signed in as c@…" | Connect again |
 | A and B are the same account | Next is disabled, with the reason | Connect a different B |
 | Selection doesn't fit in B | Fit bar turns orange; Review disabled; "Needs N more" | Pick less or upgrade B |
