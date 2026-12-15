@@ -21,12 +21,37 @@ with sync_playwright() as pl:
     page.add_init_script("""
     window.queue = []; window.events = {};
     window.__TAURI__ = {event:{listen:async(name,fn)=>(window.events[name]??=[]).push(fn)},core:{invoke:async (name,opts)=>{
+      if(name==='assistant_cli') return [opts.which==='hermes' || !!window.installed, true];
+      if(name==='assistant_install') { window.installed=opts; return null; }
+      if(name==='agent_port_open') {
+        window.probe=opts;
+        if(window.delayProbe) return new Promise(resolve=>window.finishProbe=resolve);
+        return opts.which==='hermes';
+      }
+      window.library ??= {revision:'', active:[], versions:[]};
+      if(name==='studio_library') return library;
+      if(name==='studio_preview') return {before:1,after:0,held:1,sample:[['file.pdf','Review']],revision:library.revision};
+      if(name==='studio_update') {
+        if(opts.operation==='activate') library.active.push(opts.rule);
+        if(opts.operation==='retire') library.active=[];
+        library.versions.unshift(opts.rule);
+        return library;
+      }
+      if(name==='studio_suggest') return {name:'Suggested',type:'PDF',folder:'Tax',effect:'Review',action:'Any'};
+      if(name==='children') return [{id:'sub',name:'Child',files:1,restricted:0,size:'1 MB'}];
       if(name==='agent_pick') return ['stale'];
       if(name==='console') { window.ran=opts.input; throw 'Another task is running. synthetic-secret'; }
+      const privateLink = window.retry==='manual' ? 'https://auth.invalid/?state=synthetic-secret' : null;
+      if(name==='swytchcode_login') return {manual:privateLink};
+      if(name==='mail_connect') return privateLink;
+      if(name==='swytchcode_session') return 'test';
+      if(name==='mail_accounts') return {source:null,dest:null};
+      if(name==='operator_login' && window.operatorReady) return privateLink;
       if(name==='operator_login') throw 'setup_required synthetic-secret';
       if(name==='setup') { window.workspace=opts.workspaceName; window.attempts++; throw 'synthetic-secret'; }
       if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,session:'test'};
-      if(name==='connect' && window.retry) return 'https://auth.invalid/?state=synthetic-secret';
+      if(name==='connect' && window.retry==='failed') throw 'Browser launch failed. synthetic-secret';
+      if(name==='connect' && window.retry) return privateLink;
       if(name==='connect') throw new Error('No usable HTTPS link https://auth.invalid/?state=synthetic-secret');
       if(name==='accounts') return new Promise(resolve=>queue.push(resolve));
       if(name==='job_view' && opts.filter==='unchecked') return {
@@ -53,11 +78,27 @@ with sync_playwright() as pl:
     page.get_by_text("Missing sign-in link.", exact=False).wait_for()
     assert "synthetic-secret" not in page.locator("body").inner_text()
     page.locator('input[type=email]').last.fill('b@example.org')
+    page.evaluate("window.retry = 'failed'")
+    page.get_by_text("Connect A in browser", exact=True).click()
+    page.get_by_text("Browser launch failed.", exact=False).wait_for()
+    assert "synthetic-secret" not in page.locator("body").inner_text()
+    assert not page.get_by_text("Cancel sign-in", exact=True).count()
     page.evaluate("window.retry = true")
     page.get_by_text("Connect A in browser", exact=True).click()
+    page.get_by_text("Sent to your browser.", exact=False).wait_for()
+    assert not page.get_by_label("Sign-in link").count()
     page.get_by_role("button", name="Cancel sign-in").click()
     page.get_by_text("Sign-in cancelled.", exact=True).wait_for()
     assert page.locator('input[type=email]').first.input_value() == 'a@example.org'
+    page.evaluate("window.retry = 'manual'")
+    page.get_by_text("Connect A in browser", exact=True).click()
+    page.get_by_text("Manual sign-in.", exact=False).wait_for()
+    assert page.get_by_label("Sign-in link").input_value().endswith("synthetic-secret")
+    assert not page.get_by_text("Sent to your browser.", exact=False).count()
+    assert "synthetic-secret" not in page.evaluate("JSON.stringify(sessionStorage)")
+    page.get_by_role("button", name="Cancel sign-in").click()
+    page.get_by_text("Sign-in cancelled.", exact=True).wait_for()
+    assert not page.get_by_label("Sign-in link").count()
     page.reload()
     page.wait_for_function("queue.length===1")
     page.evaluate("queue[0]({source:null,dest:null})")
@@ -121,14 +162,59 @@ with sync_playwright() as pl:
     page.get_by_text("Apply to plan", exact=True).click()
     page.get_by_text("The scan changed", exact=False).wait_for()
     assert page.evaluate("import('/js/state.js').then(m=>!m.S.picked.has('stale'))")
+    page.evaluate("localStorage.removeItem('assistant')")
     page.goto("http://localhost/index.html?demo")
     page.get_by_text("Set up this device").wait_for()
+    probe = page.get_by_role("button", name="Check local port")
+    assert not probe.is_visible()
+    page.get_by_role("radio", name="Hermes").check()
+    page.get_by_text("CLI found.", exact=False).wait_for()
+    assert not page.get_by_role("button", name="Install Hermes").is_visible()
+    assert page.evaluate("window.probe") is None
+    draft = page.get_by_label("Assistant gateway key")
+    draft.fill("synthetic-secret")
+    probe.click()
+    page.get_by_text("Port open.", exact=False).wait_for()
+    assert page.evaluate("window.probe") == {"which":"hermes"}
+    page.evaluate("window.delayProbe=true")
+    probe.click()
+    page.get_by_role("radio", name="OpenClaw").check()
+    assert draft.input_value() == ""
+    page.get_by_role("button", name="Install OpenClaw").click()
+    assert page.evaluate("window.installed") == {"which":"openclaw"}
+    page.get_by_role("button", name="Recheck CLI").click()
+    page.get_by_text("CLI found.", exact=False).wait_for()
+    assert not page.get_by_role("button", name="Install OpenClaw").is_visible()
+    page.evaluate("window.finishProbe(true); window.delayProbe=false")
+    page.wait_for_function("!document.querySelector('[aria-busy=true]')")
+    assert not page.get_by_text("Port open.", exact=False).count()
+    probe.click()
+    page.get_by_text("Port unavailable.", exact=False).wait_for()
+    page.get_by_role("radio", name="None").check()
+    assert not probe.is_visible()
     page.evaluate("window.attempts=0")
     page.get_by_text("Check again", exact=True).click()
     assert page.evaluate("attempts") == 0
     page.get_by_text("Workspace operator · Google Drive setup").click()
     page.get_by_text("Start operator authorization").click()
     page.get_by_text("Provider setup required", exact=False).wait_for()
+    page.evaluate("window.operatorReady=true")
+    page.get_by_text("Start operator authorization").click()
+    page.get_by_text("Complete workspace authorization", exact=False).wait_for()
+    assert not page.get_by_label("Sign-in link").count()
+    login = page.get_by_role("button", name="Sign in with browser")
+    login.click()
+    page.get_by_text("Approve the sign-in in your browser.", exact=True).wait_for()
+    assert login.is_disabled() and not page.get_by_label("Sign-in link").count()
+    page.get_by_text("Signed in to Swytchcode.", exact=True).wait_for()
+    assert not login.is_disabled()
+    page.evaluate("window.retry='manual'")
+    login.click()
+    page.get_by_label("Sign-in link").wait_for()
+    page.get_by_label("Sign-in link").wait_for(state="detached")
+    page.get_by_text("Start operator authorization").click()
+    page.get_by_label("Sign-in link").wait_for()
+    page.evaluate("window.retry=null")
     page.locator("#workspace-name").fill("my-drive")
     page.locator("#sc-key").fill("synthetic-secret")
     page.get_by_text("Save and continue", exact=True).click()
@@ -138,4 +224,101 @@ with sync_playwright() as pl:
     assert "synthetic-secret" not in page.locator("body").inner_text()
     page.get_by_text("Continue without changes").click()
     page.wait_for_function("queue.length===1")
+    page.locator('[data-go=mail]').click()
+    page.locator('input[type=email]').first.fill('a@example.org')
+    page.get_by_text("Connect Gmail A", exact=True).click()
+    page.get_by_text("Sent to your browser.", exact=False).wait_for()
+    assert not page.get_by_label("Sign-in link").count()
+    page.evaluate("window.retry='manual'")
+    page.locator('input[type=email]').last.fill('b@example.org')
+    page.get_by_text("Connect Gmail B", exact=True).click()
+    page.get_by_label("Sign-in link").wait_for()
+    print("PASS device login, tenant, mail and operator handoffs")
+    page.locator('#nav-settings').click()
+    page.get_by_role("group", name="Settings section").get_by_text("Assistant", exact=True).click()
+    page.get_by_role("combobox", name="Assistant").select_option("hermes")
+    probe.click()
+    page.get_by_text("Port open.", exact=False).wait_for()
+    print("PASS manual gateway check, provider change, stale results and no-key probe")
+    def click(label):
+        page.locator("#main").get_by_role("button", name=label, exact=True).click()
+
+    page.locator('[data-go=studio]').click()
+    page.get_by_label("Rule name").fill("<b>Review</b>")
+    click("Save version")
+    assert page.locator("#main h3").inner_text() == "<b>Review</b>"
+    click("Restore")
+    click("JSON")
+    page.get_by_label("Draft JSON").fill('{"effect":"Allow"}')
+    click("Check draft")
+    page.locator("#main [role=alert]").get_by_text("Check the name", exact=False).wait_for()
+    click("Templates")
+    page.locator("#main").get_by_text("Use template").first.click()
+    click("Simulate")
+    assert page.locator("#main tbody tr").count() == 6
+    assert page.locator("#main tbody .pending").count() == 1
+    click("Rehearse migration")
+    click("Confirm sample scope")
+    click("Finish simulation")
+    click("View sample report")
+    assert '"liveOperations": 0' in page.get_by_label("Sample report", exact=True).input_value()
+    click("Back to draft")
+    click("Simulate")
+    click("Edit sample actions")
+    click("Select all")
+    click("Exclude")
+    click("Save preset")
+    click("Copy")
+    click("Restore preset")
+    click("Test against draft")
+    assert page.locator("#main tbody").get_by_text("Excluded").count() == 6
+    assert page.get_by_text("Check real inventory").is_enabled()
+    page.locator('[data-go=security]').click()
+    page.get_by_text("Before a migration").wait_for()
+    page.evaluate("""async () => {
+      const {S} = await import('/js/state.js');
+      S.accounts.source={email:'pilot@example.org'};
+      S.scan={top:['Alpha','Beta','Gamma'].map((name,i)=>({id:String(i),name,folder:i===0,files:1,restricted:0,size:'1 MB',reason:i===2?'Blocked':null})), files:3,size:'3 MB',restricted:1};
+    }""")
+    page.locator('[data-go=inventory]').click()
+    page.get_by_label("Expand Alpha").click()
+    page.get_by_label("Move Child").check()
+    click("Select matching roots")
+    assert page.evaluate("import('/js/state.js').then(m=>Array.from(m.S.picked))") == ["0", "1"]
+    page.get_by_label("Collapse Alpha").click()
+    page.get_by_label("Expand Alpha").click()
+    page.get_by_label("Method for Child").select_option("exclude")
+    click("Save selection")
+    click("Clear selection")
+    click("Restore selection")
+    assert page.get_by_label("Method for Child").input_value()=="exclude"
+    page.get_by_label("Collapse Alpha").click()
+    click("Set transfer")
+    assert page.locator("#main tbody select").evaluate_all("nodes=>nodes.map(n=>n.value)") == ["transfer","transfer"]
+    click("Undo")
+    click("Clear selection")
+    assert page.get_by_text("Build plan").is_disabled()
+    page.get_by_label("Move Alpha").check()
+    page.get_by_label("Move Beta").click(modifiers=["Shift"])
+    assert page.locator("#main input:checked").count() == 2
+    page.get_by_label("Search top-level names").fill("Alpha")
+    click("Invert roots")
+    assert page.evaluate("import('/js/state.js').then(m=>Array.from(m.S.picked))") == ["1"]
+    print("PASS isolated draft, synthetic simulation, presets, security and inventory scope")
+    click("Check rule impact")
+    click("Review activation")
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    assert page.evaluate("library.active.length")==0
+    click("Review activation")
+    page.get_by_role("button", name="Activate locally", exact=True).click()
+    click("Retire")
+    page.get_by_role("button", name="Retire locally", exact=True).click()
+    click("Builder")
+    click("Assistant draft")
+    page.get_by_label("Instructions", exact=True).fill("Review PDFs")
+    click("Generate draft")
+    click("Load into builder")
+    assert page.get_by_label("Rule name").input_value()=="Suggested"
+    assert page.evaluate("library.active.length")==0
+    print("PASS nested methods, activation consent, retirement and agent draft isolation")
     browser.close()
