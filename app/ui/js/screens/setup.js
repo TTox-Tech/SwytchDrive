@@ -21,10 +21,10 @@ export default {
         el("span", { className: "label" }, [d.demo ? "Container" : "Device", d.runtime].filter(Boolean).join(" · ")),
         el("div", {}, `Workspace · ${d.workspace || "Not configured"}`),
         el("div", {}, `Drive methods missing · ${d.missing ?? "Unknown"} · Local setup ${d.configured ? "ready" : "incomplete"}`),
-        el("div", {}, `Access · ${d.token ? "Saved key" : d.environment ? "Environment key" : d.session ? "Browser session" : "Required"}`),
-        el("small", {}, "A pasted key replaces the saved key after setup and a tenant status check. Saved keys take priority over environment keys and browser sessions."),
+        el("div", {}, `Configured access · ${d.token ? "Saved key" : d.environment ? "Environment key" : d.session ? "Browser session" : "Required"}`),
+        el("small", {}, "A pasted key replaces the saved key after setup and a tenant status check. A saved key overrides the environment key. Browser session status alone cannot confirm which credential the service used."),
         el("small", {}, "For tenant sign-in, confirm the workspace API key, effective rules and Google Drive OAuth app in Swytchcode. Browser login alone does not verify them."),
-        ...(d.demo ? [el("small", {}, d.relay ? "Browser relay path present. Use swytchdrive-demo for automatic Drive links." : "No relay detected. Use the private link on your desktop.")] : []));
+        ...(d.manual_login ? [el("small", {}, "Manual sign-in enabled. Open each private link once in your browser.")] : d.demo ? [el("small", {}, d.relay ? "Browser relay path present. Use swytchdrive-demo for automatic Drive links." : "No relay detected. Use the private link on your desktop.")] : []));
       cliRow.replaceChildren(
         d.cli ? chip("ok", "Swytchcode CLI found") : chip("bad", "Swytchcode CLI not found"),
         el("code", { className: "grow quiet" }, d.cli ?? "Install it (npm i -g swytchcode), then check again."),
@@ -54,28 +54,26 @@ export default {
       who.replaceChildren(...items);
     };
     const link = el("div", { className: "grow" });
-    let polling = null;
     const signIn = button("Sign in with browser", async ev => busy(ev.currentTarget, async () => {
       status.textContent = "Starting Swytchcode sign-in…";
       try {
-        const url = await quiet("swytchcode_login");
-        if (!url) { S.doctor = await quiet("doctor"); showWho(S.doctor); status.textContent = "This device is already signed in to Swytchcode."; return; }
-        link.replaceChildren(signInLink(url));
-        status.textContent = "Approve the sign-in in your browser. If no browser opened, open the link shown.";
-        clearInterval(polling);
+        const pending = await quiet("swytchcode_login");
+        if (!pending) { S.doctor = await quiet("doctor"); showWho(S.doctor); status.textContent = "This device is already signed in to Swytchcode."; return; }
+        if (pending.manual) link.replaceChildren(signInLink(pending.manual));
+        status.textContent = "Approve the sign-in in your browser.";
         const until = Date.now() + 10 * 60 * 1000;
-        polling = setInterval(async () => {
-          const s = await quiet("swytchcode_session");
-          if (s || Date.now() > until || !main.isConnected) {
-            clearInterval(polling);
-            link.replaceChildren();
-            if (!s) { if (main.isConnected) status.textContent = "Sign-in timed out. Try again."; return; }
-            S.doctor = await quiet("doctor");
-            showWho(S.doctor);
-            status.textContent = S.doctor.token ? "Signed in. A saved key is still used first: forget it to use this sign-in." : "Signed in to Swytchcode.";
-          }
-        }, 3000);
-      } catch (e) { status.textContent = "Could not start browser login. Check the CLI and connection."; }
+        while (Date.now() < until) {
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          if (!main.isConnected) return;
+          if (!await quiet("swytchcode_session")) continue;
+          S.doctor = await quiet("doctor");
+          showWho(S.doctor);
+          status.textContent = S.doctor.token || S.doctor.environment ? "Signed in. A key is also configured." : "Signed in to Swytchcode.";
+          return;
+        }
+        status.textContent = "Sign-in timed out. Try again.";
+      } catch { status.textContent = "Could not complete browser login. Check the CLI and default browser."; }
+      finally { link.replaceChildren(); }
     }));
     showWho(S.doctor ?? {});
 
@@ -108,7 +106,7 @@ export default {
         operator.textContent = "Requesting a single-use link…";
         try {
           const url = await quiet("operator_login");
-          operator.replaceChildren(el("p", {}, "Use the link once. If a tab opened, do not copy or reload it."), signInLink(url));
+          operator.replaceChildren(url ? signInLink(url) : el("p", {}, "Sent to your browser. Complete workspace authorization there. This does not connect A or B."));
         } catch (err) { operator.textContent = connectionProblem(err); }
       })), operator);
 
