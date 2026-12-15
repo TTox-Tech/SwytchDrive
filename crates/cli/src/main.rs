@@ -531,7 +531,12 @@ fn run(cli: Cli) -> Result<()> {
             }
             let mode: Mode = mode.into();
             let per = per.into_iter().map(|(id, m)| (id, m.into())).collect();
-            let plan = Plan::build_with(&items, &select, mode, &per);
+            let mut plan = Plan::build_with(&items, &select, mode, &per);
+            let library = swytchdrive_core::studio::Library::load(&ctx.data_dir)?;
+            swytchdrive_core::studio::restrict(&mut plan, &items, &library.active, &Default::default())?;
+            if !library.active.is_empty() && !plan.items.iter().any(|x| matches!(x.action, swytchdrive_core::plan::Action::Copy | swytchdrive_core::plan::Action::Transfer)) {
+                bail!("No eligible files after local rules. Review the scope.");
+            }
             let d = ctx.drive();
             let (a, b) = (d.account(Role::Source)?, d.account(Role::Dest)?);
             if a.email == b.email {
@@ -548,7 +553,10 @@ fn run(cli: Cli) -> Result<()> {
                     bail!("a move is half done; finish it with `swytchdrive move` (or delete {} to start over)", Job::path(&ctx.data_dir).display());
                 }
             }
-            Job::new(&plan, &a.email, &b.email).save(&ctx.data_dir)?;
+            swytchdrive_core::studio::Library::load(&ctx.data_dir)?.check_revision(&library.revision)?;
+            let mut job = Job::new(&plan, &a.email, &b.email);
+            job.rule_revision = library.revision;
+            job.save(&ctx.data_dir)?;
             println!("No account data changed. To start, run swytchdrive move.");
         }
         Cmd::Move => {
