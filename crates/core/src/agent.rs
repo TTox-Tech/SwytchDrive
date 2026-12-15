@@ -32,6 +32,18 @@ impl Agent {
             Agent::OpenClaw => "http://127.0.0.1:18789/v1",
         }
     }
+    fn local_addr(self) -> std::net::SocketAddr {
+        let port = match self {
+            Agent::Hermes => 8642,
+            Agent::OpenClaw => 18789,
+        };
+        ([127, 0, 0, 1], port).into()
+    }
+
+    pub fn port_open(self) -> bool {
+        std::net::TcpStream::connect_timeout(&self.local_addr(), std::time::Duration::from_millis(400)).is_ok()
+    }
+
     /// The model name each API server advertises (Hermes: `hermes-agent` unless
     /// API_SERVER_MODEL_NAME changes it; OpenClaw Gateway: `openclaw`).
     pub fn model(self) -> &'static str {
@@ -132,6 +144,15 @@ pub fn validate(answer: &str, items: &[Item]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gateway_check_is_limited_to_the_configured_loopback_ports() {
+        for agent in [Agent::Hermes, Agent::OpenClaw] {
+            assert!(agent.local_addr().ip().is_loopback());
+            assert_eq!(agent.default_url(), format!("http://{}/v1", agent.local_addr()));
+        }
+        assert!(Agent::parse("127.0.0.1:22").is_err());
+    }
+
     #[test]
     fn invented_ids_are_dropped_and_remote_agents_refused() {
         let items = vec![Item { id: "a".into(), name: "a".into(), mime: "x".into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true }];
