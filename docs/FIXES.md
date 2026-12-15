@@ -4,6 +4,19 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-49 | 2026-12-16 | Repeated inventory traversal | Nested count test |
+| F-48 | 2026-12-16 | Assistant metadata and malformed responses | Agent parser tests |
+| F-47 | 2026-12-16 | Rule persistence and plan scope | Studio tests |
+| F-46 | 2026-12-15 | Inventory scope and stale methods | Desktop selection regression |
+| F-45 | 2026-12-15 | Drive write preflight | Catalog and drift tests |
+| F-44 | 2026-12-15 | Policy body fields and list isolation | CLI 2.28.3 validation |
+| F-43 | 2026-12-15 | Assistant CLI discovery and install | Local setup review |
+| F-42 | 2026-12-15 | Local assistant setup | Provider switch and idle checks |
+| F-41 | 2026-12-15 | Hosted OAuth session retest | Chromium and Firefox |
+| F-40 | 2026-12-15 | Explicit desktop manual sign-in | Native first-use refusal and handoff tests |
+| F-39 | 2026-12-14 | Device login and mailbox dispatch | Stream and redaction regression |
+| F-38 | 2026-12-14 | Drive authorization response validation | Native response metadata and parser tests |
+| F-37 | 2026-12-14 | Drive single-use browser handoff | Native review and opener regression |
 | F-36 | 2026-12-14 | Unassigned workspace | Offline production init with CLI 2.28.3 |
 | F-35 | 2026-12-14 | First demo launch | Stubbed Ubuntu and Podman |
 | F-34 | 2026-12-14 | Operator prerequisites | CLI and tenant guide review |
@@ -42,6 +55,64 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-49 · Inventory rebuilt a plan for every visible item
+
+Wide folders repeated the same full index construction for each row. Aggregate sizes and restrictions from one reversed plan per view. The nested inventory test covers restricted sizes and cycles. Large-scale timings remain unmeasured.
+
+### F-48 · Assistant context included raw paths and notes
+
+Job context now uses totals only. Selection uses temporary references. Parsed loopback URLs and disabled redirects constrain gateway requests. A malformed reply with reversed braces now yields no selection. See the agent parser tests. File names are still required for name-based selection.
+
+### F-47 · Preserve policy scope across plan and restart
+
+A nested selection loses its outer path in the display plan. Resolve folder conditions against scan ancestry and hold skipped IDs out of the job list. Check the active rule revision before opening that list. The first browser run also found a save handler shadowed by the field updater. Separate persistence from input handling. Regression coverage includes encrypted reopen, duplicate activation, stale revisions and saved history.
+
+### F-46 · Selecting a parent after its child counted overlapping scope
+
+The UI summed independently checked nodes even when a later parent selection covered the child. The planner deduplicated IDs. Inventory now removes redundant loaded child picks and their method overrides, resets overrides on rescan and ignores late child responses from replaced views. Undo is limited to one edit in the same scan. The desktop smoke test selects Child first and checks that selecting matching roots keeps only Alpha and Beta. Agent selections outside the loaded tree still require plan review.
+
+### F-45 · A successful validator exit could hide a schema warning
+
+The desktop previously checked files and method names. Setup, Power Play validation and the start of Drive moves, resumes and cleanup now compare the local pack with the method-adjusted build, check guarded Drive body properties and run local validation. A missing field, wrong type, stale pack, validator failure or unrecognized input warning stops the check before opening a write list. See `tests/e2e.sh` and `tests/migration_safety.py`. This is a local preflight. It cannot attest to remote policies or eliminate changes made after validation.
+
+### F-44 · Runtime validation depended on fake approvals
+
+CLI 2.28.3 reported five input warnings and four unexpected blocks with the original empty lists. The Drive catalog puts permission type, recipient and trash state inside the body. Test calls now use the same body and query structure as the app. Only an explicit user permission is eligible. File updates require destination tagging without trash, or an approved source cleanup without a rename or tagging. A flat trash-only test still blocks. These checks cover the app's request shapes, not arbitrary external clients.
+
+Move the four list-dependent positives into `policies/fixtures/cases.json` and add destination tagging. [Run all list states](TESTING.md#drive-policy-validation) with the real CLI. Never put sample permissions in runtime lists.
+
+### F-43 · Distinguish a missing command from a stopped gateway
+
+A closed port did not distinguish a missing CLI from an installed service that was stopped. Setup and Settings check the selected command separately. A Linux desktop with Konsole can ask to install the missing CLI. Confirm in the terminal and recheck after completion. See `discovery_only_checks_selected_executable`, `tests/assistant_install.sh` and `tests/desktop_smoke.py`. Download paths were stubbed. No live agent install, runtime or inference claim.
+
+### F-42 · Changing assistants could save a draft key under the wrong provider
+
+Setup and Settings reused the same input across providers. Clear unsaved text on a switch, leave stored keys untouched and discard late port results. Users can check the selected port without sending a credential. See `gateway_check_is_limited_to_the_configured_loopback_ports` and `tests/desktop_smoke.py` for provider selection, missing listeners, late replies and the disabled state.
+
+### F-41 · Fresh Drive links reach Continue after the reported hosted React fix
+
+Previously one navigation triggered two session POSTs and a 410. Following the reported upstream change, the same test showed one POST returning 200 in each browser. See [UTC observations](STATE.md#native-drive-investigation--15-december-2026). The upstream code was not inspected. Keep single-use handling in place and verify the intended account after interactive consent.
+
+### F-40 · Isolate automatic browser launch during sign-in
+
+The native tester saw a used-link refusal even with one recorded dispatch. A dispatch count cannot establish how many requests reached the service. Set `SWYTCHDRIVE_MANUAL_LOGIN=1` at desktop startup to skip the opener for device, operator, Drive and Gmail sign-in. The user opens a fresh link once. Automatic mode remains the default on native desktops. The [tenant guide](https://docs.swytchcode.com/guides/multi-tenant/) specifies one use within ten minutes. It does not establish the cause of this HTTP 410.
+
+CLI 2.28.3 already supplies links. This switch adds no dependency, paid service, tenant or API method. Existing account limits apply. Manual copy exposes the link to clipboard history. Keep it private. Check `manual_override_takes_priority_over_demo_relay` and both channels in `tests/desktop_smoke.py`. Live acceptance is pending.
+
+### F-39 · Device login could open a partial link
+
+The login reader accepted the end of a stdout chunk as the end of a URL. Wait for whitespace or EOF and check the HTTPS Swytchcode domain. Suppress raw login diagnostics and prevent concurrent session polling. Device and mailbox logins now check opener status and omit automatic links from both the webview and CLI output. Headless CLI sign-in requires a working opener or the desktop workflow. Check `device_links_wait_for_complete_trusted_urls`, synthetic login and mail in `tests/e2e.sh`, and `tests/desktop_smoke.py`. This device-flow bug does not explain a tenant HTTP 410.
+
+### F-38 · Bind Drive browser requests to the intended tenant
+
+Drive previously accepted an arbitrary HTTPS link from CLI output. Check the JSON binding, expected HTTPS endpoint, single state and optional API endpoint before dispatch. Reject operator and tenant mix-ups. Use the existing locked `url` 2.5.9 parser (MIT or Apache-2.0) for query decoding without changing the original URL. No new package, method, provider or paid feature. Revisit `bytes_and_links` when changing the CLI pin. Unknown formats fail closed. These checks do not authenticate a token or prove consent.
+
+### F-37 · Drive sign-in offered the same link twice
+
+The opener treated nonzero exit as success. The app offered a copy even after automatic dispatch, and the Drive CLI printed the link. Check the process result, suppress its output and return no link after automatic Drive or operator dispatch. A demo without relay stays manual. Failure stops polling. Retry with a new Connect click.
+
+Regression coverage includes `browser_handoff_uses_one_channel`, `opener_requires_a_successful_exit`, the synthetic CLI opener in `tests/e2e.sh` and mocked Chromium in `tests/desktop_smoke.py`. An accepted launch does not establish HTTP success. Standalone failures leave the cause of HTTP 410 open.
 
 ### F-36 · Fresh project can lack a workspace
 
