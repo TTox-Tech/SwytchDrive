@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-51 | 2026-12-16 | Assistant disclosure | Pre-push review |
 | F-50 | 2026-12-16 | Dataset interpreter selection | Pre-push review |
 | F-49 | 2026-12-16 | Repeated inventory traversal | Nested count test |
 | F-48 | 2026-12-16 | Assistant metadata and malformed responses | Agent parser tests |
@@ -56,6 +57,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-51 · Align assistant disclosures with the current payloads
+
+Settings and README described the pre-F-48 fields. Compare the updated wording with `agent::pick`, `agent_chat` and `studio_suggest`. Selection still sends names and folder structure. The desktop smoke test checks the Settings flow.
 
 ### F-50 · Keep the dataset generator on the selected Python interpreter
 
