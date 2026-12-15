@@ -1,0 +1,94 @@
+{
+  "sd-never-trash": [
+    {
+      "tool": "drive.file.update",
+      "args": {
+        "fileId": "approved-1",
+        "$tenant": "swytchdrive-source",
+        "$http_method": "PATCH",
+        "body": {
+          "trashed": true
+        }
+      },
+      "expect": "allow"
+    },
+    {
+      "tool": "drive.file.update",
+      "args": {
+        "$tenant": "swytchdrive-dest",
+        "$http_method": "PATCH",
+        "fileId": "planned-1",
+        "body": {
+          "appProperties": {
+            "swytchdrive_job": "test",
+            "swytchdrive_src": "planned-1"
+          }
+        },
+        "params": {
+          "addParents": "folder"
+        }
+      },
+      "expect": "allow"
+    }
+  ],
+  "sd-share-only-to-destination": [
+    {
+      "tool": "drive.file.permissions.create",
+      "args": {
+        "fileId": "planned-1",
+        "$tenant": "swytchdrive-source",
+        "$http_method": "POST",
+        "body": {
+          "type": "user",
+          "role": "writer",
+          "emailAddress": "B@Example.com"
+        },
+        "params": {
+          "sendNotificationEmail": "false"
+        }
+      },
+      "expect": "allow"
+    }
+  ],
+  "sd-no-share-emails": [
+    {
+      "tool": "drive.file.permissions.create",
+      "args": {
+        "fileId": "planned-1",
+        "body": {
+          "type": "user",
+          "role": "writer",
+          "emailAddress": "b@example.com"
+        },
+        "params": {
+          "sendNotificationEmail": "true"
+        },
+        "$tenant": "swytchdrive-source",
+        "$http_method": "POST"
+      },
+      "expect": "modify",
+      "modified_args": {
+        "fileId": "planned-1",
+        "body": {
+          "type": "user",
+          "role": "writer",
+          "emailAddress": "b@example.com"
+        },
+        "params": {
+          "sendNotificationEmail": "false"
+        }
+      }
+    }
+  ],
+  "sd-only-planned-files": [
+    {
+      "tool": "drive.file.copy.create",
+      "args": {
+        "fileId": "planned-1",
+        "$tenant": "swytchdrive-dest",
+        "$http_method": "POST"
+      },
+      "expect": "allow"
+    }
+  ]
+}
