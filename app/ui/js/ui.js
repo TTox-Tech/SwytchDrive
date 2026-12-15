@@ -18,13 +18,13 @@ export function el(tag, props = {}, ...kids) {
 // VNC runs the app on a different computer. Copy only on a deliberate click.
 export function signInLink(url) {
   const field = el("input", { value: url, readOnly: true, spellcheck: false, ariaLabel: "Sign-in link", onfocus: e => e.target.select() });
-  const hint = el("p", { className: "quiet small", role: "status" }, "Using VNC? Copy this private link into the browser on your own computer.");
+  const hint = el("p", { className: "quiet small", role: "status" }, "Manual sign-in. No tab was opened. Open this private link once in your own browser.");
   const copy = button("Copy sign-in link", async () => {
     field.focus();
     field.select();
     try {
       await navigator.clipboard.writeText(url);
-      hint.textContent = "Paste the link into your own browser. Keep this window open.";
+      hint.textContent = "Paste once into your own browser. Keep this window open.";
     } catch {
       hint.textContent = "Press Ctrl+C to copy the selected link, then paste it into your own browser.";
     }
@@ -194,6 +194,7 @@ export const n = v => Number(v).toLocaleString("en-US");
 /** Never echo a CLI response, login link or OAuth state in a connection error. */
 export function connectionProblem(error, polling = false) {
   const message = String(error).toLowerCase();
+  if (message.includes("browser launch failed")) return "Browser launch failed. Check your default browser and click Connect again.";
   if (message.includes("setup_required")) return "Provider setup required. Configure this integration in Swytchcode first.";
   if (message.includes("plan_limit")) return "Check the Swytchcode workspace limit or provider app requirements.";
   if (message.includes("blocked by")) return "Swytchcode blocked this check. Inspect the effective policy and audit.";
