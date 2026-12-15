@@ -405,13 +405,16 @@ async fn agent_chat(which: String, history: Vec<(String, String)>) -> R<String> 
     let a = agent::Agent::parse(&which).map_err(e)?;
     let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first (step 3)")?;
     let c = ctx()?;
-    let context = match Job::load(&c.data_dir).map_err(e)? {
-        Some(job) => {
-            let notes: Vec<String> = job.entries.iter().filter_map(|x| x.note.as_ref().map(|n| format!("{}: {n}", x.path))).take(20).collect();
-            serde_json::json!({ "progress": job.progress(), "problems": notes })
-        }
-        None => serde_json::json!({ "progress": "no plan yet" }),
-    };
+    let job = Job::load(&c.data_dir).map_err(e)?;
+    let rules = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
+    let context = serde_json::json!({
+        "active_local_rules": rules.active.len(),
+        "plan": job.map(|j| {
+            let p = j.progress();
+            serde_json::json!({"total":p.total,"done":p.done,"failed":p.failed,"waiting":p.waiting,
+                "rules_current": j.rule_revision == rules.revision})
+        })
+    });
     agent::chat(a.default_url(), a.model(), &key, &context, &history).map_err(e)
 }
 
