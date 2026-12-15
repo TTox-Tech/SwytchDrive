@@ -73,15 +73,18 @@ fn clear_token() -> R<()> {
     vault::secret_delete("swytchcode-token").map_err(e)
 }
 
-/// Starts Swytchcode's browser sign-in. Returns the link (also opened in the browser), or
-/// None when this device is already signed in.
+/// No pending login means the device already has a session.
+#[derive(Serialize)]
+struct PendingLogin {
+    manual: Option<String>,
+}
+
 #[tauri::command]
-async fn swytchcode_login() -> R<Option<String>> {
-    let link = ctx()?.swy.login_start().map_err(e)?;
-    if let Some(l) = &link {
-        let _ = swytchdrive_core::open_in_browser(l);
-    }
-    Ok(link)
+async fn swytchcode_login() -> R<Option<PendingLogin>> {
+    let Some(link) = ctx()?.swy.login_start().map_err(e)? else { return Ok(None) };
+    // The demo relay accepts provider authorization only, not device links.
+    let manual = browser_handoff(link, manual_login() || demo_home(), swytchdrive_core::open_in_browser)?;
+    Ok(Some(PendingLogin { manual }))
 }
 
 /// The Swytchcode account this device is signed in to with `swy login`, if any.
@@ -158,24 +161,49 @@ fn ready(c: &Ctx) -> bool {
 }
 
 #[tauri::command]
-async fn operator_login() -> R<String> {
+async fn operator_login() -> R<Option<String>> {
     let c = ctx()?;
     if !ready(&c) {
         return Err("setup_required".into());
     }
-    let url = c.operator_link().map_err(e)?;
-    let _ = swytchdrive_core::open_in_browser(&url);
-    Ok(url)
+    browser_handoff(c.operator_link().map_err(e)?, manual_provider_login(), swytchdrive_core::open_in_browser)
 }
 
-/// Opens Google sign-in (via Swytchcode) in the user's normal browser. Returns the link too,
-/// so the window can show it if no browser could be opened.
+/// Drive links are single-use. Return a manual link only on a remote desktop
+/// without an opener. A successful dispatch never sends the URL to the webview.
 #[tauri::command]
-async fn connect(account: String) -> R<String> {
+async fn connect(account: String) -> R<Option<String>> {
     let c = ctx()?;
     let link = c.connect_link(role(&account)?).map_err(e)?;
-    let _ = swytchdrive_core::open_in_browser(&link);
-    Ok(link)
+    browser_handoff(link, manual_provider_login(), swytchdrive_core::open_in_browser)
+}
+
+fn browser_handoff(link: String, manual: bool, open: impl FnOnce(&str) -> anyhow::Result<()>) -> R<Option<String>> {
+    if manual {
+        return Ok(Some(link));
+    }
+    open(&link).map_err(|_| "Browser launch failed.")?;
+    Ok(None)
+}
+
+fn manual_login() -> bool {
+    std::env::var("SWYTCHDRIVE_MANUAL_LOGIN").as_deref() == Ok("1")
+}
+
+fn manual_provider_login() -> bool {
+    use_private_link(manual_login(), demo_home(), relay_present())
+}
+
+fn use_private_link(explicit: bool, demo: bool, relay: bool) -> bool {
+    explicit || (demo && !relay)
+}
+
+fn demo_home() -> bool {
+    std::env::var("SWYTCHDRIVE_HOME").as_deref() == Ok("/data/swytchdrive")
+}
+
+fn relay_present() -> bool {
+    std::path::Path::new("/tmp/swytchdrive-browser/requests").exists()
 }
 
 /// Polled by the UI after `connect`: succeeds once the right account is signed in.
@@ -533,6 +561,7 @@ async fn job_view(filter: String, query: String, offset: usize, limit: usize) ->
 #[derive(Serialize)]
 struct Doctor {
     runtime: String,
+    manual_login: bool,
     demo: bool,
     relay: bool,
     environment: bool,
@@ -555,10 +584,10 @@ async fn doctor() -> Doctor {
     let session = context.as_ref().and_then(|c| c.swy.session());
     let configured = context.as_ref().is_some_and(ready);
     let runtime = format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH);
-    let demo = std::env::var("SWYTCHDRIVE_HOME").as_deref() == Ok("/data/swytchdrive");
-    let relay = std::path::Path::new("/tmp/swytchdrive-browser/requests").exists();
+    let demo = demo_home();
+    let relay = relay_present();
     let missing = context.as_ref().map(|c| c.swy.missing_methods(&c.methods.all()).len());
-    Doctor { configured, cli, token: has_token(), session, runtime, demo, relay, environment: environment_key(), workspace: context.as_ref().and_then(workspace), missing }
+    Doctor { configured, cli, token: has_token(), session, runtime, manual_login: manual_login(), demo, relay, environment: environment_key(), workspace: context.as_ref().and_then(workspace), missing }
 }
 
 #[derive(Serialize)]
@@ -809,14 +838,13 @@ async fn mail_accounts() -> R<Mailboxes> {
     Ok(Mailboxes { source: get(Role::Source), dest: get(Role::Dest) })
 }
 
-/// Enable Gmail in Swytchcode (once) and start its sign-in. Returns the link.
+/// Enable Gmail and request a single browser handoff.
 #[tauri::command]
-async fn mail_connect(account: String) -> R<String> {
+async fn mail_connect(account: String) -> R<Option<String>> {
     let c = ctx()?;
     c.setup_mail().map_err(e)?;
     let link = c.connect_mail_link(role(&account)?).map_err(e)?;
-    let _ = swytchdrive_core::open_in_browser(&link);
-    Ok(link)
+    browser_handoff(link, manual_provider_login(), swytchdrive_core::open_in_browser)
 }
 
 #[tauri::command]
@@ -935,6 +963,30 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn manual_override_takes_priority_over_demo_relay() {
+        for demo in [false, true] {
+            for relay in [false, true] {
+                assert!(super::use_private_link(true, demo, relay));
+            }
+        }
+        assert!(!super::use_private_link(false, false, false));
+        assert!(!super::use_private_link(false, false, true));
+        assert!(super::use_private_link(false, true, false));
+        assert!(!super::use_private_link(false, true, true));
+    }
+
+    #[test]
+    fn browser_handoff_uses_one_channel() {
+        let manual = super::browser_handoff("private".into(), true, |_| panic!("manual mode must not dispatch"));
+        assert_eq!(manual.unwrap().as_deref(), Some("private"));
+        let mut sent = false;
+        let auto = super::browser_handoff("private".into(), false, |_| { sent = true; Ok(()) });
+        assert!(sent && auto.unwrap().is_none());
+        let failure = super::browser_handoff("private".into(), false, |_| anyhow::bail!("private"));
+        assert_eq!(failure.unwrap_err(), "Browser launch failed.");
+    }
+
     #[test]
     fn workspace_is_a_single_name_and_never_a_flag() {
         assert!(super::validate_workspace("my-drive").is_ok());

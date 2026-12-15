@@ -53,7 +53,7 @@ function panel(side) {
       catch (e) { out.textContent = connectionProblem(e); return; }
       if (!out.isConnected) return;
       cancelled[side] = false;
-      out.replaceChildren(el("p", {}, "Waiting for Google sign-in in your browser…"), signInLink(link), button("Cancel sign-in", () => (cancelled[side] = true), { flat: true }));
+      out.replaceChildren(link ? signInLink(link) : el("p", {}, "Sent to your browser. Do not reload the sign-in link."), button("Cancel sign-in", () => (cancelled[side] = true), { flat: true }));
       const until = Date.now() + 10 * 60 * 1000;
       while (Date.now() < until && !cancelled[side]) {
         await new Promise(r => setTimeout(r, 3000));
