@@ -1,0 +1,34 @@
+# SwytchDrive's own Swytchcode provider. It carries no data and reaches nothing outside this
+# machine: the endpoint is a listener inside the running copy, and the base URL is set per run
+# through SWYTCHCODE_BASE_URL_SWYTCHDRIVE_ENGINE_PRODUCTION. Each call describes one batch of
+# objects, so Swytchcode policies can allow or block it before any byte moves.
+VERSION: "2.0.1"
+PROJECT: swytchdrive
+LIBRARY: engine
+METHODS:
+  swytchdrive.engine.intent.copy_batch:
+    SUMMARY: Ask to copy one batch of objects
+    HTTP:
+      METHOD: POST
+      ENDPOINT: /v1/intents/copy-batch
+    INPUTS:
+      - {name: job_id, type: STRING, location: body, required: true}
+      - {name: batch, type: INT, location: body, required: true}
+      - {name: source, type: STRING, location: body, required: true}
+      - {name: source_kind, type: STRING, location: body, required: true}
+      - {name: source_bucket, type: STRING, location: body, required: true}
+      - {name: dest, type: STRING, location: body, required: true}
+      - {name: dest_kind, type: STRING, location: body, required: true}
+      - {name: dest_bucket, type: STRING, location: body, required: true}
+      - {name: dest_prefix, type: STRING, location: body, required: true}
+      - {name: objects, type: INT, location: body, required: true}
+      - {name: bytes, type: INT, location: body, required: true}
+    RETURNS:
+      - RETURNTYPE: STRUCT(Grant)
+        RETURNVAR: grant
+        CODE: "200"
+    SECURITY: []
+STRUCTS:
+  Grant:
+    - name: grant
+      type: STRING

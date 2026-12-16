@@ -1,0 +1,38 @@
+{
+  "so-approved-destinations": [
+    {
+      "tool": "swytchdrive.engine.intent.copy_batch",
+      "args": {
+        "job_id": "0000000000000000000000000000000000000000000000000000000000000000",
+        "batch": 1,
+        "source": "aws-media",
+        "source_kind": "aws",
+        "source_bucket": "media",
+        "dest": "r2-archive",
+        "dest_kind": "r2",
+        "dest_bucket": "archive",
+        "dest_prefix": "2026/",
+        "objects": 100,
+        "bytes": 1000
+      },
+      "expect": "allow"
+    },
+    {
+      "tool": "swytchdrive.engine.intent.copy_batch",
+      "args": {
+        "job_id": "0000000000000000000000000000000000000000000000000000000000000000",
+        "batch": 1,
+        "source": "aws-media",
+        "source_kind": "aws",
+        "source_bucket": "media",
+        "dest": "r2-archive",
+        "dest_kind": "r2",
+        "dest_bucket": "archive",
+        "dest_prefix": "2026/",
+        "objects": 1,
+        "bytes": 5368709120
+      },
+      "expect": "allow"
+    }
+  ]
+}

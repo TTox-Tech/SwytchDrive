@@ -6,7 +6,7 @@ use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use swytchdrive_core::{
-    agent, approve, drive::{AccountInfo, Item, Role}, human_bytes, job::Job, plan::{Action, Mode, Plan}, summary, vault, Ctx,
+    agent, approve, drive::{AccountInfo, Item, Role}, human_bytes, job::Job, objects_gate, plan::{Action, Mode, Plan}, summary, vault, Ctx,
 };
 
 #[derive(Parser)]
@@ -118,13 +118,19 @@ enum Cmd {
     Cleanup(CleanupCmd),
     /// Preview: copy between object stores (Amazon S3, Cloudflare R2, Oracle OCI, other
     /// S3-compatible, local disk). Keys come from SWYTCHDRIVE_<ENDPOINT>_ACCESS_KEY_ID and
-    /// _SECRET_ACCESS_KEY. Copy only: never overwrites, never deletes.
+    /// _SECRET_ACCESS_KEY. Copy only: never overwrites, never deletes. Every batch is checked by
+    /// Swytchcode policy first.
     #[command(subcommand)]
     Objects(ObjCmd),
 }
 
 #[derive(Subcommand)]
 enum ObjCmd {
+    /// Install the Swytchcode provider and rule pack that check every copy batch. Run once.
+    Setup,
+    /// Put a destination endpoint on the approved list (or take it off with --remove).
+    /// Copies to any other destination are blocked by Swytchcode policy.
+    Allow { endpoint: std::path::PathBuf, #[arg(long)] remove: bool },
     /// List objects under a prefix. Read-only.
     Ls { endpoint: std::path::PathBuf, #[arg(long, default_value = "")] prefix: String },
     /// List both sides and write a copy plan. Prints the plan hash to approve. Changes nothing.
@@ -140,7 +146,8 @@ enum ObjCmd {
         #[arg(long)]
         out: std::path::PathBuf,
     },
-    /// Copy what the plan lists. --approve must be the plan hash from `objects plan`. Resumable.
+    /// Copy what the plan lists. --approve must be the plan hash from `objects plan`. Each batch
+    /// (up to 100 objects or 1 GiB) is checked by Swytchcode policy before any byte moves. Resumable.
     Copy { plan: std::path::PathBuf, #[arg(long)] approve: String },
     /// Re-read every copied object from the destination and compare SHA-256.
     Verify { plan: std::path::PathBuf },
@@ -218,6 +225,24 @@ fn objects(c: ObjCmd) -> Result<()> {
     };
     let stores = |plan: &Plan| -> Result<(Store, Store)> { Ok((Store::open(&plan.source, env)?, Store::open(&plan.dest, env)?)) };
     match c {
+        ObjCmd::Setup => {
+            let swy = Ctx::open()?.objects_swy();
+            objects_gate::setup(&swy)?;
+            let list = objects_gate::destinations(&swy)?;
+            println!("Ready. Swytchcode project: {}", swy.project.display());
+            if list.is_empty() {
+                println!("No approved destinations yet. Add one with: swytchdrive objects allow <endpoint.toml>");
+            } else {
+                println!("Approved destinations: {}", list.join(", "));
+            }
+        }
+        ObjCmd::Allow { endpoint, remove } => {
+            let e = Endpoint::load(&endpoint)?;
+            let swy = Ctx::open()?.objects_swy();
+            let list = objects_gate::set_destination(&swy, &e.name, remove)?;
+            println!("{} {}.", e.name, if remove { "removed" } else { "approved" });
+            println!("Approved destinations: {}", if list.is_empty() { "none".to_string() } else { list.join(", ") });
+        }
         ObjCmd::Ls { endpoint, prefix } => {
             let (_, s) = open(&endpoint)?;
             let objs = s.list(&prefix)?;
@@ -244,6 +269,7 @@ fn objects(c: ObjCmd) -> Result<()> {
         ObjCmd::Copy { plan, approve } => {
             let p = Plan::load(&plan)?;
             let (src, dst) = stores(&p)?;
+            let mut gate = objects_gate::SwyGate::new(Ctx::open()?.objects_swy())?;
             let stop = Arc::new(AtomicBool::new(false));
             let s2 = stop.clone();
             ctrlc::set_handler(move || {
@@ -251,7 +277,7 @@ fn objects(c: ObjCmd) -> Result<()> {
                 s2.store(true, Ordering::SeqCst);
             })?;
             let state = run::state_path(&plan);
-            let r = run::copy(&p, approve.trim(), &src, &dst, &state, &stop, |pr, key| {
+            let r = run::copy(&p, approve.trim(), &src, &dst, &state, &mut gate, &stop, |pr, key| {
                 eprint!("\r{}/{} done, {} failed  {:<60.60}", pr.done, pr.total, pr.failed, key.escape_debug().to_string());
             })?;
             eprintln!();
