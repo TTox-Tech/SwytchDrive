@@ -39,6 +39,7 @@ export async function go(name, opts = {}) {
   $("#hint").textContent = screen.hint ?? "";
   await screen.render(box, opts);
   if (!box.isConnected) return;
+  refreshChrome();
   document.title = `${$("#screen-title")?.textContent ?? "SwytchDrive"} · SwytchDrive`;
   if (opts.focus !== false) main.focus({ preventScroll: true });
 }
@@ -50,6 +51,14 @@ export function refreshChrome() {
   const c = $("#approvals-count");
   c.textContent = S.approvalsWaiting ? String(S.approvalsWaiting) : "";
   c.title = S.approvalsWaiting ? "Items held for approval" : "";
+  // Connect, Scan, Plan, Copy, Verify: done steps get a check, the first open one is current.
+  const p = S.job?.progress;
+  const copied = !!p?.total && p.done >= p.total;
+  const done = [!!(S.accounts.source && S.accounts.dest), !!S.scan || !!S.job, !!(S.plan || S.job), copied, false];
+  const now = done.indexOf(false);
+  $("#steps").replaceChildren(...[["accounts", "Connect"], ["inventory", "Scan"], ["plan", "Plan"], ["move", "Copy"], ["verify", "Verify"]].map(([to, label], i) =>
+    el("li", {}, el("button", { type: "button", className: "flat", onclick: () => go(to), ariaCurrent: i === now ? "step" : null, title: `${label} · ${done[i] ? "done" : i === now ? "next" : "later"}` },
+      done[i] ? icon("check", 14) : el("span", { className: "dot", ariaHidden: "true" }), label))));
 }
 
 function buildChrome() {
