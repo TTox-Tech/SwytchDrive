@@ -1078,6 +1078,14 @@ fn fit_vnc(window: gtk::ApplicationWindow) {
 }
 
 fn main() {
+    // Agentic mode: Hermes starts this binary as its only tool server.
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        if let Err(err) = swytchdrive_core::mcp::serve(std::io::stdin().lock(), std::io::stdout().lock()) {
+            eprintln!("{err:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     tauri::Builder::default()
         .manage(AppState::default())
         .setup(|_app| {
