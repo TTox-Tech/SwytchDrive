@@ -13,6 +13,7 @@ pub mod drive;
 pub mod job;
 pub mod mcp;
 pub mod methods;
+pub mod objects_gate;
 pub mod plan;
 pub mod preflight;
 pub mod pairs;
@@ -62,6 +63,17 @@ impl Ctx {
     pub fn load_scan(&self) -> Result<Vec<drive::Item>> {
         let data = std::fs::read(self.data_dir.join("scan.sdv")).context("No scan yet. Scan account A first.")?;
         Ok(serde_json::from_slice(&vault::unlock(&data)?)?)
+    }
+
+    /// A Swytchcode handle for the separate object storage project.
+    pub fn objects_swy(&self) -> swy::Swy {
+        swy::Swy {
+            bin: self.swy.bin.clone(),
+            project: objects_gate::project_dir(&self.data_dir),
+            token: self.swy.token.clone(),
+            audit_dir: Some(self.data_dir.clone()),
+            env: vec![],
+        }
     }
 
     pub fn drive(&self) -> Drive<'_> {
