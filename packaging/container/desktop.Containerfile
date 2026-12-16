@@ -63,6 +63,7 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
 
 # 3. Runtime: the app, the CLI, swy, WebKitGTK and a VNC server. Runs as a non-root user.
 FROM ubuntu:26.04
+# /usr/bin/pebble is an unused Go service manager from the base image with its own Go stdlib CVEs.
 RUN --mount=type=secret,id=ca,required=false,mode=0444 \
     if [ -f /run/secrets/ca ]; then \
       echo 'Acquire::https::CaInfo "/run/secrets/ca";' > /etc/apt/apt.conf.d/99ca; \
@@ -73,6 +74,7 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
  && apt-get install -y --no-install-recommends ca-certificates libwebkit2gtk-4.1-0 libgtk-3-0t64 \
       libxdo3 libdbus-1-3 dbus dbus-x11 tigervnc-standalone-server tigervnc-tools fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99ca \
+ && rm -f /usr/bin/pebble \
  && useradd --uid 10001 --create-home --home-dir /data --shell /usr/sbin/nologin swytch
 COPY --from=build /swytchdrive /swytchdrive-app /usr/local/bin/
 COPY --from=swy /swy /usr/local/bin/swy
