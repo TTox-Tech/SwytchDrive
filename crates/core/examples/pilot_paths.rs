@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use swytchdrive_core::{
     drive::Role,
     lease::Lease,
-    plan::{Mode, Plan},
+    plan::{Mode, Plan, PlanItem},
     Ctx,
 };
 
@@ -50,7 +50,67 @@ fn main() -> Result<()> {
     );
     let plan = Plan::build(&items, &[], Mode::Copy);
     ensure!(plan.items.len() == items.len(), "Incomplete inventory");
-    compare(&plan, &paths)
+    compare(&plan, &paths)?;
+    if std::env::args().nth(2).as_deref() == Some("--preview-three") {
+        use swytchdrive_core::{plan::Action, studio};
+        ensure!(paths.len() == 3, "Supply exactly three manifest paths");
+        let a = ctx.drive().account(Role::Source)?;
+        let b = ctx.drive().account(Role::Dest)?;
+        ensure!(
+            !a.email.is_empty() && !b.email.is_empty() && !a.email.eq_ignore_ascii_case(&b.email),
+            "Check account pair"
+        );
+        let selected = exact_three(&plan, &paths)?;
+        let ids: Vec<_> = selected.iter().map(|e| e.item.id.clone()).collect();
+        let mut preview = Plan::build(&items, &ids, Mode::Copy);
+        let rules = studio::Library::load(&ctx.data_dir)?;
+        studio::restrict(&mut preview, &items, &rules.active, &HashMap::new())?;
+        ensure!(
+            preview.items.len() == 3
+                && preview
+                    .items
+                    .iter()
+                    .all(|e| e.action == Action::Copy && ids.contains(&e.item.id)),
+            "Review scope or local holds"
+        );
+        let fit = preview.fit(&b);
+        ensure!(fit.free.is_some() && fit.fits, "Check destination capacity");
+        for (i, e) in selected.iter().enumerate() {
+            println!("item{i} · {} · {} bytes", e.path, e.item.bytes);
+        }
+        println!("Copy preview only · distinct accounts · capacity checked · no job saved");
+    }
+    Ok(())
+}
+
+fn exact_three<'a>(plan: &'a Plan, paths: &HashSet<&str>) -> Result<Vec<&'a PlanItem>> {
+    let mut selected: Vec<_> = plan
+        .items
+        .iter()
+        .filter(|e| !e.item.is_folder() && paths.contains(e.path.as_str()))
+        .collect();
+    ensure!(
+        paths.len() == 3
+            && selected.len() == 3
+            && selected
+                .iter()
+                .map(|e| &e.path)
+                .collect::<HashSet<_>>()
+                .len()
+                == 3
+            && selected
+                .iter()
+                .map(|e| &e.item.id)
+                .collect::<HashSet<_>>()
+                .len()
+                == 3
+            && selected
+                .iter()
+                .all(|e| !e.item.id.is_empty() && !e.path.chars().any(char::is_control)),
+        "Require distinct exact root matches"
+    );
+    selected.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(selected)
 }
 
 fn compare(plan: &Plan, paths: &HashSet<&str>) -> Result<()> {
@@ -113,6 +173,21 @@ mod tests {
             owned_by_me: true,
             can_copy: true,
         };
+        let files: Vec<_> = ["c", "b", "a"]
+            .into_iter()
+            .map(|name| Item {
+                id: name.into(),
+                name: name.into(),
+                parents: vec![],
+                ..file.clone()
+            })
+            .collect();
+        let mut probe = Plan::build(&files, &[], Mode::Copy);
+        let names = HashSet::from(["a", "b", "c"]);
+        assert_eq!(exact_three(&probe, &names).unwrap()[0].path, "a");
+        assert!(exact_three(&probe, &HashSet::from(["a", "b"])).is_err());
+        probe.items[0].item.id = "a".into();
+        assert!(exact_three(&probe, &names).is_err());
         let mut office = Item {
             name: "Office".into(),
             id: "office".into(),
