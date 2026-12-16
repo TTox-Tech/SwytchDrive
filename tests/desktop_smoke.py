@@ -37,6 +37,7 @@ with sync_playwright() as pl:
         return book;
       }
       if(name==='hermes_sign_in') {window.loginRequested=true; return null;}
+      if(name==='stop_hermes') {window.stopped=true; return true;}
       if(name==='agent_key_status') return opts.which==='hermes' && !window.forgot;
       if(name==='forget_agent_key') {window.forgot=opts; return null;}
       if(name==='test_agent') {window.tested=opts; return null;}
