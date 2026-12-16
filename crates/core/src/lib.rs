@@ -46,7 +46,7 @@ impl Ctx {
         }
         let token = vault::secret_get("swytchcode-token").ok().flatten();
         Ok(Ctx {
-            swy: swy::Swy { bin: swy::Swy::locate()?, project: data_dir.join("swy-project"), token, audit_dir: Some(data_dir.clone()) },
+            swy: swy::Swy { bin: swy::Swy::locate()?, project: data_dir.join("swy-project"), token, audit_dir: Some(data_dir.clone()), env: vec![] },
             methods: methods::Methods::load(&config_dir.join("methods.toml"))?,
             data_dir,
             config_dir,
