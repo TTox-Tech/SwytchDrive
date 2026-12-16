@@ -15,6 +15,8 @@ const PARALLEL_PARTS: usize = 4;
 const MAX_PARTS: u64 = 9_000;
 /// S3's largest part.
 const MAX_PART: u64 = 5 << 30;
+/// Listing pages handed to the caller.
+const LIST_PAGE: usize = 1_000;
 
 /// Upload part size for an object: 8 MiB, or larger so the object fits in [`MAX_PARTS`] parts,
 /// rounded up to a whole MiB. A 1 TiB object uses 117 MiB parts; at most 5 GiB.
@@ -41,6 +43,8 @@ pub struct Obj {
 pub struct Store {
     pub name: String,
     op: Operator,
+    /// Local disk listings don't always carry sizes; S3 listings always do.
+    local: bool,
 }
 
 /// What a copy wrote, as measured from the bytes themselves.
@@ -83,27 +87,48 @@ impl Store {
             }
         };
         let op = op.layer(RetryLayer::new().with_jitter().with_max_times(5));
-        Ok(Store { name: e.name.clone(), op })
+        Ok(Store { name: e.name.clone(), op, local: matches!(e.location, Location::Local { .. }) })
     }
 
-    /// Every object under `prefix`, sorted by key. Folders are not objects.
+    /// Every object under `prefix`, sorted by key. Folders are not objects. Holds the whole
+    /// listing: for big buckets use [`Store::list_pages`].
     pub fn list(&self, prefix: &str) -> Result<Vec<Obj>> {
+        let mut out = Vec::new();
+        self.list_pages(prefix, |page| {
+            out.extend_from_slice(page);
+            Ok(())
+        })?;
+        out.sort_by(|a, b| a.key.cmp(&b.key));
+        Ok(out)
+    }
+
+    /// Stream every object under `prefix` to `each`, a page of up to 1,000 at a time, in the
+    /// order the service lists them. Folders are not objects.
+    pub fn list_pages(&self, prefix: &str, mut each: impl FnMut(&[Obj]) -> Result<()>) -> Result<()> {
+        use futures::TryStreamExt;
         crate::keys::check_prefix(prefix)?;
         rt().block_on(async {
-            let entries = self.op.list_with(prefix).recursive(true).await.with_context(|| format!("listing {}", self.name))?;
-            let mut out = Vec::with_capacity(entries.len());
-            for en in entries {
+            let mut lister = self.op.lister_with(prefix).recursive(true).await.with_context(|| format!("listing {}", self.name))?;
+            let mut page = Vec::with_capacity(LIST_PAGE);
+            while let Some(en) = lister.try_next().await.with_context(|| format!("listing {}", self.name))? {
                 if en.metadata().is_dir() || en.path().ends_with('/') {
                     continue;
                 }
                 let bytes = match en.metadata().content_length() {
-                    0 => self.op.stat(en.path()).await?.content_length(),
+                    // A local listing may leave the size out; ask the disk. S3 sizes are exact.
+                    0 if self.local => self.op.stat(en.path()).await?.content_length(),
                     n => n,
                 };
-                out.push(Obj { key: en.path().to_string(), bytes });
+                page.push(Obj { key: en.path().to_string(), bytes });
+                if page.len() == LIST_PAGE {
+                    each(&page)?;
+                    page.clear();
+                }
             }
-            out.sort_by(|a, b| a.key.cmp(&b.key));
-            Ok(out)
+            if !page.is_empty() {
+                each(&page)?;
+            }
+            Ok(())
         })
     }
 

@@ -4985,6 +4985,7 @@ name = "swytchdrive-objects"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "futures",
  "opendal",
  "serde",
  "serde_json",
