@@ -13,11 +13,12 @@ import approvals from "./screens/approvals.js";
 import audit from "./screens/audit.js";
 import settings from "./screens/settings.js";
 import mail from "./screens/mail.js";
+import consoleScreen from "./screens/console.js";
 import { openAssistant, syncAssistant } from "./screens/assistant.js";
 
-const SCREENS = { studio, security, rehearsal, power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
+const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
-  ["Migration", [["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
+  ["Migration", [["console", "Console", "cube"], ["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
   ["Mail", [["mail", "Gmail", "mail"]]],
   ["Governance", [["studio", "Policy Studio", "studio"], ["security", "Security Center", "shield"], ["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"], ["power", "Power Play", "power"]]],
 ];
@@ -28,7 +29,7 @@ export async function go(name, opts = {}) {
   const screen = SCREENS[name];
   if (!screen) return;
   current = name;
-  syncAssistant(name === "setup");
+  syncAssistant(name === "setup", name === "console");
   $("#app").classList.toggle("gate", name === "setup");
   $$("[data-go]").forEach(b => (b.dataset.go === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   // Each render gets its own box. If another go() starts before this one finishes, this box is
@@ -80,7 +81,7 @@ function buildChrome() {
   $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings & rules"));
   $("#session-state").append(icon("check", 15), "Local session");
   $("#rules-locked").append(icon("lock", 16), el("span", { className: "long" }, "Rule pack"));
-  window.addEventListener("assistant-change", () => syncAssistant(current === "setup"));
+  window.addEventListener("assistant-change", () => current === "console" ? go("console", { focus: false }) : syncAssistant(current === "setup"));
   $("#open-help").append(icon("keys"));
   document.addEventListener("click", ev => {
     const b = ev.target.closest("[data-go]");
@@ -91,7 +92,7 @@ function buildChrome() {
 }
 
 function showShortcuts() {
-  const rows = [["Alt+1 … Alt+9", "Accounts, Inventory, Plan, Move, Verify, Approvals, Audit log, Settings, Gmail"], ["Alt+J", "Assistant"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the assistant"], ["?", "This list"]];
+  const rows = [["Alt+0", "Console"], ["Alt+1 … Alt+9", "Accounts, Inventory, Plan, Move, Verify, Approvals, Audit log, Settings, Gmail"], ["Alt+J", "Assistant"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the assistant"], ["?", "This list"]];
   dialog({ title: "Keyboard shortcuts", body: [el("div", { className: "shortcuts" }, ...rows.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])), el("p", { className: "quiet small" }, "No shortcut approves or starts anything. Those always need a click on a reviewed dialog.")] });
 }
 
@@ -102,6 +103,7 @@ document.addEventListener("keydown", ev => {
   if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
     const k = ev.key.toLowerCase();
     if (/^[1-9]$/.test(k)) { ev.preventDefault(); go(ORDER[Number(k) - 1]); }
+    else if (k === "0") { ev.preventDefault(); go("console"); }
     else if (k === "j") { ev.preventDefault(); openAssistant(); }
     else if (k === "p" && current === "move") { ev.preventDefault(); $("#pause-resume")?.click(); }
     else if (k === "r" && current === "move") { ev.preventDefault(); $("#retry-failed")?.click(); }
@@ -120,7 +122,8 @@ async function start() {
     refreshChrome();
   } catch { /* no rules or no job yet */ }
   const p = S.job?.progress;
-  go(p && p.done < p.total ? "move" : "accounts");
+  // With an assistant set up, the conversation is home. A move in progress still opens on Move.
+  go(p && p.done < p.total ? "move" : S.assistant !== "none" ? "console" : "accounts");
 }
 window.addEventListener("unhandledrejection", e => { e.preventDefault(); if (!$("#live").textContent) say(String(e.reason), true); });
 start();

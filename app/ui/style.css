@@ -284,3 +284,21 @@ dialog { border-radius: 14px; border-color: var(--l); box-shadow: var(--lift); }
 #live:not(:empty) { box-shadow: var(--lift); }
 .tabset button, .filtergroup button { border-radius: var(--r); }
 .tabset button[aria-pressed=true] { border-radius: var(--r) var(--r) 0 0; }
+
+/* Chat: bubbles for you, avatar line for the assistant, move requests as an inline card. */
+.thread .msg { display: grid; gap: 6px; }
+.thread .msg.you { justify-self: end; max-width: 85%; padding: 9px 14px; background: var(--l); color: var(--t); font: 15px/1.5 var(--ui); border-radius: 16px 16px 4px 16px; }
+.thread .msg p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.who { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; }
+.avatar { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; background: #1E2A38; color: var(--blue); font: 600 12px var(--ui); }
+.starters { display: flex; flex-wrap: wrap; gap: 6px; }
+.starters button { border: var(--edge); color: var(--t); font-size: 14px; font-weight: 500; min-height: 36px; padding: 4px 12px; border-radius: var(--pill); }
+.inset.ask { border-color: var(--a); background: var(--p); display: grid; gap: 10px; }
+.inset.ask .label { color: var(--a); }
+.inset.ask .lead { font-size: 17px; font-weight: 600; }
+.inset .actions { gap: 8px; }
+.console { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; min-height: calc(100dvh - 260px); border: var(--edge); border-radius: var(--r-lg); background: var(--g); overflow: clip; }
+.thread.roomy { padding: 24px; gap: 18px; }
+.composer.roomy { position: sticky; bottom: 0; background: var(--p); padding: 14px 18px; }
+.composer.roomy textarea { min-height: 64px; font-size: 16px; background: var(--g); }
+.composer .actions { gap: 6px; }
