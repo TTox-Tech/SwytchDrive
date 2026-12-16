@@ -75,6 +75,24 @@ if grep -q 'https://' "$T/sent" "$T/failed"; then exit 1; fi
 ok "connect A, reject failed opener and suppress private links"
 $BIN connect dest --email B@Example.com >/dev/null; ok "connect B (email check ignores case)"
 $BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows plan from limit"
+for list in job_files cleanup_files; do
+  path="$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/$list.txt"
+  echo synthetic > "$path"
+  if "$BIN" preflight >"$T/open-list" 2>&1; then exit 1; fi
+  grep -q "write list is open" "$T/open-list"
+  grep -q '^synthetic$' "$path"
+  : > "$path"
+done
+"$BIN" preflight --folder Photos > "$T/report"
+python3 -I - "$T/report" <<'CHECK'
+import json, sys
+report = json.load(open(sys.argv[1]))
+assert report["production"] and report["workspace"] == "fixture"
+assert report["inventory"] == dict(files=2, subfolders=1, restricted=0, copy_bytes=5<<30)
+assert "example.com" not in str(report) and "a.jpg" not in str(report)
+CHECK
+test ! -e "$SWYTCHDRIVE_HOME/scan.sdv"
+ok "preflight refuses open lists and reports only subtree totals without saving a scan"
 FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging, smaller pages when a response is cut"
 $BIN plan --mode transfer --method F=copy > "$T/plan-mixed.txt"; grep -q "^Photos .*Copy .* 2 " "$T/plan-mixed.txt"; grep -q "^notes.txt .*Transfer ownership" "$T/plan-mixed.txt"; ok "a folder can use its own method"
 $BIN plan --mode transfer > "$T/plan.txt"; grep -q "B must accept 3 ownership requests" "$T/plan.txt"
