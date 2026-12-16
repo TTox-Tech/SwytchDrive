@@ -16,6 +16,8 @@ pub struct Report {
     production: bool,
     destination_free: Option<u64>,
     inventory: Option<Inventory>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    copy_preview: Option<CopyPreview>,
 }
 
 #[derive(Serialize)]
@@ -24,6 +26,39 @@ struct Inventory {
     subfolders: usize,
     restricted: usize,
     copy_bytes: u64,
+}
+
+#[derive(Serialize)]
+struct CopyPreview {
+    eligible: usize,
+    skipped: usize,
+    bytes: u64,
+    fits: Option<bool>,
+}
+
+fn preview(
+    items: &[Item],
+    rules: &[crate::studio::Rule],
+    dest: &crate::drive::AccountInfo,
+) -> Result<CopyPreview> {
+    let mut plan = Plan::build(items, &[], Mode::Copy);
+    let ids: std::collections::HashSet<_> = items.iter().map(|i| &i.id).collect();
+    ensure!(
+        plan.items.len() == items.len()
+            && ids.len() == items.len()
+            && items
+                .iter()
+                .all(|i| !i.id.is_empty() && i.parents.len() <= 1),
+        "Incomplete or ambiguous inventory"
+    );
+    crate::studio::restrict(&mut plan, items, rules, &Default::default())?;
+    let fit = plan.fit(dest);
+    Ok(CopyPreview {
+        eligible: plan.count(|a| *a == Action::Copy),
+        skipped: plan.count(|a| matches!(a, Action::Skip(_))),
+        bytes: fit.needed,
+        fits: fit.free.map(|_| fit.fits),
+    })
 }
 
 fn summarize(items: &[Item], folder: &str) -> Result<Inventory> {
@@ -44,6 +79,14 @@ fn summarize(items: &[Item], folder: &str) -> Result<Inventory> {
 
 impl Ctx {
     pub fn preflight(&self, folder: Option<&str>) -> Result<Report> {
+        self.inspect_drive(folder, false)
+    }
+
+    pub fn preview_all_copies(&self) -> Result<Report> {
+        self.inspect_drive(None, true)
+    }
+
+    fn inspect_drive(&self, folder: Option<&str>, all: bool) -> Result<Report> {
         let _lease = Lease::take(&self.data_dir)?;
         let config: serde_json::Value = serde_json::from_slice(&fs::read(
             self.swy.project.join(".swytchcode/tooling.json"),
@@ -80,7 +123,20 @@ impl Ctx {
             Some(name) => Some(summarize(&drive.scan(Role::Source, |_| {})?, name)?),
             None => None,
         };
+        let copy_preview = if all {
+            let rules = crate::studio::Library::load(&self.data_dir)?;
+            let items = drive.scan(Role::Source, |_| {})?;
+            let current = drive.account(Role::Dest)?;
+            ensure!(
+                source.email == drive.account(Role::Source)?.email && dest.email == current.email,
+                "Accounts changed while scanning"
+            );
+            Some(preview(&items, &rules.active, &current)?)
+        } else {
+            None
+        };
         Ok(Report {
+            copy_preview,
             workspace: workspace.to_owned(),
             production: config["mode"] == "production",
             destination_free: dest.free(),
@@ -92,6 +148,30 @@ impl Ctx {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_counts_files_and_rejects_duplicate_ids() {
+        let file = Item {
+            id: "a".into(),
+            name: "a".into(),
+            mime: "text/plain".into(),
+            parents: vec![],
+            bytes: 15,
+            md5: None,
+            owned_by_me: true,
+            can_copy: true,
+        };
+        let dest = crate::drive::AccountInfo {
+            email: "b".into(),
+            limit: None,
+            usage: 0,
+            usage_in_drive: 0,
+            usage_in_trash: 0,
+        };
+        let result = preview(std::slice::from_ref(&file), &[], &dest).unwrap();
+        assert_eq!((result.eligible, result.bytes, result.fits), (1, 15, None));
+        assert!(preview(&[file.clone(), file], &[], &dest).is_err());
+    }
+
     #[test]
     fn folder_summary_excludes_siblings_and_rejects_ambiguous_names() {
         let root = Item {
