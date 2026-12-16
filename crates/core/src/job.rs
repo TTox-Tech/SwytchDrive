@@ -174,6 +174,12 @@ impl Job {
         Ok(Some(job))
     }
 
+    pub fn needs_resume(&self) -> bool {
+        let p = self.progress();
+        p.done < p.total && (self.dest_root.is_some() || self.entries.iter().any(|e|
+            e.tries > 0 || !matches!(e.status, Status::Pending | Status::Skipped)))
+    }
+
     pub fn progress(&self) -> Progress {
         let work = self.entries.iter().filter(|e| e.status != Status::Skipped);
         let mut p = Progress::default();
@@ -573,6 +579,12 @@ mod tests {
             ],
         };
         let mut job = Job::new(&plan, "a@x", "b@x");
+        assert!(!job.needs_resume());
+        job.dest_root = Some("started".into());
+        assert!(job.needs_resume());
+        job.dest_root = None;
+        job.entries[1].tries = 1;
+        assert!(job.needs_resume());
         job.entries[4].status = Status::Verified;
         assert_eq!(job.allowed_ids(), vec!["a", "b"]);
     }
