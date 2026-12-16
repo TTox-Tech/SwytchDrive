@@ -309,12 +309,27 @@ export const security = {
     const rules = await quiet("rules").catch(() => null);
     const line = (label, status, action, target, opts) => el("div", { className: "draftLine" },
       el("div", {}, el("h3", {}, label), el("small", {}, status)), button(action, () => go(target, opts)));
-    main.append(head("Security Center", chip("info", "Session snapshot"), "Last known app state · No account queries"),
+    const evidence = el("p", { role: "status" }, "Checks local rules and reads both Drive profiles. No files are listed.");
+    const check = button("Run read-only checks", ev => busy(ev.currentTarget, async () => {
+      evidence.textContent = "Checking the installed pack, write lists and Drive identities…";
+      try {
+        const result = await quiet("drive_preflight");
+        const space = result.destination_free == null ? "Quota unavailable" :
+          (result.destination_free / 2 ** 30).toFixed(2) + " GiB free on B";
+        evidence.textContent = [result.workspace, result.production ? "Production mode" : "Production mode unconfirmed",
+          "Local pack and Drive schema passed", "Job and cleanup lists empty", "Two distinct Drive accounts", space].join(" · ");
+      } catch {
+        evidence.textContent = "Checks incomplete. Review the installed pack, active jobs and both account connections.";
+      }
+    }), { disabled: S.running });
+    main.append(head("Security Center", chip("info", "Session snapshot"), "Last known app state · Refresh checks on demand"),
       metrics([["Accounts", [S.accounts.source, S.accounts.dest].filter(Boolean).length + " / 2"],
         ["Bundled rules", rules?.length ?? "—"], ["Selected roots", S.picked.size], ["Running here", S.running ? "Yes" : "No"]]),
+      panel("Drive readiness", evidence, check,
+        el("p", { className: "quiet small" }, "Workspace enforcement is unverified. Review workspace rules and approvals separately.")),
       panel("Before a migration",
         line("Account identity", "Confirm the source, destination and available space.", "Accounts", "accounts"),
-        line("Workspace enforcement", "Unverified. Use Power Play to validate the local pack.", "Power Play", "power"),
+        line("Local rules", "Review restrictions and validate the installed pack.", "Policy Studio", "studio", { tab: "Rules" }),
         line("Agent access", "Preference · " + S.assistant + ". Gateway and tools unverified.", "Assistant settings", "settings", { tab: "assistant" }),
         line("Rule impact", "Explore with synthetic files in an isolated preview.", "Sample folders", "rehearsal"),
         line("Human review", "Check pending decisions before resuming.", "Approvals", "approvals"),
