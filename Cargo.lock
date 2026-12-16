@@ -3916,6 +3916,7 @@ name = "swytchdrive-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "gtk",
  "serde",
  "serde_json",
  "swytchdrive-core",

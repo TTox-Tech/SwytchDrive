@@ -980,9 +980,38 @@ async fn mail_verify(state: State<'_, AppState>) -> R<MailView> {
     Ok(mail_view(&job))
 }
 
+// Xvnc runs without a window manager. React to server geometry, never to
+// window resize events, so a viewer resize cannot feed back into itself.
+#[cfg(target_os = "linux")]
+fn fit_vnc(window: gtk::ApplicationWindow) {
+    use gtk::prelude::*;
+    let Some(screen) = GtkWindowExt::screen(&window) else { return };
+    let weak = window.downgrade();
+    let fit = move |screen: &gtk::gdk::Screen| {
+        let Some(window) = weak.upgrade() else { return };
+        if let Some(monitor) = screen.display().monitor(0) {
+            let bounds = monitor.geometry();
+            window.move_(bounds.x(), bounds.y());
+            window.resize(bounds.width(), bounds.height());
+        }
+    };
+    fit(&screen);
+    screen.connect_size_changed(fit);
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .setup(|_app| {
+            #[cfg(target_os = "linux")]
+            if std::env::var("SWYTCHDRIVE_FIT_VNC").as_deref() == Ok("1") {
+                use tauri::Manager;
+                if let Some(main) = _app.get_webview_window("main") {
+                    fit_vnc(main.gtk_window()?);
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
             has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_port_open, agent_chat, start_move, stop_move, verify,
