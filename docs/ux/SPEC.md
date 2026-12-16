@@ -42,8 +42,11 @@ Open Inventory → Try sample folders or Security Center → Sample folders. Edi
 | Migration | Verify | Per-folder evidence, mismatches and rechecks | Alt+5 |
 | Governance | Approvals | Account B acceptance during Move. Optional cleanup in A after Verify. | Alt+6 |
 | Governance | Audit log | Call and decision history, detail, redacted export | Alt+7 |
-| System | Settings & rules | Locked rule set, keychain, local data and assistant | Alt+8 |
+| System | Settings & policies | Locked policy pack, keychain, local data and assistant | Alt+8 |
 | Header | Assistant | Local side drawer anchored to the current plan | Alt+J |
+| Home | Console | The assistant chat as the main page. A move request appears in the chat as a card with Approve and start, Deny and Review plan. Opens first when an assistant is set and no move is running | Alt+0 |
+| Header | Jump or ask | Ctrl+K palette: go to any screen, or put a question in the Console box. It never sends, approves or starts anything | Ctrl+K |
+| Header | Steps | Connect, Scan, Plan, Copy, Verify pills. Done steps show a check, the next one is orange | n/a |
 
 First run is a gate, not a permanent sidebar destination. Keep Approvals reachable from both Move and Verify. The count represents review groups, never the number of authorizations. A dry run previews the queue without creating real ownership requests. Navigation never submits an operation.
 
@@ -62,7 +65,7 @@ First run is a gate, not a permanent sidebar destination. Keep Approvals reachab
 | GOVERNANCE        |                                                  | Optional AI  ||
 | Approvals      1  |                                                  | drawer       ||
 | Audit log         |                                                  +--------------+|
-| Settings & rules  |------------------------------------------------------------------|
+| Settings & policies |------------------------------------------------------------------|
 | Local session     | Recovery hint                              Governed by Swytchcode|
 | OS keychain       |                                                                  |
 +-------------------+------------------------------------------------------------------+
@@ -74,7 +77,7 @@ Use Hanken Grotesk for headings 32/40 at 700, section headings 20/28 at 650, pro
 
 | Role | Value | Contract |
 |---|---|---|
-| Ground / panel / divider | #161614 / #1D1D1B / #2E2D2B | Square corners, 1 px decorative lines, no shadows or gradients |
+| Ground / panel / divider | #161614 / #1D1D1B / #2E2D2B | Soft corners (8 px controls, 12 px panels, pill steps), 1 px lines, no gradients. Only floating layers (dialogs, palette, toasts) cast a shadow |
 | Text / quiet | #EFECE7 / #918E89 | 15.38 / 5.55 on ground. 14.33 / 5.17 on panel |
 | Main action | #F29424 | Ground ink on orange, 7.80:1. One primary control in the active context. The C1 logo and selection stripe are identity cues. |
 | ALLOW / BLOCK | #73D6A2 / #FF8880 | Check or blocked icon plus label. At least 9.54 / 7.30 on these surfaces |
@@ -394,7 +397,7 @@ Each diagram uses the shared shell above. Brackets denote a control, asterisk de
 
 ~~~text
 +--------------------------------------------------------------------------+
-| Settings & rules                                         [Save changes]* |
+| Settings & policies                                      [Save changes]* |
 | [Connections] [Rules] [Assistant] [Local data]                           |
 | Swytchcode CLI      Connected                         [Check again]      |
 | API key             OS keychain                       [Replace key]      |
