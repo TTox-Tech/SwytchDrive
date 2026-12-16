@@ -24,6 +24,13 @@ with sync_playwright() as pl:
     page.add_init_script("""
     window.queue = []; window.events = {};
     window.__TAURI__ = {event:{listen:async(name,fn)=>(window.events[name]??=[]).push(fn)},core:{invoke:async (name,opts)=>{
+      if(name==='drive_pairs') return window.book ??= {workspace:'demo',revision:'',pairs:[]};
+      if(name==='save_drive_pair') {
+        if(opts.workspaceName!=='demo' || opts.revision!==book.revision) throw 'stale';
+        book.pairs[opts.index ?? book.pairs.length]=opts.pair;
+        book.revision += 'x';
+        return book;
+      }
       if(name==='assistant_cli') return [opts.which==='hermes' || !!window.installed, true];
       if(name==='assistant_install') { window.installed=opts; return null; }
       if(name==='agent_port_open') {
@@ -74,9 +81,40 @@ with sync_playwright() as pl:
     page.evaluate("queue[0]({source:null,dest:null})")
     assert page.locator("#main .accounts").count() == 1
     assert page.evaluate("import('/js/state.js').then(m=>m.S.accounts.dest.email)") == "b@example.org"
+    def preset_click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+    preset_click("Drive presets")
+    preset_click("New preset")
+    page.get_by_label("Preset name").fill("Home")
+    assert page.get_by_label("Source email", exact=True).input_value()=="a@example.org"
+    preset_click("Save preset")
+    preset_click("Duplicate")
+    page.get_by_label("Preset name").fill("Work")
+    page.get_by_label("Destination email", exact=True).fill("A@example.org")
+    preset_click("Save preset")
+    page.get_by_text("Enter two different email addresses.").wait_for()
+    page.get_by_label("Destination email", exact=True).fill("c@example.org")
+    preset_click("Save preset")
+    work = page.locator("dialog section").filter(has_text="Work")
+    work.get_by_text("Use preset").click()
+    page.get_by_text("Account B differs.", exact=False).wait_for()
+    assert page.locator(".accounts .who").last.inner_text()=="b@example.org"
+    work.get_by_text("Archive", exact=True).click()
+    page.get_by_text("Archived presets").click()
+    preset_click("Restore")
+    work.get_by_text("Edit", exact=True).click()
+    page.get_by_label("Preset name").fill("Office")
+    preset_click("Save preset")
+    page.locator("dialog section").filter(has_text="Office").wait_for()
+    page.locator("dialog").get_by_role("button", name="Close",exact=True).click()
     page.locator('[data-go=accounts]').click()
     page.wait_for_function("queue.length===3")
     page.evaluate("queue[2]({source:null,dest:null})")
+    preset_click("Drive presets")
+    page.locator("dialog section").filter(has_text="Office").get_by_text("Use preset").click()
+    assert page.locator(".accounts input").last.input_value()=="c@example.org"
+    assert page.evaluate("sessionStorage.getItem('drive-email-dest')") is None
+    print("PASS create, duplicate, edit, archive, restore, conflict and draft-only preset use")
     page.locator('input[type=email]').first.fill('a@example.org')
     page.get_by_text("Connect A in browser", exact=True).click()
     page.get_by_text("Missing sign-in link.", exact=False).wait_for()
