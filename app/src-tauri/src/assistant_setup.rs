@@ -34,7 +34,6 @@ fn installed(a: Agent) -> bool {
 fn can_install() -> bool {
     cfg!(target_os = "linux")
         && !demo_home()
-        && Path::new("/usr/bin/konsole").is_file()
         && Path::new("/usr/bin/bash").is_file()
         && std::env::var_os("XDG_RUNTIME_DIR").is_some()
 }
@@ -45,14 +44,19 @@ pub fn assistant_cli(which: String) -> R<(bool, bool)> {
     Ok((installed(a), can_install()))
 }
 
-#[tauri::command]
-pub fn assistant_install(which: String) -> R<()> {
-    let a = Agent::parse(&which).map_err(super::e)?;
-    if !can_install() || installed(a) {
-        return Err("Recheck the CLI or use the official install guide.".into());
+use std::process::{Command, Stdio};
+use swytchdrive_core::vault;
+
+fn desktop(program: &Path) -> R<Command> {
+    if !can_install() {
+        return Err("Desktop setup unavailable.".into());
     }
-    let mut term = std::process::Command::new("/usr/bin/konsole");
-    term.env_clear();
+    let mut cmd = Command::new(program);
+    cmd.env_clear()
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     for var in [
         "HOME",
         "USER",
@@ -63,19 +67,154 @@ pub fn assistant_install(which: String) -> R<()> {
         "XDG_RUNTIME_DIR",
         "DBUS_SESSION_BUS_ADDRESS",
         "XDG_SESSION_TYPE",
+        "XDG_CURRENT_DESKTOP",
     ] {
         if let Some(v) = std::env::var_os(var) {
-            term.env(var, v);
+            cmd.env(var, v);
         }
     }
-    let mut child = term
-        .env("PATH", "/usr/bin:/bin")
-        .current_dir("/")
+    cmd.env("PATH", "/usr/bin:/bin");
+    Ok(cmd)
+}
+
+fn hermes() -> R<Command> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|h| h.is_absolute())
+        .ok_or("Cannot locate Hermes.")?;
+    let dir = home.join(".local/bin");
+    if !found(Agent::Hermes, std::iter::once(dir.clone())) {
+        return Err("Check the user installation of Hermes.".into());
+    }
+    desktop(&dir.join("hermes"))
+}
+
+const CHAT_CONFIG: &str = "model:\n  provider: openai-codex\n  default: gpt-6-sol\nplatform_toolsets:\n  api_server: []\nknown_plugin_toolsets:\n  api_server: [mobile_device]\n";
+
+fn chat_profile(dir: &Path) -> R<PathBuf> {
+    let profile = dir.join("hermes-chat");
+    let file = profile.join("config.yaml");
+    if !profile.exists() {
+        std::fs::create_dir(&profile).map_err(super::e)?;
+        std::fs::File::create_new(&file)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, CHAT_CONFIG.as_bytes()))
+            .map_err(super::e)?;
+    }
+    if std::fs::read_to_string(file).map_err(super::e)? != CHAT_CONFIG {
+        return Err("Managed profile changed. Review the configuration.".into());
+    }
+    Ok(profile)
+}
+
+static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+// Hermes owns PKCE and the callback. No CLI output, OAuth code or token goes to the renderer.
+#[tauri::command]
+pub async fn hermes_sign_in() -> R<()> {
+    let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
+    let mut cmd = hermes()?;
+    let profile = super::ctx()?.data_dir.join("hermes-chat");
+    if profile.exists()
+        || vault::secret_get(Agent::Hermes.key_name())
+            .map_err(super::e)?
+            .is_none()
+    {
+        cmd.env("HERMES_HOME", chat_profile(profile.parent().unwrap())?);
+    }
+    if std::net::TcpListener::bind(("127.0.0.1", 1455)).is_err() {
+        return Err("Another browser sign-in is open.".into());
+    }
+    let ok = cmd
         .args([
-            "--separate",
-            "--noclose",
-            "-e",
-            "/usr/bin/bash",
+            "auth",
+            "add",
+            "openai-codex",
+            "--type",
+            "oauth",
+            "--browser",
+            "--timeout",
+            "300",
+        ])
+        .status()
+        .map_err(super::e)?;
+    if !ok.success() {
+        return Err("Browser sign-in did not complete.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn start_hermes() -> R<()> {
+    let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
+    let a = Agent::Hermes;
+    let dir = super::ctx()?.data_dir;
+    let saved = vault::secret_get(a.key_name()).map_err(super::e)?;
+    if a.port_open() {
+        return Err("Gateway port already in use. Test the saved connection.".into());
+    }
+    if !dir.join("hermes-chat").exists() {
+        if saved.is_none() {
+            return Err("Sign in first.".into());
+        }
+        let ok = desktop(Path::new("/usr/bin/systemctl"))?
+            .args(["--user", "start", "swytchdrive-hermes.service"])
+            .status()
+            .map_err(super::e)?;
+        if !ok.success() {
+            return Err("Start your existing Hermes gateway.".into());
+        }
+        return Ok(());
+    }
+    let mut cmd = hermes()?;
+    cmd.env("HERMES_HOME", chat_profile(&dir)?);
+    let key = match saved {
+        Some(k) => k,
+        None => {
+            let mut bytes = [0u8; 32];
+            std::io::Read::read_exact(
+                &mut std::fs::File::open("/dev/urandom").map_err(super::e)?,
+                &mut bytes,
+            )
+            .map_err(super::e)?;
+            let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            vault::secret_set(a.key_name(), &key).map_err(super::e)?;
+            key
+        }
+    };
+    let mut child = cmd
+        .env("API_SERVER_KEY", key)
+        .env("API_SERVER_HOST", "127.0.0.1")
+        .env("API_SERVER_PORT", "8642")
+        .args(["gateway", "run"])
+        .spawn()
+        .map_err(super::e)?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn assistant_install(which: String) -> R<()> {
+    use std::io::Write;
+    let a = Agent::parse(&which).map_err(super::e)?;
+    if installed(a) {
+        return Err("Already installed.".into());
+    }
+    let details = match a {
+        Agent::Hermes => "Install Hermes stable from hermesagent.com? The installer can download dependencies and edit shell startup files.",
+        Agent::OpenClaw => "Install OpenClaw from registry.npmjs.org? npm will run the package installer under your account.",
+    };
+    let consent = desktop(Path::new("/usr/bin/kdialog"))?
+        .args(["--title", "SwytchDrive", "--yesno", details])
+        .status()
+        .map_err(super::e)?;
+    if !consent.success() {
+        return Err("Installation cancelled.".into());
+    }
+    let mut child = desktop(Path::new("/usr/bin/bash"))?
+        .stdin(Stdio::piped())
+        .args([
             "--noprofile",
             "--norc",
             "-c",
@@ -84,10 +223,11 @@ pub fn assistant_install(which: String) -> R<()> {
             name(a),
         ])
         .spawn()
-        .map_err(|_| "Could not open Konsole.")?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+        .map_err(super::e)?;
+    let sent = writeln!(child.stdin.take().unwrap(), "{}", name(a));
+    if !child.wait().map_err(super::e)?.success() || sent.is_err() || !installed(a) {
+        return Err("Installation incomplete.".into());
+    }
     Ok(())
 }
 
@@ -104,7 +244,11 @@ mod tests {
         std::os::unix::fs::symlink("/bin/false", root.join("openclaw")).unwrap();
         assert!(found(Agent::OpenClaw, dirs()));
         assert!(!found(Agent::Hermes, dirs()));
-        assert!(assistant_install("other".into()).is_err());
+        assert!(Agent::parse("other").is_err());
+        let profile = chat_profile(&root).unwrap();
+        assert_eq!(chat_profile(&root).unwrap(), profile);
+        std::fs::write(profile.join("config.yaml"), "changed").unwrap();
+        assert!(chat_profile(&root).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 }
