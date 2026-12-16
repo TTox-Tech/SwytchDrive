@@ -158,9 +158,11 @@ Threat model: [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
 
 ## Pair your assistant
 
-Leave **None** selected to run without AI. The app starts no agent or model. In Setup or Settings → Assistant, select one gateway and click **Check local port**. This connects once without a password or prompt. An open port cannot verify the service, key or model. Confirm the gateway identity before saving a dedicated token. Inside a container, localhost means that container.
+Choose **None** to use SwytchDrive without an assistant. On a native Linux desktop, select Hermes in Setup or Settings → Assistant. **Install Hermes** asks for desktop confirmation via KDialog before running the upstream stable installer. Review the installer permissions. Existing installations are left alone. See [installation limits](docs/TESTING.md#assistant-installation).
 
-Choosing Hermes or OpenClaw checks only that CLI in the app's PATH and ~/.local/bin. On native Linux with Konsole, **Install** opens a separate terminal if the CLI is missing. Review the source and type the selected name to download. This runs third-party software under your account. Choose **Recheck CLI** after it exits. Configure the gateway separately. Existing installations are never upgraded by this button. See [installation limits](docs/TESTING.md#assistant-installation).
+**Sign in with ChatGPT** opens the official browser flow through Hermes. For new connections the app creates a dedicated profile and starts a loopback gateway with a random key stored in the local vault. Choose **Test saved connection** and save your preference. Existing gateways can use **Connection details & gateway key**. Do not paste your ChatGPT password or browser code there. In containers, localhost means the container. Native installation and browser setup are unavailable in the demo container.
+
+Ask Hermes to check both accounts or preview copying everything from A to B. The app checks both connections, local rules and write lists. A full preview scans A and applies local restrictions independently of your Inventory overrides. It saves no job. Review Inventory and build a plan before approving a move. A saved plan alone conveys no approval.
 
 Use a separate agent profile with tools disabled. A cloud model behind a local gateway may receive your selection request, scan names, temporary references, folder hierarchy and sizes. Chat sends recent messages, job counts and rule status. Rule drafting sends your instructions. Check its privacy and billing settings first. Review proposed IDs before applying them.
 

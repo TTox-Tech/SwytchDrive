@@ -4,6 +4,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-64 | 2026-12-16 | Chat scope and browser onboarding | Desktop review |
+| F-63 | 2026-12-16 | Retry Hermes sign-in | Cancelled device flow |
+| F-62 | 2026-12-16 | Scan binding and incomplete jobs | Recovery review |
+| F-61 | 2026-12-16 | Gateway credentials and scope | Desktop boundary review |
+| F-60 | 2026-12-16 | Rule impact and approval scope | Simulator review |
+| F-59 | 2026-12-16 | Duplicate folder labels | Large inventory regression |
 | F-58 | 2026-12-16 | Setup policy preservation | Phase 1 review |
 | F-57 | 2026-12-16 | Drive preset conflict handling | Chromium regression |
 | F-56 | 2026-12-16 | Desktop and viewer geometry | TigerVNC loopback |
@@ -64,6 +70,30 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-64 · Saved plans and chat actions
+
+The assistant described a saved job as approved. Its prompt inferred enforcement from counts. Mark them as items including folders and forbid inferring consent. Interpret only two fixed read-only intents. A fresh preview ignores manual overrides and saves no job. Chromium checks a fabricated start directive stays text. Local preflight tests reject duplicate IDs. The previous Konsole onboarding flow (F-63) is superseded by browser PKCE and a graphical installer confirmation. Never collect provider passwords in the webview.
+
+### F-63 · Retry Hermes sign-in
+
+Cancelling the device flow left no retry control in the desktop app. Setup and Settings can now reopen the installed Hermes CLI in Konsole on supported Linux desktops. Use only the new prompt. OAuth codes stay outside the app. Chromium checks the launch request and hides it on provider change. A live account must still complete authorization.
+
+### F-62 · Keep the original source and unfinished job
+
+A new plan could overwrite a job with a destination root or a failed first attempt while zero files were complete. Desktop, CLI and rule edits now share Job::needs_resume. Resume before replanning. Desktop scans check the source before and after listing and again for plans and proposals. Re-scan after a switch. See only_unfinished_files_are_open_for_writes and scans_require_the_original_source. External account changes during a request remain a live test case.
+
+### F-61 · Separate gateway secrets and limit proposals
+
+A renderer could supply a different local endpoint for a saved credential. Desktop selection now derives endpoint and key from the provider. A scope with stale or duplicate IDs or over 200 entries fails before model dispatch. Check fewer entries and retry. Gateway controls discard draft keys on provider changes. Chromium exercises test and forget with synthetic credentials. A port alone cannot establish model readiness.
+
+### F-60 · Only show newly held files and bind approvals to plan details
+
+Impact samples included previously skipped items. Filter by prior eligibility before sampling. The CLI approval fingerprint now includes both accounts, rule revision and ordered item metadata, path and action. Progress is excluded. See approval_changes_with_source_and_rule_revision. The fingerprint identifies the reviewed plan and conveys no permission by itself.
+
+### F-59 · Keep equal labels separate
+
+A linear search per row grouped different root IDs by name. Process the depth-first plan and journal in order, starting a group when the path equals the full item name. This preserves slashes in names. duplicate_root_labels_keep_separate_actions compares 10,000 equal labels across plan and job. Preserve traversal order before grouping.
 
 ### F-58 · Repeating setup replaced edited rules
 
