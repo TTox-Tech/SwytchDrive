@@ -15,6 +15,7 @@ toml = "0.9"
 url = "2.5"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 futures = "0.3"
+rusqlite = { version = "0.44", features = ["bundled"] }
 opendal = { version = "0.60", default-features = false, features = ["services-s3", "services-fs", "executors-tokio", "http-transport-reqwest", "layers-retry", "layers-timeout", "reqsign-rustcrypto"] }
 
 [dev-dependencies]

@@ -133,7 +133,8 @@ enum ObjCmd {
     Allow { endpoint: std::path::PathBuf, #[arg(long)] remove: bool },
     /// List objects under a prefix. Read-only.
     Ls { endpoint: std::path::PathBuf, #[arg(long, default_value = "")] prefix: String },
-    /// List both sides and write a copy plan. Prints the plan hash to approve. Changes nothing.
+    /// List both sides into a new plan file (SQLite) and print the plan hash to approve. Objects
+    /// already at the destination are skipped and reported. Changes nothing in either store.
     Plan {
         #[arg(long)]
         from: std::path::PathBuf,
@@ -147,8 +148,16 @@ enum ObjCmd {
         out: std::path::PathBuf,
     },
     /// Copy what the plan lists. --approve must be the plan hash from `objects plan`. Each batch
-    /// (up to 100 objects or 1 GiB) is checked by Swytchcode policy before any byte moves. Resumable.
-    Copy { plan: std::path::PathBuf, #[arg(long)] approve: String },
+    /// (up to 100 objects or 1 GiB) is checked by Swytchcode policy before any byte moves. Progress
+    /// is saved in the plan file after every object; run it again to resume or retry failures.
+    Copy {
+        plan: std::path::PathBuf,
+        #[arg(long)]
+        approve: String,
+        /// Objects copied at the same time (1-64).
+        #[arg(long, default_value_t = swytchdrive_objects::run::DEFAULT_PARALLEL)]
+        parallel: usize,
+    },
     /// Re-read every copied object from the destination and compare SHA-256.
     Verify { plan: std::path::PathBuf },
 }
@@ -223,7 +232,7 @@ fn objects(c: ObjCmd) -> Result<()> {
         let s = Store::open(&e, env)?;
         Ok((e, s))
     };
-    let stores = |plan: &Plan| -> Result<(Store, Store)> { Ok((Store::open(&plan.source, env)?, Store::open(&plan.dest, env)?)) };
+    let stores = |plan: &Plan| -> Result<(Store, Store)> { Ok((Store::open(plan.source(), env)?, Store::open(plan.dest(), env)?)) };
     match c {
         ObjCmd::Setup => {
             let swy = Ctx::open()?.objects_swy();
@@ -245,56 +254,60 @@ fn objects(c: ObjCmd) -> Result<()> {
         }
         ObjCmd::Ls { endpoint, prefix } => {
             let (_, s) = open(&endpoint)?;
-            let objs = s.list(&prefix)?;
-            for o in &objs {
-                println!("{:>10}  {}", human_bytes(o.bytes), o.key.escape_debug());
-            }
-            println!("{} objects, {}", objs.len(), human_bytes(objs.iter().map(|o| o.bytes).sum()));
+            let (mut n, mut bytes) = (0u64, 0u64);
+            s.list_pages(&prefix, |page| {
+                for o in page {
+                    println!("{:>10}  {}", human_bytes(o.bytes), o.key.escape_debug());
+                    n += 1;
+                    bytes += o.bytes;
+                }
+                Ok(())
+            })?;
+            println!("{n} objects, {}", human_bytes(bytes));
         }
         ObjCmd::Plan { from, to, from_prefix, to_prefix, out } => {
             let ((se, ss), (de, ds)) = (open(&from)?, open(&to)?);
-            let src = ss.list(&from_prefix)?;
-            let existing = ds.list(&to_prefix)?;
-            let plan = Plan::build(se.clone(), de.clone(), &from_prefix, &to_prefix, &src, &existing)?;
-            plan.save(&out)?;
-            for k in plan.skipped.iter().take(20) {
+            let plan = run::plan(&out, &se, &de, &from_prefix, &to_prefix, &ss, &ds)?;
+            let sum = plan.summary()?;
+            for k in plan.skipped(20)? {
                 println!("  skip {}: {}", k.src.escape_debug(), k.reason.escape_debug());
             }
             println!("From {} {from_prefix}", se.describe());
             println!("To   {} {to_prefix}", de.describe());
-            println!("{} objects, {} to copy. {} skipped. Nothing changed yet.", plan.items.len(), human_bytes(plan.bytes()), plan.skipped.len());
-            println!("Plan hash {}", plan.hash());
-            println!("Copy it with: swytchdrive objects copy {} --approve {}", out.display(), plan.hash());
+            println!("{} objects, {} to copy. {} skipped. Nothing changed yet.", sum.items, human_bytes(sum.bytes), sum.skipped);
+            let hash = plan.hash()?;
+            println!("Plan hash {hash}");
+            println!("Copy it with: swytchdrive objects copy {} --approve {hash}", out.display());
         }
-        ObjCmd::Copy { plan, approve } => {
-            let p = Plan::load(&plan)?;
+        ObjCmd::Copy { plan, approve, parallel } => {
+            let p = Plan::open(&plan)?;
             let (src, dst) = stores(&p)?;
             let mut gate = objects_gate::SwyGate::new(Ctx::open()?.objects_swy())?;
             let stop = Arc::new(AtomicBool::new(false));
             let s2 = stop.clone();
             ctrlc::set_handler(move || {
-                eprintln!("\nstopping after the current object...");
+                eprintln!("\nstopping after the objects in flight...");
                 s2.store(true, Ordering::SeqCst);
             })?;
-            let state = run::state_path(&plan);
-            let r = run::copy(&p, approve.trim(), &src, &dst, &state, &mut gate, &stop, |pr, key| {
+            let opts = run::Options { parallel, stop: &stop };
+            let r = run::copy(&p, approve.trim(), &src, &dst, &mut gate, &opts, |pr, key| {
                 eprint!("\r{}/{} done, {} failed  {:<60.60}", pr.done, pr.total, pr.failed, key.escape_debug().to_string());
             })?;
             eprintln!();
-            println!("{} of {} copied ({}). {} failed. Run the same command again to retry.", r.done, r.total, human_bytes(r.bytes_done), r.failed);
-            if r.failed > 0 {
-                println!("Details: {}", state.display());
+            for (key, err) in p.failures(20)? {
+                println!("  FAILED {}: {}", key.escape_debug(), err.escape_debug());
             }
+            println!("{} of {} copied ({}). {} failed. Run the same command again to retry.", r.done, r.total, human_bytes(r.bytes_done), r.failed);
         }
         ObjCmd::Verify { plan } => {
-            let p = Plan::load(&plan)?;
-            let dst = Store::open(&p.dest, env)?;
-            let v = run::verify(&p, &dst, &run::state_path(&plan))?;
+            let p = Plan::open(&plan)?;
+            let dst = Store::open(p.dest(), env)?;
+            let v = run::verify(&p, &dst)?;
             for k in v.mismatched.iter().take(20) {
                 println!("  MISMATCH {}", k.escape_debug());
             }
-            println!("{} verified, {} not copied yet, {} mismatched.", v.ok, v.missing.len(), v.mismatched.len());
-            if !v.mismatched.is_empty() {
+            println!("{} verified, {} not copied yet, {} mismatched.", v.ok, v.missing, v.mismatched_total);
+            if v.mismatched_total > 0 {
                 bail!("verification failed");
             }
         }
