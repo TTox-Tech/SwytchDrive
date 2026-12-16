@@ -1,0 +1,181 @@
+{
+  "version": 2,
+  "defaults": {
+    "on_no_match": "deny",
+    "timezone": "UTC"
+  },
+  "lists": {
+    "objects_destinations": {
+      "file": "lists/objects_destinations.txt"
+    }
+  },
+  "policies": [
+    {
+      "id": "so-allow-copy-intents",
+      "description": "Fail-closed allowlist: the copy intent is the only SwytchDrive engine call.",
+      "target": [
+        "swytchdrive.engine.*"
+      ],
+      "when": {
+        "field": "$tool",
+        "operator": "==",
+        "value": "swytchdrive.engine.intent.copy_batch"
+      },
+      "action": {
+        "type": "ALLOW"
+      },
+      "tests": [
+        {
+          "tool": "swytchdrive.engine.intent.delete_batch",
+          "args": {
+            "job_id": "0000000000000000000000000000000000000000000000000000000000000000",
+            "batch": 1,
+            "source": "aws-media",
+            "source_kind": "aws",
+            "source_bucket": "media",
+            "dest": "r2-archive",
+            "dest_kind": "r2",
+            "dest_bucket": "archive",
+            "dest_prefix": "2026/",
+            "objects": 100,
+            "bytes": 1000
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "so-approved-destinations",
+      "description": "Objects only go to destinations a person added with `swytchdrive objects allow`.",
+      "target": [
+        "swytchdrive.engine.intent.*"
+      ],
+      "when": {
+        "field": "dest",
+        "operator": "not_in",
+        "value": {
+          "$list": "objects_destinations"
+        }
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "This destination is not on the approved list",
+        "hint": "A person can add it with: swytchdrive objects allow <endpoint file>"
+      },
+      "tests": [
+        {
+          "tool": "swytchdrive.engine.intent.copy_batch",
+          "args": {
+            "job_id": "0000000000000000000000000000000000000000000000000000000000000000",
+            "batch": 1,
+            "source": "aws-media",
+            "source_kind": "aws",
+            "source_bucket": "media",
+            "dest": "somewhere-else",
+            "dest_kind": "r2",
+            "dest_bucket": "archive",
+            "dest_prefix": "2026/",
+            "objects": 100,
+            "bytes": 1000
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "so-batch-shape",
+      "description": "The engine never sends more than 100 objects or 1 GiB per batch (one larger object goes alone). Anything bigger was not made by the engine.",
+      "target": [
+        "swytchdrive.engine.intent.copy_batch"
+      ],
+      "when": {
+        "operator": "any",
+        "conditions": [
+          {
+            "field": "objects",
+            "operator": ">",
+            "value": 100
+          },
+          {
+            "field": "objects",
+            "operator": "<",
+            "value": 1
+          },
+          {
+            "operator": "all",
+            "conditions": [
+              {
+                "field": "objects",
+                "operator": ">",
+                "value": 1
+              },
+              {
+                "field": "bytes",
+                "operator": ">",
+                "value": 1073741824
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "Batch is larger than SwytchDrive ever sends",
+        "hint": "Plan and copy again with the SwytchDrive CLI."
+      },
+      "tests": [
+        {
+          "tool": "swytchdrive.engine.intent.copy_batch",
+          "args": {
+            "job_id": "0000000000000000000000000000000000000000000000000000000000000000",
+            "batch": 1,
+            "source": "aws-media",
+            "source_kind": "aws",
+            "source_bucket": "media",
+            "dest": "r2-archive",
+            "dest_kind": "r2",
+            "dest_bucket": "archive",
+            "dest_prefix": "2026/",
+            "objects": 101,
+            "bytes": 1000
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "swytchdrive.engine.intent.copy_batch",
+          "args": {
+            "job_id": "0000000000000000000000000000000000000000000000000000000000000000",
+            "batch": 1,
+            "source": "aws-media",
+            "source_kind": "aws",
+            "source_bucket": "media",
+            "dest": "r2-archive",
+            "dest_kind": "r2",
+            "dest_bucket": "archive",
+            "dest_prefix": "2026/",
+            "objects": 0,
+            "bytes": 1000
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "swytchdrive.engine.intent.copy_batch",
+          "args": {
+            "job_id": "0000000000000000000000000000000000000000000000000000000000000000",
+            "batch": 1,
+            "source": "aws-media",
+            "source_kind": "aws",
+            "source_bucket": "media",
+            "dest": "r2-archive",
+            "dest_kind": "r2",
+            "dest_bucket": "archive",
+            "dest_prefix": "2026/",
+            "objects": 2,
+            "bytes": 1073741825
+          },
+          "expect": "block"
+        }
+      ]
+    }
+  ]
+}
