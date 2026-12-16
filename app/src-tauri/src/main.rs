@@ -157,6 +157,23 @@ fn workspace(c: &Ctx) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
+#[tauri::command]
+async fn drive_pairs() -> R<swytchdrive_core::pairs::Book> {
+    let c = ctx()?;
+    let name = workspace(&c).ok_or("Workspace unavailable")?;
+    swytchdrive_core::pairs::Book::read(&c.data_dir, &name).map_err(|_| "Cannot open presets for this workspace.".into())
+}
+
+#[tauri::command]
+async fn save_drive_pair(workspace_name: String, revision: String, index: Option<usize>, pair: swytchdrive_core::pairs::Pair) -> R<swytchdrive_core::pairs::Book> {
+    let c = ctx()?;
+    if workspace(&c).as_deref() != Some(&workspace_name) {
+        return Err("Workspace changed.".into());
+    }
+    swytchdrive_core::pairs::Book::save(&c.data_dir, &workspace_name, &revision, index, pair)
+        .map_err(|_| "Cannot save preset. Check the fields or reopen presets when idle.".into())
+}
+
 fn ready(c: &Ctx) -> bool {
     workspace(c).is_some() && c.swy.missing_methods(&c.methods.all()).is_empty()
         && std::fs::read_to_string(c.swy.policy_file("policies.json")).is_ok_and(|s| s == c.methods.policies(swytchdrive_core::POLICIES))
@@ -1014,7 +1031,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_port_open, agent_chat, start_move, stop_move, verify,
+            drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_port_open, agent_chat, start_move, stop_move, verify,
             assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
