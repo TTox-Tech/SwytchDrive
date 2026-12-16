@@ -99,6 +99,8 @@ async fn swytchcode_session() -> R<Option<String>> {
 async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
     let mut c = ctx()?;
     let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work before setup.")?;
+    let pack = c.methods.policies(swytchdrive_core::POLICIES);
+    c.swy.check_existing_pack(&pack).map_err(|_| "Project setup failed. Review the installed policy pack before retrying. No rules replaced.".to_string())?;
     let candidate = candidate_key(token.as_deref())?;
     if let Some(t) = candidate {
         c.swy.token = Some(t.into());
@@ -114,7 +116,6 @@ async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
             return Err("Workspace selection failed. Recheck the local project.".into());
         }
     }
-    let pack = c.methods.policies(swytchdrive_core::POLICIES);
     c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
         .map_err(|_| "Project setup failed. Check access, network, provider methods and workspace rules.")?;
     c.swy.validate_drive_policy(&c.methods).map_err(e)?;
