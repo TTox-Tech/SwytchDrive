@@ -253,16 +253,11 @@ fn install(a: Agent, log: &Path) -> R<()> {
     if !confirm(details)? {
         return Err("Installation cancelled.".into());
     }
-    let out = {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(log)
-            .map_err(super::e)?
-    };
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let out = options.open(log).map_err(super::e)?;
     let err = out.try_clone().map_err(super::e)?;
     let mut child = desktop(Path::new("/usr/bin/bash"))?
         .stdin(Stdio::piped())
