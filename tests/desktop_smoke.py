@@ -24,6 +24,11 @@ with sync_playwright() as pl:
     page.add_init_script("""
     window.queue = []; window.events = {};
     window.__TAURI__ = {event:{listen:async(name,fn)=>(window.events[name]??=[]).push(fn)},core:{invoke:async (name,opts)=>{
+      if(name==='drive_preflight') {
+        if(window.checked) throw 'synthetic-secret';
+        window.checked=true;
+        return {workspace:'fixture',production:true,destination_free:1073741824};
+      }
       if(name==='drive_pairs') return window.book ??= {workspace:'demo',revision:'',pairs:[]};
       if(name==='save_drive_pair') {
         if(opts.workspaceName!=='demo' || opts.revision!==book.revision) throw 'stale';
@@ -318,6 +323,14 @@ with sync_playwright() as pl:
     assert page.get_by_text("Check real inventory").is_enabled()
     page.locator('[data-go=security]').click()
     page.get_by_text("Before a migration").wait_for()
+    assert not page.evaluate("Boolean(window.checked)")
+    click("Run read-only checks")
+    page.get_by_text("1.00 GiB free on B", exact=False).wait_for()
+    page.get_by_text("Workspace enforcement is unverified.", exact=False).wait_for()
+    click("Run read-only checks")
+    page.get_by_text("Checks incomplete.", exact=False).wait_for()
+    assert "synthetic-secret" not in page.locator("#main").inner_text()
+    assert "1.00 GiB" not in page.locator("#main").inner_text()
     page.evaluate("""async () => {
       const {S} = await import('/js/state.js');
       S.accounts.source={email:'pilot@example.org'};
