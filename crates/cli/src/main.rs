@@ -502,7 +502,7 @@ fn run(cli: Cli) -> Result<()> {
             let items = ctx.drive().scan(Role::Source, |n| eprint!("\rscanned {n} items"))?;
             eprintln!();
             save_scan(&ctx, &items)?;
-            let owned: u64 = items.iter().filter(|i| i.owned_by_me).map(|i| i.bytes).sum();
+            let owned: u64 = items.iter().filter(|i| i.owned_by_me).map(|i| i.bytes).fold(0, u64::saturating_add);
             println!("{} items, {} owned by the source account.", items.len(), human_bytes(owned));
         }
         Cmd::Ls { folder } => {

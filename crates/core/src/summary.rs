@@ -48,10 +48,6 @@ fn add(groups: &mut Vec<Group>, path: &str, item: &Item, action: &Action, status
     if g.id.is_empty() && !path.contains('/') {
         g.id = item.id.clone();
     }
-    if *action == Action::Folder {
-        return;
-    }
-    g.items += 1;
     match action {
         Action::Transfer => g.transfer += 1,
         Action::Copy => {
@@ -61,12 +57,14 @@ fn add(groups: &mut Vec<Group>, path: &str, item: &Item, action: &Action, status
             }
         }
         Action::Skip(_) => {
+            g.items += 1;
             g.skipped += 1;
             return;
         }
-        Action::Folder => {}
+        Action::Folder => return,
     }
-    g.bytes += item.bytes;
+    g.items += 1;
+    g.bytes = g.bytes.saturating_add(item.bytes);
     match status {
         Some(Status::Verified) => g.verified += 1,
         Some(Status::Failed) => g.failed += 1,
@@ -119,5 +117,9 @@ mod tests {
         // Skipped items are counted but their bytes never reach B.
         assert_eq!((g[1].items, g[1].skipped, g[1].bytes), (1, 1, 0));
         assert_eq!(g[1].method(), "Leave in A");
+
+        let mut large = p;
+        large.items[1].item.bytes = u64::MAX;
+        assert_eq!(of_plan(&large)[0].bytes, u64::MAX);
     }
 }
