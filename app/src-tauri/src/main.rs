@@ -473,7 +473,7 @@ fn save_agent_key(which: String, key: String) -> R<()> {
 
 /// One chat turn with the local assistant. It sees the job's counts and error notes only.
 #[tauri::command]
-async fn agent_chat(which: String, history: Vec<(String, String)>) -> R<String> {
+async fn agent_chat(which: String, history: Vec<(String, String)>, agentic: Option<bool>) -> R<String> {
     let a = agent::Agent::parse(&which).map_err(e)?;
     let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first (step 3)")?;
     let c = ctx()?;
@@ -481,6 +481,7 @@ async fn agent_chat(which: String, history: Vec<(String, String)>) -> R<String> 
     let rules = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
     let context = serde_json::json!({
         "drive_review": a == agent::Agent::Hermes,
+        "agentic": a == agent::Agent::Hermes && agentic == Some(true),
         "active_local_rules": rules.active.len(),
         "plan": job.map(|j| {
             let p = j.progress();
@@ -489,6 +490,25 @@ async fn agent_chat(which: String, history: Vec<(String, String)>) -> R<String> 
         })
     });
     agent::chat(a.default_url(), a.model(), &key, &context, &history).map_err(e)
+}
+
+/// The move the assistant asked for, if any. Shown as an Approve/Deny card.
+#[tauri::command]
+async fn agent_request() -> R<Option<swytchdrive_core::mcp::MoveRequest>> {
+    swytchdrive_core::mcp::MoveRequest::load(&ctx()?.data_dir).map_err(e)
+}
+
+/// The person's answer to the assistant's request. Approve returns the plan id to pass to
+/// `start_move`, which still asks Telegram when it is set up. Deny just removes the request.
+#[tauri::command]
+async fn agent_request_decide(approve: bool) -> R<Option<String>> {
+    let c = ctx()?;
+    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+    if approve {
+        swytchdrive_core::mcp::MoveRequest::approve(&c.data_dir).map(Some).map_err(e)
+    } else {
+        swytchdrive_core::mcp::MoveRequest::clear(&c.data_dir).map(|_| None).map_err(e)
+    }
 }
 
 /// Start (or resume) the move in the background. Progress arrives as "progress" events.
@@ -1100,7 +1120,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, start_move, stop_move, verify,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, start_move, stop_move, verify,
             assistant_setup::start_hermes, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
