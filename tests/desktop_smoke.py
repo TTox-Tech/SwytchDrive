@@ -59,7 +59,10 @@ with sync_playwright() as pl:
       }
       if(name==='studio_suggest') return {name:'Suggested',type:'PDF',folder:'Tax',effect:'Review',action:'Any'};
       if(name==='children') return [{id:'sub',name:'Child',files:1,restricted:0,size:'1 MB'}];
-      if(name==='agent_chat') return window.reply;
+      if(name==='agent_chat') { window.chatArgs=opts; if(window.reply==='LIMIT') throw 'usage limit: the model provider refused more requests for now'; return window.reply; }
+      if(name==='agent_request') return window.request ?? null;
+      if(name==='agent_request_decide') { window.decided=opts; window.request=null; return opts.approve ? 'plan1' : null; }
+      if(name==='start_move') { window.started=opts; return null; }
       if(name==='assistant_copy_preview') {window.previews=(window.previews||0)+1;return {copy_preview:{eligible:3,skipped:1,bytes:120,fits:true}};}
       if(name==='agent_pick') return ['stale'];
       if(name==='console') { window.ran=opts.input; throw 'Another task is running. synthetic-secret'; }
@@ -232,6 +235,31 @@ with sync_playwright() as pl:
     page.get_by_text("Apply to plan", exact=True).click()
     page.get_by_text("The scan changed", exact=False).wait_for()
     assert page.evaluate("import('/js/state.js').then(m=>!m.S.picked.has('stale'))")
+    page.evaluate("localStorage.setItem('assistant-mode','agentic'); import('/js/screens/assistant.js').then(m=>m.syncAssistant(false))")
+    page.get_by_text("Agentic · you approve every move", exact=True).wait_for()
+    ask_request = "window.request={job_id:'plan1',fingerprint:'abc123',summary:'Copy 2 files (Photos) from A to B.',at:'now'}; window.reply='I asked SwytchDrive to move them.'"
+    page.evaluate(ask_request)
+    page.get_by_label("Message the assistant").fill("move photos")
+    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_text("asks to move · plan abc123", exact=False).wait_for()
+    assert page.evaluate("window.chatArgs.agentic") is True
+    assert page.evaluate("window.started") is None
+    page.get_by_role("button", name="Deny", exact=True).click()
+    page.get_by_text("Request denied. Nothing moved.", exact=True).wait_for()
+    assert page.evaluate("window.decided") == {"approve": False} and page.evaluate("window.started") is None
+    page.evaluate(ask_request)
+    page.get_by_label("Message the assistant").fill("move photos again")
+    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_role("button", name="Approve and start", exact=True).click()
+    page.wait_for_function("window.started")
+    assert page.evaluate("window.decided") == {"approve": True} and page.evaluate("window.started") == {"plan": "plan1"}
+    page.evaluate("window.reply='LIMIT'")
+    page.get_by_label("Message the assistant").fill("status?")
+    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_text("Model usage limit", exact=True).wait_for()
+    page.get_by_text("hermes fallback add", exact=True).wait_for()
+    print("PASS agentic request needs the person's Approve, Deny moves nothing, usage limit hint")
+    page.evaluate("localStorage.removeItem('assistant-mode')")
     page.evaluate("localStorage.removeItem('assistant')")
     page.goto("http://localhost/index.html?demo")
     page.get_by_text("Set up this device").wait_for()
@@ -240,6 +268,10 @@ with sync_playwright() as pl:
     page.get_by_role("radio", name="Hermes").check()
     page.get_by_text("CLI found.", exact=False).wait_for()
     assert not page.get_by_role("button", name="Install Hermes").is_visible()
+    page.get_by_role("radio", name="Agentic", exact=False).check()
+    page.get_by_text("Mode saved.", exact=False).wait_for()
+    assert page.evaluate("localStorage.getItem('assistant-mode')") == "agentic"
+    page.get_by_role("radio", name="Manual", exact=False).check()
     page.get_by_role("button", name="Sign in with ChatGPT").click()
     assert page.evaluate("window.loginRequested")
     assert page.evaluate("window.probe") == {"which":"hermes"}
