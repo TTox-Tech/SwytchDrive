@@ -121,7 +121,7 @@ async function persistRule(rule, operation, revision) {
   try {
     await quiet("studio_update", { rule, operation, revision });
     if (operation !== "save") S.plan = null;
-    go("studio", { tab: operation === "save" ? "History" : "Rules" });
+    go("studio", { tab: operation === "save" ? "History" : "Policies" });
   } catch (err) {
     say(String(err), true);
   }
@@ -220,10 +220,10 @@ export const studio = {
       }
       jump(name)();
     };
-    main.append(head("Policy Studio", chip("info", "Drive planner"), "Local restrictions · Check the installed pack under Rules",
+    main.append(head("Policy Studio", chip("info", "Drive planner"), "Local restrictions · Check the installed pack under Policies",
       button("New rule", () => { draft = { name: "", folder: "", type: "Any", action: "Any", effect: "Review" }; raw = null; jump("Builder")(); })),
       el("div", { className: "tabset", role: "group", ariaLabel: "Studio sections" },
-        ...["Builder", "JSON", "Templates", "Simulator", "Impact", "History", "Rules"].map(name =>
+        ...["Builder", "JSON", "Templates", "Simulator", "Impact", "History", "Policies"].map(name =>
           el("button", { ariaPressed: String(name === tab), onclick: () => navigate(name) }, name))));
     const library = await quiet("studio_library").catch(() => null);
     if (!main.isConnected) return;
@@ -235,7 +235,7 @@ export const studio = {
       else main.append(notice("Complete the draft first.", "", button("Edit draft", jump("Builder"))));
     } else if (tab === "Walkthrough") {
       walkthrough(main);
-    } else if (tab === "Rules") {
+    } else if (tab === "Policies") {
       if (library) main.append(panel("Active local rules",
         library.undo ? button("Undo last rule change", () => confirmRule(library.undo[0], "rollback", library.revision, library.undo[1]), { disabled: S.running }) : null,
         ...library.active.map(r => el("div", { className: "draftLine" },
@@ -244,12 +244,12 @@ export const studio = {
         library.active.length ? null : notice("No additional local restrictions.")));
       const result = el("p", { role: "status" });
       const rules = await quiet("rules").catch(() => null);
-      main.append(panel("Bundled rules", el("p", {}, "Workspace enforcement has not been checked."),
-        rules?.length ? table(["Effect", "Rule"], rules.map(r => [r.effect, r.text || r.id]), "Bundled template") : notice("Bundled rules unavailable."),
+      main.append(panel("Bundled policies", el("p", {}, "Workspace enforcement has not been checked."),
+        rules?.length ? table(["Effect", "Policy"], rules.map(r => [r.effect, r.text || r.id]), "Bundled template") : notice("Bundled policies unavailable."),
         button("Validate installed pack", ev => busy(ev.currentTarget, async () => {
           try {
             await quiet("studio_validate");
-            result.textContent = "Installed pack matches this build. CLI rules match. Local schema and policy tests passed. Workspace rules remain unverified.";
+            result.textContent = "Installed pack matches this build. CLI policies match. Local schema and policy tests passed. Workspace policies remain unverified.";
           } catch { result.textContent = "Validation failed. Check setup and installed policy changes."; }
         })), result));
     } else if (tab === "Simulator") {
@@ -325,12 +325,12 @@ export const security = {
     }), { disabled: S.running });
     main.append(head("Security Center", chip("info", "Session snapshot"), "Last known app state · Refresh checks on demand"),
       metrics([["Accounts", [S.accounts.source, S.accounts.dest].filter(Boolean).length + " / 2"],
-        ["Bundled rules", rules?.length ?? "—"], ["Selected roots", S.picked.size], ["Running here", S.running ? "Yes" : "No"]]),
+        ["Bundled policies", rules?.length ?? "—"], ["Selected roots", S.picked.size], ["Running here", S.running ? "Yes" : "No"]]),
       panel("Drive readiness", evidence, check,
-        el("p", { className: "quiet small" }, "Workspace enforcement is unverified. Review workspace rules and approvals separately.")),
+        el("p", { className: "quiet small" }, "Workspace enforcement is unverified. Review workspace policies and approvals separately.")),
       panel("Before a migration",
         line("Account identity", "Confirm the source, destination and available space.", "Accounts", "accounts"),
-        line("Local rules", "Review restrictions and validate the installed pack.", "Policy Studio", "studio", { tab: "Rules" }),
+        line("Local rules", "Review restrictions and validate the installed pack.", "Policy Studio", "studio", { tab: "Policies" }),
         line("Agent access", "Preference · " + S.assistant + ". Gateway and tools unverified.", "Assistant settings", "settings", { tab: "assistant" }),
         line("Rule impact", "Explore with synthetic files in an isolated preview.", "Sample folders", "rehearsal"),
         line("Human review", "Check pending decisions before resuming.", "Approvals", "approvals"),

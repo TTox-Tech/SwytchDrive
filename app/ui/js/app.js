@@ -87,9 +87,9 @@ function buildChrome() {
       nav.append(b);
     }
   }
-  $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings & rules"));
+  $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings & policies"));
   $("#session-state").append(icon("check", 15), "Local session");
-  $("#rules-locked").append(icon("lock", 16), el("span", { className: "long" }, "Rule pack"));
+  $("#rules-locked").append(icon("lock", 16), el("span", { className: "long" }, "Policy pack"));
   window.addEventListener("assistant-change", () => current === "console" ? go("console", { focus: false }) : syncAssistant(current === "setup"));
   $("#open-help").append(icon("keys"));
   document.addEventListener("click", ev => {
