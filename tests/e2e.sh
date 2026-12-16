@@ -51,6 +51,17 @@ if FAKE_BAD_SCHEMA=1 $BIN setup >"$T/schema" 2>&1; then exit 1; fi
 grep -q 'Drive schema mismatch for body.trashed' "$T/schema"
 ok "setup refuses a missing Drive body field"
 $BIN setup >/dev/null; ok setup
+pack="$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/policies.json"
+cp "$pack" "$T/original"
+printf '%s\n' '{"version":2,"policies":[]}' > "$pack"
+cp "$pack" "$T/custom"
+if "$BIN" setup >"$T/drift" 2>&1; then exit 1; fi
+grep -q 'Local policy pack differs' "$T/drift"
+cmp "$pack" "$T/custom"
+cp "$T/original" "$pack"
+"$BIN" setup >/dev/null
+cmp "$pack" "$T/original"
+ok "setup preserves custom policies and accepts an unchanged pack"
 $BIN login >"$T/login" 2>&1
 grep -q "Signed in to Swytchcode" "$T/login"
 if grep -q "synthetic-only" "$T/login"; then exit 1; fi
