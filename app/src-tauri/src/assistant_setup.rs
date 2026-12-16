@@ -89,31 +89,77 @@ fn hermes() -> R<Command> {
     desktop(&dir.join("hermes"))
 }
 
-// Tools stay off for the API server. Listing mobile_device as known stops Hermes from
-// enabling that plugin there as "new". The model is only a starting default: users may
-// switch it with `hermes model` (Hermes retires ChatGPT models over time).
-const TOOLS_OFF: &str = "platform_toolsets:\n  api_server: []\nknown_plugin_toolsets:\n  api_server: [mobile_device]\n";
-const MODEL: &str = "model:\n  provider: openai-codex\n  default: gpt-6.1-sol\n";
+const MODEL: &str = "gpt-6.1-sol";
+const TOOLS: [&str; 9] = [
+    "status", "check_accounts", "scan_source", "list_folder", "preview_copy_all",
+    "draft_copy_plan", "request_move", "pause_move", "verify",
+];
 
-fn safe_config(text: &str) -> bool {
-    text.contains(TOOLS_OFF)
-        && text.matches("api_server").count() == 2
-        && text.contains("provider: openai-codex")
+/// The model the person last chose with `hermes model`, if it looks like a model name.
+/// Hermes may rewrite our JSON as YAML, so read `default:` either way.
+fn current_model(text: &str) -> String {
+    let parsed = serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|v| v["model"]["default"].as_str().map(str::to_owned));
+    let from_yaml = || {
+        text.lines()
+            .find_map(|l| l.trim().strip_prefix("default:"))
+            .map(|v| v.trim().trim_matches(|c| c == '"' || c == '\'').to_owned())
+    };
+    parsed
+        .or_else(from_yaml)
+        .filter(|m| !m.is_empty() && m.len() <= 64 && m.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)))
+        .unwrap_or_else(|| MODEL.to_owned())
+}
+
+/// The whole managed profile, rewritten before every start so edits cannot add tools.
+/// JSON is valid YAML. Chat mode: no tools at all. Agentic mode: only SwytchDrive's own tool
+/// server. Listing mobile_device as known stops Hermes enabling that plugin as "new".
+fn profile_config(model: &str, agent: Option<&Path>) -> String {
+    let mut v = serde_json::json!({
+        "model": {"provider": "openai-codex", "default": model},
+        "platform_toolsets": {"api_server": if agent.is_some() { vec!["swytchdrive"] } else { vec![] }},
+        "known_plugin_toolsets": {"api_server": ["mobile_device"]},
+    });
+    if let Some(exe) = agent {
+        let mut env = serde_json::json!({"DBUS_SESSION_BUS_ADDRESS": "${DBUS_SESSION_BUS_ADDRESS}"});
+        for var in ["SWYTCHDRIVE_HOME", "SWYTCHDRIVE_PASSPHRASE", "SWYTCHDRIVE_SWY"] {
+            env[var] = format!("${{{var}}}").into();
+        }
+        v["mcp_servers"] = serde_json::json!({"swytchdrive": {
+            "command": exe, "args": ["mcp"], "trust": "full", "env": env,
+            "tools": {"include": TOOLS, "resources": false, "prompts": false},
+            "sampling": {"enabled": false}, "elicitation": {"enabled": false},
+        }});
+    }
+    serde_json::to_string_pretty(&v).unwrap() + "\n"
 }
 
 fn chat_profile(dir: &Path) -> R<PathBuf> {
+    write_profile(dir, None)
+}
+
+fn write_profile(dir: &Path, agent: Option<&Path>) -> R<PathBuf> {
     let profile = dir.join("hermes-chat");
     let file = profile.join("config.yaml");
     if !profile.exists() {
         std::fs::create_dir(&profile).map_err(super::e)?;
-        std::fs::File::create_new(&file)
-            .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{MODEL}{TOOLS_OFF}").as_bytes()))
-            .map_err(super::e)?;
     }
-    if !safe_config(&std::fs::read_to_string(file).map_err(super::e)?) {
-        return Err("Managed profile changed. Review the configuration.".into());
-    }
+    let model = current_model(&std::fs::read_to_string(&file).unwrap_or_default());
+    let tmp = profile.join("config.yaml.tmp");
+    std::fs::write(&tmp, profile_config(&model, agent)).map_err(super::e)?;
+    std::fs::rename(tmp, file).map_err(super::e)?;
     Ok(profile)
+}
+
+/// Where Hermes can start this app again as a tool server. An AppImage mounts at a new
+/// path each run, so prefer the image itself.
+fn tool_server() -> R<PathBuf> {
+    std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_file())
+        .map(Ok)
+        .unwrap_or_else(|| std::env::current_exe().map_err(super::e))
 }
 
 static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -157,7 +203,7 @@ pub async fn hermes_sign_in() -> R<()> {
 }
 
 #[tauri::command]
-pub async fn start_hermes() -> R<()> {
+pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
     let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
     let a = Agent::Hermes;
     let dir = super::ctx()?.data_dir;
@@ -174,7 +220,14 @@ pub async fn start_hermes() -> R<()> {
         return Err("Sign in with ChatGPT first, or start your existing gateway yourself.".into());
     }
     let mut cmd = hermes()?;
-    cmd.env("HERMES_HOME", chat_profile(&dir)?);
+    let server = if agentic.unwrap_or(false) { Some(tool_server()?) } else { None };
+    cmd.env("HERMES_HOME", write_profile(&dir, server.as_deref())?);
+    // The tool server needs the same data folder and unlock settings as this app.
+    for var in ["SWYTCHDRIVE_HOME", "SWYTCHDRIVE_PASSPHRASE", "SWYTCHDRIVE_SWY"] {
+        if let Some(v) = std::env::var_os(var) {
+            cmd.env(var, v);
+        }
+    }
     let key = match vault::secret_get(a.key_name()).map_err(super::e)? {
         Some(k) => k,
         None => {
@@ -295,15 +348,19 @@ mod tests {
         assert!(!found(Agent::Hermes, dirs()));
         assert!(Agent::parse("other").is_err());
         let profile = chat_profile(&root).unwrap();
-        assert_eq!(chat_profile(&root).unwrap(), profile);
         let config = profile.join("config.yaml");
-        let text = std::fs::read_to_string(&config).unwrap();
-        std::fs::write(&config, text.replace("gpt-6.1-sol", "gpt-6-luna")).unwrap();
-        assert!(chat_profile(&root).is_ok());
-        std::fs::write(&config, format!("{text}platform_toolsets:\n  api_server: [terminal]\n")).unwrap();
-        assert!(chat_profile(&root).is_err());
-        std::fs::write(&config, "changed").unwrap();
-        assert!(chat_profile(&root).is_err());
+        let chat: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(chat["platform_toolsets"]["api_server"], serde_json::json!([]));
+        assert!(chat.get("mcp_servers").is_none());
+        // A YAML rewrite by `hermes model` keeps the model but not any added tools.
+        std::fs::write(&config, "model:\n  provider: openai-codex\n  default: gpt-6-luna\nplatform_toolsets:\n  api_server: [terminal]\n").unwrap();
+        write_profile(&root, Some(Path::new("/opt/sd/swytchdrive-app"))).unwrap();
+        let agent: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(agent["model"]["default"], "gpt-6-luna");
+        assert_eq!(agent["platform_toolsets"]["api_server"], serde_json::json!(["swytchdrive"]));
+        assert_eq!(agent["mcp_servers"].as_object().unwrap().len(), 1);
+        assert_eq!(agent["mcp_servers"]["swytchdrive"]["args"], serde_json::json!(["mcp"]));
+        assert_eq!(current_model("default: \"$(rm -rf ~)\""), MODEL);
         std::fs::remove_dir_all(root).unwrap();
     }
 }
