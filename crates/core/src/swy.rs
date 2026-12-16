@@ -48,6 +48,8 @@ pub struct Swy {
     pub token: Option<String>,
     /// Folder for the per-call audit log (`audit::FILE`). None = don't record.
     pub audit_dir: Option<PathBuf>,
+    /// Extra environment for every call, e.g. the per-run base URL of SwytchDrive's own provider.
+    pub env: Vec<(String, String)>,
 }
 
 /// One Google call: path inputs, query params, optional JSON body.
@@ -117,6 +119,7 @@ impl Swy {
         if let Some(t) = &self.token {
             c.env("SWYTCHCODE_TOKEN", t);
         }
+        c.envs(self.env.iter().map(|(k, v)| (k, v)));
         c
     }
 
@@ -518,7 +521,7 @@ mod tests {
     #[test]
     fn method_ids_must_be_enabled_in_tools() {
         let dir = tempfile::tempdir().unwrap();
-        let s = Swy { bin: PathBuf::new(), project: dir.path().to_owned(), token: None, audit_dir: None };
+        let s = Swy { bin: PathBuf::new(), project: dir.path().to_owned(), token: None, audit_dir: None, env: vec![] };
         std::fs::create_dir(dir.path().join(".swytchcode")).unwrap();
         std::fs::write(dir.path().join(".swytchcode/tooling.json"), r#"{"tools":{"a.get":{}},"notes":"b.get"}"#).unwrap();
         assert_eq!(s.missing_methods(&["a.get", "b.get"]), ["b.get"]);
