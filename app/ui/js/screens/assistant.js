@@ -1,9 +1,18 @@
 // 10. Assistant drawer. It proposes, the person applies. Replies are plain text (textContent).
-import { $, icon, el, button, quiet, n } from "../ui.js";
+import { $, icon, el, button, quiet, n, dialog } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
 
 const NAMES = { hermes: "Hermes", openclaw: "OpenClaw" };
+
+// A model reply alone never starts a full scan. Large Drives take long and load the API quota.
+const confirmFullScan = () => new Promise(resolve => {
+  const d = dialog({ title: "Scan all of A?", body: [
+    el("p", {}, "Hermes asked for a read-only preview of everything in account A. This lists every file and can take a long time on a large Drive. Nothing is copied and no plan is saved.")
+  ], actions: [button("Cancel", () => d.close()), button("Scan all of A", () => { d.returnValue = "scan"; d.close(); }, { primary: true })] });
+  d.returnValue = "";
+  d.addEventListener("close", () => resolve(d.returnValue === "scan"), { once: true });
+});
 let collapsed = localStorage.getItem("assistant-panel") === "closed";
 
 export function openAssistant() {
@@ -100,6 +109,13 @@ export function syncAssistant(gate) {
         if (!thread.isConnected || which !== S.assistant) return;
         if (which === "hermes" && ["CHECK_DRIVE", "PREVIEW_COPY_ALL"].includes(reply)) {
           const preview = reply === "PREVIEW_COPY_ALL";
+          if (preview && !(await confirmFullScan())) {
+            history.push(["assistant", "Full preview cancelled. No scan ran."]);
+            status.textContent = "";
+            ask.disabled = false;
+            paint();
+            return;
+          }
           status.textContent = preview ? "Scanning all of A for a copy preview…" : "Checking accounts and local rules…";
           try {
             const result = await quiet(preview ? "assistant_copy_preview" : "drive_preflight");
