@@ -56,10 +56,13 @@ export default {
       sync();
       main.append(el("div", { className: "box" }, el("dl", { style: "padding:0 20px" },
         el("div", {}, el("dt", {}, "Assistant"), el("dd", {}, pick, gateway.field)),
-        el("div", {}, el("dt", {}, "What it sees"), el("dd", {}, "Selection shares your request, names, temporary references, folder hierarchy and sizes. Chat shares recent messages, job counts and rule status. Drafting sends your instructions. Keep secrets out of prompts.")),
-        el("div", {}, el("dt", {}, "What it can do"), el("dd", {}, "Propose a selection or explain what happened. It can't start, approve or change a move.")))));
+        el("div", {}, el("dt", {}, "What it sees"), el("dd", {}, "Selection shares your request, names, temporary references, folder hierarchy and sizes. Chat shares recent messages, including check results, job counts and rule status. Drafting sends your instructions. Keep secrets out of prompts.")),
+        el("div", {}, el("dt", {}, "What it can do"), el("dd", {}, "Hermes can check both accounts and preview copying all of A from chat. Both assistants can propose selections. You review and start any move separately.")))));
       save = async () => {
-        if (pick.value !== "none" && key.value.trim()) await call("save_agent_key", { which: pick.value, key: key.value });
+        const which = pick.value;
+        if (which !== "none" && key.value.trim()) await call("save_agent_key", { which, key: key.value });
+        if (pick.value !== which) return;
+        if (which !== "none") gateway.refresh();
         key.value = "";
         setAssistant(pick.value);
         out.textContent = "Local preferences saved.";
