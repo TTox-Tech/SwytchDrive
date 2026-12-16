@@ -121,6 +121,15 @@ fn resolve_selection(answer: &str, refs: std::collections::HashMap<&str, String>
         .filter(|id| seen.insert(*id)).map(str::to_owned).collect()
 }
 
+/// Error text the window matches to show the usage-limit hint. Stable on purpose.
+pub const USAGE_LIMIT: &str = "usage limit: the model provider refused more requests for now";
+
+/// Hermes relays a provider's 429 as an ordinary reply. Treat it as the same error.
+pub fn is_usage_limit(reply: &str) -> bool {
+    let r = reply.to_ascii_lowercase();
+    r.len() < 2000 && r.contains("429") && ["usage limit", "rate limit", "too many requests", "quota"].iter().any(|k| r.contains(k))
+}
+
 fn complete(url: &str, key: &str, body: Value) -> Result<String> {
     request(url, key, body, 300)
 }
@@ -130,7 +139,10 @@ fn request(url: &str, key: &str, body: Value, seconds: u64) -> Result<String> {
         .set("Authorization", &format!("Bearer {key}"))
         .timeout(std::time::Duration::from_secs(seconds))
         .send_json(body)
-        .map_err(|e| anyhow!("agent request failed: {e}"))?
+        .map_err(|e| match e {
+            ureq::Error::Status(429, _) => anyhow!("{USAGE_LIMIT}"),
+            e => anyhow!("agent request failed: {e}"),
+        })?
         .into_json()?;
     Ok(resp["choices"][0]["message"]["content"].as_str().ok_or_else(|| anyhow!("agent sent no answer"))?.to_string())
 }
@@ -166,7 +178,11 @@ pub fn chat(url: &str, model: &str, key: &str, context: &Value, history: &[(Stri
     if recent.last().map(|(r, _)| r.as_str()) != Some("user") {
         bail!("nothing to answer");
     }
-    complete(url, key, json!({ "model": model, "temperature": 0.2, "messages": messages }))
+    let reply = complete(url, key, json!({ "model": model, "temperature": 0.2, "messages": messages }))?;
+    if is_usage_limit(&reply) {
+        bail!("{USAGE_LIMIT}");
+    }
+    Ok(reply)
 }
 
 const MAX_TURNS: usize = 20;
@@ -190,6 +206,14 @@ mod tests {
             assert_eq!(agent.default_url(), format!("http://{}/v1", agent.local_addr()));
         }
         assert!(Agent::parse("127.0.0.1:22").is_err());
+    }
+
+    #[test]
+    fn relayed_usage_limits_are_recognised() {
+        assert!(is_usage_limit("HTTP 429: You've hit your usage limit. Try again in 109h."));
+        assert!(is_usage_limit("Error 429 Too Many Requests"));
+        assert!(!is_usage_limit("You have 429 files left to copy."));
+        assert!(!is_usage_limit("No usage limit applies here."));
     }
 
     #[test]
