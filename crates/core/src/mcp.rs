@@ -321,6 +321,8 @@ mod tests {
 
     #[test]
     fn approval_needs_the_exact_saved_plan() {
+        let _guard = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let previous = std::env::var_os("SWYTCHDRIVE_PASSPHRASE");
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
         let dir = std::env::temp_dir().join(format!("sd-mcp-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -336,5 +338,9 @@ mod tests {
         assert!(MoveRequest::approve(&dir).is_err());
         assert!(MoveRequest::load(&dir).unwrap().is_none());
         std::fs::remove_dir_all(dir).unwrap();
+        match previous {
+            Some(v) => std::env::set_var("SWYTCHDRIVE_PASSPHRASE", v),
+            None => std::env::remove_var("SWYTCHDRIVE_PASSPHRASE"),
+        }
     }
 }
