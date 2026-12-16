@@ -188,7 +188,9 @@ mod tests {
             ..file.clone()
         };
         let mut scan = vec![root, child, file, blocked];
-        let rows = crate::inventory_rows(&scan, None).unwrap();
+        let view = crate::scan_view(&scan).unwrap();
+        assert_eq!((view.files, view.restricted, view.size.as_str()), (2, 1, "40 B"));
+        let rows = view.top;
         assert_eq!(
             (rows.len(), rows[0].files, rows[0].restricted, rows[0].bytes),
             (1, 2, 1, 20)

@@ -112,7 +112,7 @@ def main():
             save(s)
         tj = os.path.join(".swytchcode", "tooling.json")
         os.makedirs(".swytchcode", exist_ok=True)
-        cfg = json.load(open(tj)) if os.path.exists(tj) else {"tools": {}}
+        cfg = json.load(open(tj)) if os.path.exists(tj) else {"workspace": "fixture", "mode": "production", "tools": {}}
         properties = {
             "drive.file.permissions.create": {"type": "string", "emailAddress": "string"},
             "drive.file.update": {"name": "string", "trashed": "boolean", "appProperties": "map[STRING]STRING"},

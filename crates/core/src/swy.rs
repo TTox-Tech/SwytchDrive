@@ -285,15 +285,31 @@ impl Swy {
         Ok(())
     }
 
+    /// Setup must never silently replace a stricter or locally edited policy.
+    pub fn check_existing_pack(&self, policies: &str) -> Result<()> {
+        let path = self.policy_file("policies.json");
+        if path.try_exists()? && std::fs::read_to_string(path)? != policies {
+            return Err(anyhow!("Local policy pack differs from this build. Review it before setup."));
+        }
+        Ok(())
+    }
+
     /// Set up SwytchDrive's private Swytchcode project once (idempotent).
     pub fn ensure_project(&self, provider: &str, methods: &[&str], policies: &str) -> Result<()> {
+        self.check_existing_pack(policies)?;
         self.init_project()?;
         self.enable(provider, methods)?;
         // swy reads .swytchcode/integrations/policies.json; list files resolve next to it.
         let pol = self.policy_file("policies.json");
         std::fs::create_dir_all(self.policy_file("lists"))?;
-        // This project belongs to SwytchDrive: rewrite the pack each setup so it tracks methods.toml.
-        std::fs::write(&pol, policies)?;
+        match std::fs::File::create_new(&pol) {
+            Ok(mut file) => {
+                std::io::Write::write_all(&mut file, policies.as_bytes())?;
+                file.sync_all()?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => self.check_existing_pack(policies)?,
+            Err(e) => return Err(e.into()),
+        }
         // A list file that can't be read stops every call, so each one exists from the start.
         // Empty means "nobody yet": no destination connected, no plan approved.
         for list in LIST_FILES {
