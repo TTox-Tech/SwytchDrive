@@ -2,6 +2,26 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-16.
 
+## Local review checkpoint
+
+16 December 2026, CachyOS working tree based on 6e05cc7. Policy Studio compares installed policy execution fields with the pinned CLI listing after validation. CLI 2.28.3 listed 17 local policies. Empty optional strings and test fixture serialization differ. Effective workspace rules, plan entitlement and remote approval configuration remain unverified. See [approval documentation](https://docs.swytchcode.com/policies/human-approval/) and [plan limits](https://docs.swytchcode.com/guides/plans/). No new Google methods or dependencies.
+
+The first three local pilot manifest entries passed SHA-256 verification. Read-only Drive metadata matched three unique source paths, 110,042 quota bytes, distinct account emails, local copy eligibility and known destination headroom. This does not verify remote contents. No saved pilot job, Drive changes or agent approval. Hermes 1.0.4 rejected the available 32,768-token model against its 64,000-token minimum. A separate Qwen 0.8B text model with 65,536 context subsequently returned the three expected references in copy mode via the isolated Hermes SDK with zero tools. The first unbounded attempt was stopped. The bounded prompt included the expected references and mode, so this tests structured output only. The model was unloaded. The operator wants ChatGPT-backed Hermes. A local SDK reply cannot establish this login.
+
+CachyOS · Hermes 1.0.4 with ChatGPT. The existing gateway passed synthetic Rust readiness and chat checks with zero reported enabled toolsets. The desktop drawer received replies. Both account and full-copy requests returned the expected read-only action identifiers in separate live tests. The actual preview handler counted 10,000 eligible files, zero skipped and 5,000,000,000 quota bytes with sufficient capacity. No migration, saved job or remote hash verification. These are file counts, separate from job items that include folders.
+
+The new setup uses browser PKCE and native install confirmation. A clean profile reported logged out and retained its configuration. Installation from scratch and interactive browser completion still need live acceptance. Existing installations with a saved key can start the swytchdrive-hermes user service when available. Automatic startup remains off.
+
+OpenClaw 2026.12.12 was already installed outside the desktop search path. A separate loopback test profile rejected an invalid key with 401. Native Ollama returned 500. The local compatibility route returned READY once but failed the strict Rust probe on repetition. The test gateway stopped. No OpenClaw readiness claim.
+
+Assistant setup uses fixed loopback endpoints. Check the CLI and service separately. Use a dedicated tool-disabled profile and save its gateway key. Test saved connection sends only a fixed synthetic prompt with authentication and expects READY within 30 seconds. A gateway can bill a model or enable tools outside the app. See [Hermes settings](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/reference/environment-variables.md) and [OpenClaw HTTP configuration](https://docs.openclaw.ai/gateway/openai-http-api). Forget saved key affects only this device and provider. Revoke upstream separately if needed.
+
+Local verification passed on the working tree with 67 Rust tests, locked debug build, Clippy, 43 synthetic CLI cases, six migration safety cases, 26/31/31 offline policy scenarios and Chromium smoke. Native WebKitGTK completed five maximize/restore cycles and loopback TigerVNC tracked five size changes. Both used disposable profiles. A populated Ubuntu VM, hosted CI and signed release packages remain open.
+
+## Assistant setup fixes · 16 December
+
+F-65 to F-68 on top of the local review checkpoint. Setup work runs off the async runtime. Sign-in always uses the managed profile. The app stops the gateway it started (button and exit). Installation falls back to Zenity and logs to the data folder. A full copy preview needs a confirmation. 67 Rust tests, Clippy, CLI E2E and Chromium smoke passed in a Linux build container. Live Hermes sign-in, GNOME install and the VM remain unverified.
+
 ## CI verification · 16 December
 
 Local checks passed with 62 Rust tests including 512 seeded planner cases, locked workspace build and Clippy, 43 CLI E2E cases, six safety cases, policy scenarios (26/31/31 with the local Drive catalog), VM and installer scripts, Chromium smoke and 24 navigation transitions. Actionlint 1.7.9 passed for ci.yml. Hosted timing and security scans for this revision remain pending. See [F-53 through F-56](FIXES.md). Native WebKitGTK and local TigerVNC smoke passed on disposable first-run profiles. The deployed VM freeze remains unconfirmed. Routing and queue work is [tracked separately](ROADMAP.md#migration-presets-and-queue).

@@ -1,9 +1,18 @@
 // 10. Assistant drawer. It proposes, the person applies. Replies are plain text (textContent).
-import { $, icon, el, button, quiet, n } from "../ui.js";
+import { $, icon, el, button, quiet, n, dialog } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
 
 const NAMES = { hermes: "Hermes", openclaw: "OpenClaw" };
+
+// A model reply alone never starts a full scan. Large Drives take long and load the API quota.
+const confirmFullScan = () => new Promise(resolve => {
+  const d = dialog({ title: "Scan all of A?", body: [
+    el("p", {}, "Hermes asked for a read-only preview of everything in account A. This lists every file and can take a long time on a large Drive. Nothing is copied and no plan is saved.")
+  ], actions: [button("Cancel", () => d.close()), button("Scan all of A", () => { d.returnValue = "scan"; d.close(); }, { primary: true })] });
+  d.returnValue = "";
+  d.addEventListener("close", () => resolve(d.returnValue === "scan"), { once: true });
+});
 let collapsed = localStorage.getItem("assistant-panel") === "closed";
 
 export function openAssistant() {
@@ -22,7 +31,8 @@ export function syncAssistant(gate) {
   if (d.dataset.agent === S.assistant) return;
   d.dataset.agent = S.assistant;
   const history = [];
-  let proposal = null, proposalScan = null;
+  let review = null;
+  let proposal = null, proposalScan = null, original = [];
   const name = NAMES[S.assistant];
   const thread = el("div", { className: "thread", role: "log", ariaLive: "polite" });
   const paint = () => {
@@ -32,26 +42,37 @@ export function syncAssistant(gate) {
       return;
     }
     if (!history.length && !proposal) thread.append(
-      el("p", { className: "quiet" }, "Chat shares your messages and job counts. File proposals also share names and sizes with your gateway."),
-      ...[["Explain my plan", "Explain my job counts and any pending decisions."],
+      el("p", { className: "quiet" }, "Chat shares messages, check results and job counts. Proposals share names and sizes for checked items, or the full scan if none are checked (up to 200)."),
+      ...[...(name === "Hermes" ? [["Check both accounts", "Check my Drive accounts and available space."],
+        ["Preview all copies", "Preview copying everything from Drive A to B."]] : []),
+        ["Explain my plan", "Explain my job counts and any pending decisions."],
         ["Review risks", "What should I check before approving a copy or transfer?"],
         ["Troubleshoot", "Explain likely causes of the failed count. Separate assumptions from facts."]].map(([label, prompt]) =>
         button(label, () => { ask.value = prompt; ask.focus(); }, { flat: true })),
       button("Draft a rule", () => go("studio", { tab: "Assistant" })));
-    for (const [who, text] of history) thread.append(el("p", { className: `msg ${who === "user" ? "you" : ""}` }, who === "user" ? `You: ${text}` : text));
+    for (const [who, text] of (review ? history.slice(0, -1) : history)) thread.append(el("p", { className: `msg ${who === "user" ? "you" : ""}` }, who === "user" ? `You: ${text}` : text));
+    if (review) {
+      thread.append(el("div", { className: "inset" },
+        el("span", { className: "label" }, "SwytchDrive · Read-only result"),
+        el("p", {}, review.details),
+        el("small", {}, "No Drive changes. No approval granted."),
+        el("div", { className: "actions" },
+          button("Review inventory", () => go("inventory", { rescan: !S.scan }), { disabled: S.running }),
+          button("Security Center", () => go("security")))));
+    }
     if (proposal) {
       thread.append(el("div", { className: "inset" },
         el("span", { className: "label" }, "Proposed selection"),
-        el("p", {}, `${n(proposal.length)} items from the scan match. Only IDs that exist in the scan are kept.`),
+        el("p", {}, `${n(proposal.length)} items from the scan match. Applying replaces your checked items. Review folder contents and overrides before starting.`),
         el("div", { className: "actions" },
           button("Dismiss", () => { proposal = null; paint(); }),
-          button("Apply to plan", () => { if (S.running || proposalScan !== S.scan) {
+          button("Apply to plan", () => { if (S.running || proposalScan !== S.scan || original.length !== S.picked.size || original.some(id => !S.picked.has(id))) {
             proposal = null;
-            status.textContent = "The scan changed or a move started. Request a new selection.";
+            status.textContent = "The scan changed, selection changed or a move started. Request a new selection.";
             paint();
             return;
           }
-          proposal.forEach(id => S.picked.add(id)); proposal = null; go("plan"); }, { primary: true, disabled: S.running }))));
+          S.picked = new Set(proposal); S.plan = null; proposal = null; go("plan"); }, { primary: true, disabled: S.running }))));
     }
     thread.scrollTop = thread.scrollHeight;
   };
@@ -61,7 +82,8 @@ export function syncAssistant(gate) {
   const send = async kind => {
     const text = ask.value.trim();
     if (!text || !name || ask.disabled) return;
-    if (kind === "pick") proposal = null;
+    review = null;
+    proposal = null;
     ask.disabled = true;
     ask.value = "";
     history.push(["user", text]);
@@ -71,12 +93,43 @@ export function syncAssistant(gate) {
       if (kind === "pick") {
         if (!S.scan) throw new Error("Scan account A first, so there is something to pick from.");
         if (S.running) throw new Error("This run is locked. Start a new plan to change the order.");
+        const scope = [...S.picked];
+        if (scope.length > 200 || (!scope.length && S.scan.files > 200)) {
+          status.textContent = "Check 1–200 items in Inventory first.";
+          history.pop(); ask.disabled = false; ask.value = text; paint(); return;
+        }
+        original = scope;
         proposalScan = S.scan;
-        proposal = await quiet("agent_pick", { which: S.assistant, ask: text, url: null, key: null });
+        proposal = await quiet("agent_pick", { which: S.assistant, ask: text, scope });
         history.push(["assistant", proposal.length ? `Proposal ready: ${n(proposal.length)} items.` : "I couldn't match that to anything in the scan."]);
         if (!proposal.length) proposal = null;
       } else {
-        history.push(["assistant", await quiet("agent_chat", { which: S.assistant, history })]);
+        const which = S.assistant;
+        const reply = (await quiet("agent_chat", { which, history })).trim();
+        if (!thread.isConnected || which !== S.assistant) return;
+        if (which === "hermes" && ["CHECK_DRIVE", "PREVIEW_COPY_ALL"].includes(reply)) {
+          const preview = reply === "PREVIEW_COPY_ALL";
+          if (preview && !(await confirmFullScan())) {
+            history.push(["assistant", "Full preview cancelled. No scan ran."]);
+            status.textContent = "";
+            ask.disabled = false;
+            paint();
+            return;
+          }
+          status.textContent = preview ? "Scanning all of A for a copy preview…" : "Checking accounts and local rules…";
+          try {
+            const result = await quiet(preview ? "assistant_copy_preview" : "drive_preflight");
+            const p = result.copy_preview;
+            const size = bytes => bytes == null ? "unknown" : n(bytes) + " bytes";
+            const details = preview
+              ? `All of A · ${n(p.eligible)} eligible files · ${n(p.skipped)} skipped · ${size(p.bytes)}. Capacity ${p.fits == null ? "unknown" : p.fits ? "sufficient" : "insufficient"}. This independent preview ignores manual selections. No plan saved.`
+              : `A and B are distinct. Free on B · ${size(result.destination_free)}. Local policy checks passed.`;
+            review = { details };
+            history.push(["assistant", details + " No Drive changes. No approval granted."]);
+          } catch {
+            history.push(["assistant", "Read-only check incomplete. Check Accounts, Security Center and active tasks. No migration started."]);
+          }
+        } else history.push(["assistant", reply]);
       }
       status.textContent = "";
     } catch (e) {
@@ -92,14 +145,14 @@ export function syncAssistant(gate) {
 
   d.replaceChildren(
     el("div", { className: "dialoghead" },
-      el("div", {}, el("h2", { id: "drawer-title", className: "row" }, icon("cube", 22), name || "Hermes"), el("span", { className: "sub" }, name ? "Proposal only" : "Not configured")),
+      el("div", {}, el("h2", { id: "drawer-title", className: "row" }, icon("cube", 22), name || "Hermes"), el("span", { className: "sub" }, name === "Hermes" ? "Read-only checks & previews" : name ? "Proposal only" : "Not configured")),
       button("Collapse", openAssistant, { flat: true, ico: "right" })),
     thread);
   if (name) d.append(el("div", { className: "composer" }, ask, status,
       el("div", { className: "actions" }, button("Propose selection", () => send("pick"), { disabled: !name }), button("Send", () => send("chat"), { disabled: !name }),
         button("Clear chat", () => {
           if (ask.disabled) return;
-          history.length = 0; proposal = null; ask.value = ""; status.textContent = ""; paint();
+          history.length = 0; proposal = review = null; ask.value = ""; status.textContent = ""; paint();
         }, { flat: true }))));
   paint();
 }

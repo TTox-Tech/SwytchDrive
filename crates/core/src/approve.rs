@@ -189,12 +189,11 @@ fn answer(q: &Value, chat: i64, nonce: &str) -> Option<Decision> {
 
 /// What the approver signs off on: this job, this destination, exactly these files.
 pub fn fingerprint(job: &crate::job::Job) -> String {
-    let mut ids: Vec<&str> = job.allowed_ids();
-    ids.sort_unstable();
+    // Bind immutable scope, excluding retry counters and progress.
     let mut h = Sha256::new();
-    for part in [job.id.as_str(), job.dest_email.as_str()].into_iter().chain(ids) {
-        h.update(part.as_bytes());
-        h.update([0]);
+    h.update(serde_json::to_vec(&(&job.id, &job.source_email, &job.dest_email, &job.rule_revision)).unwrap());
+    for entry in &job.entries {
+        h.update(serde_json::to_vec(&(&entry.item, &entry.path, &entry.action)).unwrap());
     }
     h.finalize()[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -202,6 +201,18 @@ pub fn fingerprint(job: &crate::job::Job) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn approval_changes_with_source_and_rule_revision() {
+        let plan = crate::plan::Plan::build(&[], &[], crate::plan::Mode::Copy);
+        let mut job = crate::job::Job::new(&plan, "a", "b");
+        let old = fingerprint(&job);
+        job.source_email = "other".into();
+        assert_ne!(old, fingerprint(&job));
+        job.source_email = "a".into();
+        job.rule_revision = "next".into();
+        assert_ne!(old, fingerprint(&job));
+    }
 
     #[test]
     fn only_the_bound_chat_answering_this_request_counts() {
