@@ -7,7 +7,7 @@ const open = new Set();          // folders expanded in this window
 const kids = new Map();          // folder id -> child nodes
 let query = "", showExcluded = true;
 
-let undo, last, preset;
+let undo, last, drafts = [], current = 0;
 const eligible = node => !node.reason && !(node.restricted && node.restricted === node.files);
 const matches = node => eligible(node) && node.name.toLowerCase().includes(query);
 
@@ -39,6 +39,10 @@ function select(node, checked) {
 }
 
 function toolbar(render) {
+  if (drafts.length && drafts[0].scan !== S.scan) { drafts = []; current = 0; }
+  const picker = el("select", { ariaLabel: "Saved selections", disabled: !drafts.length },
+    ...drafts.map((d,i) => el("option", { value: String(i), selected: current === i }, `Draft ${i+1} · ${d.picked.size} selected · ${d.mode}`)));
+  picker.onchange = () => { current = Number(picker.value); };
   const roots = S.scan.top.filter(matches);
   const edit = fn => () => change(fn, render);
   const assign = mode => edit(() => {
@@ -56,12 +60,15 @@ function toolbar(render) {
     button("Set transfer", assign("transfer"), { disabled: none }),
     button("Hold for review", assign("review"), { disabled: none }),
     button("Exclude", assign("exclude"), { disabled: none }),
-    button("Save selection", () => { preset = { scan: S.scan, picked: new Set(S.picked), per: { ...S.per }, mode: S.mode }; render(); }, { disabled: none }),
+    button("Save selection", () => { current = drafts.length; drafts.push({ scan: S.scan, picked: new Set(S.picked), per: { ...S.per }, mode: S.mode }); render(); }, { disabled: none || drafts.length >= 20 }),
+    drafts.length ? picker : null,
     button("Restore selection", edit(() => {
+      const preset = drafts[current];
       S.picked = new Set(preset.picked); S.per = { ...preset.per }; S.mode = preset.mode;
-    }), { disabled: preset?.scan !== S.scan }),
+    }), { disabled: !drafts.length }),
+    drafts.length ? button("Discard draft", () => { drafts.splice(current, 1); current = Math.max(0, current - 1); render(); }) : null,
     button("Check rule impact", () => go("studio", { tab: "Impact" }), { disabled: none }),
-    el("span", { className: "quiet small" }, "Actions include hidden roots. Nested overrides stay in effect. Review and Exclude keep files out of the job. Saved selection lasts until rescan."));
+    el("span", { className: "quiet small" }, "Actions include hidden roots. Nested overrides stay in effect. Review and Exclude keep files out of the job. Up to 20 drafts for this scan only. Restore and review one at a time. Nothing starts automatically."));
 }
 
 function statusOf(node) {
@@ -136,7 +143,7 @@ export default {
   hint: "Reads file and folder names, sizes and owners from A. Nothing is changed.",
   async render(main, opts = {}) {
     const rerender = () => go("inventory", { focus: false });
-    if (!S.scan) { undo = last = preset = null; kids.clear(); open.clear(); query = ""; }
+    if (!S.scan) { undo = last = null; drafts = []; current = 0; kids.clear(); open.clear(); query = ""; }
     const demo = button("Try sample folders", () => go("rehearsal"));
     if (!S.accounts.source) {
       main.append(head("Inventory", chip("info", "Read only"), null, demo), notice("Connect account A first.", "", button("Open accounts", () => go("accounts"))));
@@ -176,7 +183,7 @@ async function scan(main) {
   main.append(status);
   try {
     S.scan = await call("scan");
-    undo = last = preset = null; S.per = {}; S.mode = "copy";
+    undo = last = null; drafts = []; current = 0; S.per = {}; S.mode = "copy";
     S.nodes.clear(); kids.clear(); open.clear(); S.picked.clear(); S.plan = null;
     S.scan.top.forEach(x => S.nodes.set(x.id, x));
   } catch {

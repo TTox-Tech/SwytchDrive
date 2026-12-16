@@ -19,7 +19,29 @@ pub async fn studio_library() -> R<Library> {
 pub async fn studio_validate() -> R<()> {
     let c = ctx()?;
     let _lease = Lease::take(&c.data_dir).map_err(e)?;
-    c.swy.validate_drive_policy(&c.methods).map_err(e)
+    c.swy.validate_drive_policy(&c.methods).map_err(e)?;
+    let listed = c.swy.run(&["policy", "list", "--json"]).map_err(|_| "Cannot list local policies.")?;
+    let expected = c.methods.policies(swytchdrive_core::POLICIES);
+    if runtime_rules(&listed)? != runtime_rules(&expected)? {
+        return Err("CLI rules differ from the installed pack.".into());
+    }
+    Ok(())
+}
+
+// CLI 2.28.3 emits empty optional strings. Fixtures are checked by policy validate.
+fn runtime_rules(input: &str) -> R<serde_json::Value> {
+    let mut v: serde_json::Value = serde_json::from_str(input).map_err(|_| "Invalid policy JSON.")?;
+    let defaults = v["defaults"].as_object_mut().ok_or("Missing defaults.")?;
+    for key in ["on_violation", "evaluation"] {
+        if defaults.get(key).and_then(|x|x.as_str()) == Some("") { defaults.remove(key); }
+    }
+    for rule in v["policies"].as_array_mut().ok_or("Missing policies.")? {
+        rule.as_object_mut().ok_or("Invalid policy.")?.remove("tests");
+        if rule["action"]["message"] == "" {
+            rule["action"].as_object_mut().ok_or("Invalid action.")?.remove("message");
+        }
+    }
+    Ok(v)
 }
 
 #[tauri::command]
@@ -30,10 +52,7 @@ pub async fn studio_update(rule: Rule, operation: String, revision: String) -> R
     library.check_revision(&revision).map_err(e)?;
     if operation != "save" {
         if let Some(job) = Job::load(&c.data_dir).map_err(e)? {
-            let progress = job.progress();
-            if (job.dest_root.is_some() || job.entries.iter().any(|x| x.tries > 0))
-                && progress.done < progress.total
-            {
+            if job.needs_resume() {
                 return Err("Finish the active job before changing rules.".into());
             }
         }
@@ -101,15 +120,18 @@ pub async fn studio_preview(
 ) -> R<serde_json::Value> {
     rule.check().map_err(e)?;
     let library = studio_library().await?;
-    let items = state.scan.lock().unwrap();
-    let mut plan = scoped(&items, &select, copy, per, &library.active)?;
+    let inventory = state.scan.lock().unwrap();
+    let items = &inventory.items;
+    let mut plan = scoped(items, &select, copy, per, &library.active)?;
     let eligible = |a: &Action| matches!(a, Action::Copy | Action::Transfer);
-    let before = plan.count(eligible);
-    restrict(&mut plan, &items, &[rule], &HashMap::new()).map_err(e)?;
+    let candidates: HashSet<_> = plan.items.iter().filter(|i| eligible(&i.action)).map(|i| i.item.id.clone()).collect();
+    let before = candidates.len();
+    restrict(&mut plan, items, &[rule], &HashMap::new()).map_err(e)?;
     let after = plan.count(eligible);
     let sample: Vec<_> = plan
         .items
         .iter()
+        .filter(|i| candidates.contains(&i.item.id))
         .filter_map(|i| {
             if let Action::Skip(reason) = &i.action {
                 Some((&i.path, reason))
@@ -151,6 +173,15 @@ pub async fn studio_suggest(which: String, instruction: String) -> R<Rule> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cli_defaults_do_not_hide_changed_actions() {
+        let base = r#"{"defaults":{},"policies":[{"action":{"type":"ALLOW"}}]}"#;
+        let cli = r#"{"defaults":{"evaluation":""},"policies":[{"action":{"type":"ALLOW","message":""}}]}"#;
+        assert_eq!(runtime_rules(base).unwrap(), runtime_rules(cli).unwrap());
+        assert_ne!(runtime_rules(base).unwrap(), runtime_rules(&cli.replace("ALLOW","BLOCK")).unwrap());
+        assert!(runtime_rules("{}").is_err());
+    }
+
     #[test]
     fn scope_never_defaults_to_everything() {
         assert!(scoped(&[], &[], true, HashMap::new(), &[]).is_err());

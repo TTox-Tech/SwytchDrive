@@ -557,8 +557,8 @@ fn run(cli: Cli) -> Result<()> {
             }
             let _lease = swytchdrive_core::lease::Lease::take(&ctx.data_dir)?;
             if let Some(old) = Job::load(&ctx.data_dir)? {
-                if old.progress().done > 0 && old.progress().done < old.progress().total {
-                    bail!("a move is half done; finish it with `swytchdrive move` (or delete {} to start over)", Job::path(&ctx.data_dir).display());
+                if old.needs_resume() {
+                    bail!("a move is half done. Review and resume the existing job first.");
                 }
             }
             swytchdrive_core::studio::Library::load(&ctx.data_dir)?.check_revision(&library.revision)?;

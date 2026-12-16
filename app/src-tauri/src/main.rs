@@ -16,9 +16,24 @@ use tauri::{Emitter, State};
 
 #[derive(Default)]
 struct AppState {
-    scan: Mutex<Vec<Item>>,
+    scan: Mutex<Inventory>,
     stop: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
+}
+
+#[derive(Default, Clone)]
+struct Inventory {
+    source: String,
+    items: Vec<Item>,
+}
+
+impl Inventory {
+    fn verify(&self, source: &str) -> R<()> {
+        if source.trim().is_empty() || !self.source.eq_ignore_ascii_case(source) {
+            return Err("Source account changed. Scan again.".into());
+        }
+        Ok(())
+    }
 }
 
 type R<T> = Result<T, String>;
@@ -263,9 +278,15 @@ struct ScanView {
 /// Scan A (read-only) and return the totals and the top level.
 #[tauri::command]
 async fn scan(state: State<'_, AppState>) -> R<ScanView> {
-    let items = ctx()?.drive().scan(Role::Source, |_| {}).map_err(e)?;
+    let c = ctx()?;
+    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+    let drive = c.drive();
+    let source = drive.account(Role::Source).map_err(e)?.email;
+    let items = drive.scan(Role::Source, |_| {}).map_err(e)?;
     let view = scan_view(&items)?;
-    *state.scan.lock().unwrap() = items;
+    let inventory = Inventory { source, items };
+    inventory.verify(&drive.account(Role::Source).map_err(e)?.email)?;
+    *state.scan.lock().unwrap() = inventory;
     Ok(view)
 }
 
@@ -286,7 +307,7 @@ fn scan_view(items: &[Item]) -> R<ScanView> {
 #[tauri::command]
 fn children(folder: Option<String>, state: State<'_, AppState>) -> R<Vec<Node>> {
     let items = state.scan.lock().unwrap();
-    inventory_rows(&items, folder.as_deref())
+    inventory_rows(&items.items, folder.as_deref())
 }
 
 fn inventory_rows(items: &[Item], folder: Option<&str>) -> R<Vec<Node>> {
@@ -346,27 +367,28 @@ struct PlanView {
 #[tauri::command]
 async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, String>>, state: State<'_, AppState>) -> R<PlanView> {
     let c = ctx()?;
-    let items = state.scan.lock().unwrap().clone();
+    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+    let inventory = state.scan.lock().unwrap().clone();
+    let items = &inventory.items;
     if items.is_empty() {
         return Err("scan first".into());
     }
     let library = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
-    let p = studio::scoped(&items, &select, copy, per.unwrap_or_default(), &library.active)?;
+    let p = studio::scoped(items, &select, copy, per.unwrap_or_default(), &library.active)?;
     if !p.items.iter().any(|i| matches!(i.action, Action::Copy | Action::Transfer)) {
         return Err("No eligible files. Review holds, exclusions and active local rules.".into());
     }
     let d = c.drive();
     let (a, b) = (d.account(Role::Source).map_err(e)?, d.account(Role::Dest).map_err(e)?);
-    if a.email == b.email {
+    inventory.verify(&a.email)?;
+    if b.email.trim().is_empty() || a.email.eq_ignore_ascii_case(&b.email) {
         return Err("source and destination are the same account".into());
     }
     let fit = p.fit(&b);
     let mut job = String::new();
     if fit.fits {
-        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         if let Some(old) = Job::load(&c.data_dir).map_err(e)? {
-            let pr = old.progress();
-            if pr.done > 0 && pr.done < pr.total {
+            if old.needs_resume() {
                 return Err("A move is half done. Finish or resume it on Move before planning a new one.".into());
             }
         }
@@ -395,14 +417,19 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
 
 /// Ask a local agent to pick items. Returns only ids that exist in the scan.
 #[tauri::command]
-async fn agent_pick(which: String, ask: String, url: Option<String>, key: Option<String>, state: State<'_, AppState>) -> R<Vec<String>> {
+async fn agent_pick(which: String, ask: String, scope: Vec<String>, state: State<'_, AppState>) -> R<Vec<String>> {
     let a = agent::Agent::parse(&which).map_err(e)?;
-    if let Some(k) = key.filter(|k| !k.trim().is_empty()) {
-        vault::secret_set(a.key_name(), k.trim()).map_err(e)?;
-    }
+    if state.running.load(Ordering::SeqCst) { return Err("A move is running.".into()); }
     let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first")?;
-    let items = state.scan.lock().unwrap().clone();
-    agent::pick(url.as_deref().unwrap_or(a.default_url()), a.model(), &key, &ask, &items).map_err(e)
+    let items = {
+        let c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+        let source = c.drive().account(Role::Source).map_err(e)?;
+        let inventory = state.scan.lock().unwrap();
+        inventory.verify(&source.email)?;
+        agent::selection_scope(&inventory.items, &scope).map_err(e)?
+    };
+    agent::pick(a.default_url(), a.model(), &key, &ask, &items).map_err(e)
 }
 
 /// Connect only to the selected built-in loopback port. No credentials or HTTP.
@@ -410,6 +437,26 @@ async fn agent_pick(which: String, ask: String, url: Option<String>, key: Option
 async fn agent_port_open(which: String) -> R<bool> {
     let agent = agent::Agent::parse(&which).map_err(e)?;
     Ok(agent.port_open())
+}
+
+#[tauri::command]
+async fn agent_key_status(which: String) -> R<bool> {
+    let a = agent::Agent::parse(&which).map_err(e)?;
+    Ok(vault::secret_get(a.key_name()).map_err(e)?.is_some())
+}
+
+#[tauri::command]
+async fn forget_agent_key(which: String) -> R<()> {
+    let a = agent::Agent::parse(&which).map_err(e)?;
+    let _lease = swytchdrive_core::lease::Lease::take(&ctx()?.data_dir).map_err(e)?;
+    vault::secret_delete(a.key_name()).map_err(e)
+}
+
+#[tauri::command]
+async fn test_agent(which: String) -> R<()> {
+    let a = agent::Agent::parse(&which).map_err(e)?;
+    let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("Save a gateway key first.")?;
+    agent::probe(a, &key).map_err(e)
 }
 
 /// Save the local assistant's API key in the keychain. The window never reads it back.
@@ -420,6 +467,7 @@ fn save_agent_key(which: String, key: String) -> R<()> {
     if k.is_empty() {
         return Err("Enter the assistant's API key.".into());
     }
+    let _lease = swytchdrive_core::lease::Lease::take(&ctx()?.data_dir).map_err(e)?;
     vault::secret_set(a.key_name(), k).map_err(e)
 }
 
@@ -432,10 +480,11 @@ async fn agent_chat(which: String, history: Vec<(String, String)>) -> R<String> 
     let job = Job::load(&c.data_dir).map_err(e)?;
     let rules = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
     let context = serde_json::json!({
+        "drive_review": a == agent::Agent::Hermes,
         "active_local_rules": rules.active.len(),
         "plan": job.map(|j| {
             let p = j.progress();
-            serde_json::json!({"total":p.total,"done":p.done,"failed":p.failed,"waiting":p.waiting,
+            serde_json::json!({"total_items_including_folders":p.total,"done":p.done,"failed":p.failed,"waiting":p.waiting,
                 "rules_current": j.rule_revision == rules.revision})
         })
     });
@@ -649,7 +698,12 @@ struct Accounts {
     dest: Option<Account>,
 }
 
-/// Both accounts as Google reports them now. Not connected = None.
+/// Fresh read-only assessment independent of the saved job.
+#[tauri::command]
+async fn assistant_copy_preview() -> R<swytchdrive_core::preflight::Report> {
+    ctx()?.preview_all_copies().map_err(|_| "Cannot preview. Check accounts, rules and active jobs.".into())
+}
+
 #[tauri::command]
 async fn drive_preflight() -> R<swytchdrive_core::preflight::Report> {
     let c = ctx()?;
@@ -1038,18 +1092,32 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_port_open, agent_chat, start_move, stop_move, verify,
-            assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, start_move, stop_move, verify,
+            assistant_setup::start_hermes, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
             mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to start SwytchDrive");
+        .build(tauri::generate_context!())
+        .expect("failed to start SwytchDrive")
+        .run(|_, event| {
+            // A gateway started by this app must not outlive it.
+            if let tauri::RunEvent::Exit = event {
+                assistant_setup::stop_gateway();
+            }
+        });
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn scans_require_the_original_source() {
+        let inventory = super::Inventory { source: "a@example.com".into(), items: vec![] };
+        assert!(inventory.verify("A@example.com").is_ok());
+        assert!(inventory.verify("b@example.com").is_err());
+        assert!(super::Inventory::default().verify("").is_err());
+    }
+
     #[test]
     fn manual_override_takes_priority_over_demo_relay() {
         for demo in [false, true] {
