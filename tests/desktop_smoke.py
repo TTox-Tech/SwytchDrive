@@ -212,6 +212,12 @@ with sync_playwright() as pl:
     page.evaluate("window.reply='PREVIEW_COPY_ALL'")
     page.get_by_label("Message the assistant").fill("preview all copies")
     page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    page.get_by_text("Full preview cancelled", exact=False).wait_for()
+    assert page.evaluate("window.previews") is None
+    page.get_by_label("Message the assistant").fill("preview all copies")
+    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_role("button", name="Scan all of A", exact=True).click()
     page.get_by_text("3 eligible files", exact=False).wait_for()
     assert page.evaluate("window.previews") == 1
     page.evaluate("window.reply='START_MOVE'")
