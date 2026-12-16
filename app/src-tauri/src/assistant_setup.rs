@@ -89,7 +89,17 @@ fn hermes() -> R<Command> {
     desktop(&dir.join("hermes"))
 }
 
-const CHAT_CONFIG: &str = "model:\n  provider: openai-codex\n  default: gpt-6-sol\nplatform_toolsets:\n  api_server: []\nknown_plugin_toolsets:\n  api_server: [mobile_device]\n";
+// Tools stay off for the API server. Listing mobile_device as known stops Hermes from
+// enabling that plugin there as "new". The model is only a starting default: users may
+// switch it with `hermes model` (Hermes retires ChatGPT models over time).
+const TOOLS_OFF: &str = "platform_toolsets:\n  api_server: []\nknown_plugin_toolsets:\n  api_server: [mobile_device]\n";
+const MODEL: &str = "model:\n  provider: openai-codex\n  default: gpt-6.1-sol\n";
+
+fn safe_config(text: &str) -> bool {
+    text.contains(TOOLS_OFF)
+        && text.matches("api_server").count() == 2
+        && text.contains("provider: openai-codex")
+}
 
 fn chat_profile(dir: &Path) -> R<PathBuf> {
     let profile = dir.join("hermes-chat");
@@ -97,10 +107,10 @@ fn chat_profile(dir: &Path) -> R<PathBuf> {
     if !profile.exists() {
         std::fs::create_dir(&profile).map_err(super::e)?;
         std::fs::File::create_new(&file)
-            .and_then(|mut f| std::io::Write::write_all(&mut f, CHAT_CONFIG.as_bytes()))
+            .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{MODEL}{TOOLS_OFF}").as_bytes()))
             .map_err(super::e)?;
     }
-    if std::fs::read_to_string(file).map_err(super::e)? != CHAT_CONFIG {
+    if !safe_config(&std::fs::read_to_string(file).map_err(super::e)?) {
         return Err("Managed profile changed. Review the configuration.".into());
     }
     Ok(profile)
@@ -261,7 +271,13 @@ mod tests {
         assert!(Agent::parse("other").is_err());
         let profile = chat_profile(&root).unwrap();
         assert_eq!(chat_profile(&root).unwrap(), profile);
-        std::fs::write(profile.join("config.yaml"), "changed").unwrap();
+        let config = profile.join("config.yaml");
+        let text = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(&config, text.replace("gpt-6.1-sol", "gpt-6-luna")).unwrap();
+        assert!(chat_profile(&root).is_ok());
+        std::fs::write(&config, format!("{text}platform_toolsets:\n  api_server: [terminal]\n")).unwrap();
+        assert!(chat_profile(&root).is_err());
+        std::fs::write(&config, "changed").unwrap();
         assert!(chat_profile(&root).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
