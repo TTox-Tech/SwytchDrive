@@ -23,7 +23,10 @@ jobs:
       - run: node scripts/fetch-swy.mjs linux-x64
       - run: scripts/validate-policies.sh
       - run: cargo clippy --locked --workspace -- -D warnings
+      # The objects rule pack is also checked against the pinned swy (`exec --explain`, no calls).
       - run: cargo test --locked --workspace
+        env:
+          SWYTCHDRIVE_TEST_REAL_SWY: ${{ github.workspace }}/app/src-tauri/binaries/swy-x86_64-unknown-linux-gnu
       - run: cargo build --locked -p swytchdrive && tests/e2e.sh
       - run: python3 tests/migration_safety.py
       - run: bash tests/vm_update.sh
