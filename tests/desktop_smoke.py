@@ -1,4 +1,5 @@
-"""Optional UI regression test. From repo root run python3 tests/desktop_smoke.py with Playwright and Chromium."""
+"""UI regression test. From repo root run python3 tests/desktop_smoke.py with Playwright and Chromium."""
+from random import Random
 from pathlib import Path
 from shutil import which
 from urllib.parse import urlsplit
@@ -14,8 +15,10 @@ def route(request):
         request.abort()
 
 with sync_playwright() as pl:
-    browser = pl.chromium.launch(executable_path=which("chromium"))
+    browser = pl.chromium.launch(executable_path=which("chromium") or which("google-chrome"))
     page = browser.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_default_timeout(5000)
     page.route("**/*", route)
     page.add_init_script("""
@@ -53,6 +56,7 @@ with sync_playwright() as pl:
       if(name==='connect' && window.retry==='failed') throw 'Browser launch failed. synthetic-secret';
       if(name==='connect' && window.retry) return privateLink;
       if(name==='connect') throw new Error('No usable HTTPS link https://auth.invalid/?state=synthetic-secret');
+      if(name==='accounts' && window.navigationPass) return {source:null,dest:null};
       if(name==='accounts') return new Promise(resolve=>queue.push(resolve));
       if(name==='job_view' && opts.filter==='unchecked') return {
         id:'review',dest:'b@example.org',matched:1,progress:{done:201,total:201,waiting:0},
@@ -322,4 +326,20 @@ with sync_playwright() as pl:
     assert page.get_by_label("Rule name").input_value()=="Suggested"
     assert page.evaluate("library.active.length")==0
     print("PASS nested methods, activation consent, retirement and agent draft isolation")
+    # Reproducible monkey pass over navigation only. Never click a submit action.
+    page.evaluate('window.navigationPass=true')
+    rng = Random(1316)
+    screens = ["inventory", "studio", "security", "power", "verify", "accounts"]
+    for width in (1280, 1600, 1024, 1280):
+        page.set_viewport_size({"width": width, "height": 800})
+        rng.shuffle(screens)
+        for screen in screens:
+            if rng.getrandbits(1):
+                page.locator("#toggle-nav").click()
+            button = page.locator(f"[data-go={screen}]")
+            button.click()
+            assert button.get_attribute("aria-current") == "page", (width, screen)
+            page.locator("#main h1").first.wait_for()
+            assert not errors, (width, screen, errors)
+    print("PASS navigation seed 1316, 24 transitions across four viewport changes")
     browser.close()
