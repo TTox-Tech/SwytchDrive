@@ -116,6 +116,34 @@ enum Cmd {
     /// Optional: move verified originals in A to Trash, one reviewed group at a time. Off by default.
     #[command(subcommand)]
     Cleanup(CleanupCmd),
+    /// Preview: copy between object stores (Amazon S3, Cloudflare R2, Oracle OCI, other
+    /// S3-compatible, local disk). Keys come from SWYTCHDRIVE_<ENDPOINT>_ACCESS_KEY_ID and
+    /// _SECRET_ACCESS_KEY. Copy only: never overwrites, never deletes.
+    #[command(subcommand)]
+    Objects(ObjCmd),
+}
+
+#[derive(Subcommand)]
+enum ObjCmd {
+    /// List objects under a prefix. Read-only.
+    Ls { endpoint: std::path::PathBuf, #[arg(long, default_value = "")] prefix: String },
+    /// List both sides and write a copy plan. Prints the plan hash to approve. Changes nothing.
+    Plan {
+        #[arg(long)]
+        from: std::path::PathBuf,
+        #[arg(long)]
+        to: std::path::PathBuf,
+        #[arg(long, default_value = "")]
+        from_prefix: String,
+        #[arg(long, default_value = "")]
+        to_prefix: String,
+        #[arg(long)]
+        out: std::path::PathBuf,
+    },
+    /// Copy what the plan lists. --approve must be the plan hash from `objects plan`. Resumable.
+    Copy { plan: std::path::PathBuf, #[arg(long)] approve: String },
+    /// Re-read every copied object from the destination and compare SHA-256.
+    Verify { plan: std::path::PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -178,6 +206,74 @@ fn main() {
         eprintln!("error: {e:#}");
         std::process::exit(1);
     }
+}
+
+fn objects(c: ObjCmd) -> Result<()> {
+    use swytchdrive_objects::{plan::Plan, run, Endpoint, Store};
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let open = |p: &std::path::Path| -> Result<(Endpoint, Store)> {
+        let e = Endpoint::load(p)?;
+        let s = Store::open(&e, env)?;
+        Ok((e, s))
+    };
+    let stores = |plan: &Plan| -> Result<(Store, Store)> { Ok((Store::open(&plan.source, env)?, Store::open(&plan.dest, env)?)) };
+    match c {
+        ObjCmd::Ls { endpoint, prefix } => {
+            let (_, s) = open(&endpoint)?;
+            let objs = s.list(&prefix)?;
+            for o in &objs {
+                println!("{:>10}  {}", human_bytes(o.bytes), o.key.escape_debug());
+            }
+            println!("{} objects, {}", objs.len(), human_bytes(objs.iter().map(|o| o.bytes).sum()));
+        }
+        ObjCmd::Plan { from, to, from_prefix, to_prefix, out } => {
+            let ((se, ss), (de, ds)) = (open(&from)?, open(&to)?);
+            let src = ss.list(&from_prefix)?;
+            let existing = ds.list(&to_prefix)?;
+            let plan = Plan::build(se.clone(), de.clone(), &from_prefix, &to_prefix, &src, &existing)?;
+            plan.save(&out)?;
+            for k in plan.skipped.iter().take(20) {
+                println!("  skip {}: {}", k.src.escape_debug(), k.reason.escape_debug());
+            }
+            println!("From {} {from_prefix}", se.describe());
+            println!("To   {} {to_prefix}", de.describe());
+            println!("{} objects, {} to copy. {} skipped. Nothing changed yet.", plan.items.len(), human_bytes(plan.bytes()), plan.skipped.len());
+            println!("Plan hash {}", plan.hash());
+            println!("Copy it with: swytchdrive objects copy {} --approve {}", out.display(), plan.hash());
+        }
+        ObjCmd::Copy { plan, approve } => {
+            let p = Plan::load(&plan)?;
+            let (src, dst) = stores(&p)?;
+            let stop = Arc::new(AtomicBool::new(false));
+            let s2 = stop.clone();
+            ctrlc::set_handler(move || {
+                eprintln!("\nstopping after the current object...");
+                s2.store(true, Ordering::SeqCst);
+            })?;
+            let state = run::state_path(&plan);
+            let r = run::copy(&p, approve.trim(), &src, &dst, &state, &stop, |pr, key| {
+                eprint!("\r{}/{} done, {} failed  {:<60.60}", pr.done, pr.total, pr.failed, key.escape_debug().to_string());
+            })?;
+            eprintln!();
+            println!("{} of {} copied ({}). {} failed. Run the same command again to retry.", r.done, r.total, human_bytes(r.bytes_done), r.failed);
+            if r.failed > 0 {
+                println!("Details: {}", state.display());
+            }
+        }
+        ObjCmd::Verify { plan } => {
+            let p = Plan::load(&plan)?;
+            let dst = Store::open(&p.dest, env)?;
+            let v = run::verify(&p, &dst, &run::state_path(&plan))?;
+            for k in v.mismatched.iter().take(20) {
+                println!("  MISMATCH {}", k.escape_debug());
+            }
+            println!("{} verified, {} not copied yet, {} mismatched.", v.ok, v.missing.len(), v.mismatched.len());
+            if !v.mismatched.is_empty() {
+                bail!("verification failed");
+            }
+        }
+    }
+    Ok(())
 }
 
 fn read_stdin_secret(prompt: &str) -> Result<String> {
@@ -433,6 +529,9 @@ fn show(role: Role, a: &AccountInfo) {
 fn run(cli: Cli) -> Result<()> {
     if let Cmd::Mcp = cli.cmd {
         return swytchdrive_core::mcp::serve(std::io::stdin().lock(), std::io::stdout().lock());
+    }
+    if let Cmd::Objects(c) = cli.cmd {
+        return objects(c);
     }
     let ctx = Ctx::open()?;
     match cli.cmd {
@@ -695,7 +794,7 @@ fn run(cli: Cli) -> Result<()> {
             approve::Telegram::forget()?;
             println!("Approvals off.");
         }
-        Cmd::Mcp => unreachable!("served before opening the context"),
+        Cmd::Mcp | Cmd::Objects(_) => unreachable!("served before opening the context"),
         Cmd::AgentKey { agent: name } => {
             let a = agent::Agent::parse(&name)?;
             vault::secret_set(a.key_name(), &read_stdin_secret("Agent API key: ")?)?;
