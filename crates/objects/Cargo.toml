@@ -1,0 +1,20 @@
+[package]
+name = "swytchdrive-objects"
+description = "SwytchDrive object storage connectors: S3-compatible (AWS, R2, OCI, others) and local disk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+toml = "0.9"
+url = "2.5"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+opendal = { version = "0.60", default-features = false, features = ["services-s3", "services-fs", "executors-tokio", "http-transport-reqwest", "layers-retry", "layers-timeout", "reqsign-rustcrypto"] }
+
+[dev-dependencies]
+tempfile = "3"
