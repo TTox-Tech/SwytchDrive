@@ -1,4 +1,5 @@
 // 2. Accounts: A (source) and B (destination), the identity Google returned, and space.
+import { openPairs } from "./pairs.js";
 import { signInLink, connectionProblem, el, button, chip, call, quiet, busy, head, meter, notice } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
@@ -67,7 +68,7 @@ function panel(side, rerender) {
     body.push(el("p", { className: "quiet" }, S.accounts[side + "_issue"] ? "Account unavailable. Connect below or check Swytchcode access and refresh." : emptyText), email, connect);
   }
   body.push(out);
-  return el("section", { className: "panel", ariaLabel: label }, ...body);
+  return { email, view: el("section", { className: "panel", ariaLabel: label }, ...body) };
 }
 
 export default {
@@ -92,8 +93,10 @@ export default {
     const { source: a, dest: b } = S.accounts;
     const ready = a && b && a.email.toLowerCase() !== b.email.toLowerCase();
     const scan = button("Scan account A", () => go("inventory", { rescan: !S.scan }), { primary: !!ready, disabled: !a });
-    main.append(head("Accounts", ready ? chip("ok", "Both connected") : chip("pending", !a && !b ? "Connect A and B" : !a ? "Connect A" : !b ? "Connect B" : "Choose different accounts"), [el("b", {}, "A"), "source", el("span", {}, "→"), el("b", {}, "B"), "destination"], scan));
-    main.append(el("div", { className: "accounts" }, panel("source", rerender), panel("dest", rerender)));
+    const panels = ["source", "dest"].map(side => panel(side, rerender));
+    const presets = button("Drive presets", () => openPairs(main, panels.map(p => p.email)));
+    main.append(head("Accounts", ready ? chip("ok", "Both connected") : chip("pending", !a && !b ? "Connect A and B" : !a ? "Connect A" : !b ? "Connect B" : "Choose different accounts"), [el("b", {}, "A"), "source", el("span", {}, "→"), el("b", {}, "B"), "destination"], presets, scan));
+    main.append(el("div", { className: "accounts" }, ...panels.map(p => p.view)));
 
     const capacity = el("div", { className: "box" }, el("div", { className: "boxhead" }, el("h2", {}, "Capacity check"),
       button("Refresh", rerender)));
