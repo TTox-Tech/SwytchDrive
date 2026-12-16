@@ -1,39 +1,32 @@
-//! Running an approved plan: resumable, one state file, never overwrites, verify by re-reading.
+//! Running an approved plan: batches checked by policy first, several objects in flight, progress
+//! recorded per object in the plan file, never overwrites, verify by re-reading.
 
-use crate::{plan::Plan, store::Store};
+use crate::{
+    plan::{Item, Plan},
+    store::{Copied, Store},
+};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Done {
-    pub bytes: u64,
-    pub sha256: String,
-    #[serde(default)]
-    pub verified: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct State {
-    pub plan_hash: String,
-    /// Keyed by destination key.
-    pub done: BTreeMap<String, Done>,
-    pub failed: BTreeMap<String, String>,
-}
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Progress {
-    pub total: usize,
-    pub done: usize,
-    pub failed: usize,
+    pub total: u64,
+    pub done: u64,
+    pub failed: u64,
     pub bytes_done: u64,
 }
 
 /// At most this many objects or bytes go out under one policy check.
 pub const BATCH_OBJECTS: usize = 100;
 pub const BATCH_BYTES: u64 = 1 << 30;
+
+/// Objects copied at the same time unless the caller says otherwise.
+pub const DEFAULT_PARALLEL: usize = 8;
+pub const MAX_PARALLEL: usize = 64;
+
+/// How many pending rows to read from the plan file at a time.
+const READ_AHEAD: usize = 1_000;
 
 /// What is about to be copied, described without object names. Sent to the policy check before
 /// any byte of the batch moves.
@@ -59,181 +52,235 @@ pub trait Gate {
     fn allow(&mut self, intent: &Intent) -> Result<()>;
 }
 
-/// Split the remaining items into batches of at most [`BATCH_OBJECTS`] objects and [`BATCH_BYTES`]
-/// bytes (one object bigger than that goes alone).
-pub fn batches<'a>(items: &[&'a crate::plan::Item]) -> Vec<Vec<&'a crate::plan::Item>> {
-    let mut out: Vec<Vec<&crate::plan::Item>> = Vec::new();
+/// How a run behaves; none of it changes what is copied.
+pub struct Options<'a> {
+    /// Objects in flight at once, 1 to [`MAX_PARALLEL`].
+    pub parallel: usize,
+    /// Set to stop after the objects in flight.
+    pub stop: &'a AtomicBool,
+}
+
+/// Split items into batches of at most [`BATCH_OBJECTS`] objects and [`BATCH_BYTES`] bytes (one
+/// object bigger than that goes alone).
+pub fn batches(items: Vec<Item>) -> Vec<Vec<Item>> {
+    let mut out: Vec<Vec<Item>> = Vec::new();
     let mut bytes = 0u64;
-    for &i in items {
-        let full = out.last().is_none_or(|b| b.len() >= BATCH_OBJECTS || (!b.is_empty() && bytes + i.bytes > BATCH_BYTES));
-        if full {
+    for i in items {
+        if out.last().is_none_or(|b| starts_new(b.len(), bytes, i.bytes)) {
             out.push(Vec::new());
             bytes = 0;
         }
-        out.last_mut().expect("pushed").push(i);
         bytes += i.bytes;
+        out.last_mut().expect("pushed").push(i);
     }
     out
 }
 
-pub fn state_path(plan: &Path) -> PathBuf {
-    let mut s = plan.as_os_str().to_owned();
-    s.push(".state.json");
-    PathBuf::from(s)
+/// True when an object of `next` bytes must open a new batch after `len` objects and `bytes`.
+fn starts_new(len: usize, bytes: u64, next: u64) -> bool {
+    len >= BATCH_OBJECTS || (len > 0 && bytes + next > BATCH_BYTES)
 }
 
-/// Write to a temp file in the same folder, flush, then rename over the target.
-pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
-    use std::io::Write;
-    let tmp = path.with_extension("tmp");
-    let mut f = std::fs::File::create(&tmp).with_context(|| format!("writing {}", tmp.display()))?;
-    f.write_all(data)?;
-    f.sync_all()?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+/// Pending items in plan order, a page at a time, cut into batches. Holds at most one page plus
+/// one batch in memory.
+struct Batcher<'p> {
+    plan: &'p Plan,
+    after: i64,
+    buf: std::collections::VecDeque<Item>,
+    exhausted: bool,
 }
 
-impl State {
-    pub fn load_or_new(path: &Path, plan_hash: &str) -> Result<State> {
-        match std::fs::read(path) {
-            Ok(b) => {
-                let s: State = serde_json::from_slice(&b)?;
-                ensure!(s.plan_hash == plan_hash, "{} belongs to a different plan; move it away to start over", path.display());
-                Ok(s)
+impl Batcher<'_> {
+    fn next(&mut self) -> Result<Option<Vec<Item>>> {
+        let mut batch = Vec::new();
+        let mut bytes = 0u64;
+        loop {
+            if self.buf.is_empty() && !self.exhausted {
+                let page = self.plan.pending(self.after, READ_AHEAD)?;
+                self.exhausted = page.len() < READ_AHEAD;
+                if let Some(last) = page.last() {
+                    self.after = last.seq;
+                }
+                self.buf.extend(page);
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(State { plan_hash: plan_hash.into(), ..Default::default() }),
-            Err(e) => Err(e.into()),
+            let Some(next) = self.buf.front() else { break };
+            if starts_new(batch.len(), bytes, next.bytes) {
+                break;
+            }
+            let next = self.buf.pop_front().expect("front");
+            bytes += next.bytes;
+            batch.push(next);
         }
+        Ok((!batch.is_empty()).then_some(batch))
     }
+}
 
-    fn progress(&self, plan: &Plan) -> Progress {
-        Progress {
-            total: plan.items.len(),
-            done: self.done.len(),
-            failed: self.failed.len(),
-            bytes_done: self.done.values().map(|d| d.bytes).sum(),
-        }
-    }
+/// List both sides straight into a new plan file and finish it. A failure leaves an unfinished
+/// file that can't be copied from.
+pub fn plan(path: &std::path::Path, source: &crate::Endpoint, dest: &crate::Endpoint, src_prefix: &str, dst_prefix: &str, src: &Store, dst: &Store) -> Result<Plan> {
+    ensure!(src.name == source.name && dst.name == dest.name, "stores do not match the endpoints");
+    let mut p = Plan::create(path, source.clone(), dest.clone(), src_prefix, dst_prefix)?;
+    src.list_pages(src_prefix, |page| p.add_source(page))?;
+    dst.list_pages(dst_prefix, |page| p.add_dest(page))?;
+    p.finish()?;
+    Ok(p)
 }
 
 /// Copy every planned object that isn't done yet. `approved` must equal the plan's hash: a person
 /// approves one exact plan, and any edit to it needs a new approval. `gate` is asked before every
 /// batch; a refusal stops the run before any byte of that batch moves.
-// Each argument is a separate safety input; bundling them would hide which one a caller passed.
-#[allow(clippy::too_many_arguments)]
-pub fn copy(
-    plan: &Plan,
-    approved: &str,
-    src: &Store,
-    dst: &Store,
-    state_file: &Path,
-    gate: &mut dyn Gate,
-    stop: &AtomicBool,
-    mut on_progress: impl FnMut(&Progress, &str),
-) -> Result<Progress> {
-    let hash = plan.hash();
+pub fn copy(plan: &Plan, approved: &str, src: &Store, dst: &Store, gate: &mut dyn Gate, opts: &Options, mut on_progress: impl FnMut(&Progress, &str)) -> Result<Progress> {
+    let hash = plan.hash()?;
     ensure!(approved == hash, "approval does not match this plan; check the plan and approve the hash `objects plan` printed");
-    ensure!(src.name == plan.source.name && dst.name == plan.dest.name, "stores do not match the plan's endpoints");
-    let mut st = State::load_or_new(state_file, &hash)?;
-    let pending: Vec<_> = plan.items.iter().filter(|i| !st.done.contains_key(&i.dst)).collect();
-    for (n, batch) in batches(&pending).into_iter().enumerate() {
-        if stop.load(Ordering::SeqCst) {
+    ensure!(src.name == plan.source().name && dst.name == plan.dest().name, "stores do not match the plan's endpoints");
+    ensure!((1..=MAX_PARALLEL).contains(&opts.parallel), "parallel must be 1 to {MAX_PARALLEL}");
+    let total = plan.summary()?.items;
+    let (done, failed, bytes_done) = plan.counts()?;
+    let mut pr = Progress { total, done, failed, bytes_done };
+    let mut batcher = Batcher { plan, after: 0, buf: Default::default(), exhausted: false };
+    let mut n = 0u64;
+    while let Some(batch) = batcher.next()? {
+        if opts.stop.load(Ordering::SeqCst) {
             break;
         }
+        n += 1;
         let intent = Intent {
             job_id: hash.clone(),
-            batch: n as u64 + 1,
-            source: plan.source.name.clone(),
-            source_kind: plan.source.kind().into(),
-            source_bucket: plan.source.bucket().into(),
-            dest: plan.dest.name.clone(),
-            dest_kind: plan.dest.kind().into(),
-            dest_bucket: plan.dest.bucket().into(),
-            dest_prefix: plan.dst_prefix.clone(),
+            batch: n,
+            source: plan.source().name.clone(),
+            source_kind: plan.source().kind().into(),
+            source_bucket: plan.source().bucket().into(),
+            dest: plan.dest().name.clone(),
+            dest_kind: plan.dest().kind().into(),
+            dest_bucket: plan.dest().bucket().into(),
+            dest_prefix: plan.dst_prefix().into(),
             objects: batch.len() as u64,
             bytes: batch.iter().map(|i| i.bytes).sum(),
         };
         gate.allow(&intent).with_context(|| format!("batch {} ({} objects) was not allowed; nothing in it was copied", intent.batch, intent.objects))?;
-        for item in batch {
-            if stop.load(Ordering::SeqCst) {
-                break;
+        run_batch(&batch, src, dst, opts, |item, result| {
+            let was_failed = plan.is_failed(item.seq)?;
+            match result {
+                Ok(c) => {
+                    plan.mark_done(item.seq, &c.sha256)?;
+                    pr.done += 1;
+                    pr.bytes_done += c.bytes;
+                    if was_failed {
+                        pr.failed -= 1;
+                    }
+                }
+                Err(e) => {
+                    plan.mark_failed(item.seq, &format!("{e:#}"))?;
+                    if !was_failed {
+                        pr.failed += 1;
+                    }
+                }
             }
-            copy_one(item, src, dst, &mut st);
-            write_atomic(state_file, &serde_json::to_vec_pretty(&st)?)?;
-            on_progress(&st.progress(plan), &item.dst);
-        }
+            on_progress(&pr, &item.dst);
+            Ok(())
+        })?;
     }
-    Ok(st.progress(plan))
+    Ok(pr)
 }
 
-fn copy_one(item: &crate::plan::Item, src: &Store, dst: &Store, st: &mut State) {
-    let result = match src.copy_to(dst, &item.src, &item.dst, item.bytes) {
+/// Copy one batch with up to `opts.parallel` objects in flight. Workers only move bytes; every
+/// result comes back to this thread, which alone writes the plan file.
+fn run_batch(batch: &[Item], src: &Store, dst: &Store, opts: &Options, mut record: impl FnMut(&Item, Result<Copied>) -> Result<()>) -> Result<()> {
+    let next = AtomicUsize::new(0);
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, Result<Copied>)>();
+    std::thread::scope(|s| {
+        for _ in 0..opts.parallel.min(batch.len()) {
+            let tx = tx.clone();
+            let next = &next;
+            s.spawn(move || loop {
+                if opts.stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                let i = next.fetch_add(1, Ordering::SeqCst);
+                let Some(item) = batch.get(i) else { break };
+                if tx.send((i, copy_one(item, src, dst))).is_err() {
+                    break;
+                }
+            });
+        }
+        drop(tx);
+        // Keep draining even after a recording error, so no worker blocks; report the first error.
+        let mut first_err = None;
+        for (i, result) in rx {
+            if first_err.is_none() {
+                if let Err(e) = record(&batch[i], result) {
+                    opts.stop.store(true, Ordering::SeqCst);
+                    first_err = Some(e);
+                }
+            }
+        }
+        first_err.map_or(Ok(()), Err)
+    })
+}
+
+fn copy_one(item: &Item, src: &Store, dst: &Store) -> Result<Copied> {
+    match src.copy_to(dst, &item.src, &item.dst, item.bytes) {
         Ok(c) => Ok(c),
-        // An earlier run may have finished this write and stopped before saving state.
+        // An earlier run may have finished this write and stopped before recording it.
         // Accept the object only if its bytes match the source exactly; never overwrite.
         Err(e) if dst.exists(&item.dst).unwrap_or(false) => match (src.digest(&item.src), dst.digest(&item.dst)) {
             (Ok(a), Ok(b)) if a == b && a.bytes == item.bytes => Ok(a),
             _ => Err(e.context("destination already holds a different object; left untouched")),
         },
         Err(e) => Err(e),
-    };
-    match result {
-        Ok(c) => {
-            st.failed.remove(&item.dst);
-            st.done.insert(item.dst.clone(), Done { bytes: c.bytes, sha256: c.sha256, verified: false });
-        }
-        Err(e) => {
-            st.failed.insert(item.dst.clone(), format!("{e:#}"));
-        }
     }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Verify {
-    pub ok: usize,
-    pub missing: Vec<String>,
+    pub ok: u64,
+    pub missing: u64,
+    /// The first mismatched destination keys (at most 1,000 are listed; `mismatched_total` counts all).
     pub mismatched: Vec<String>,
+    pub mismatched_total: u64,
 }
 
 /// Re-read every copied object from the destination and compare its SHA-256 with what was read
 /// from the source during the copy.
-pub fn verify(plan: &Plan, dst: &Store, state_file: &Path) -> Result<Verify> {
-    let mut st = State::load_or_new(state_file, &plan.hash())?;
+pub fn verify(plan: &Plan, dst: &Store) -> Result<Verify> {
+    plan.hash()?;
     let mut v = Verify::default();
-    for item in &plan.items {
-        let Some(want) = st.done.get(&item.dst).cloned() else {
-            v.missing.push(item.dst.clone());
-            continue;
-        };
-        match dst.digest(&item.dst) {
-            Ok(got) if got.sha256 == want.sha256 && got.bytes == item.bytes => {
+    let mut after = 0;
+    loop {
+        let page = plan.copied(after, READ_AHEAD)?;
+        let Some(last) = page.last() else { break };
+        after = last.0.seq;
+        for (item, want) in &page {
+            let ok = matches!(dst.digest(&item.dst), Ok(got) if &got.sha256 == want && got.bytes == item.bytes);
+            plan.mark_verified(item.seq, ok)?;
+            if ok {
                 v.ok += 1;
-                st.done.get_mut(&item.dst).expect("present").verified = true;
+            } else {
+                v.mismatched_total += 1;
+                if v.mismatched.len() < 1_000 {
+                    v.mismatched.push(item.dst.clone());
+                }
             }
-            _ => v.mismatched.push(item.dst.clone()),
         }
     }
-    write_atomic(state_file, &serde_json::to_vec_pretty(&st)?)?;
+    v.missing = plan.summary()?.items - plan.counts()?.0;
     Ok(v)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plan::Item;
 
     fn it(n: u64) -> Item {
-        Item { src: format!("s{n}"), dst: format!("d{n}"), bytes: n }
+        Item { seq: n as i64, src: format!("s{n}"), dst: format!("d{n}"), bytes: n }
     }
 
     #[test]
     fn batches_respect_object_and_byte_caps() {
         let many: Vec<Item> = (0..250).map(|_| it(1)).collect();
-        let refs: Vec<&Item> = many.iter().collect();
-        assert_eq!(batches(&refs).iter().map(Vec::len).collect::<Vec<_>>(), [100, 100, 50]);
-        let big = [it(BATCH_BYTES - 10), it(20), it(BATCH_BYTES * 3), it(5), it(6)];
-        let refs: Vec<&Item> = big.iter().collect();
-        assert_eq!(batches(&refs).iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 1, 2], "an oversized object goes alone, then batching resumes");
-        assert!(batches(&[]).is_empty());
+        assert_eq!(batches(many).iter().map(Vec::len).collect::<Vec<_>>(), [100, 100, 50]);
+        let big = vec![it(BATCH_BYTES - 10), it(20), it(BATCH_BYTES * 3), it(5), it(6)];
+        assert_eq!(batches(big).iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 1, 2], "an oversized object goes alone, then batching resumes");
+        assert!(batches(vec![]).is_empty());
     }
 }
