@@ -107,40 +107,43 @@ fn chat_profile(dir: &Path) -> R<PathBuf> {
 }
 
 static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static GATEWAY: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+
+/// Run blocking setup work off the async runtime so other commands stay responsive.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(super::e)?
+}
 
 // Hermes owns PKCE and the callback. No CLI output, OAuth code or token goes to the renderer.
+// Sign-in always uses the managed profile, never the user's own ~/.hermes.
 #[tauri::command]
 pub async fn hermes_sign_in() -> R<()> {
-    let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
-    let mut cmd = hermes()?;
-    let profile = super::ctx()?.data_dir.join("hermes-chat");
-    if profile.exists()
-        || vault::secret_get(Agent::Hermes.key_name())
-            .map_err(super::e)?
-            .is_none()
-    {
-        cmd.env("HERMES_HOME", chat_profile(profile.parent().unwrap())?);
-    }
-    if std::net::TcpListener::bind(("127.0.0.1", 1455)).is_err() {
-        return Err("Another browser sign-in is open.".into());
-    }
-    let ok = cmd
-        .args([
-            "auth",
-            "add",
-            "openai-codex",
-            "--type",
-            "oauth",
-            "--browser",
-            "--timeout",
-            "300",
-        ])
-        .status()
-        .map_err(super::e)?;
-    if !ok.success() {
-        return Err("Browser sign-in did not complete.".into());
-    }
-    Ok(())
+    let dir = super::ctx()?.data_dir;
+    blocking(move || {
+        let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
+        let mut cmd = hermes()?;
+        cmd.env("HERMES_HOME", chat_profile(&dir)?);
+        let ok = cmd
+            .args([
+                "auth",
+                "add",
+                "openai-codex",
+                "--type",
+                "oauth",
+                "--browser",
+                "--timeout",
+                "300",
+            ])
+            .status()
+            .map_err(super::e)?;
+        if !ok.success() {
+            return Err("Browser sign-in did not complete. Close other sign-in tabs and retry.".into());
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -148,26 +151,21 @@ pub async fn start_hermes() -> R<()> {
     let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
     let a = Agent::Hermes;
     let dir = super::ctx()?.data_dir;
-    let saved = vault::secret_get(a.key_name()).map_err(super::e)?;
+    let mut gateway = GATEWAY.lock().unwrap();
+    if let Some(child) = gateway.as_mut() {
+        if child.try_wait().map_err(super::e)?.is_none() {
+            return Err("Hermes is already running. Test the saved connection.".into());
+        }
+    }
     if a.port_open() {
         return Err("Gateway port already in use. Test the saved connection.".into());
     }
     if !dir.join("hermes-chat").exists() {
-        if saved.is_none() {
-            return Err("Sign in first.".into());
-        }
-        let ok = desktop(Path::new("/usr/bin/systemctl"))?
-            .args(["--user", "start", "swytchdrive-hermes.service"])
-            .status()
-            .map_err(super::e)?;
-        if !ok.success() {
-            return Err("Start your existing Hermes gateway.".into());
-        }
-        return Ok(());
+        return Err("Sign in with ChatGPT first, or start your existing gateway yourself.".into());
     }
     let mut cmd = hermes()?;
     cmd.env("HERMES_HOME", chat_profile(&dir)?);
-    let key = match saved {
+    let key = match vault::secret_get(a.key_name()).map_err(super::e)? {
         Some(k) => k,
         None => {
             let mut bytes = [0u8; 32];
@@ -181,17 +179,33 @@ pub async fn start_hermes() -> R<()> {
             key
         }
     };
-    let mut child = cmd
+    let child = cmd
         .env("API_SERVER_KEY", key)
         .env("API_SERVER_HOST", "127.0.0.1")
         .env("API_SERVER_PORT", "8642")
         .args(["gateway", "run"])
         .spawn()
         .map_err(super::e)?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    *gateway = Some(child);
     Ok(())
+}
+
+/// Stop the gateway this app started. Gateways started elsewhere are left alone.
+#[tauri::command]
+pub async fn stop_hermes() -> R<bool> {
+    Ok(stop_gateway())
+}
+
+pub fn stop_gateway() -> bool {
+    let Some(mut child) = GATEWAY.lock().unwrap_or_else(|p| p.into_inner()).take() else {
+        return false;
+    };
+    let running = matches!(child.try_wait(), Ok(None));
+    if running {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    running
 }
 
 #[tauri::command]
