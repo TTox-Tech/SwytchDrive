@@ -16,7 +16,7 @@ export function gatewayCheck(key) {
         await quiet("assistant_install", { which: selected });
         if (revision === current) await detect();
       } catch {
-        if (revision === current) cli.textContent = "Installation cancelled or incomplete. Check the CLI and desktop installer requirements.";
+        if (revision === current) cli.textContent = "Installation cancelled or incomplete. See assistant-install.log in the SwytchDrive data folder.";
       }
     });
   });

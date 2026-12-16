@@ -15,7 +15,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 echo 'This downloads and runs third-party software with your account permissions.'
-echo 'Close this window to cancel. Install only one gateway at a time.'
+echo 'Install only one gateway at a time.'
 read -r -p "Type $1 to install: " answer
 if [[ "$answer" != "$1" ]]; then echo 'Cancelled.'; exit 1; fi
 if (( EUID == 0 )); then echo 'Use a non-root desktop session.'; exit 1; fi
