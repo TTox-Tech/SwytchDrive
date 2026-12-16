@@ -6,7 +6,7 @@ Move between two personal Google accounts. Let the operator inspect the work bef
 
 ## Local Drive rules
 
-Inventory → choose roots → expand a folder → choose a method. Copy and Transfer inherit until overridden. Review and Exclude hold the entire subtree, even when a child has a different method. Bulk changes affect checked roots including filtered ones. Save selection retains one preset for this scan. Undo reverses one edit. Rescanning clears it. Inventory totals describe the source. Plan shows effective methods after restrictions and ownership fallback.
+Inventory → choose roots → expand a folder → choose a method. Copy and Transfer inherit until overridden. Review and Exclude hold the entire subtree, even when a child has a different method. Bulk changes affect checked roots including filtered ones. Save selection retains up to 20 drafts in memory for this scan. Choose one, restore it for review or discard it. Restoring never starts a job. Undo reverses one edit. Rescanning clears it. Inventory totals describe the source. Plan shows effective methods after restrictions and ownership fallback.
 
 Policy Studio → Builder or JSON → Save version → Impact → Review activation. Select a real inventory scope for Impact. The backend evaluates existing restrictions first and shows additional holds and up to 25 exclusion reasons. Activation is device-wide across future Drive plans, including other selections. It never starts a job. In Rules, validate the installed pack or retire a local rule with confirmation. History restores a draft for review. Block and Review both exclude matching files. A Review hold is not a Swytchcode approval request. Folder matches use case-insensitive substring search over known parent names in the last scan. Extensions come from names. Folder creation, Gmail and cleanup are outside these file filters.
 
@@ -421,7 +421,7 @@ Each diagram uses the shared shell above. Brackets denote a control, asterisk de
 ~~~text
 +------------------------------------------+-------------------------------+
 | Move plan / v1                           | Assistant                 [X] |
-|                                          | Hermes / Proposal only        |
+|                                          | Hermes / Read-only checks     |
 | Current review remains behind the drawer | You                           |
 |                                          | Move only my Photos folder    |
 |                                          | first                         |
@@ -583,3 +583,9 @@ HELD   Grouped review unavailable. Use the configured approval channel.
 - [Drive batching](https://developers.google.com/workspace/drive/api/guides/performance) and [Gmail batching](https://developers.google.com/workspace/gmail/api/guides/batch) distinguish HTTP envelopes from individual calls. A review group is not a quota shortcut.
 - [Drive file metadata](https://developers.google.com/workspace/drive/api/reference/rest/v3/files), [Drive trash](https://developers.google.com/workspace/drive/api/guides/delete), [Drive errors](https://developers.google.com/workspace/drive/api/guides/handle-errors) and [Gmail message import](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/import) inform the verification and recovery design.
 - [WCAG 2.2](https://www.w3.org/TR/WCAG22/) provides accessibility criteria. The 44 px minimum control target is a product choice.
+
+### Local review controls
+
+Policy Studio → Rules can undo the most recent activation or retirement after review. Saving a draft preserves this undo. Rollback changes the revision and requires a rebuilt plan. Unfinished jobs block active rule changes.
+
+Assistant proposals share names, sizes and temporary references for checked entries or, with no checks, the whole scan up to 200 entries including folders. Applying a proposal replaces the checked set. Review folder descendants and overrides before starting. Switching assistants clears the conversation and unsaved key. Use Settings → Assistant to replace, test or forget a saved gateway key.
