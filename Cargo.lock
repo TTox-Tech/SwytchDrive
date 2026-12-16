@@ -4939,6 +4939,7 @@ dependencies = [
  "ctrlc",
  "serde_json",
  "swytchdrive-core",
+ "swytchdrive-objects",
 ]
 
 [[package]]
