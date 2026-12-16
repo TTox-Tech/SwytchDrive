@@ -101,6 +101,7 @@ Start with the [VM acceptance checklist](docs/VM-ACCEPTANCE.md), [current state]
 | Assistant: Hermes, OpenClaw | Yes | Yes (unit tests) | No |
 | Assistant: ZeroClaw pairing | No | | |
 | Gmail import and optional Drive cleanup | Yes | Yes | Pending |
+| Object storage preview: S3, R2, OCI, S3-compatible, local disk ([guide](docs/OBJECT-STORAGE.md)) | Yes (CLI) | Yes (S3 test server) | No |
 | Dropbox, Notion | No | | |
 | Signed releases, macOS | No | | |
 

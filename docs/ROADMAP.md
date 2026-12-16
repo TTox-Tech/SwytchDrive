@@ -30,6 +30,21 @@ The immediate milestone is a governed, copy-only Drive pilot. Track UI, backend,
 | 12 | UI polish and demo | Rehearse each visible workflow with disposable data. Label simulations, redact recordings and omit unsupported claims. |
 | 13 | Release and additional integrations | Verify signed artifacts. Gate Gmail and other providers independently on permissions, schemas, quotas and acceptance tests. |
 
+### Object storage engine
+
+Drive is the proof of concept; the target is any-to-any migration for company storage (S3, R2, OCI, GCS, Azure Blob, Drive, Dropbox). Build order, each closed by its acceptance check:
+
+| Step | Work | Done when |
+|---|---|---|
+| 1 | Endpoint model, local disk and S3-compatible connectors, plan hash approval, resumable copy, verify ([preview](OBJECT-STORAGE.md)) | Local disk and an S3 test server pass in CI. **Code done 16 December; real AWS, R2 and OCI buckets pending.** |
+| 2 | Governed intents: a custom Swytchcode provider receives one metadata-only intent per batch; bytes move only after an allow | A blocked destination stops the job before any byte moves. First check that a custom provider may target a loopback host and that policy conditions apply to its arguments. |
+| 3 | GCS and Azure Blob connectors; provider-side copy where both ends are one provider | All five object stores in every direction on test data |
+| 4 | Source-neutral assistant tools and a per-agent conformance suite (Hermes, OpenClaw) | Both pass hostile-filename and no-approval checks |
+| 5 | Headless worker, SQLite then Postgres manifest, inventory-report import | 10 million synthetic objects with steady memory |
+| 6 | Delta passes and cutover, metadata and storage-class mapping | Objects changed mid-job are caught by the final pass |
+
+Until step 2 lands, object copies run only from the CLI and are not offered to the assistant.
+
 ### Migration presets and queue
 
 **8A.1 implemented locally, 16 December.** Accounts → Drive presets stores encrypted named address pairs and supports duplicating, editing, archiving and restoring them. Use preset fills empty sign-in slots and requires manual reconnection for conflicting identities. No automatic provider calls. See [local scope](STATE.md#drive-address-presets).
