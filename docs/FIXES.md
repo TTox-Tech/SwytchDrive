@@ -76,6 +76,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-70 · Approval test failed about once in four runs
+- **Cause.** `mcp::tests::approval_needs_the_exact_saved_plan` set `SWYTCHDRIVE_PASSPHRASE` without the shared test lock, while other tests changed or removed it in parallel.
+- **Fix.** Take `vault::TEST_ENV` and restore the old value, like the other vault tests.
+
 ### F-69 · Model usage limit shown as an answer
 
 Hermes on a ChatGPT plan relayed `HTTP 429 … usage limit` as an ordinary reply, so the drawer showed it like an answer, and a real 429 from the gateway showed only "Request failed". Both now return one stable usage-limit error. The drawer explains that nothing changed and how to add a second model (`hermes fallback add`, or switch with `hermes model`), then restart Hermes. A unit test separates real limit notices from text that only contains 429. Chromium checks the hint.
