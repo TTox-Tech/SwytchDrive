@@ -4,6 +4,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-68 | 2026-12-16 | Full scan from a model reply | Local audit |
+| F-67 | 2026-12-16 | Installer consent and output | Local audit |
+| F-66 | 2026-12-16 | Pinned Hermes model | Local audit |
+| F-65 | 2026-12-16 | Blocking setup and orphan gateway | Local audit |
 | F-64 | 2026-12-16 | Chat scope and browser onboarding | Desktop review |
 | F-63 | 2026-12-16 | Retry Hermes sign-in | Cancelled device flow |
 | F-62 | 2026-12-16 | Scan binding and incomplete jobs | Recovery review |
@@ -71,13 +75,29 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-68 · Ask before a full scan
+
+A `PREVIEW_COPY_ALL` reply from the gateway started a scan of all of A at once. On a large Drive that is slow and spends API quota on a model's word alone. The drawer now asks "Scan all of A?" first. Cancel runs nothing and says so. Chromium checks cancel and confirm. `CHECK_DRIVE` stays immediate because it does not list files.
+
+### F-67 · Installer consent and output
+
+Consent used KDialog only, so GNOME and Ubuntu desktops could not install. Installer output went to /dev/null and a failure showed nothing. Zenity is now the fallback. Output goes to `assistant-install.log` (mode 600) in the data folder, and the error names that file. The install runs on a blocking worker. `tests/assistant_install.sh` still passes. Live install on a clean GNOME profile is pending.
+
+### F-66 · Model changes broke the managed profile
+
+The managed Hermes profile pinned `gpt-6-sol` and refused any byte change, so `hermes model` or a model retirement made chat unusable. The profile now starts from `gpt-6.1-sol` and accepts model edits. It is refused if the API server toolsets change or `openai-codex` is removed. `discovery_only_checks_selected_executable` covers a model edit and an added toolset. `known_plugin_toolsets` lists `mobile_device` so Hermes does not enable it as a new plugin.
+
+### F-65 · Setup blocked the app and left Hermes running
+
+Sign-in (up to 300 s) and installation waited inside async commands and could stall other calls. Both now run on blocking workers. With a saved key and no managed profile, sign-in wrote to the user's own `~/.hermes`; it now always uses the managed profile. The gateway started by the app had no stop and outlived it. The app keeps the child, offers **Stop Hermes** and stops it on exit. Gateways started elsewhere are left alone. The `swytchdrive-hermes.service` fallback is removed because the repo ships no such unit. The port 1455 pre-check is removed; Hermes reports a busy callback port itself.
+
 ### F-64 · Saved plans and chat actions
 
 The assistant described a saved job as approved. Its prompt inferred enforcement from counts. Mark them as items including folders and forbid inferring consent. Interpret only two fixed read-only intents. A fresh preview ignores manual overrides and saves no job. Chromium checks a fabricated start directive stays text. Local preflight tests reject duplicate IDs. The previous Konsole onboarding flow (F-63) is superseded by browser PKCE and a graphical installer confirmation. Never collect provider passwords in the webview.
 
 ### F-63 · Retry Hermes sign-in
 
-Cancelling the device flow left no retry control in the desktop app. Setup and Settings can now reopen the installed Hermes CLI in Konsole on supported Linux desktops. Use only the new prompt. OAuth codes stay outside the app. Chromium checks the launch request and hides it on provider change. A live account must still complete authorization.
+Superseded by F-64 and F-65. Cancelling the device flow left no retry control in the desktop app. The first fix reopened the Hermes CLI in Konsole on supported Linux desktops. Use only the new prompt. OAuth codes stay outside the app. Chromium checks the launch request and hides it on provider change. A live account must still complete authorization.
 
 ### F-62 · Keep the original source and unfinished job
 

@@ -71,10 +71,11 @@ Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every comman
 | `scan` | | `Node[]` (top level) | Fills `AppState.scan` |
 | `children` | `folder?: string` | `Node[]` | Folder sizes include all children |
 | `plan` | `select: string[]`, `copy: bool` | `PlanView` | Saves the job only if it fits |
-| `assistant_cli` | which | found, desktop support | Presence only. Installation also requires KDialog. |
+| `assistant_cli` | which | found, desktop support | Presence only. Installation also requires KDialog or Zenity. |
 | `assistant_install` | which | null | Native confirmation, fixed installer, exit status and CLI presence. |
-| `hermes_sign_in` | none | null | Browser PKCE through the standard user installation. No credentials returned. |
-| `start_hermes` | none | null | Start managed loopback gateway or request the existing user service. Test readiness separately. |
+| `hermes_sign_in` | none | null | Browser PKCE through the standard user installation, always in the managed profile. No credentials returned. |
+| `start_hermes` | none | null | Start the managed loopback gateway. Requires the managed profile from `hermes_sign_in`. Test readiness separately. |
+| `stop_hermes` | none | bool | Stop the gateway this app started. Returns false if none was running. Also runs on app exit. |
 | `agent_key_status`, `forget_agent_key`, `test_agent` | which | boolean or null | Check presence, forget a local key or send a fixed readiness probe. |
 | `agent_chat` | which, history | string | Hermes can request CHECK_DRIVE or PREVIEW_COPY_ALL. The drawer maps these exact replies to read-only commands. |
 | `assistant_copy_preview` | none | report with copy_preview | Fresh full source scan, no job creation. Counts and quota only. |

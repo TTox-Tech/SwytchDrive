@@ -18,6 +18,10 @@ Assistant setup uses fixed loopback endpoints. Check the CLI and service separat
 
 Local verification passed on the working tree with 67 Rust tests, locked debug build, Clippy, 43 synthetic CLI cases, six migration safety cases, 26/31/31 offline policy scenarios and Chromium smoke. Native WebKitGTK completed five maximize/restore cycles and loopback TigerVNC tracked five size changes. Both used disposable profiles. A populated Ubuntu VM, hosted CI and signed release packages remain open.
 
+## Assistant setup fixes · 16 December
+
+F-65 to F-68 on top of the local review checkpoint. Setup work runs off the async runtime. Sign-in always uses the managed profile. The app stops the gateway it started (button and exit). Installation falls back to Zenity and logs to the data folder. A full copy preview needs a confirmation. 67 Rust tests, Clippy, CLI E2E and Chromium smoke passed in a Linux build container. Live Hermes sign-in, GNOME install and the VM remain unverified.
+
 ## CI verification · 16 December
 
 Local checks passed with 62 Rust tests including 512 seeded planner cases, locked workspace build and Clippy, 43 CLI E2E cases, six safety cases, policy scenarios (26/31/31 with the local Drive catalog), VM and installer scripts, Chromium smoke and 24 navigation transitions. Actionlint 1.7.9 passed for ci.yml. Hosted timing and security scans for this revision remain pending. See [F-53 through F-56](FIXES.md). Native WebKitGTK and local TigerVNC smoke passed on disposable first-run profiles. The deployed VM freeze remains unconfirmed. Routing and queue work is [tracked separately](ROADMAP.md#migration-presets-and-queue).
