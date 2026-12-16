@@ -55,7 +55,7 @@ export default {
     if (Object.keys(S.per).length) notes.push(notice("The default method applies only where Inventory has no override. Check the effective file counts below before confirming."));
     notes.push(metrics([["Copies", n(p.copy)], ["Transfers", n(p.transfer)], ["Folders", n(p.folders)], ["Held or skipped", n(p.excluded)]]));
     if (!p.fits) notes.push(notice(`B doesn't have room for this plan (needs ${p.needed} plus ${p.margin} spare, has ${p.free}). Free space in B or pick less.`, "error", button("Review scope", () => go("inventory"))));
-    if (p.transfer) notes.push(notice(`${plural(p.transfer, "ownership request")} need B. B becomes the owner, A keeps editor access. Nothing is deleted from A.`, "", button("Review rules", () => go("settings", { tab: "rules" }), { flat: true })));
+    if (p.transfer) notes.push(notice(`${plural(p.transfer, "ownership request")} need B. B becomes the owner, A keeps editor access. Nothing is deleted from A.`, "", button("Review policies", () => go("settings", { tab: "rules" }), { flat: true })));
     if (!p.transfer) notes.push(notice("B gets its own copies. A keeps every original.", ""));
     if (p.skipped.length) notes.push(el("details", { className: "notice" }, el("summary", {}, `${plural(p.excluded, "item")} stay in A`), el("ul", {}, ...p.skipped.map(s => el("li", { className: "small" }, s)))));
     main.append(...notes);
