@@ -7,10 +7,22 @@ use opendal::{layers::RetryLayer, services, ErrorKind, Operator};
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
-/// Read and write in 8 MiB pieces: big enough for S3 multipart (5 MiB minimum part), small
-/// enough for the 2 GB demo VM.
+/// Read in 8 MiB pieces, and upload parts of at least that: big enough for S3 multipart (5 MiB
+/// minimum part), small enough for the 2 GB demo VM.
 pub const CHUNK: usize = 8 << 20;
 const PARALLEL_PARTS: usize = 4;
+/// Multipart services allow 10,000 parts; leave room for a short last part and rounding.
+const MAX_PARTS: u64 = 9_000;
+/// S3's largest part.
+const MAX_PART: u64 = 5 << 30;
+
+/// Upload part size for an object: 8 MiB, or larger so the object fits in [`MAX_PARTS`] parts,
+/// rounded up to a whole MiB. A 1 TiB object uses 117 MiB parts; at most 5 GiB.
+pub fn part_size(object_bytes: u64) -> usize {
+    let mib = 1u64 << 20;
+    let need = object_bytes.div_ceil(MAX_PARTS).div_ceil(mib) * mib;
+    need.clamp(CHUNK as u64, MAX_PART) as usize
+}
 
 fn rt() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
@@ -118,7 +130,7 @@ impl Store {
             let size = self.op.stat(src_key).await.with_context(|| format!("checking {src_key} in {}", self.name))?.content_length();
             ensure!(size == expect_bytes, "{src_key} is {size} bytes now, plan says {expect_bytes}; plan again");
             let reader = self.op.reader(src_key).await.with_context(|| format!("opening {src_key} in {}", self.name))?;
-            let mut w = dst.op.writer_with(dst_key).chunk(CHUNK).concurrent(PARALLEL_PARTS).if_not_exists(guarded).await.map_err(|e| exists_err(e, dst_key, &dst.name))?;
+            let mut w = dst.op.writer_with(dst_key).chunk(part_size(size)).concurrent(PARALLEL_PARTS).if_not_exists(guarded).await.map_err(|e| exists_err(e, dst_key, &dst.name))?;
             let mut h = Sha256::new();
             let mut off = 0u64;
             while off < size {
@@ -166,4 +178,21 @@ fn exists_err(e: opendal::Error, key: &str, store: &str) -> anyhow::Error {
 
 pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn part_size_grows_so_any_object_fits_in_the_part_limit() {
+        assert_eq!(part_size(0), CHUNK);
+        assert_eq!(part_size(10 << 30), CHUNK, "10 GiB still uses 8 MiB parts");
+        let tib = 1u64 << 40;
+        assert_eq!(part_size(tib), 117 << 20);
+        for size in [CHUNK as u64 * 9_000 + 1, tib, 48 * tib] {
+            assert!(size.div_ceil(part_size(size) as u64) <= 10_000, "{size}");
+        }
+        assert_eq!(part_size(u64::MAX), 5 << 30, "never above S3's largest part");
+    }
 }
