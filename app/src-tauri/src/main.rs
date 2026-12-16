@@ -246,18 +246,22 @@ struct ScanView {
 #[tauri::command]
 async fn scan(state: State<'_, AppState>) -> R<ScanView> {
     let items = ctx()?.drive().scan(Role::Source, |_| {}).map_err(e)?;
-    let all = Plan::build(&items, &[], Mode::Transfer);
-    let files: Vec<_> = all.items.iter().filter(|p| p.action != Action::Folder).collect();
-    let view = ScanView {
-        files: files.len(),
-        size: human_bytes(files.iter().map(|p| p.item.bytes).sum()),
-        restricted: files.iter().filter(|p| matches!(p.action, Action::Skip(_))).count(),
-        top: vec![],
-    };
-    drop(all);
-    let top = inventory_rows(&items, None)?;
+    let view = scan_view(&items)?;
     *state.scan.lock().unwrap() = items;
-    Ok(ScanView { top, ..view })
+    Ok(view)
+}
+
+fn scan_view(items: &[Item]) -> R<ScanView> {
+    let plan = Plan::build(items, &[], Mode::Transfer);
+    let top = rows_from_plan(items, None, &plan)?;
+    let files = plan.items.iter().filter(|p| p.action != Action::Folder);
+    let bytes = files.clone().map(|p| p.item.bytes).fold(0, u64::saturating_add);
+    Ok(ScanView {
+        files: files.count(),
+        size: human_bytes(bytes),
+        restricted: plan.count(|a| matches!(a, Action::Skip(_))),
+        top,
+    })
 }
 
 /// Folder contents with total sizes (a folder's size includes everything inside it).
@@ -268,8 +272,10 @@ fn children(folder: Option<String>, state: State<'_, AppState>) -> R<Vec<Node>> 
 }
 
 fn inventory_rows(items: &[Item], folder: Option<&str>) -> R<Vec<Node>> {
-    // One post-order aggregation per view, instead of a full index rebuild per visible row.
-    let plan = Plan::build(items, &[], Mode::Transfer);
+    rows_from_plan(items, folder, &Plan::build(items, &[], Mode::Transfer))
+}
+
+fn rows_from_plan(items: &[Item], folder: Option<&str>, plan: &Plan) -> R<Vec<Node>> {
     if plan.items.len() != items.len() || items.iter().any(|item| item.parents.len() > 1) {
         return Err("Ambiguous inventory hierarchy. Scan again before planning.".into());
     }
