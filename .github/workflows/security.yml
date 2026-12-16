@@ -22,9 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          command: check advisories bans licenses sources
+      # Built from crates.io (pinned, --locked) instead of the cargo-deny Docker action, so this
+      # gate doesn't depend on pulling an image from Docker Hub.
+      - run: cargo install --locked cargo-deny --version 0.22.3
+      - run: cargo deny check advisories bans licenses sources
 
   osv:
     runs-on: ubuntu-24.04

@@ -4,6 +4,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-71 | 2026-12-16 | CI image pulls refused by Docker Hub | CI |
+| F-70 | 2026-12-16 | Approval test failed about once in four runs | Repeated local runs |
 | F-69 | 2026-12-16 | Model usage limit shown as an answer | Hermes on ChatGPT |
 | F-68 | 2026-12-16 | Full scan from a model reply | Local audit |
 | F-67 | 2026-12-16 | Installer consent and output | Local audit |
@@ -75,6 +77,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-71 · CI failed when Docker Hub refused image pulls
+- **Cause.** On 16 December Docker Hub answered GitHub runners' image pulls with `401 incorrect username or password`. The container builds and the cargo-deny Docker action pull from Docker Hub, so six jobs failed before building anything.
+- **Fix.** Base images come from `public.ecr.aws/docker/library` (the same official images). cargo-deny is installed from crates.io, pinned with `--locked`.
+
+### F-70 · Approval test failed about once in four runs
+- **Cause.** `mcp::tests::approval_needs_the_exact_saved_plan` set `SWYTCHDRIVE_PASSPHRASE` without the shared test lock, while other tests changed or removed it in parallel.
+- **Fix.** Take `vault::TEST_ENV` and restore the old value, like the other vault tests.
 
 ### F-69 · Model usage limit shown as an answer
 
