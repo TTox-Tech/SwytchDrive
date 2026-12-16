@@ -1,4 +1,4 @@
-import { el, button, quiet, busy } from "./ui.js";
+import { el, button, quiet, busy, dialog } from "./ui.js";
 
 const endpoints = { hermes: "127.0.0.1:8642", openclaw: "127.0.0.1:18789" };
 
@@ -10,26 +10,68 @@ export function gatewayCheck(key) {
   const cli = el("small", { role: "status" });
   const install = button("Install", async ev => {
     const current = revision;
+    cli.textContent = "Review the installer permissions. Setup may take a few minutes.";
     await busy(ev.currentTarget, async () => {
       try {
         await quiet("assistant_install", { which: selected });
-        if (revision === current) cli.textContent = "Review the installer in Konsole. When it finishes, recheck the CLI.";
+        if (revision === current) await detect();
       } catch {
-        if (revision === current) cli.textContent = "Could not start installation. Recheck the CLI or use the official guide.";
+        if (revision === current) cli.textContent = "Installation cancelled or incomplete. See assistant-install.log in the SwytchDrive data folder.";
       }
     });
   });
+  const startGateway = async current => {
+    status.textContent = "Starting the local Hermes gateway…";
+    await quiet("start_hermes");
+    for (let i = 0; i < 45 && current === revision; i++) {
+      if (await quiet("agent_port_open", { which: "hermes" })) {
+        if (current !== revision) return;
+        status.textContent = "Port open. Test the connection before chatting.";
+        await refresh();
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    if (current === revision) status.textContent = "Still unavailable. Check Hermes and try again.";
+  };
+  const start = button("Start Hermes", ev => busy(ev.currentTarget, async () => {
+    const current = revision;
+    try { await startGateway(current); }
+    catch { if (current === revision) status.textContent = "Check the local port. If Hermes is already running, test the saved key. Otherwise sign in first."; }
+  }));
+  const stop = button("Stop Hermes", ev => busy(ev.currentTarget, async () => {
+    const current = revision;
+    try {
+      const stopped = await quiet("stop_hermes");
+      if (current === revision) status.textContent = stopped ? "Hermes stopped." : "No gateway started by SwytchDrive is running.";
+    } catch { if (current === revision) status.textContent = "Could not stop Hermes. Check running processes."; }
+  }));
+  const login = button("Sign in with ChatGPT", ev => busy(ev.currentTarget, async () => {
+    const current = revision;
+    try {
+      status.textContent = "Finish ChatGPT sign-in in your browser. Return here when done.";
+      await quiet("hermes_sign_in");
+      if (current !== revision) return;
+      const open = await quiet("agent_port_open", { which: "hermes" });
+      if (current !== revision) return;
+      if (!open) await startGateway(current);
+      else status.textContent = "Sign-in complete. Test the running gateway.";
+    } catch {
+      if (current === revision) status.textContent = "Setup incomplete. Close other browser sign-ins, check the gateway and retry.";
+    }
+  }));
   const detect = async () => {
     const request = ++lookup;
     const current = revision;
-    install.hidden = true;
+    install.hidden = login.hidden = start.hidden = stop.hidden = true;
     cli.textContent = "Looking for the selected CLI…";
     try {
       const [found, supported] = await quiet("assistant_cli", { which: selected });
       if (revision !== current || request !== lookup) return;
+      stop.hidden = start.hidden = login.hidden = selected !== "hermes" || !found || !supported;
       install.hidden = found || !supported;
-      cli.textContent = found ? "CLI found. Check the gateway separately."
-        : supported ? "CLI not found. Review the latest stable install in Konsole before downloading."
+      cli.textContent = found ? "CLI found. Use your saved connection or sign in."
+        : supported ? "CLI not found. Install the stable release after reviewing permissions."
         : "CLI not found. Use the official install guide where the app runs.";
     } catch {
       if (revision === current && request === lookup) cli.textContent = "Could not check the CLI.";
@@ -48,10 +90,50 @@ export function gatewayCheck(key) {
       if (current === revision) status.textContent = "Could not check this port.";
     }
   }));
-  const field = el("div", { className: "field" }, endpoint, cli,
-    el("div", { className: "row" }, install, recheck, check), status, key,
-    el("small", {}, "This check sends no key or prompt. When used, a local gateway may forward data to a cloud model. Use a dedicated profile with tools disabled."));
-  return { field, select(value) {
+  const stored = el("small", { role: "status" });
+  const forget = button("Forget saved key", () => {
+    const current = revision, which = selected;
+    const d = dialog({ title: "Forget this gateway key?", body: [
+      el("p", {}, "Only the saved " + which + " key on this device will be removed. The service and your other credentials remain unchanged.")
+    ], actions: [button("Cancel", () => d.close()), button("Forget key", async () => {
+      d.close();
+      if (revision !== current) return;
+      try {
+        await quiet("forget_agent_key", { which });
+        if (revision === current) { key.value = ""; status.textContent = ""; refresh(); }
+      } catch { if (revision === current) status.textContent = "Could not remove the key. Check storage and active tasks."; }
+    })] });
+  });
+  const test = button("Test saved connection", ev => busy(ev.currentTarget, async () => {
+    const current = revision;
+    if (key.value) { status.textContent = "Save your replacement key before testing."; return; }
+    status.textContent = "Waiting for a model reply…";
+    try {
+      await quiet("test_agent", { which: selected });
+      if (current === revision) status.textContent = "Model replied as expected. Tool permissions remain unverified.";
+    } catch {
+      if (current === revision) status.textContent = "No expected reply. Check the local service, saved key, HTTP endpoint and model.";
+    }
+  }));
+  const refresh = async () => {
+    const current = ++revision;
+    test.hidden = forget.hidden = true;
+    stored.textContent = "Checking key storage…";
+    try {
+      const saved = await quiet("agent_key_status", { which: selected });
+      if (current !== revision) return;
+      test.hidden = forget.hidden = !saved;
+      stored.textContent = saved ? "Key saved. Enter a new key to replace it." : "No saved gateway key.";
+    } catch { if (current === revision) stored.textContent = "Key storage unavailable."; }
+  };
+  const advanced = el("details", {}, el("summary", {}, "Connection details & gateway key"), endpoint,
+    el("div", { className: "row" }, recheck, check), key, forget,
+    el("small", {}, "For an existing gateway only. Never enter a ChatGPT password or an OAuth code here."));
+  const field = el("div", { className: "field" }, cli,
+    el("div", { className: "row" }, install, login, start, stop), status, stored,
+    el("div", { className: "row" }, test), advanced,
+    el("small", {}, "Port check sends no key or prompt. Testing sends the saved key and a fixed READY prompt to the local gateway. It may use a paid cloud model. Use a dedicated profile with tools disabled."));
+  return { field, refresh, select(value) {
     if (selected === value) return;
     selected = value;
     revision++;
@@ -59,7 +141,8 @@ export function gatewayCheck(key) {
     status.textContent = "";
     field.hidden = !endpoints[value];
     install.textContent = value === "hermes" ? "Install Hermes" : "Install OpenClaw";
-    if (!field.hidden) detect();
+    advanced.open = false;
+    if (!field.hidden) { refresh(); detect(); }
     endpoint.textContent = field.hidden ? "" : `http://${endpoints[value]}/v1`;
   }};
 }

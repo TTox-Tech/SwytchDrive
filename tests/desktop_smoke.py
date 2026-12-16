@@ -36,6 +36,11 @@ with sync_playwright() as pl:
         book.revision += 'x';
         return book;
       }
+      if(name==='hermes_sign_in') {window.loginRequested=true; return null;}
+      if(name==='stop_hermes') {window.stopped=true; return true;}
+      if(name==='agent_key_status') return opts.which==='hermes' && !window.forgot;
+      if(name==='forget_agent_key') {window.forgot=opts; return null;}
+      if(name==='test_agent') {window.tested=opts; return null;}
       if(name==='assistant_cli') return [opts.which==='hermes' || !!window.installed, true];
       if(name==='assistant_install') { window.installed=opts; return null; }
       if(name==='agent_port_open') {
@@ -54,6 +59,8 @@ with sync_playwright() as pl:
       }
       if(name==='studio_suggest') return {name:'Suggested',type:'PDF',folder:'Tax',effect:'Review',action:'Any'};
       if(name==='children') return [{id:'sub',name:'Child',files:1,restricted:0,size:'1 MB'}];
+      if(name==='agent_chat') return window.reply;
+      if(name==='assistant_copy_preview') {window.previews=(window.previews||0)+1;return {copy_preview:{eligible:3,skipped:1,bytes:120,fits:true}};}
       if(name==='agent_pick') return ['stale'];
       if(name==='console') { window.ran=opts.input; throw 'Another task is running. synthetic-secret'; }
       const privateLink = window.retry==='manual' ? 'https://auth.invalid/?state=synthetic-secret' : null;
@@ -202,6 +209,22 @@ with sync_playwright() as pl:
     assert "synthetic-secret" not in page.locator("#transcript").inner_text()
     assert "undefined" not in page.locator("#drawer").inner_text()
     page.evaluate("import('/js/state.js').then(m=>{m.S.scan={};m.setAssistant('hermes')})")
+    page.evaluate("window.reply='PREVIEW_COPY_ALL'")
+    page.get_by_label("Message the assistant").fill("preview all copies")
+    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    page.get_by_text("Full preview cancelled", exact=False).wait_for()
+    assert page.evaluate("window.previews") is None
+    page.get_by_label("Message the assistant").fill("preview all copies")
+    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_role("button", name="Scan all of A", exact=True).click()
+    page.get_by_text("3 eligible files", exact=False).wait_for()
+    assert page.evaluate("window.previews") == 1
+    page.evaluate("window.reply='START_MOVE'")
+    page.get_by_label("Message the assistant").fill("show status")
+    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_text("START_MOVE", exact=False).wait_for()
+    assert page.evaluate("window.previews") == 1
     page.get_by_label("Message the assistant").fill("pick photos")
     page.get_by_text("Propose selection", exact=True).click()
     page.get_by_text("Apply to plan", exact=True).wait_for()
@@ -217,8 +240,18 @@ with sync_playwright() as pl:
     page.get_by_role("radio", name="Hermes").check()
     page.get_by_text("CLI found.", exact=False).wait_for()
     assert not page.get_by_role("button", name="Install Hermes").is_visible()
-    assert page.evaluate("window.probe") is None
+    page.get_by_role("button", name="Sign in with ChatGPT").click()
+    assert page.evaluate("window.loginRequested")
+    assert page.evaluate("window.probe") == {"which":"hermes"}
+    page.get_by_text("Connection details & gateway key").click()
     draft = page.get_by_label("Assistant gateway key")
+    page.get_by_role("button", name="Test saved connection").click()
+    page.get_by_text("Model replied", exact=False).wait_for()
+    assert page.evaluate("window.tested") == {"which":"hermes"}
+    page.get_by_role("button", name="Forget saved key").click()
+    page.get_by_role("button", name="Forget key", exact=True).click()
+    page.get_by_text("No saved gateway key.").wait_for()
+    assert page.evaluate("window.forgot") == {"which":"hermes"}
     draft.fill("synthetic-secret")
     probe.click()
     page.get_by_text("Port open.", exact=False).wait_for()
@@ -227,8 +260,10 @@ with sync_playwright() as pl:
     probe.click()
     page.get_by_role("radio", name="OpenClaw").check()
     assert draft.input_value() == ""
+    assert not page.get_by_role("button", name="Sign in with ChatGPT").is_visible()
     page.get_by_role("button", name="Install OpenClaw").click()
     assert page.evaluate("window.installed") == {"which":"openclaw"}
+    page.get_by_text("Connection details & gateway key").click()
     page.get_by_role("button", name="Recheck CLI").click()
     page.get_by_text("CLI found.", exact=False).wait_for()
     assert not page.get_by_role("button", name="Install OpenClaw").is_visible()
@@ -285,6 +320,7 @@ with sync_playwright() as pl:
     page.get_by_role("group", name="Settings section").get_by_text("Assistant", exact=True).click()
     page.get_by_text("Selection shares your request", exact=False).wait_for()
     page.get_by_role("combobox", name="Assistant").select_option("hermes")
+    page.get_by_text("Connection details & gateway key").click()
     probe.click()
     page.get_by_text("Port open.", exact=False).wait_for()
     print("PASS manual gateway check, provider change, stale results and no-key probe")
@@ -345,6 +381,10 @@ with sync_playwright() as pl:
     page.get_by_label("Expand Alpha").click()
     page.get_by_label("Method for Child").select_option("exclude")
     click("Save selection")
+    page.get_by_label("Method for Child").select_option("copy")
+    click("Save selection")
+    assert page.get_by_label("Saved selections").locator("option").count() == 2
+    page.get_by_label("Saved selections").select_option("0")
     click("Clear selection")
     click("Restore selection")
     assert page.get_by_label("Method for Child").input_value()=="exclude"
