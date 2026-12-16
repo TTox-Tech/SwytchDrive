@@ -11,7 +11,7 @@
 # apt then uses HTTPS with that CA. Without one, nothing changes.
 
 # 1. Swytchcode CLI for the target arch, checked against npm's sha512 (same as the CLI image).
-FROM node:24-trixie-slim AS swy
+FROM public.ecr.aws/docker/library/node:24-trixie-slim AS swy
 ARG TARGETARCH
 WORKDIR /src
 COPY scripts/fetch-swy.mjs scripts/fetch-swy.mjs
@@ -25,7 +25,7 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
  && mv app/src-tauri/binaries/swy-* /swy
 
 # 2. Build the app and the CLI from the locked dependency set.
-FROM ubuntu:26.04 AS build
+FROM public.ecr.aws/docker/library/ubuntu:26.04 AS build
 ARG TARGETARCH
 RUN --mount=type=secret,id=ca,required=false,mode=0444 \
     if [ -f /run/secrets/ca ]; then \
@@ -62,7 +62,7 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
  && cp target/release/swytchdrive target/release/swytchdrive-app /
 
 # 3. Runtime: the app, the CLI, swy, WebKitGTK and a VNC server. Runs as a non-root user.
-FROM ubuntu:26.04
+FROM public.ecr.aws/docker/library/ubuntu:26.04
 # /usr/bin/pebble is an unused Go service manager from the base image with its own Go stdlib CVEs.
 RUN --mount=type=secret,id=ca,required=false,mode=0444 \
     if [ -f /run/secrets/ca ]; then \
