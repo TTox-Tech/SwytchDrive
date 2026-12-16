@@ -95,6 +95,9 @@ enum Cmd {
     Keygen,
     /// Decrypt a sealed report with the key from `keygen`.
     Unseal { file: String },
+    /// Serve SwytchDrive's fixed assistant tools over MCP on stdin/stdout (Agentic mode).
+    /// No start, delete or cleanup tool: a person approves every move.
+    Mcp,
     /// Save an agent API key (Hermes or OpenClaw) in the keychain (read from stdin).
     AgentKey { agent: String },
     /// Check that the Swytchcode methods SwytchDrive needs are installed.
@@ -190,13 +193,10 @@ fn read_stdin_secret(prompt: &str) -> Result<String> {
 }
 
 fn save_scan(ctx: &Ctx, items: &[Item]) -> Result<()> {
-    std::fs::write(ctx.data_dir.join("scan.sdv"), vault::lock(&serde_json::to_vec(items)?)?)?;
-    Ok(())
+    ctx.save_scan(items)
 }
 fn load_scan(ctx: &Ctx) -> Result<Vec<Item>> {
-    let p = ctx.data_dir.join("scan.sdv");
-    let data = std::fs::read(&p).context("no scan yet; run `swytchdrive scan` first")?;
-    Ok(serde_json::from_slice(&vault::unlock(&data)?)?)
+    ctx.load_scan()
 }
 
 /// Spec: `swytchdrive plan` prints a dry run. Same words and columns as the desktop Plan screen.
@@ -431,6 +431,9 @@ fn show(role: Role, a: &AccountInfo) {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    if let Cmd::Mcp = cli.cmd {
+        return swytchdrive_core::mcp::serve(std::io::stdin().lock(), std::io::stdout().lock());
+    }
     let ctx = Ctx::open()?;
     match cli.cmd {
         Cmd::Setup => {
@@ -692,6 +695,7 @@ fn run(cli: Cli) -> Result<()> {
             approve::Telegram::forget()?;
             println!("Approvals off.");
         }
+        Cmd::Mcp => unreachable!("served before opening the context"),
         Cmd::AgentKey { agent: name } => {
             let a = agent::Agent::parse(&name)?;
             vault::secret_set(a.key_name(), &read_stdin_secret("Agent API key: ")?)?;

@@ -11,6 +11,7 @@ pub mod lease;
 pub mod mail;
 pub mod drive;
 pub mod job;
+pub mod mcp;
 pub mod methods;
 pub mod plan;
 pub mod preflight;
@@ -50,6 +51,17 @@ impl Ctx {
             data_dir,
             config_dir,
         })
+    }
+
+    /// The last read-only scan of A, encrypted at rest.
+    pub fn save_scan(&self, items: &[drive::Item]) -> Result<()> {
+        std::fs::write(self.data_dir.join("scan.sdv"), vault::lock(&serde_json::to_vec(items)?)?)?;
+        Ok(())
+    }
+
+    pub fn load_scan(&self) -> Result<Vec<drive::Item>> {
+        let data = std::fs::read(self.data_dir.join("scan.sdv")).context("No scan yet. Scan account A first.")?;
+        Ok(serde_json::from_slice(&vault::unlock(&data)?)?)
     }
 
     pub fn drive(&self) -> Drive<'_> {
