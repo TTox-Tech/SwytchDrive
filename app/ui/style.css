@@ -1,5 +1,6 @@
-/* SwytchDrive C1. Values from assets/brand/tokens/tokens.css. Square corners, 1 px lines,
-   no shadows or gradients, one orange action per screen. Status always pairs an icon with a label. */
+/* SwytchDrive C1. Values from assets/brand/tokens/tokens.css. Soft corners, 1 px lines, no gradients,
+   one orange action per screen. Only floating layers (dialogs, palette, toasts) cast a shadow.
+   Status always pairs an icon with a label. */
 @font-face { font-family: "Hanken Grotesk"; font-weight: 100 900; font-display: swap; src: url(fonts/HankenGrotesk-latin.woff2) format("woff2"); }
 @font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-display: swap; src: url(fonts/IBMPlexMono-400-latin.woff2) format("woff2"); }
 @font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-display: swap; src: url(fonts/IBMPlexMono-500-latin.woff2) format("woff2"); }
@@ -10,11 +11,12 @@
   --ok: #73D6A2; --bad: #FF8880; --warn: #F3D16D; --blue: #89BFFF;
   --m: "IBM Plex Mono", ui-monospace, monospace; --ui: "Hanken Grotesk", system-ui, sans-serif;
   --edge: 1px solid var(--l); --side: 212px;
+  --r: 8px; --r-lg: 12px; --pill: 999px; --lift: 0 24px 64px #0000008c;
   --motion-progress: 160ms; --motion-row: 120ms; --motion-review: 100ms;
 }
 @media (prefers-reduced-motion: reduce) { :root { --motion-progress: 0ms; --motion-row: 0ms; --motion-review: 0ms; } }
 
-* { box-sizing: border-box; border-radius: 0; box-shadow: none; }
+* { box-sizing: border-box; }
 body { background: var(--g); color: var(--t); margin: 0; font: 16px/1.5 var(--ui); -webkit-font-smoothing: antialiased; }
 svg { flex: none; display: inline-block; vertical-align: middle; }
 [hidden] { display: none !important; }
@@ -265,3 +267,20 @@ input[aria-label^="Destination for "] { min-width: 150px; }
 .workPanel pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 var(--m); }
 .workPanel + .workPanel, .workPanel + .metrics { margin-top: 18px; }
 .thread > button.flat { white-space: normal; text-align: left; justify-content: flex-start; color: var(--blue); }
+
+/* Soft surfaces: rounded controls and panels, pill states, lifted floating layers. */
+button, input, select, textarea, kbd, fieldset, .inset, .draftSummary, #live:not(:empty) { border-radius: var(--r); }
+input[type=checkbox] { border-radius: 4px; }
+input[type=radio] { border-radius: 50%; }
+button.primary:hover:not(:disabled) { background: #FFA542; border-color: #FFA542; text-decoration: none; }
+.box, .metrics, .notice, .progressbox, .approval, .panel, .inset { border-radius: var(--r-lg); }
+.box, .metrics, .approval { overflow: clip; }
+.tag { border-radius: var(--pill); padding-inline: 10px; }
+.track, .fill { border-radius: var(--pill); }
+aside nav button, .tail button { border-radius: var(--r); }
+aside nav button[aria-current=page] { border-left: 1px solid transparent; padding-left: 13px; background: var(--l); }
+aside nav button[aria-current=page] svg { color: var(--a); }
+dialog { border-radius: 14px; border-color: var(--l); box-shadow: var(--lift); }
+#live:not(:empty) { box-shadow: var(--lift); }
+.tabset button, .filtergroup button { border-radius: var(--r); }
+.tabset button[aria-pressed=true] { border-radius: var(--r) var(--r) 0 0; }
