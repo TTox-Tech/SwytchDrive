@@ -99,6 +99,8 @@ async fn swytchcode_session() -> R<Option<String>> {
 async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
     let mut c = ctx()?;
     let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work before setup.")?;
+    let pack = c.methods.policies(swytchdrive_core::POLICIES);
+    c.swy.check_existing_pack(&pack).map_err(|_| "Project setup failed. Review the installed policy pack before retrying. No rules replaced.".to_string())?;
     let candidate = candidate_key(token.as_deref())?;
     if let Some(t) = candidate {
         c.swy.token = Some(t.into());
@@ -114,7 +116,6 @@ async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
             return Err("Workspace selection failed. Recheck the local project.".into());
         }
     }
-    let pack = c.methods.policies(swytchdrive_core::POLICIES);
     c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
         .map_err(|_| "Project setup failed. Check access, network, provider methods and workspace rules.")?;
     c.swy.validate_drive_policy(&c.methods).map_err(e)?;
@@ -155,6 +156,23 @@ fn workspace(c: &Ctx) -> Option<String> {
     let config: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     let name = config["workspace"].as_str()?.trim();
     (!name.is_empty()).then(|| name.to_owned())
+}
+
+#[tauri::command]
+async fn drive_pairs() -> R<swytchdrive_core::pairs::Book> {
+    let c = ctx()?;
+    let name = workspace(&c).ok_or("Workspace unavailable")?;
+    swytchdrive_core::pairs::Book::read(&c.data_dir, &name).map_err(|_| "Cannot open presets for this workspace.".into())
+}
+
+#[tauri::command]
+async fn save_drive_pair(workspace_name: String, revision: String, index: Option<usize>, pair: swytchdrive_core::pairs::Pair) -> R<swytchdrive_core::pairs::Book> {
+    let c = ctx()?;
+    if workspace(&c).as_deref() != Some(&workspace_name) {
+        return Err("Workspace changed.".into());
+    }
+    swytchdrive_core::pairs::Book::save(&c.data_dir, &workspace_name, &revision, index, pair)
+        .map_err(|_| "Cannot save preset. Check the fields or reopen presets when idle.".into())
 }
 
 fn ready(c: &Ctx) -> bool {
@@ -246,18 +264,22 @@ struct ScanView {
 #[tauri::command]
 async fn scan(state: State<'_, AppState>) -> R<ScanView> {
     let items = ctx()?.drive().scan(Role::Source, |_| {}).map_err(e)?;
-    let all = Plan::build(&items, &[], Mode::Transfer);
-    let files: Vec<_> = all.items.iter().filter(|p| p.action != Action::Folder).collect();
-    let view = ScanView {
-        files: files.len(),
-        size: human_bytes(files.iter().map(|p| p.item.bytes).sum()),
-        restricted: files.iter().filter(|p| matches!(p.action, Action::Skip(_))).count(),
-        top: vec![],
-    };
-    drop(all);
-    let top = inventory_rows(&items, None)?;
+    let view = scan_view(&items)?;
     *state.scan.lock().unwrap() = items;
-    Ok(ScanView { top, ..view })
+    Ok(view)
+}
+
+fn scan_view(items: &[Item]) -> R<ScanView> {
+    let plan = Plan::build(items, &[], Mode::Transfer);
+    let top = rows_from_plan(items, None, &plan)?;
+    let files = plan.items.iter().filter(|p| p.action != Action::Folder);
+    let bytes = files.clone().map(|p| p.item.bytes).fold(0, u64::saturating_add);
+    Ok(ScanView {
+        files: files.count(),
+        size: human_bytes(bytes),
+        restricted: plan.count(|a| matches!(a, Action::Skip(_))),
+        top,
+    })
 }
 
 /// Folder contents with total sizes (a folder's size includes everything inside it).
@@ -268,8 +290,10 @@ fn children(folder: Option<String>, state: State<'_, AppState>) -> R<Vec<Node>> 
 }
 
 fn inventory_rows(items: &[Item], folder: Option<&str>) -> R<Vec<Node>> {
-    // One post-order aggregation per view, instead of a full index rebuild per visible row.
-    let plan = Plan::build(items, &[], Mode::Transfer);
+    rows_from_plan(items, folder, &Plan::build(items, &[], Mode::Transfer))
+}
+
+fn rows_from_plan(items: &[Item], folder: Option<&str>, plan: &Plan) -> R<Vec<Node>> {
     if plan.items.len() != items.len() || items.iter().any(|item| item.parents.len() > 1) {
         return Err("Ambiguous inventory hierarchy. Scan again before planning.".into());
     }
@@ -627,6 +651,12 @@ struct Accounts {
 
 /// Both accounts as Google reports them now. Not connected = None.
 #[tauri::command]
+async fn drive_preflight() -> R<swytchdrive_core::preflight::Report> {
+    let c = ctx()?;
+    c.preflight(None).map_err(|_| "Drive checks incomplete. Review the local pack, write lists and both connections.".into())
+}
+
+#[tauri::command]
 async fn accounts() -> R<Accounts> {
     let c = ctx()?;
     let d = c.drive();
@@ -974,12 +1004,41 @@ async fn mail_verify(state: State<'_, AppState>) -> R<MailView> {
     Ok(mail_view(&job))
 }
 
+// Xvnc runs without a window manager. React to server geometry, never to
+// window resize events, so a viewer resize cannot feed back into itself.
+#[cfg(target_os = "linux")]
+fn fit_vnc(window: gtk::ApplicationWindow) {
+    use gtk::prelude::*;
+    let Some(screen) = GtkWindowExt::screen(&window) else { return };
+    let weak = window.downgrade();
+    let fit = move |screen: &gtk::gdk::Screen| {
+        let Some(window) = weak.upgrade() else { return };
+        if let Some(monitor) = screen.display().monitor(0) {
+            let bounds = monitor.geometry();
+            window.move_(bounds.x(), bounds.y());
+            window.resize(bounds.width(), bounds.height());
+        }
+    };
+    fit(&screen);
+    screen.connect_size_changed(fit);
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .setup(|_app| {
+            #[cfg(target_os = "linux")]
+            if std::env::var("SWYTCHDRIVE_FIT_VNC").as_deref() == Ok("1") {
+                use tauri::Manager;
+                if let Some(main) = _app.get_webview_window("main") {
+                    fit_vnc(main.gtk_window()?);
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_port_open, agent_chat, start_move, stop_move, verify,
+            drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_port_open, agent_chat, start_move, stop_move, verify,
             assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,

@@ -1,4 +1,5 @@
-"""Optional UI regression test. From repo root run python3 tests/desktop_smoke.py with Playwright and Chromium."""
+"""UI regression test. From repo root run python3 tests/desktop_smoke.py with Playwright and Chromium."""
+from random import Random
 from pathlib import Path
 from shutil import which
 from urllib.parse import urlsplit
@@ -14,13 +15,27 @@ def route(request):
         request.abort()
 
 with sync_playwright() as pl:
-    browser = pl.chromium.launch(executable_path=which("chromium"))
+    browser = pl.chromium.launch(executable_path=which("chromium") or which("google-chrome"))
     page = browser.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_default_timeout(5000)
     page.route("**/*", route)
     page.add_init_script("""
     window.queue = []; window.events = {};
     window.__TAURI__ = {event:{listen:async(name,fn)=>(window.events[name]??=[]).push(fn)},core:{invoke:async (name,opts)=>{
+      if(name==='drive_preflight') {
+        if(window.checked) throw 'synthetic-secret';
+        window.checked=true;
+        return {workspace:'fixture',production:true,destination_free:1073741824};
+      }
+      if(name==='drive_pairs') return window.book ??= {workspace:'demo',revision:'',pairs:[]};
+      if(name==='save_drive_pair') {
+        if(opts.workspaceName!=='demo' || opts.revision!==book.revision) throw 'stale';
+        book.pairs[opts.index ?? book.pairs.length]=opts.pair;
+        book.revision += 'x';
+        return book;
+      }
       if(name==='assistant_cli') return [opts.which==='hermes' || !!window.installed, true];
       if(name==='assistant_install') { window.installed=opts; return null; }
       if(name==='agent_port_open') {
@@ -53,6 +68,7 @@ with sync_playwright() as pl:
       if(name==='connect' && window.retry==='failed') throw 'Browser launch failed. synthetic-secret';
       if(name==='connect' && window.retry) return privateLink;
       if(name==='connect') throw new Error('No usable HTTPS link https://auth.invalid/?state=synthetic-secret');
+      if(name==='accounts' && window.navigationPass) return {source:null,dest:null};
       if(name==='accounts') return new Promise(resolve=>queue.push(resolve));
       if(name==='job_view' && opts.filter==='unchecked') return {
         id:'review',dest:'b@example.org',matched:1,progress:{done:201,total:201,waiting:0},
@@ -70,9 +86,40 @@ with sync_playwright() as pl:
     page.evaluate("queue[0]({source:null,dest:null})")
     assert page.locator("#main .accounts").count() == 1
     assert page.evaluate("import('/js/state.js').then(m=>m.S.accounts.dest.email)") == "b@example.org"
+    def preset_click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+    preset_click("Drive presets")
+    preset_click("New preset")
+    page.get_by_label("Preset name").fill("Home")
+    assert page.get_by_label("Source email", exact=True).input_value()=="a@example.org"
+    preset_click("Save preset")
+    preset_click("Duplicate")
+    page.get_by_label("Preset name").fill("Work")
+    page.get_by_label("Destination email", exact=True).fill("A@example.org")
+    preset_click("Save preset")
+    page.get_by_text("Enter two different email addresses.").wait_for()
+    page.get_by_label("Destination email", exact=True).fill("c@example.org")
+    preset_click("Save preset")
+    work = page.locator("dialog section").filter(has_text="Work")
+    work.get_by_text("Use preset").click()
+    page.get_by_text("Account B differs.", exact=False).wait_for()
+    assert page.locator(".accounts .who").last.inner_text()=="b@example.org"
+    work.get_by_text("Archive", exact=True).click()
+    page.get_by_text("Archived presets").click()
+    preset_click("Restore")
+    work.get_by_text("Edit", exact=True).click()
+    page.get_by_label("Preset name").fill("Office")
+    preset_click("Save preset")
+    page.locator("dialog section").filter(has_text="Office").wait_for()
+    page.locator("dialog").get_by_role("button", name="Close",exact=True).click()
     page.locator('[data-go=accounts]').click()
     page.wait_for_function("queue.length===3")
     page.evaluate("queue[2]({source:null,dest:null})")
+    preset_click("Drive presets")
+    page.locator("dialog section").filter(has_text="Office").get_by_text("Use preset").click()
+    assert page.locator(".accounts input").last.input_value()=="c@example.org"
+    assert page.evaluate("sessionStorage.getItem('drive-email-dest')") is None
+    print("PASS create, duplicate, edit, archive, restore, conflict and draft-only preset use")
     page.locator('input[type=email]').first.fill('a@example.org')
     page.get_by_text("Connect A in browser", exact=True).click()
     page.get_by_text("Missing sign-in link.", exact=False).wait_for()
@@ -276,6 +323,14 @@ with sync_playwright() as pl:
     assert page.get_by_text("Check real inventory").is_enabled()
     page.locator('[data-go=security]').click()
     page.get_by_text("Before a migration").wait_for()
+    assert not page.evaluate("Boolean(window.checked)")
+    click("Run read-only checks")
+    page.get_by_text("1.00 GiB free on B", exact=False).wait_for()
+    page.get_by_text("Workspace enforcement is unverified.", exact=False).wait_for()
+    click("Run read-only checks")
+    page.get_by_text("Checks incomplete.", exact=False).wait_for()
+    assert "synthetic-secret" not in page.locator("#main").inner_text()
+    assert "1.00 GiB" not in page.locator("#main").inner_text()
     page.evaluate("""async () => {
       const {S} = await import('/js/state.js');
       S.accounts.source={email:'pilot@example.org'};
@@ -322,4 +377,20 @@ with sync_playwright() as pl:
     assert page.get_by_label("Rule name").input_value()=="Suggested"
     assert page.evaluate("library.active.length")==0
     print("PASS nested methods, activation consent, retirement and agent draft isolation")
+    # Reproducible monkey pass over navigation only. Never click a submit action.
+    page.evaluate('window.navigationPass=true')
+    rng = Random(1316)
+    screens = ["inventory", "studio", "security", "power", "verify", "accounts"]
+    for width in (1280, 1600, 1024, 1280):
+        page.set_viewport_size({"width": width, "height": 800})
+        rng.shuffle(screens)
+        for screen in screens:
+            if rng.getrandbits(1):
+                page.locator("#toggle-nav").click()
+            button = page.locator(f"[data-go={screen}]")
+            button.click()
+            assert button.get_attribute("aria-current") == "page", (width, screen)
+            page.locator("#main h1").first.wait_for()
+            assert not errors, (width, screen, errors)
+    print("PASS navigation seed 1316, 24 transitions across four viewport changes")
     browser.close()
