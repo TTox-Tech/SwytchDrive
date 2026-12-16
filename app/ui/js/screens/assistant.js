@@ -35,7 +35,7 @@ export function syncAssistant(gate) {
   const history = [];
   let review = null;
   let proposal = null, proposalScan = null, original = [];
-  let request = null;
+  let request = null, limited = false;
   const name = NAMES[S.assistant];
   const agentic = S.assistant === "hermes" && agenticMode();
   const thread = el("div", { className: "thread", role: "log", ariaLive: "polite" });
@@ -64,6 +64,14 @@ export function syncAssistant(gate) {
         el("div", { className: "actions" },
           button("Review inventory", () => go("inventory", { rescan: !S.scan }), { disabled: S.running }),
           button("Security Center", () => go("security")))));
+    }
+    if (limited) {
+      thread.append(el("div", { className: "inset" },
+        el("span", { className: "label" }, "Model usage limit"),
+        el("p", {}, "Your model provider refused more requests for now (HTTP 429). Your plan and files are unchanged."),
+        el("p", {}, "Wait for the limit to reset, or add a second model in a terminal: ", el("code", {}, "hermes fallback add"),
+          " (or switch with ", el("code", {}, "hermes model"), "). Then stop and start Hermes in Settings."),
+        el("div", { className: "actions" }, button("Assistant settings", () => go("settings", { tab: "assistant" })))));
     }
     if (request) {
       thread.append(el("div", { className: "inset", ariaLabel: "Move request" },
@@ -121,6 +129,7 @@ export function syncAssistant(gate) {
     if (!text || !name || ask.disabled) return;
     review = null;
     proposal = null;
+    limited = false;
     ask.disabled = true;
     ask.value = "";
     history.push(["user", text]);
@@ -173,7 +182,8 @@ export function syncAssistant(gate) {
     } catch (e) {
       history.pop();
       ask.value = text;
-      status.textContent = !S.scan && kind === "pick" ? "Scan account A first." : "Request failed. Check the local gateway, model and API key. Your plan is unchanged.";
+      limited = String(e).includes("usage limit");
+      status.textContent = limited ? "" : !S.scan && kind === "pick" ? "Scan account A first." : "Request failed. Check the local gateway, model and API key. Your plan is unchanged.";
     }
     history.splice(0, Math.max(0, history.length - 20));
     ask.disabled = false;
@@ -190,7 +200,7 @@ export function syncAssistant(gate) {
       el("div", { className: "actions" }, button("Propose selection", () => send("pick"), { disabled: !name }), button("Send", () => send("chat"), { disabled: !name }),
         button("Clear chat", () => {
           if (ask.disabled) return;
-          history.length = 0; proposal = review = null; ask.value = ""; status.textContent = ""; paint();
+          history.length = 0; proposal = review = null; limited = false; ask.value = ""; status.textContent = ""; paint();
         }, { flat: true }))));
   paint();
 }
