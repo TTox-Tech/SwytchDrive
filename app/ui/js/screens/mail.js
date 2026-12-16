@@ -92,7 +92,7 @@ function confirmStart(btn) {
     title: "Import mail into B?",
     body: [
       el("p", {}, `${n(left)} messages from ${view.source} will be added to ${view.dest}, with their labels and original dates.`),
-      el("p", { className: "quiet" }, "The import reads A and adds messages to B. Check your effective Swytchcode rules first. Imported mail can't be taken back by SwytchDrive; you'd remove it in Gmail."),
+      el("p", { className: "quiet" }, "The import reads A and adds messages to B. Check your effective Swytchcode policies first. Imported mail can't be taken back by SwytchDrive; you'd remove it in Gmail."),
     ],
     actions: [button("Cancel", () => d.close()), button("Import", async () => { d.close(); await start(btn); }, { primary: true })],
   });

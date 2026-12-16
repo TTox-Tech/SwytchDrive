@@ -1,4 +1,4 @@
-// 9. Settings & rules. Rules are read-only here: Swytchcode enforces them, the app can't loosen them.
+// 9. Settings & policies. Policies are read-only here: Swytchcode enforces them, the app can't loosen them.
 import { el, button, chip, call, quiet, busy, head, notice } from "../ui.js";
 import { S, setAssistant } from "../state.js";
 import { gatewayCheck } from "../gateway.js";
@@ -15,9 +15,9 @@ export default {
     const out = el("p", { role: "status", className: "quiet" });
     let save = () => (out.textContent = "Nothing to save on this tab.");
     const saveBtn = button("Save changes", () => save(), { primary: true });
-    main.append(head("Settings & rules", null, null, saveBtn), out);
+    main.append(head("Settings & policies", null, null, saveBtn), out);
     main.append(el("div", { className: "tabset", role: "group", ariaLabel: "Settings section" },
-      ...[["connections", "Connections"], ["rules", "Rules"], ["assistant", "Assistant"], ["local", "Local data"]].map(([id, label]) => {
+      ...[["connections", "Connections"], ["rules", "Policies"], ["assistant", "Assistant"], ["local", "Local data"]].map(([id, label]) => {
         const b = el("button", { type: "button", ariaPressed: String(tab === id) }, label);
         b.onclick = () => { tab = id; rerender(); };
         return b;
@@ -36,15 +36,15 @@ export default {
     }
 
     if (tab === "rules") {
-      main.append(notice("Draft and test new rules with sample data.", "", button("Open Policy Studio", () => go("studio"))));
+      main.append(notice("Draft and test new local rules with sample data.", "", button("Open Policy Studio", () => go("studio"))));
       const rules = await call("rules").catch(() => []);
-      if (!rules.length) { main.append(notice("Cannot display the bundled rules.", "error", button("Check connection", () => { tab = "connections"; rerender(); }))); return; }
+      if (!rules.length) { main.append(notice("Cannot display the bundled policies.", "error", button("Check connection", () => { tab = "connections"; rerender(); }))); return; }
       main.append(el("div", { className: "box" },
-        el("div", { className: "boxhead" }, el("h2", { className: "row" }, el("span", { className: "label" }, "Bundled rules"), `${rules.length} rules`), el("span", { className: "sub" }, "Installed into SwytchDrive's Swytchcode project at setup")),
+        el("div", { className: "boxhead" }, el("h2", { className: "row" }, el("span", { className: "label" }, "Bundled policies"), `${rules.length} policies`), el("span", { className: "sub" }, "Installed into SwytchDrive's Swytchcode project at setup")),
         ...rules.map(r => el("div", { className: "rule" },
           el("div", {}, chip(EFFECT[r.effect] ?? "info", r.effect)),
           el("div", {}, el("p", {}, r.text || r.id), el("code", {}, `${r.id} · ${r.targets.join(", ")}`))))));
-      main.append(notice("This preview shows the bundled template. Workspace rules may differ. Check Swytchcode before migrating.", ""));
+      main.append(notice("This preview shows the bundled template. Workspace policies may differ. Check Swytchcode before migrating.", ""));
     }
 
     if (tab === "assistant") {

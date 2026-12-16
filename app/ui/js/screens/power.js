@@ -4,7 +4,7 @@ import { go } from "../app.js";
 
 const commands = new Map([
   ["swy whoami", "Check access"],
-  ["swy policy validate", "Validate rules"],
+  ["swy policy validate", "Validate policies"],
   ["swytchdrive status source", "Storage A"],
   ["swytchdrive status dest", "Storage B"],
   ["swytchdrive scan", "Count items in A"],
@@ -25,7 +25,7 @@ function consoleView() {
     try {
       history.unshift([command, await quiet("console", { input: command })]);
     } catch (error) {
-      history.unshift([command, String(error).startsWith("Another task is running") ? "Another task is running. Wait for it to finish." : "Command failed. Check access, local rules and connectivity."]);
+      history.unshift([command, String(error).startsWith("Another task is running") ? "Another task is running. Wait for it to finish." : "Command failed. Check access, local policies and connectivity."]);
     } finally {
       history.length = Math.min(30, history.length);
       pending = false;

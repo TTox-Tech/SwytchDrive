@@ -61,7 +61,7 @@ async function renderCalls(main, tabs, rerender) {
     } catch { out.textContent = "Couldn't write the export. Check the local data folder in Settings."; }
   }), { primary: fmt === "csv", disabled: !v?.total });
   main.append(head("Audit log", v ? el("span", { className: "mono tag" }, `${n(v.total)} calls`) : null, null, exp("jsonl"), exp("csv")), tabs, out);
-  if (!v?.total) { main.append(notice("No calls recorded yet. Every Swytchcode call is logged here, with its rule decision.", "")); return; }
+  if (!v?.total) { main.append(notice("No calls recorded yet. Every Swytchcode call is logged here, with its policy decision.", "")); return; }
   const pick = el("select", { ariaLabel: "Decision" }, ...[["all", "All decisions"], ["ALLOW", "Allowed"], ["BLOCK", "Blocked"], ["REQUIRES APPROVAL", "Requires approval"], ["UNAVAILABLE", "Unavailable"]].map(([val, label]) => el("option", { value: val, selected: dec === val }, label)));
   pick.onchange = () => { dec = pick.value; coff = 0; rerender(); };
   const rows = v.rows.map(r => [el("span", { className: "mono" }, r.at.replace("T", " ").replace("Z", "")), r.actor, el("code", {}, r.tool), r.target ? el("code", {}, r.target) : "", chip(DECISION[r.decision] ?? "quiet", r.decision), chip(RESULT[r.result] ?? "quiet", r.code ? `${r.result} · ${r.code}` : r.result), { num: `${n(r.ms)} ms` }]);
