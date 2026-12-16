@@ -44,6 +44,7 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `agent-key <hermes\|openclaw>` | stdin | Saves an assistant key in the keyring | Local only |
 | `methods` | `--mail` includes Gmail, missing IDs exit nonzero | Checks that the needed Swytchcode method ids exist | No |
 | `disconnect [source\|dest]` | | Logs out one or both accounts | Disconnects |
+| `mcp` | stdio | Serves the assistant tools over MCP (JSON-RPC on stdin/stdout). The desktop binary does the same with `swytchdrive-app mcp`. See §5.1 | Local only; `request_move` only asks |
 
 `move`, `verify` and `approve` take `writer.lock` in the data folder: if the desktop app is running the move, the CLI says so and stops, and the other way round.
 
@@ -74,10 +75,12 @@ Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every comman
 | `assistant_cli` | which | found, desktop support | Presence only. Installation also requires KDialog or Zenity. |
 | `assistant_install` | which | null | Native confirmation, fixed installer, exit status and CLI presence. |
 | `hermes_sign_in` | none | null | Browser PKCE through the standard user installation, always in the managed profile. No credentials returned. |
-| `start_hermes` | none | null | Start the managed loopback gateway. Requires the managed profile from `hermes_sign_in`. Test readiness separately. |
+| `start_hermes` | `agentic?: bool` | null | Rewrite the managed profile for the mode (Manual: no tools; Agentic: only the SwytchDrive MCP server) and start the loopback gateway. Requires the managed profile from `hermes_sign_in`. Test readiness separately. |
 | `stop_hermes` | none | bool | Stop the gateway this app started. Returns false if none was running. Also runs on app exit. |
 | `agent_key_status`, `forget_agent_key`, `test_agent` | which | boolean or null | Check presence, forget a local key or send a fixed readiness probe. |
-| `agent_chat` | which, history | string | Hermes can request CHECK_DRIVE or PREVIEW_COPY_ALL. The drawer maps these exact replies to read-only commands. |
+| `agent_chat` | which, history, `agentic?: bool` | string | Manual: Hermes can request CHECK_DRIVE or PREVIEW_COPY_ALL; the drawer maps these exact replies to read-only commands. Agentic: Hermes calls the tools itself. A usage limit returns an error starting `usage limit:`. |
+| `agent_request` | | `MoveRequest \| null` | `{job_id, fingerprint, summary, at}`: the move the assistant asked for. Shown inline in the chat as an Approve/Deny card. |
+| `agent_request_decide` | `approve: bool` | `string \| null` | Approve returns the plan id only if the saved plan still matches the request; the UI then calls `start_move`, which also asks Telegram when it is set up. Deny removes the request. |
 | `assistant_copy_preview` | none | report with copy_preview | Fresh full source scan, no job creation. Counts and quota only. |
 | `agent_port_open` | `which: "hermes"\|"openclaw"` | boolean | One TCP connect to 127.0.0.1 on 8642 or 18789 respectively, timeout 400 ms. No caller-supplied address, secrets, HTTP, polling or model inference. |
 | `agent_pick` | which, ask, scope | string[] | Up to 200 selected IDs or a small whole scan. Fixed endpoint and saved key only. |
@@ -189,6 +192,24 @@ Rule pack (`policies/policies.json`, v2, `on_no_match: deny`):
 Timeout: 300 s. Expected answer: `{"ids": ["item0"]}`. Any id not in the scan is dropped. If the reply has no ids, nothing is selected.
 
 Temporary references resolve only within one request. Redirects are disabled. Chat context includes aggregate job counts, active rule count and revision match. Selection requests still include file names. No file contents are sent.
+
+### 5.1 Assistant tools (inbound, MCP)
+
+In Agentic mode Hermes starts the app binary as an MCP stdio server. Swytchcode policies still check every Google call the tools make; the tools add nothing a person could not do in the app, and less.
+
+| Tool | Args | Does |
+|---|---|---|
+| `status` | | Accounts, free space on B, saved plan counts, waiting request, busy flag |
+| `check_accounts` | | Both connections and the local rules (read-only) |
+| `scan_source` | | Scans A; returns a `scan_id` and top-level rows with `ref` numbers, never Drive IDs |
+| `list_folder` | `scan_id`, `ref?` | Up to 200 rows of one folder |
+| `preview_copy_all` | | Counts for copying everything; saves nothing |
+| `draft_copy_plan` | `scan_id`, `refs` (1–200) | Saves a copy-only plan if it fits and the local rules allow it. Never transfer, never delete |
+| `request_move` | `plan_id` | Writes a request for the person. Starts nothing |
+| `pause_move` | | Asks a running move to stop after in-flight calls |
+| `verify` | | Re-reads B against the plan |
+
+A stale `scan_id`, an unknown tool or a plan that changed after the request is refused. There is no delete, share, trash, ownership or Gmail tool.
 
 ## 6. Environment variables
 

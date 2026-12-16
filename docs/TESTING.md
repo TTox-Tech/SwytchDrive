@@ -48,6 +48,10 @@ Run `bash tests/assistant_install.sh` to test fixed targets, consent input and l
 - Both require bash, flock and a writable user environment. Hermes needs curl. A file lock serializes installer runs. Native consent requires KDialog or Zenity. Installer output is kept in assistant-install.log. Upstream releases are mutable. HTTPS does not independently verify release signatures or exclude malicious packages. Use an isolated account for a first trial. Do not run as root. Hosted model costs depend on provider. No new Swytchcode method, paid dependency or tenant is required for discovery. See [license and gateway notes](ROADMAP.md#optional-local-assistants--15-december-2026).
 - Configure a tool-disabled profile and a dedicated gateway key. Check the local port, then test with synthetic data only. The VNC demo does not install software on its host. A container needs an independently prepared gateway. Leave None selected to skip AI.
 
+### Agentic mode
+
+`tests/e2e.sh` drives `swytchdrive mcp` over stdio against the fake Google and Swytchcode: exact tool list, no Drive IDs in tool output, stale scan refused, a draft of one folder, `request_move` waiting for a person, pause writes the stop request, unknown tools fail, and every file is still owned by A. Rust tests cover JSON-RPC framing, reference bounds, approval of only the exact plan, and the generated Hermes profile (Manual has no `mcp_servers`; Agentic has only `swytchdrive` with its nine tools). Chromium checks the mode choice, the inline Approve/Deny card (Deny starts nothing; Approve starts only the requested plan) and the usage-limit hint. Live: in Agentic mode, ask Hermes to draft a plan for one small folder, Deny once, then Approve and watch Move. Not yet run against real Hermes tool calling.
+
 ### Manual desktop sign-in
 
 Close the old app first. On CachyOS x86_64 with the pinned sidecar, run from the repo root after building the workspace.

@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-69 | 2026-12-16 | Model usage limit shown as an answer | Hermes on ChatGPT |
 | F-68 | 2026-12-16 | Full scan from a model reply | Local audit |
 | F-67 | 2026-12-16 | Installer consent and output | Local audit |
 | F-66 | 2026-12-16 | Pinned Hermes model | Local audit |
@@ -74,6 +75,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-69 · Model usage limit shown as an answer
+
+Hermes on a ChatGPT plan relayed `HTTP 429 … usage limit` as an ordinary reply, so the drawer showed it like an answer, and a real 429 from the gateway showed only "Request failed". Both now return one stable usage-limit error. The drawer explains that nothing changed and how to add a second model (`hermes fallback add`, or switch with `hermes model`), then restart Hermes. A unit test separates real limit notices from text that only contains 429. Chromium checks the hint.
 
 ### F-68 · Ask before a full scan
 
