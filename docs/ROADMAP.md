@@ -37,13 +37,13 @@ Drive is the proof of concept; the target is any-to-any migration for company st
 | Step | Work | Done when |
 |---|---|---|
 | 1 | Endpoint model, local disk and S3-compatible connectors, plan hash approval, resumable copy, verify ([preview](OBJECT-STORAGE.md)) | Local disk and an S3 test server pass in CI. **Code done 16 December; real AWS, R2 and OCI buckets pending.** |
-| 2 | Governed intents: a custom Swytchcode provider receives one metadata-only intent per batch; bytes move only after an allow | A blocked destination stops the job before any byte moves. First check that a custom provider may target a loopback host and that policy conditions apply to its arguments. |
+| 2 | Governed intents: a custom Swytchcode provider receives one metadata-only intent per batch; bytes move only after an allow | A blocked destination stops the job before any byte moves. **Code done 16 December: loopback provider and argument conditions confirmed with swy 2.28.3; signed-in end-to-end run pending.** |
 | 3 | GCS and Azure Blob connectors; provider-side copy where both ends are one provider | All five object stores in every direction on test data |
 | 4 | Source-neutral assistant tools and a per-agent conformance suite (Hermes, OpenClaw) | Both pass hostile-filename and no-approval checks |
 | 5 | Headless worker, SQLite then Postgres manifest, inventory-report import | 10 million synthetic objects with steady memory |
 | 6 | Delta passes and cutover, metadata and storage-class mapping | Objects changed mid-job are caught by the final pass |
 
-Until step 2 lands, object copies run only from the CLI and are not offered to the assistant.
+Object copies run only from the CLI and are not offered to the assistant until step 4.
 
 ### Migration presets and queue
 
