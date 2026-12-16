@@ -90,8 +90,13 @@ impl Plan {
     }
 
     /// Bytes that will land on B's quota.
+    fn checked_bytes(&self) -> Option<u64> {
+        self.items.iter().filter(|p| matches!(p.action, Action::Transfer | Action::Copy))
+            .try_fold(0u64, |total, p| total.checked_add(p.item.bytes))
+    }
+
     pub fn bytes(&self) -> u64 {
-        self.items.iter().filter(|p| matches!(p.action, Action::Transfer | Action::Copy)).map(|p| p.item.bytes).sum()
+        self.checked_bytes().unwrap_or(u64::MAX)
     }
 
     pub fn count(&self, pred: impl Fn(&Action) -> bool) -> usize {
@@ -100,10 +105,13 @@ impl Plan {
 
     /// Fits if B keeps a 5% (min 1 GiB) safety margin after the move.
     pub fn fit(&self, dest: &AccountInfo) -> Fit {
-        let needed = self.bytes();
+        let total = self.checked_bytes();
+        let needed = total.unwrap_or(u64::MAX);
         let margin = dest.limit.map(|l| (l / 20).max(1 << 30)).unwrap_or(0);
         let free = dest.free();
-        Fit { needed, free, margin, fits: free.is_none_or(|f| f >= needed.saturating_add(margin)) }
+        let fits = total.and_then(|n| n.checked_add(margin))
+            .is_some_and(|required| free.is_none_or(|f| f >= required));
+        Fit { needed, free, margin, fits }
     }
 }
 
@@ -137,6 +145,54 @@ mod tests {
             md5: None,
             owned_by_me: owned,
             can_copy: true,
+        }
+    }
+
+    #[test]
+    fn seeded_copy_plans_keep_scope_permissions_and_byte_totals() {
+        let mut seed = 1316u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed >> 16
+        };
+        for case in 0..512 {
+            let mut items = vec![it("r", "outside", true, 0, true), it("nested", "r", true, 0, true)];
+            let mut expected = HashSet::new();
+            let mut bytes = 0u128;
+            for n in 0..24 {
+                let parent = ["outside", "nested", "r"][next() as usize % 3];
+                let size = if next() % 12 == 0 { u64::MAX } else { next() as u64 };
+                let mut file = it(&n.to_string(), parent, false, size, next() % 2 == 0);
+                file.can_copy = next() % 2 == 0;
+                if parent != "outside" && file.can_copy {
+                    expected.insert(file.id.clone());
+                    bytes += size as u128;
+                }
+                items.push(file);
+            }
+            let plan = Plan::build(&items, &["r".into(), "nested".into(), "r".into()], Mode::Copy);
+            for entry in &plan.items {
+                assert_ne!(entry.action, Action::Transfer);
+                if entry.action == Action::Copy {
+                    assert!(expected.remove(&entry.item.id), "duplicate or unauthorized copy in case {case}");
+                }
+            }
+            assert!(expected.is_empty());
+            assert_eq!(plan.bytes(), bytes.min(u64::MAX as u128) as u64, "case {case}");
+        }
+    }
+
+    #[test]
+    fn impossible_totals_never_fit_even_when_quota_is_unknown() {
+        let items = [it("a", "root", false, u64::MAX, true), it("b", "root", false, 1, true)];
+        let plan = Plan::build(&items, &[], Mode::Copy);
+        for limit in [None, Some(u64::MAX)] {
+            let dest = AccountInfo { email: "b@x".into(), limit, usage: 0, usage_in_drive: 0, usage_in_trash: 0 };
+            assert!(!plan.fit(&dest).fits);
+            if limit.is_some() {
+                let one = Plan::build(&items[..1], &[], Mode::Copy);
+                assert!(!one.fit(&dest).fits, "the safety margin must also fit");
+            }
         }
     }
 
