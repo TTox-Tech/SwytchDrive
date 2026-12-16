@@ -33,7 +33,7 @@ The test copies only the nine tool definitions into an isolated project. Both pa
 
 [Policy v2](https://docs.swytchcode.com/configuration/policy-json/) defines nested fields, missing-value behavior and whole-pack testing after MODIFY. [Best practices](https://docs.swytchcode.com/policies/best-practices/) recommend schema checks and dry runs. A separate synthetic CLI preview stopped at missing preview credentials, before any provider execution. Sandbox mode alone does not isolate Drive. Use only policy tests for offline proof. No new Google method, connector dependency, paid plan or tenant required.
 
-Before a live pilot, review the local diff and workspace policies. Setup rewrites the project pack. Preserve custom changes before proceeding. Confirm the active CLI validation and identity bindings. The project pack is local evidence only.
+Before a live pilot, review the local diff and workspace policies. Setup creates a missing pack and refuses a differing pack. Back up and reconcile local rules before retrying. Confirm the active CLI validation and identity bindings. The project pack is local evidence only.
 
 ### Assistant installation
 
@@ -74,11 +74,11 @@ For a native Drive retest, run `cargo build --workspace --locked`, then `target/
 
 | Layer | Count today | Runs on | Proves |
 |---|---|---|---|
-| Unit (Rust) | See cargo test | every push | Plan order, fit margin, crypto round-trip and tamper, agent id filtering, output parsing |
-| End-to-end (CLI + fakes) | 40 checks | every push | The whole move, crash recovery, policy blocks, encryption at rest |
-| Migration safety | 6 checks | local regression | Simulated refusals before provider calls |
+| Unit (Rust) | See cargo test | full CI | Plan order, fit margin, crypto round-trip and tamper, agent id filtering, output parsing |
+| End-to-end (CLI + fakes) | 43 checks | full CI | The whole move, crash recovery, policy blocks, encryption at rest |
+| Migration safety | 6 checks | full CI | Simulated refusals before provider calls |
 | Policy pack | 26 shipped, 31 per extended scenario | validation script | Empty lists and isolated approvals |
-| UI walkthrough | manual + headless script | before release | Account races, verification counts and manual walkthrough |
+| UI walkthrough | Chromium + manual | full CI + before release | Account races, verification counts and manual walkthrough |
 | Real-account acceptance | 0 (blocked: needs real accounts) | before v1.0 | Swytchcode method ids, Google behaviour |
 
 ## 2. Unit tests
@@ -89,7 +89,7 @@ For a native Drive retest, run `cargo build --workspace --locked`, then `target/
 | `not_owned_is_copied_and_fit_keeps_margin` | `plan.rs` | Copy fallback; 5% / 1 GiB margin |
 | `hybrid_seal_round_trip_and_tamper_detection` | `vault.rs` | Seal/open works; one flipped bit fails |
 | `passphrase_lock_round_trip` | `vault.rs` | Argon2id path for headless machines |
-| `invented_ids_are_dropped_and_remote_agents_refused` | `agent.rs` | Prompt-injection guard; loopback only |
+| `only_offered_references_resolve_once_in_reply_order`, `remote_agents_refused` | `agent.rs` | Prompt-injection guard; loopback only |
 | `unwraps_common_shapes` | `swy.rs` | Parsing Swytchcode output variants |
 | `bytes_and_links` | `lib.rs` | Size formatting; https-only links |
 
@@ -158,14 +158,37 @@ Setup, in order:
 | Rule pack blocks unsafe calls | e2e check 12; planned: a table test per rule against real `swy` |
 | Script in file names | Fake Drive item named `<img src=x onerror=alert(1)>`; UI must show it as text |
 | Shell characters in names | Item named `a; rm -rf ~`; argv path, no shell |
-| Assistant returns junk or foreign ids | Unit test `invented_ids_are_dropped…` |
-| Dependency vulnerabilities | `cargo audit` in CI, which fails the build |
+| Assistant returns junk or foreign ids | Unit test `only_offered_references_resolve_once_in_reply_order` |
+| Dependency vulnerabilities | Separate security workflow with cargo-deny and OSV |
+
+### Read-only readiness
+
+Security Center → Run read-only checks or `swytchdrive preflight` reads both Drive profiles after checking workspace name, installed methods, pack, schema and empty job and cleanup lists. The existing destination allowlist may contain the connected account. Review workspace enforcement separately. The bundled CLI 2.28.3 exposes local validation and workspace selection. Neither is an effective-policy comparison. No new provider methods, dependencies or paid services. Reads use the connected workspace quota. Offline fallback is `scripts/validate-policies.sh` only. See [policy recipes](https://docs.swytchcode.com/policies/recipes/) and [tenant configuration](https://docs.swytchcode.com/guides/multi-tenant/).
+
+Optional `--folder NAME` reads source metadata into memory and summarizes a unique folder, including copy-eligible bytes before local restrictions. Missing and ambiguous names fail. The check never creates a job or overwrites scan.sdv. For an upload without the enclosing folder, run `cargo run --locked -p swytchdrive-core --example pilot_paths -- "$HOME/Drive-Pilot-5GB.sha256"` with the configured sidecar. It checks relative paths under any prefix, reports missing and repeated matches, and never downloads content. A matching path does not establish SHA-256 equality or migration eligibility.
+
+### Drive address presets
+
+Run `cargo test --locked -p swytchdrive-core pairs::tests` with the workspace suite. Check encrypted reopening, stale edits, workspace mismatch, invalid addresses, same-account rejection, duplicate labels and shared sources. In the Chromium suite, save A → B, duplicate to A → C, reject a connected B conflict, archive, restore, rename, then prefill disconnected fields without storing the preset in session storage. Browser IPC is simulated. The provider, authentication and migration flows remain separate acceptance checks.
+
+### Native window and planner checks
+
+From the repo root after `cargo build --workspace --locked`, run `bash tests/native_smoke.sh` on Linux with Xvfb, xauth, Openbox, xdotool, D-Bus and system Python with PyGObject/GDK 3. It uses a disposable first-run profile and disables the provider executable. Five maximize/restore cycles each require the target width and a visible pixel change after Tab or Shift+Tab. This is a repaint check, not an input latency benchmark. Looking only at a 1200×740 crop missed a focus change in an earlier run.
+
+Add `--vnc` for TigerVNC (Xvnc, vncviewer, vncpasswd, mcookie). A private socket connects the viewer to a window-manager-free 1100×780 desktop. Check the initial size and two maximize/restore cycles. No external VM or account required. For actual acceptance repeat on KDE and the VM with an inventory loaded, watching viewer exit status, memory and responsiveness.
+
+The Linux E2E script uses `flock` to hold writer.lock across CLI setup. Check rejection before project creation and successful setup after release. The Rust test `seeded_copy_plans` uses seed 1316 and 512 generated cases (24 files each) with duplicate roots, overlapping scope, copy restrictions and extreme sizes. An independent wide total checks the result. This bounded input test does not measure coverage-guided fuzzing.
 
 ## 8. CI matrix
 
+Full CI runs on PRs, merge groups, main, all tags and manual dispatch. Open a draft PR for continuous feedback on a branch. Security still runs on every push. A newer PR run supersedes its older CI run only. Tests, browser and packaging run independently. An uploaded package can exist after test failure. Require all checks before use.
+
+Run the browser test with Python Playwright 1.66.0 and Chrome or Chromium. Seed 1316 shuffles six screens four times, toggles the rail and varies viewport width. The test checks navigation state, visible headings and uncaught errors. It serves local UI files and substitutes Tauri IPC. It cannot establish native maximize performance or Google acceptance.
+
 | Job | Runner | Does |
 |---|---|---|
-| test | ubuntu-24.04 | clippy `-D warnings`, unit tests, e2e, `cargo audit` |
+| test | ubuntu-24.04 | clippy `-D warnings`, unit tests, policy pack, E2E, migration safety, VM and installer checks |
+| browser | ubuntu-24.04 | Playwright 1.66.0, Chrome, simulated IPC |
 | build linux-x64 | ubuntu-22.04 | deb, rpm, AppImage |
 | build linux-arm64 | ubuntu-22.04-arm | deb, rpm, AppImage |
 | build win32-x64 | windows-latest | msi, nsis |
