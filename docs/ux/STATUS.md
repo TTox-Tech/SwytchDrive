@@ -4,7 +4,8 @@
 
 | Spec part | Desktop | CLI | Missing |
 |---|---|---|---|
-| Window shell, rail, Alt+1…9, Alt+J, Alt+P, Alt+R, ?, skip link | Done | n/a | Ctrl+K command search |
+| Window shell, rail, Alt+0…9, Alt+J, Alt+P, Alt+R, ?, skip link, Ctrl+K palette, step pills | Done | n/a | Palette commands beyond navigation (export, reconnect, filter) |
+| 0 Console | Chat fills the page, move requests approved inline, shared with the drawer | n/a | Stop generation |
 | 1 First run | Done, browser sign-in or API key | `setup`, `login`, `token` | Assistant endpoint test |
 | 2 Accounts | Ignore stale account responses after navigation. Hide raw sign-in errors. | `connect`, `status` | Storage recheck before start and after quota errors |
 | 3 Inventory | Done (top-level search) | `scan`, `ls` | Type and owner filters, paged tree, pause/resume scan |
@@ -14,7 +15,7 @@
 | 7 Approvals | B reviews the exact ownership list (OW-id) and accepts it; held calls | `approve`; Telegram approval of the run | Per-call grants inside Swytchcode (needs its grouped approvals) |
 | 7 Cleanup | Off by default. Approvals > Cleanup: turn on, review groups of up to 100 (TR-01…), view exact files, Keep originals or Trash in A, kept-back report | `cleanup on\|off\|review\|trash TR-01\|keep TR-01` | Swytchcode grouped approval for the trash calls (needs its Business plan); Gmail cleanup (not planned) |
 | 8 Audit log | Calls view (UTC time, actor, tool, target, decision, result) + Items view; CSV and JSONL export | `log`, `log --csv`, `log --jsonl` | Rule id per decision (swy does not return it yet) |
-| 9 Settings & rules | Done (rules read from the installed pack) | n/a | Rule revision and last sync from Swytchcode |
+| 9 Settings & policies | Done (policies read from the installed pack) | n/a | Policy revision and last sync from Swytchcode |
 | 10 Assistant drawer | Chat + proposed selection, Apply goes to the plan | `plan --agent` | Stop generation, plan diff against v1 |
 | Gmail | Connect both mailboxes, Gmail search, import with labels and dates, pause/resume, verify by Message-ID. Stop for review after uncertain delivery. | `mail connect\|plan\|move\|verify\|status` | Messages Gmail or Swytchcode refuse (too large, rule block) are listed as failed and stay in A; no per-label filter |
 | One writer lease for CLI and desktop | Done (`writer.lock`) | Done | |

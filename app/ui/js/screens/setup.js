@@ -22,7 +22,7 @@ export default {
         el("div", {}, `Drive methods missing · ${d.missing ?? "Unknown"} · Local setup ${d.configured ? "ready" : "incomplete"}`),
         el("div", {}, `Configured access · ${d.token ? "Saved key" : d.environment ? "Environment key" : d.session ? "Browser session" : "Required"}`),
         el("small", {}, "A pasted key replaces the saved key after setup and a tenant status check. A saved key overrides the environment key. Browser session status alone cannot confirm which credential the service used."),
-        el("small", {}, "For tenant sign-in, confirm the workspace API key, effective rules and Google Drive OAuth app in Swytchcode. Browser login alone does not verify them."),
+        el("small", {}, "For tenant sign-in, confirm the workspace API key, effective policies and Google Drive OAuth app in Swytchcode. Browser login alone does not verify them."),
         ...(d.manual_login ? [el("small", {}, "Manual sign-in enabled. Open each private link once in your browser.")] : d.demo ? [el("small", {}, d.relay ? "Browser relay path present. Use swytchdrive-demo for automatic Drive links." : "No relay detected. Use the private link on your desktop.")] : []));
       cliRow.replaceChildren(
         d.cli ? chip("ok", "Swytchcode CLI found") : chip("bad", "Swytchcode CLI not found"),
@@ -112,7 +112,7 @@ export default {
       if (!S.doctor?.cli) { status.textContent = "Swytchcode CLI wasn't found. Install it and check again."; return; }
       if (!key.value.trim() && !S.doctor?.token && !S.doctor?.environment && !S.doctor?.session) { status.textContent = "Sign in with your browser, or paste a Swytchcode API key."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
       try {
-        status.textContent = "Installing methods and rules, then checking access…";
+        status.textContent = "Installing methods and policies, then checking access…";
         const token = key.value.trim() || null;
         key.value = "";
         await quiet("setup", { token, workspaceName: S.doctor.workspace ? null : workspace.value.trim() || null });
@@ -142,7 +142,7 @@ export default {
       el("div", { className: "field" }, el("label", { for: "sc-key" }, el("span", { className: "label" }, "Or an API key")), el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "Use a workspace key you select in Swytchcode. Stored in the OS keychain or encrypted demo volume.")),
       provider,
       el("fieldset", {}, el("legend", {}, "Assistant"), el("div", { className: "radios" }, ...radios), el("small", {}, "Optional. You can enable an assistant later. It can propose plan changes, never run them."), gateway.field),
-      el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Save installs Drive methods and refreshes local rules. Connect Google accounts separately in the next step."), save),
+      el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Save installs Drive methods and refreshes local policies. Connect Google accounts separately in the next step."), save),
       status,
       S.doctor?.configured && (S.doctor.token || S.doctor.environment || S.doctor.session) &&
         button("Continue without changes", () => {
