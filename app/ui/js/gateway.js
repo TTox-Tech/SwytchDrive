@@ -2,6 +2,22 @@ import { el, button, quiet, busy, dialog } from "./ui.js";
 
 const endpoints = { hermes: "127.0.0.1:8642", openclaw: "127.0.0.1:18789" };
 
+// Manual: Hermes chats and previews; you pick and start. Agentic: Hermes uses SwytchDrive's
+// own tools to scan and draft a copy plan, then asks. Only your Approve starts a move.
+export const agenticMode = () => localStorage.getItem("assistant-mode") === "agentic";
+
+function modeChoice(onChange) {
+  const box = el("fieldset", { className: "field" }, el("legend", {}, "How Hermes works"));
+  for (const [value, label, help] of [
+    ["manual", "Manual", "Hermes answers and previews. You pick files and start the move."],
+    ["agentic", "Agentic", "Hermes scans, drafts a copy plan and asks to move. You approve here (and on Telegram, if on). It can't delete."]]) {
+    const input = el("input", { type: "radio", name: "assistant-mode", value, checked: agenticMode() === (value === "agentic") });
+    input.onchange = () => { localStorage.setItem("assistant-mode", value); onChange(); };
+    box.append(el("label", { className: "row" }, input, el("span", {}, el("strong", {}, label), " · ", help)));
+  }
+  return box;
+}
+
 // One explicit probe. Never carry a draft secret or a result across providers.
 export function gatewayCheck(key) {
   const endpoint = el("code", { className: "quiet" });
@@ -22,7 +38,7 @@ export function gatewayCheck(key) {
   });
   const startGateway = async current => {
     status.textContent = "Starting the local Hermes gateway…";
-    await quiet("start_hermes");
+    await quiet("start_hermes", { agentic: agenticMode() });
     for (let i = 0; i < 45 && current === revision; i++) {
       if (await quiet("agent_port_open", { which: "hermes" })) {
         if (current !== revision) return;
@@ -129,10 +145,11 @@ export function gatewayCheck(key) {
   const advanced = el("details", {}, el("summary", {}, "Connection details & gateway key"), endpoint,
     el("div", { className: "row" }, recheck, check), key, forget,
     el("small", {}, "For an existing gateway only. Never enter a ChatGPT password or an OAuth code here."));
-  const field = el("div", { className: "field" }, cli,
+  const mode = modeChoice(() => { status.textContent = "Mode saved. Stop and start Hermes to apply it."; });
+  const field = el("div", { className: "field" }, mode, cli,
     el("div", { className: "row" }, install, login, start, stop), status, stored,
     el("div", { className: "row" }, test), advanced,
-    el("small", {}, "Port check sends no key or prompt. Testing sends the saved key and a fixed READY prompt to the local gateway. It may use a paid cloud model. Use a dedicated profile with tools disabled."));
+    el("small", {}, "Port check sends no key or prompt. Testing sends the saved key and a fixed READY prompt to the local gateway. It may use a paid cloud model. SwytchDrive runs Hermes in its own profile: no tools in Manual, only SwytchDrive's tools in Agentic."));
   return { field, refresh, select(value) {
     if (selected === value) return;
     selected = value;
@@ -140,6 +157,7 @@ export function gatewayCheck(key) {
     key.value = "";
     status.textContent = "";
     field.hidden = !endpoints[value];
+    mode.hidden = value !== "hermes";
     install.textContent = value === "hermes" ? "Install Hermes" : "Install OpenClaw";
     advanced.open = false;
     if (!field.hidden) { refresh(); detect(); }
