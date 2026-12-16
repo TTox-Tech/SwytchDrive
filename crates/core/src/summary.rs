@@ -37,17 +37,12 @@ impl Group {
 }
 
 fn add(groups: &mut Vec<Group>, path: &str, item: &Item, action: &Action, status: Option<Status>) {
-    let name = path.split('/').next().unwrap_or(path);
-    let g = match groups.iter().position(|g| g.name == name) {
-        Some(i) => &mut groups[i],
-        None => {
-            groups.push(Group { name: name.to_string(), ..Group::default() });
-            groups.last_mut().unwrap()
-        }
-    };
-    if g.id.is_empty() && !path.contains('/') {
-        g.id = item.id.clone();
+    // Plan and journal preserve depth-first order. A root's path is its
+    // complete name, even if it contains a slash or duplicates another root.
+    if path == item.name || groups.is_empty() {
+        groups.push(Group { name: item.name.clone(), id: item.id.clone(), ..Group::default() });
     }
+    let g = groups.last_mut().unwrap();
     match action {
         Action::Transfer => g.transfer += 1,
         Action::Copy => {
@@ -99,6 +94,16 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_root_labels_keep_separate_actions() {
+        let files: Vec<_> = (0..10000).map(|n| Item { name: "same/name".into(), ..item(&n.to_string(), 1, None) }).collect();
+        let plan = Plan::build(&files, &[], crate::plan::Mode::Copy);
+        let groups = of_plan(&plan);
+        assert_eq!(groups.len(), files.len());
+        assert_eq!(groups[9999].id, "9999");
+        assert_eq!(groups, of_job(&Job::new(&plan, "a", "b")));
+    }
+
+    #[test]
     fn groups_by_top_folder_and_counts_files_only() {
         let folder = Item { mime: crate::drive::FOLDER.into(), ..item("Photos", 0, None) };
         let p = Plan {
@@ -107,6 +112,7 @@ mod tests {
                 PlanItem { item: folder, action: Action::Folder, path: "Photos".into() },
                 PlanItem { item: item("a", 10, Some("h")), action: Action::Copy, path: "Photos/a".into() },
                 PlanItem { item: item("b", 5, None), action: Action::Copy, path: "Photos/b".into() },
+                PlanItem { item: item("Shared", 0, None), action: Action::Folder, path: "Shared".into() },
                 PlanItem { item: item("c", 7, None), action: Action::Skip("not yours".into()), path: "Shared/c".into() },
             ],
         };
