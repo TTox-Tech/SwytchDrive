@@ -37,6 +37,16 @@ ok() { echo "ok - $*"; }
 move_yes() { printf 'y\n' | script -qec "$BIN move" /dev/null | tr -d '\r'; }
 approve_yes() { printf 'y\n' | script -qec "$BIN approve" /dev/null | tr -d '\r'; }
 
+# Hold the same OS lease as a running desktop job in a different process.
+mkdir -p "$SWYTCHDRIVE_HOME"
+(
+  flock -n 9
+  if "$BIN" setup >"$T/busy" 2>&1; then exit 1; fi
+  grep -q 'another SwytchDrive' "$T/busy"
+  test ! -e "$SWYTCHDRIVE_HOME/swy-project"
+) 9>"$SWYTCHDRIVE_HOME/writer.lock"
+ok "second process refuses setup before creating a project"
+
 if FAKE_BAD_SCHEMA=1 $BIN setup >"$T/schema" 2>&1; then exit 1; fi
 grep -q 'Drive schema mismatch for body.trashed' "$T/schema"
 ok "setup refuses a missing Drive body field"
