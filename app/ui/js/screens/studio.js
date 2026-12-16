@@ -127,8 +127,8 @@ async function persistRule(rule, operation, revision) {
   }
 }
 
-function confirmRule(rule, operation, revision) {
-  const label = operation === "activate" ? "Activate locally" : "Retire locally";
+function confirmRule(rule, operation, revision, inverse) {
+  const label = inverse ? (inverse === "activate" ? "Restore restriction" : "Undo activation") : operation === "activate" ? "Activate locally" : "Retire locally";
   const d = dialog({ title: label + "?", body: [
     el("h3", {}, rule.name),
     el("p", {}, [rule.folder || "Every folder", rule.type, rule.action, rule.effect].join(" · ")),
@@ -237,6 +237,7 @@ export const studio = {
       walkthrough(main);
     } else if (tab === "Rules") {
       if (library) main.append(panel("Active local rules",
+        library.undo ? button("Undo last rule change", () => confirmRule(library.undo[0], "rollback", library.revision, library.undo[1]), { disabled: S.running }) : null,
         ...library.active.map(r => el("div", { className: "draftLine" },
           el("div", {}, el("h3", {}, r.name), el("small", {}, [r.folder || "Every folder", r.type, r.action, r.effect].join(" · "))),
           button("Retire", () => confirmRule(r, "retire", library.revision), { disabled: S.running }))),
@@ -248,7 +249,7 @@ export const studio = {
         button("Validate installed pack", ev => busy(ev.currentTarget, async () => {
           try {
             await quiet("studio_validate");
-            result.textContent = "Installed pack matches this build. Local schema and policy tests passed.";
+            result.textContent = "Installed pack matches this build. CLI rules match. Local schema and policy tests passed. Workspace rules remain unverified.";
           } catch { result.textContent = "Validation failed. Check setup and installed policy changes."; }
         })), result));
     } else if (tab === "Simulator") {

@@ -4,7 +4,7 @@ use crate::{
     plan::{Action, Plan},
     vault,
 };
-use anyhow::{ensure, Result};
+use anyhow::{Context, ensure, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -49,6 +49,8 @@ pub struct Library {
     pub revision: String,
     pub active: Vec<Rule>,
     pub versions: Vec<Rule>,
+    #[serde(default)]
+    pub undo: Option<(Rule, String)>,
 }
 
 impl Library {
@@ -67,12 +69,22 @@ impl Library {
         for r in data.active.iter().chain(&data.versions) {
             r.check()?;
         }
+        if let Some((rule, op)) = &data.undo {
+            rule.check()?;
+            ensure!(matches!(op.as_str(), "activate" | "retire"), "Invalid rollback");
+        }
         Ok(data)
     }
 
     // Caller holds the same writer lease as Job::run.
     pub fn update(&mut self, dir: &Path, rule: Rule, operation: &str) -> Result<()> {
         rule.check()?;
+        let rollback = operation == "rollback";
+        let operation = if rollback {
+            let (previous, inverse) = self.undo.as_ref().context("No change to undo")?;
+            ensure!(previous == &rule, "Refresh the rule library");
+            inverse.as_str()
+        } else { operation };
         match operation {
             "save" => (),
             "activate" => {
@@ -98,6 +110,9 @@ impl Library {
         }
         if operation != "save" {
             self.revision = crate::job::new_id();
+            self.undo = if rollback { None } else {
+                Some((rule.clone(), if operation == "activate" { "retire" } else { "activate" }.into()))
+            };
         }
         self.versions.insert(0, rule);
         self.versions.truncate(20);
@@ -275,6 +290,10 @@ mod tests {
         reopened.update(dir, rule(), "retire").unwrap();
         assert!(reopened.check_revision(&old).is_err());
         assert!(Library::load(dir).unwrap().active.is_empty());
+        let mut loaded = Library::load(dir).unwrap();
+        loaded.update(dir, rule(), "rollback").unwrap();
+        assert_eq!(loaded.active, vec![rule()]);
+        assert!(loaded.update(dir, rule(), "rollback").is_err());
         let path = dir.join("studio.sdv");
         assert!(!fs::read(&path).unwrap().windows(7).any(|x| x == b"finance"));
         fs::write(path, b"damaged").unwrap();
