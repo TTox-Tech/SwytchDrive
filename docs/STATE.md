@@ -18,6 +18,10 @@ Assistant setup uses fixed loopback endpoints. Check the CLI and service separat
 
 Local verification passed on the working tree with 67 Rust tests, locked debug build, Clippy, 43 synthetic CLI cases, six migration safety cases, 26/31/31 offline policy scenarios and Chromium smoke. Native WebKitGTK completed five maximize/restore cycles and loopback TigerVNC tracked five size changes. Both used disposable profiles. A populated Ubuntu VM, hosted CI and signed release packages remain open.
 
+## Object storage preview · 16 December
+
+New `swytchdrive-objects` crate and `swytchdrive objects ls|plan|copy|verify`: Amazon S3, Cloudflare R2, Oracle OCI (S3 compatibility API), other S3-compatible servers and local disk, on Apache OpenDAL 0.60. Copy only, never overwrites, no delete; plan hash approval, SHA-256 while copying, resumable state file, verify by re-reading. 12 unit tests and 4 end-to-end tests passed locally against local disk and s3s-fs 0.17.0 (S3 test server), including refused overwrite, changed source and lost-state recovery; CLI smoke passed against the same server. `cargo deny check` passed; OSV could not be reached from the build sandbox, CI runs it. Not governed by Swytchcode yet, not in the app or assistant tools, not run against real AWS, R2 or OCI buckets. See [object storage](OBJECT-STORAGE.md).
+
 ## Console UI · 16 December
 
 The desktop opens on Console when an assistant is set: the chat fills the page and a move request shows up in it with Approve and start, Deny and Review plan. The drawer and Console share one conversation. Ctrl+K jumps to a screen or puts a question in the Console box; it never sends or approves. Step pills in the top bar show Connect, Scan, Plan, Copy and Verify. Corners are soft now (8 px controls, 12 px panels) and the installed pack is called policies, as in Swytchcode. Chromium smoke with mocked IPC passed (9 groups). Native WebKitGTK and the VM image are unverified for this change.
