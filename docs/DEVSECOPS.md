@@ -83,7 +83,7 @@ One change per commit: `feat`, `fix`, `security`, `test`, `ci`, `build`, `docs`,
 | Gap | Why | Next step |
 |---|---|---|
 | Releases aren't signed yet | Needs a release pipeline | Sigstore keyless signing + SBOM, see [ROADMAP](ROADMAP.md) |
-| Base images pinned by tag, not digest | Tag pinning keeps OS fixes flowing; the nightly Trivy scan catches regressions | Revisit with Renovate digest pins |
+| Base images pinned by tag, not digest, pulled from the ECR Public mirror of Docker's official images | Tag pinning keeps OS fixes flowing; the nightly Trivy scan catches regressions. The mirror needs no Docker Hub sign-in (F-71) | Revisit with Renovate digest pins |
 | Bundled `swy` 2.28.3 is built with Go 1.27.4 and golang.org/x/mod 0.36.0: 8 Go advisories (fixed in Go 1.27.5 / x/mod 0.40.0), flagged by govulncheck and Trivy | It's Swytchcode's binary; we can't rebuild it | Reported upstream. Accepted until 2027-01-12 in [`security/govulncheck-exceptions.txt`](../security/govulncheck-exceptions.txt) and [`security/trivyignore`](../security/trivyignore); after that the gate blocks again. Bump the pin in `fetch-swy.mjs` when 2.28.4 ships |
 | GitHub dependency review returns 403 | The repository's dependency graph is off | Turn on Settings → Advanced Security → Dependency graph |
 | Rule-loosening check (A7) is manual | Needs a policy diff tool | Day 6 of the pilot plan |
