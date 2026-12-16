@@ -111,7 +111,7 @@ Cross-provider moves are not server-side: data flows through the user's machine.
 | OpenClaw | Gateway token | Built, untested on real OpenClaw |
 | ZeroClaw | Pairing code → bearer token (`POST /pair`) | Next |
 | Instinct | No public API | Waiting on Instinct |
-| Any OpenAI-style local server | Base URL + key | Works today through the custom URL field |
+| Any OpenAI-style local server | Base URL + key | Removed 16 December (F-61): endpoints are fixed per provider |
 
 ### Desktop follow-up · 14 December 2026
 
