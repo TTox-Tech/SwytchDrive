@@ -104,6 +104,43 @@ grep -q "not started" "$T/no.txt"
 python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]));assert all(x['owner']=='a@example.com' for x in s['files'].values()),'moved without a yes'" "$FAKE_STATE"
 ok "move needs a yes on a terminal; no terminal or N moves nothing"
 
+# Agentic mode: the assistant's MCP tools can scan, draft and ask, but never write to Drive.
+before=$(python3 -I -c "import json,sys;print(len(json.load(open(sys.argv[1]))['files']))" "$FAKE_STATE")
+python3 -I - "$BIN" "$FAKE_STATE" "$SWYTCHDRIVE_HOME" <<'PY'
+import json, subprocess, sys, os
+binary, state, home = sys.argv[1:]
+p = subprocess.Popen([binary, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+n = 0
+def rpc(method, params=None):
+    global n
+    n += 1
+    p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": n, "method": method, "params": params or {}}) + "\n"); p.stdin.flush()
+    return json.loads(p.stdout.readline())["result"]
+def tool(name, **args):
+    r = rpc("tools/call", {"name": name, "arguments": args})
+    return r["isError"], r.get("structuredContent") or r["content"][0]["text"]
+rpc("initialize", {"protocolVersion": "2025-06-18"})
+names = {t["name"] for t in rpc("tools/list")["tools"]}
+assert names == {"status", "check_accounts", "scan_source", "list_folder", "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify"}, names
+err, scan = tool("scan_source"); assert not err, scan
+assert "rootA" not in json.dumps(scan) and "f1" not in json.dumps(scan), "Drive IDs must not reach the assistant"
+photos = [r["ref"] for r in scan["top_level"] if r["name"] == "Photos"][0]
+err, msg = tool("draft_copy_plan", scan_id="stale", refs=[photos]); assert err and "scan changed" in msg
+err, plan = tool("draft_copy_plan", scan_id=scan["scan_id"], refs=[photos]); assert not err, plan
+assert plan["plan"]["files"] == 2, plan
+err, req = tool("request_move", plan_id=plan["plan_id"]); assert not err and req["state"] == "waiting_for_person"
+err, st = tool("status"); assert st["move_request_waiting_for_person"]["plan_id"] == plan["plan_id"]
+err, _ = tool("pause_move"); assert not err and os.path.exists(home + "/stop-request")
+err, msg = tool("delete_files"); assert err
+p.stdin.close(); p.wait()
+s = json.load(open(state))
+assert all(x["owner"] == "a@example.com" for x in s["files"].values()), "the assistant wrote to Drive"
+PY
+test "$before" = "$(python3 -I -c "import json,sys;print(len(json.load(open(sys.argv[1]))['files']))" "$FAKE_STATE")"
+rm -f "$SWYTCHDRIVE_HOME/agent-request.json" "$SWYTCHDRIVE_HOME/stop-request"
+$BIN plan --mode transfer >/dev/null
+ok "agentic tools scan, draft and request without writing to Drive or exposing Drive IDs"
+
 for flag in FAKE_POLICY_FAIL FAKE_POLICY_WARNING; do
   if (export "$flag=1"; move_yes) > "$T/guard"; then exit 1; fi
   grep -q 'Local policy validation failed' "$T/guard"
