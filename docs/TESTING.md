@@ -1,5 +1,9 @@
 # Testing strategy
 
+For read-only pilot review, pass a three-line subset of the trusted local SHA-256 manifest to `cargo run --locked -p swytchdrive-core --example pilot_paths -- /path/to/subset --preview-three`. Verify local hashes separately. Expect three distinct exact paths at the source root and a known capacity check. Stop on ambiguous matches or held files. Paths printed by this mode are private. No Drive write or saved job is needed.
+
+Run `python3 tests/desktop_smoke.py` with Playwright to check provider changes, synthetic saved-key testing and removal, and separate drafts with a nested exclusion. For a live gateway, use only synthetic input in an isolated, tool-disabled profile. A successful model probe does not establish tool restrictions.
+
 Most bugs in a mover don't crash anything. They show up as a file that's missing, duplicated or shared with the wrong person. So the tests check outcomes in the destination, not just return codes.
 
 See the [VM checklist](VM-ACCEPTANCE.md) for current live acceptance steps. From a Linux checkout run:
@@ -37,11 +41,11 @@ Before a live pilot, review the local diff and workspace policies. Setup creates
 
 ### Assistant installation
 
-From the repo root, run `bash tests/assistant_install.sh` for a stubbed consent, package selection and lock test. The Chromium suite mocks launch and recheck. A real install is a separate opt-in test. Choose a single agent in Setup or Settings. If missing, open Install on native Linux with Konsole. Type the exact lowercase name to proceed or close to cancel. Wait for completion and recheck. If PATH misses a custom installation, correct PATH and restart the app instead of installing again.
+Run `bash tests/assistant_install.sh` to test fixed targets, consent input and locking with stubbed downloads. Chromium mocks the native commands and checks browser handoff, key visibility, exact action names and rejection of a write-like model reply. On a clean Linux profile verify KDialog cancellation first, then opt into installation and check that discovery refreshes. Test browser cancellation and retry with port 1455 free. Test gateway startup on 8642. Verify the saved connection without a pasted key. No package installation or new OAuth approval is part of automated tests.
 
 - [OpenClaw](https://docs.openclaw.ai/install) uses npm's published latest tag with a user prefix and the upstream allow-scripts flag. Check upstream Node and npm requirements. Avoid source builds on small VMs. Onboarding and daemon startup remain separate.
 - [Hermes](https://hermes-agent.nousresearch.com/docs/getting-started/installation/) uses the official HTTPS installer and stable channel with extra browser, computer use, setup and gateway service skipped. It may fetch dependencies or change shell configuration. Existing profiles require manual review.
-- Both require bash, flock and a writable user environment. Hermes needs curl. The terminal lock serializes installer runs, not running agents. Upstream releases are mutable. HTTPS does not independently verify release signatures or exclude malicious packages. Use an isolated account for a first trial. Do not run as root. Hosted model costs depend on provider. No new Swytchcode method, paid dependency or tenant is required for discovery. See [license and gateway notes](ROADMAP.md#optional-local-assistants--15-december-2026).
+- Both require bash, flock and a writable user environment. Hermes needs curl. A file lock serializes installer runs. Native consent requires KDialog. Upstream releases are mutable. HTTPS does not independently verify release signatures or exclude malicious packages. Use an isolated account for a first trial. Do not run as root. Hosted model costs depend on provider. No new Swytchcode method, paid dependency or tenant is required for discovery. See [license and gateway notes](ROADMAP.md#optional-local-assistants--15-december-2026).
 - Configure a tool-disabled profile and a dedicated gateway key. Check the local port, then test with synthetic data only. The VNC demo does not install software on its host. A container needs an independently prepared gateway. Leave None selected to skip AI.
 
 ### Manual desktop sign-in

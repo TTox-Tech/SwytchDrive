@@ -71,10 +71,15 @@ Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every comman
 | `scan` | | `Node[]` (top level) | Fills `AppState.scan` |
 | `children` | `folder?: string` | `Node[]` | Folder sizes include all children |
 | `plan` | `select: string[]`, `copy: bool` | `PlanView` | Saves the job only if it fits |
-| `assistant_cli` | `which` | [found, installer available] | Checks executable presence for Hermes or OpenClaw without running the program. Availability indicates the terminal launcher, not dependency readiness. |
-| `assistant_install` | `which` | null | Requests a separate native Konsole confirmation. A successful return indicates process launch only. No arbitrary command or URL argument. |
+| `assistant_cli` | which | found, desktop support | Presence only. Installation also requires KDialog. |
+| `assistant_install` | which | null | Native confirmation, fixed installer, exit status and CLI presence. |
+| `hermes_sign_in` | none | null | Browser PKCE through the standard user installation. No credentials returned. |
+| `start_hermes` | none | null | Start managed loopback gateway or request the existing user service. Test readiness separately. |
+| `agent_key_status`, `forget_agent_key`, `test_agent` | which | boolean or null | Check presence, forget a local key or send a fixed readiness probe. |
+| `agent_chat` | which, history | string | Hermes can request CHECK_DRIVE or PREVIEW_COPY_ALL. The drawer maps these exact replies to read-only commands. |
+| `assistant_copy_preview` | none | report with copy_preview | Fresh full source scan, no job creation. Counts and quota only. |
 | `agent_port_open` | `which: "hermes"\|"openclaw"` | boolean | One TCP connect to 127.0.0.1 on 8642 or 18789 respectively, timeout 400 ms. No caller-supplied address, secrets, HTTP, polling or model inference. |
-| `agent_pick` | `which: "hermes"\|"openclaw"`, `ask: string`, `url?: string`, `key?: string` | `string[]` (ids) | Key saved to the keyring if given; ids validated |
+| `agent_pick` | which, ask, scope | string[] | Up to 200 selected IDs or a small whole scan. Fixed endpoint and saved key only. |
 | `start_move` | `plan` (reviewed job ID) | `()` | Errors if already running |
 | `stop_move` | | `()` | Pauses after the current item |
 | `verify` | | `()` | Reload `job_view` for counts |
