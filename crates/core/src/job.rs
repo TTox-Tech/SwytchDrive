@@ -266,7 +266,23 @@ impl Job {
         d.swy.validate_drive_policy(d.m)?;
         self.validate_accounts(d)?;
         d.swy.set_list(JOB_FILES, &self.allowed_ids())?;
-        let result = self.run_open(d, dir, stop, on_progress);
+        // A pause asked for by the assistant (or any other process) arrives as a file.
+        let request = dir.join(crate::mcp::STOP_REQUEST);
+        let _ = std::fs::remove_file(&request);
+        let finished = AtomicBool::new(false);
+        let result = std::thread::scope(|s| {
+            s.spawn(|| {
+                while !finished.load(Ordering::Relaxed) {
+                    if std::fs::remove_file(&request).is_ok() {
+                        stop.store(true, Ordering::Relaxed);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                }
+            });
+            let r = self.run_open(d, dir, stop, on_progress);
+            finished.store(true, Ordering::Relaxed);
+            r
+        });
         // No job, no writes: close the list even when the run failed.
         let closed = d.swy.set_list(JOB_FILES, &[]);
         result.and(closed)
