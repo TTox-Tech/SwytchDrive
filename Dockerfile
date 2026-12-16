@@ -1,10 +1,11 @@
 # SwytchDrive CLI container: for headless boxes (servers, demo VMs). No GUI inside.
 # Build:  docker build -t swytchdrive .
 # Run:    docker run --rm -it -v swytchdrive:/data -e SWYTCHDRIVE_PASSPHRASE swytchdrive --help
-# Base images are pinned by tag here; CI rescans the built image with Trivy on every push and nightly.
+# Base images are the official Docker images from the ECR Public mirror (no Docker Hub sign-in or
+# rate limit), pinned by tag; CI rescans the built image with Trivy on every push and nightly.
 
 # 1. Fetch the Swytchcode CLI for the target arch and check npm's sha512 before using it.
-FROM node:24-trixie-slim AS swy
+FROM public.ecr.aws/docker/library/node:24-trixie-slim AS swy
 ARG TARGETARCH
 WORKDIR /src
 COPY scripts/fetch-swy.mjs scripts/fetch-swy.mjs
@@ -16,7 +17,7 @@ RUN case "$TARGETARCH" in \
  && mv app/src-tauri/binaries/swy-* /swy
 
 # 2. Build only the CLI crate, from the locked dependency set.
-FROM rust:1-slim-trixie AS build
+FROM public.ecr.aws/docker/library/rust:1-slim-trixie AS build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends pkg-config libdbus-1-dev \
  && rm -rf /var/lib/apt/lists/*
@@ -26,7 +27,7 @@ RUN cargo build --release --locked -p swytchdrive \
  && cp target/release/swytchdrive /swytchdrive
 
 # 3. Small runtime: our binary, the verified swy, CA roots, libdbus. Runs as a non-root user.
-FROM debian:trixie-slim
+FROM public.ecr.aws/docker/library/debian:trixie-slim
 # upgrade: pick up Debian security fixes released after the base image was built.
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \

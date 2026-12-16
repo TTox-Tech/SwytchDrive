@@ -1,0 +1,317 @@
+//! Object copies behind Swytchcode policies.
+//!
+//! Swytchcode's catalog has no S3, R2 or OCI provider, and `swy exec` is not built to carry file
+//! bytes. So before each batch the engine sends a small, name-free description of it (an
+//! [`Intent`]) through `swy exec` to SwytchDrive's own provider, `swytchdrive.engine`. Its endpoint
+//! is a listener inside this process on a random loopback port. Swytchcode only forwards the call
+//! if every policy allows it; the listener then hands back a one-time grant, and the batch runs
+//! only if that grant comes back through `swy`. A blocked call never reaches the listener.
+//!
+//! The objects project is separate from the Drive project, so neither rule pack can loosen the
+//! other.
+
+use crate::swy::{Call, Swy, SwyError};
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use rand_core::{OsRng, RngCore};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use swytchdrive_objects::run::{Gate, Intent};
+
+pub const PROVIDER: &str = "swytchdrive.engine";
+pub const VERSION: &str = "1.0.0";
+pub const TOOL: &str = "swytchdrive.engine.intent.copy_batch";
+/// swy reads this per call; without it the provider points at the discard port and fails closed.
+pub const BASE_URL_ENV: &str = "SWYTCHCODE_BASE_URL_SWYTCHDRIVE_ENGINE_PRODUCTION";
+pub const DEST_LIST: &str = "lists/objects_destinations.txt";
+const TENANT: &str = "swytchdrive-objects";
+const PATH: &str = "/v1/intents/copy-batch";
+const MAX_BODY: usize = 16 * 1024;
+
+pub const POLICIES: &str = include_str!("../../../policies/objects/policies.json");
+const WREKENFILE: &str = include_str!("../../../policies/objects/wrekenfile.yaml");
+const METHODS: &str = include_str!("../../../policies/objects/methods.json");
+
+/// The objects project lives next to the Drive project, with its own rule pack.
+pub fn project_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("swy-objects")
+}
+
+/// Install the provider, the method and the rule pack (idempotent). Never replaces a rule pack
+/// that differs from this build's.
+pub fn setup(swy: &Swy) -> Result<()> {
+    swy.check_existing_pack(POLICIES)?;
+    swy.init_project()?;
+    let lib = swy.policy_file(&format!("swytchdrive/engine/{VERSION}"));
+    std::fs::create_dir_all(&lib)?;
+    std::fs::write(lib.join("wrekenfile.yaml"), WREKENFILE)?;
+    std::fs::write(lib.join("methods.json"), METHODS)?;
+    merge_json(&swy.policy_file("manifest.json"), &[PROVIDER], json!({
+        "version": VERSION,
+        // Port 9 (discard): if the per-run base URL is ever missing, the call fails instead of
+        // reaching anything.
+        "sandbox_endpoint": "http://127.0.0.1:9",
+        "production_endpoint": "http://127.0.0.1:9",
+        "methods": 1,
+        "auth": {"type": "none"}
+    }))?;
+    merge_json(&swy.project.join(".swytchcode/tooling.json"), &["integrations", PROVIDER], json!({"version": VERSION}))?;
+    swy.run(&["add", "method", TOOL])?;
+    ensure!(swy.missing_methods(&[TOOL]).is_empty(), "Swytchcode did not enable {TOOL}");
+    let pack = swy.policy_file("policies.json");
+    if !pack.exists() {
+        std::fs::write(&pack, POLICIES)?;
+    }
+    if !swy.policy_file(DEST_LIST).exists() {
+        swy.set_list(DEST_LIST, &[])?;
+    }
+    swy.run(&["policy", "validate"])?;
+    Ok(())
+}
+
+/// Set `value` at `path` inside a JSON file, creating the file and objects on the way.
+fn merge_json(file: &Path, path: &[&str], value: Value) -> Result<()> {
+    let mut root: Value = match std::fs::read(file) {
+        Ok(b) => serde_json::from_slice(&b).with_context(|| format!("parsing {}", file.display()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(e) => return Err(e.into()),
+    };
+    let mut at = &mut root;
+    for (i, key) in path.iter().enumerate() {
+        let obj = at.as_object_mut().with_context(|| format!("{} is not a JSON object at {key}", file.display()))?;
+        if i + 1 == path.len() {
+            obj.insert(key.to_string(), value);
+            break;
+        }
+        at = obj.entry(key.to_string()).or_insert_with(|| json!({}));
+    }
+    std::fs::write(file, serde_json::to_vec_pretty(&root)?)?;
+    Ok(())
+}
+
+/// The destinations a person approved, by endpoint name.
+pub fn destinations(swy: &Swy) -> Result<Vec<String>> {
+    match std::fs::read_to_string(swy.policy_file(DEST_LIST)) {
+        Ok(s) => Ok(s.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Add (or with `remove`, take away) a destination on the approved list. A person's action only:
+/// no assistant tool calls this.
+pub fn set_destination(swy: &Swy, name: &str, remove: bool) -> Result<Vec<String>> {
+    ensure!(
+        !name.is_empty() && name.len() <= 32 && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+        "endpoint name must be 1-32 characters of a-z, 0-9 or -"
+    );
+    let mut list = destinations(swy)?;
+    list.retain(|n| n != name);
+    if !remove {
+        list.push(name.to_string());
+    }
+    list.sort();
+    swy.set_list(DEST_LIST, &list.iter().map(String::as_str).collect::<Vec<_>>())?;
+    Ok(list)
+}
+
+#[derive(Default)]
+struct Slot {
+    expected: Option<Value>,
+    grant: Option<String>,
+}
+
+/// One-request-at-a-time HTTP listener on 127.0.0.1. It answers only the intent it was told to
+/// expect, once, with a fresh random grant.
+pub struct Listener {
+    addr: SocketAddr,
+    slot: Arc<Mutex<Slot>>,
+}
+
+impl Listener {
+    pub fn start() -> Result<Listener> {
+        let l = TcpListener::bind("127.0.0.1:0").context("opening the local policy listener")?;
+        let addr = l.local_addr()?;
+        let slot = Arc::new(Mutex::new(Slot::default()));
+        let s2 = slot.clone();
+        std::thread::spawn(move || {
+            for conn in l.incoming().flatten() {
+                let _ = serve(conn, &s2);
+            }
+        });
+        Ok(Listener { addr, slot })
+    }
+
+    pub fn base_url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
+    fn expect(&self, body: Value) {
+        *self.slot.lock().expect("slot") = Slot { expected: Some(body), grant: None };
+    }
+
+    fn take_grant(&self) -> Option<String> {
+        let mut s = self.slot.lock().expect("slot");
+        s.expected = None;
+        s.grant.take()
+    }
+}
+
+fn serve(conn: TcpStream, slot: &Mutex<Slot>) -> Result<()> {
+    conn.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let mut r = BufReader::new(conn.try_clone()?);
+    let mut line = String::new();
+    r.read_line(&mut line)?;
+    let mut len = None;
+    loop {
+        let mut h = String::new();
+        if r.read_line(&mut h)? == 0 || h == "\r\n" || h == "\n" {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            if k.eq_ignore_ascii_case("content-length") {
+                len = v.trim().parse::<usize>().ok();
+            }
+        }
+    }
+    let (status, reply) = match len {
+        Some(n) if n <= MAX_BODY && line.starts_with(&format!("POST {PATH} ")) => {
+            let mut body = vec![0; n];
+            r.read_exact(&mut body)?;
+            let got: Option<Value> = serde_json::from_slice(&body).ok();
+            let mut s = slot.lock().expect("slot");
+            if got.is_some() && got == s.expected && s.grant.is_none() {
+                let mut b = [0u8; 32];
+                OsRng.fill_bytes(&mut b);
+                let g: String = b.iter().map(|x| format!("{x:02x}")).collect();
+                s.grant = Some(g.clone());
+                ("200 OK", json!({ "grant": g }))
+            } else {
+                ("409 Conflict", json!({ "error": "this intent was not expected" }))
+            }
+        }
+        _ => ("400 Bad Request", json!({ "error": "unsupported request" })),
+    };
+    let text = reply.to_string();
+    let mut w = conn;
+    write!(w, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len())?;
+    Ok(())
+}
+
+/// The real gate: every batch goes through `swy exec` and the objects rule pack.
+pub struct SwyGate {
+    swy: Swy,
+    listener: Listener,
+}
+
+impl SwyGate {
+    /// `swy` must point at the objects project (see [`project_dir`]).
+    pub fn new(mut swy: Swy) -> Result<SwyGate> {
+        ensure!(
+            swy.missing_methods(&[TOOL]).is_empty() && swy.policy_file("policies.json").exists(),
+            "Object copies are not set up with Swytchcode yet. Run: swytchdrive objects setup"
+        );
+        let listener = Listener::start()?;
+        swy.env.retain(|(k, _)| k != BASE_URL_ENV);
+        swy.env.push((BASE_URL_ENV.into(), listener.base_url()));
+        Ok(SwyGate { swy, listener })
+    }
+}
+
+impl Gate for SwyGate {
+    fn allow(&mut self, intent: &Intent) -> Result<()> {
+        let body = serde_json::to_value(intent)?;
+        self.listener.expect(body.clone());
+        let r = self.swy.exec(TOOL, TENANT, &Call { body: Some(body), ..Default::default() });
+        let issued = self.listener.take_grant();
+        match r {
+            Ok(v) => {
+                let returned = v.get("grant").and_then(Value::as_str);
+                match (issued, returned) {
+                    (Some(a), Some(b)) if a == b => Ok(()),
+                    _ => bail!("Swytchcode answered, but not with this batch's grant; nothing was copied"),
+                }
+            }
+            // swy reports its anonymous quota with the same exit code as a policy block.
+            Err(SwyError::Blocked(m)) if m.contains("anonymous use is limited") => {
+                Err(anyhow!("Swytchcode needs a sign-in or API key for more checks: run `swytchdrive login` or `swytchdrive token`"))
+            }
+            Err(SwyError::Blocked(m)) => Err(anyhow!("blocked by Swytchcode policy: {m}")),
+            Err(SwyError::NeedsApproval(m)) => Err(anyhow!("waiting for approval in Swytchcode: {m}. Run the copy again once it is approved")),
+            Err(e) => Err(anyhow!("the Swytchcode policy check did not complete: {e}")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn post(addr: &str, body: &str) -> String {
+        let mut c = TcpStream::connect(addr).unwrap();
+        write!(c, "POST {PATH} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        let mut out = String::new();
+        c.read_to_string(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn listener_grants_only_the_expected_intent_once() {
+        let l = Listener::start().unwrap();
+        let addr = l.base_url().trim_start_matches("http://").to_string();
+        assert!(post(&addr, r#"{"dest":"x"}"#).starts_with("HTTP/1.1 409"), "nothing expected yet");
+        l.expect(json!({"dest": "x", "bytes": 1}));
+        assert!(post(&addr, r#"{"dest":"y","bytes":1}"#).starts_with("HTTP/1.1 409"));
+        let ok = post(&addr, r#"{"bytes":1,"dest":"x"}"#);
+        assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
+        assert!(post(&addr, r#"{"bytes":1,"dest":"x"}"#).starts_with("HTTP/1.1 409"), "one grant per intent");
+        let g = l.take_grant().unwrap();
+        assert!(ok.contains(&g) && g.len() == 64);
+        assert!(l.take_grant().is_none());
+    }
+
+    #[test]
+    fn listener_refuses_other_paths_and_big_bodies() {
+        let l = Listener::start().unwrap();
+        l.expect(json!({}));
+        let addr = l.base_url().trim_start_matches("http://").to_string();
+        let mut c = TcpStream::connect(&addr).unwrap();
+        write!(c, "POST /other HTTP/1.1\r\nContent-Length: 2\r\n\r\n{{}}").unwrap();
+        let mut out = String::new();
+        c.read_to_string(&mut out).unwrap();
+        assert!(out.starts_with("HTTP/1.1 400"));
+        let mut c = TcpStream::connect(&addr).unwrap();
+        write!(c, "POST {PATH} HTTP/1.1\r\nContent-Length: {}\r\n\r\n", MAX_BODY + 1).unwrap();
+        let mut out = String::new();
+        c.read_to_string(&mut out).unwrap();
+        assert!(out.starts_with("HTTP/1.1 400"));
+        assert!(l.take_grant().is_none());
+    }
+
+    #[test]
+    fn destinations_are_validated_and_kept_sorted() {
+        let dir = tempfile::tempdir().unwrap();
+        let swy = Swy { bin: PathBuf::new(), project: dir.path().to_owned(), token: None, audit_dir: None, env: vec![] };
+        assert_eq!(set_destination(&swy, "r2-b", false).unwrap(), ["r2-b"]);
+        assert_eq!(set_destination(&swy, "aws-a", false).unwrap(), ["aws-a", "r2-b"]);
+        assert_eq!(set_destination(&swy, "aws-a", false).unwrap(), ["aws-a", "r2-b"], "no duplicates");
+        assert_eq!(set_destination(&swy, "r2-b", true).unwrap(), ["aws-a"]);
+        assert!(set_destination(&swy, "Evil\nname", false).is_err());
+        assert_eq!(destinations(&swy).unwrap(), ["aws-a"]);
+    }
+
+    #[test]
+    fn merge_json_keeps_other_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("m.json");
+        std::fs::write(&f, r#"{"google.drive":{"version":"9"},"integrations":{"a":1}}"#).unwrap();
+        merge_json(&f, &["integrations", PROVIDER], json!({"version": VERSION})).unwrap();
+        let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+        assert_eq!(v["google.drive"]["version"], "9");
+        assert_eq!(v["integrations"]["a"], 1);
+        assert_eq!(v["integrations"][PROVIDER]["version"], VERSION);
+    }
+}

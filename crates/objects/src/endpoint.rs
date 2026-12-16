@@ -153,6 +153,25 @@ impl Endpoint {
         [format!("SWYTCHDRIVE_{n}_ACCESS_KEY_ID"), format!("SWYTCHDRIVE_{n}_SECRET_ACCESS_KEY"), format!("SWYTCHDRIVE_{n}_SESSION_TOKEN")]
     }
 
+    /// `local`, `aws`, `r2`, `oci` or `other`. Used in policy checks.
+    pub fn kind(&self) -> &'static str {
+        match &self.location {
+            Location::Local { .. } => "local",
+            Location::S3 { provider: Provider::Aws, .. } => "aws",
+            Location::S3 { provider: Provider::R2, .. } => "r2",
+            Location::S3 { provider: Provider::Oci, .. } => "oci",
+            Location::S3 { provider: Provider::Other, .. } => "other",
+        }
+    }
+
+    /// The bucket, or empty for local disk.
+    pub fn bucket(&self) -> &str {
+        match &self.location {
+            Location::S3 { bucket, .. } => bucket,
+            Location::Local { .. } => "",
+        }
+    }
+
     /// A one-line description for plans and logs. No secrets.
     pub fn describe(&self) -> String {
         match &self.location {
