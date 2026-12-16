@@ -651,6 +651,12 @@ struct Accounts {
 
 /// Both accounts as Google reports them now. Not connected = None.
 #[tauri::command]
+async fn drive_preflight() -> R<swytchdrive_core::preflight::Report> {
+    let c = ctx()?;
+    c.preflight(None).map_err(|_| "Drive checks incomplete. Review the local pack, write lists and both connections.".into())
+}
+
+#[tauri::command]
 async fn accounts() -> R<Accounts> {
     let c = ctx()?;
     let d = c.drive();
@@ -1032,7 +1038,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_port_open, agent_chat, start_move, stop_move, verify,
+            drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_port_open, agent_chat, start_move, stop_move, verify,
             assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
