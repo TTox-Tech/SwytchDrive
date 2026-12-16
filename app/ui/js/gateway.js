@@ -39,6 +39,13 @@ export function gatewayCheck(key) {
     try { await startGateway(current); }
     catch { if (current === revision) status.textContent = "Check the local port. If Hermes is already running, test the saved key. Otherwise sign in first."; }
   }));
+  const stop = button("Stop Hermes", ev => busy(ev.currentTarget, async () => {
+    const current = revision;
+    try {
+      const stopped = await quiet("stop_hermes");
+      if (current === revision) status.textContent = stopped ? "Hermes stopped." : "No gateway started by SwytchDrive is running.";
+    } catch { if (current === revision) status.textContent = "Could not stop Hermes. Check running processes."; }
+  }));
   const login = button("Sign in with ChatGPT", ev => busy(ev.currentTarget, async () => {
     const current = revision;
     try {
@@ -56,12 +63,12 @@ export function gatewayCheck(key) {
   const detect = async () => {
     const request = ++lookup;
     const current = revision;
-    install.hidden = login.hidden = start.hidden = true;
+    install.hidden = login.hidden = start.hidden = stop.hidden = true;
     cli.textContent = "Looking for the selected CLI…";
     try {
       const [found, supported] = await quiet("assistant_cli", { which: selected });
       if (revision !== current || request !== lookup) return;
-      start.hidden = login.hidden = selected !== "hermes" || !found || !supported;
+      stop.hidden = start.hidden = login.hidden = selected !== "hermes" || !found || !supported;
       install.hidden = found || !supported;
       cli.textContent = found ? "CLI found. Use your saved connection or sign in."
         : supported ? "CLI not found. Install the stable release after reviewing permissions."
@@ -123,7 +130,7 @@ export function gatewayCheck(key) {
     el("div", { className: "row" }, recheck, check), key, forget,
     el("small", {}, "For an existing gateway only. Never enter a ChatGPT password or an OAuth code here."));
   const field = el("div", { className: "field" }, cli,
-    el("div", { className: "row" }, install, login, start), status, stored,
+    el("div", { className: "row" }, install, login, start, stop), status, stored,
     el("div", { className: "row" }, test), advanced,
     el("small", {}, "Port check sends no key or prompt. Testing sends the saved key and a fixed READY prompt to the local gateway. It may use a paid cloud model. Use a dedicated profile with tools disabled."));
   return { field, refresh, select(value) {
