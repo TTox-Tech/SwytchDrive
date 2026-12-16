@@ -313,3 +313,16 @@ dialog { border-radius: 14px; border-color: var(--l); box-shadow: var(--lift); }
 .steps [aria-current=step] { color: var(--a); background: #2E2416; }
 .steps [aria-current=step] .dot { background: currentColor; }
 @media (max-width: 1180px) { .steps { display: none; } }
+
+/* Ctrl K palette */
+.top .jump { border: var(--edge); background: var(--p); color: var(--q); font-weight: 500; min-height: 36px; gap: 8px; margin-right: 6px; }
+.top .jump kbd { padding: 0 6px; }
+dialog.palette { width: min(620px, 94vw); margin-top: 12vh; overflow: hidden; }
+.palette .bar { display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-bottom: var(--edge); color: var(--a); }
+.palette input { flex: 1; border: 0; background: none; font-size: 16px; min-height: 48px; padding: 0; outline: none; }
+.palette ul { list-style: none; margin: 0; padding: 6px; max-height: 50vh; overflow: auto; }
+.palette li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; padding: 6px 12px; border-radius: var(--r); cursor: pointer; }
+.palette li small { color: var(--q); font: 12px var(--m); }
+.palette li[aria-selected=true] { background: var(--l); }
+.palette .foot { border-top: var(--edge); padding: 9px 14px; font: 12px var(--m); color: var(--q); }
+@media (max-width: 960px) { .top .jump .long, .top .jump kbd { display: none; } }
