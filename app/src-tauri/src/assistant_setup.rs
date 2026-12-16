@@ -218,10 +218,31 @@ pub fn stop_gateway() -> bool {
     running
 }
 
+/// KDialog on KDE, Zenity on GNOME and most other desktops.
+fn confirm(details: &str) -> R<bool> {
+    let mut cmd = if Path::new("/usr/bin/kdialog").is_file() {
+        let mut c = desktop(Path::new("/usr/bin/kdialog"))?;
+        c.args(["--title", "SwytchDrive", "--yesno", details]);
+        c
+    } else if Path::new("/usr/bin/zenity").is_file() {
+        let mut c = desktop(Path::new("/usr/bin/zenity"))?;
+        c.args(["--question", "--title=SwytchDrive", "--text", details]);
+        c
+    } else {
+        return Err("Install KDialog or Zenity, or use the official install guide.".into());
+    };
+    Ok(cmd.status().map_err(super::e)?.success())
+}
+
 #[tauri::command]
 pub async fn assistant_install(which: String) -> R<()> {
-    use std::io::Write;
     let a = Agent::parse(&which).map_err(super::e)?;
+    let log = super::ctx()?.data_dir.join("assistant-install.log");
+    blocking(move || install(a, &log)).await
+}
+
+fn install(a: Agent, log: &Path) -> R<()> {
+    use std::io::Write;
     if installed(a) {
         return Err("Already installed.".into());
     }
@@ -229,15 +250,24 @@ pub async fn assistant_install(which: String) -> R<()> {
         Agent::Hermes => "Install Hermes stable from hermesagent.com? The installer can download dependencies and edit shell startup files.",
         Agent::OpenClaw => "Install OpenClaw from registry.npmjs.org? npm will run the package installer under your account.",
     };
-    let consent = desktop(Path::new("/usr/bin/kdialog"))?
-        .args(["--title", "SwytchDrive", "--yesno", details])
-        .status()
-        .map_err(super::e)?;
-    if !consent.success() {
+    if !confirm(details)? {
         return Err("Installation cancelled.".into());
     }
+    let out = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(log)
+            .map_err(super::e)?
+    };
+    let err = out.try_clone().map_err(super::e)?;
     let mut child = desktop(Path::new("/usr/bin/bash"))?
         .stdin(Stdio::piped())
+        .stdout(out)
+        .stderr(err)
         .args([
             "--noprofile",
             "--norc",
@@ -250,7 +280,7 @@ pub async fn assistant_install(which: String) -> R<()> {
         .map_err(super::e)?;
     let sent = writeln!(child.stdin.take().unwrap(), "{}", name(a));
     if !child.wait().map_err(super::e)?.success() || sent.is_err() || !installed(a) {
-        return Err("Installation incomplete.".into());
+        return Err(format!("Installation incomplete. See {}", log.display()));
     }
     Ok(())
 }
