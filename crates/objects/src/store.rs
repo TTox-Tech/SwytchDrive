@@ -1,0 +1,169 @@
+//! One open endpoint. Every byte read is hashed; every write refuses to replace an existing object
+//! where the service can promise that.
+
+use crate::endpoint::{Endpoint, Location};
+use anyhow::{bail, ensure, Context, Result};
+use opendal::{layers::RetryLayer, services, ErrorKind, Operator};
+use sha2::{Digest, Sha256};
+use std::sync::OnceLock;
+
+/// Read and write in 8 MiB pieces: big enough for S3 multipart (5 MiB minimum part), small
+/// enough for the 2 GB demo VM.
+pub const CHUNK: usize = 8 << 20;
+const PARALLEL_PARTS: usize = 4;
+
+fn rt() -> &'static tokio::runtime::Runtime {
+    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RT.get_or_init(|| {
+        opendal::install_default();
+        tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().expect("tokio runtime")
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Obj {
+    pub key: String,
+    pub bytes: u64,
+}
+
+pub struct Store {
+    pub name: String,
+    op: Operator,
+}
+
+/// What a copy wrote, as measured from the bytes themselves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Copied {
+    pub bytes: u64,
+    pub sha256: String,
+}
+
+impl Store {
+    /// Open an endpoint with keys from `env` (usually `std::env::var`).
+    pub fn open(e: &Endpoint, env: impl Fn(&str) -> Option<String>) -> Result<Store> {
+        e.check()?;
+        rt(); // installs OpenDAL's HTTP transport and executor first
+        let op = match &e.location {
+            Location::Local { root } => {
+                let root = root.to_str().context("local root must be valid UTF-8")?;
+                Operator::new(services::Fs::default().root(root))?
+            }
+            Location::S3 { bucket, ambient_credentials, .. } => {
+                let r = e.resolve()?;
+                let mut b = services::S3::default().bucket(bucket).region(&r.region);
+                if let Some(url) = &r.endpoint {
+                    b = b.endpoint(url);
+                }
+                let [id_var, secret_var, token_var] = e.key_vars();
+                match (env(&id_var), env(&secret_var)) {
+                    (Some(id), Some(secret)) => {
+                        // Never read ~/.aws or the instance identity when keys are given: the other side
+                        // of the migration may live in the same shell.
+                        b = b.access_key_id(&id).secret_access_key(&secret).disable_config_load().disable_ec2_metadata();
+                        if let Some(t) = env(&token_var) {
+                            b = b.session_token(&t);
+                        }
+                    }
+                    (None, None) if *ambient_credentials => {}
+                    _ => bail!("set {id_var} and {secret_var} for endpoint {:?}", e.name),
+                }
+                Operator::new(b)?
+            }
+        };
+        let op = op.layer(RetryLayer::new().with_jitter().with_max_times(5));
+        Ok(Store { name: e.name.clone(), op })
+    }
+
+    /// Every object under `prefix`, sorted by key. Folders are not objects.
+    pub fn list(&self, prefix: &str) -> Result<Vec<Obj>> {
+        crate::keys::check_prefix(prefix)?;
+        rt().block_on(async {
+            let entries = self.op.list_with(prefix).recursive(true).await.with_context(|| format!("listing {}", self.name))?;
+            let mut out = Vec::with_capacity(entries.len());
+            for en in entries {
+                if en.metadata().is_dir() || en.path().ends_with('/') {
+                    continue;
+                }
+                let bytes = match en.metadata().content_length() {
+                    0 => self.op.stat(en.path()).await?.content_length(),
+                    n => n,
+                };
+                out.push(Obj { key: en.path().to_string(), bytes });
+            }
+            out.sort_by(|a, b| a.key.cmp(&b.key));
+            Ok(out)
+        })
+    }
+
+    pub fn exists(&self, key: &str) -> Result<bool> {
+        crate::keys::check_key(key)?;
+        rt().block_on(async { Ok(self.op.exists(key).await?) })
+    }
+
+    /// True when this service can refuse to overwrite at write time (S3 If-None-Match, local create_new).
+    pub fn guards_overwrite(&self) -> bool {
+        self.op.info().capability().write_with_if_not_exists()
+    }
+
+    /// Stream `src_key` from this store into `dst_key` on `dst`, hashing as it goes.
+    /// Fails if the size read differs from `expect_bytes` or if `dst_key` already exists.
+    pub fn copy_to(&self, dst: &Store, src_key: &str, dst_key: &str, expect_bytes: u64) -> Result<Copied> {
+        crate::keys::check_key(src_key)?;
+        crate::keys::check_key(dst_key)?;
+        rt().block_on(async {
+            // Check first on every service, then also ask the service to refuse at write time where it
+            // can: an S3-compatible server that ignores If-None-Match still gets the first check.
+            ensure!(!dst.op.exists(dst_key).await?, "{dst_key} already exists in {}", dst.name);
+            let guarded = dst.guards_overwrite();
+            let size = self.op.stat(src_key).await.with_context(|| format!("checking {src_key} in {}", self.name))?.content_length();
+            ensure!(size == expect_bytes, "{src_key} is {size} bytes now, plan says {expect_bytes}; plan again");
+            let reader = self.op.reader(src_key).await.with_context(|| format!("opening {src_key} in {}", self.name))?;
+            let mut w = dst.op.writer_with(dst_key).chunk(CHUNK).concurrent(PARALLEL_PARTS).if_not_exists(guarded).await.map_err(|e| exists_err(e, dst_key, &dst.name))?;
+            let mut h = Sha256::new();
+            let mut off = 0u64;
+            while off < size {
+                let end = size.min(off + CHUNK as u64);
+                let bytes = reader.read(off..end).await.with_context(|| format!("reading {src_key}"))?.to_bytes();
+                ensure!(!bytes.is_empty(), "{src_key} ended early at {off} of {size} bytes");
+                h.update(&bytes);
+                off += bytes.len() as u64;
+                w.write(bytes).await?;
+            }
+            ensure!(off == expect_bytes, "{src_key} is {off} bytes, plan says {expect_bytes}");
+            w.close().await.map_err(|e| exists_err(e, dst_key, &dst.name))?;
+            let landed = dst.op.stat(dst_key).await?.content_length();
+            ensure!(landed == off, "{dst_key} landed with {landed} bytes, expected {off}");
+            Ok(Copied { bytes: off, sha256: hex(&h.finalize()) })
+        })
+    }
+
+    /// Read an object back and hash it.
+    pub fn digest(&self, key: &str) -> Result<Copied> {
+        crate::keys::check_key(key)?;
+        rt().block_on(async {
+            let size = self.op.stat(key).await.with_context(|| format!("checking {key} in {}", self.name))?.content_length();
+            let reader = self.op.reader(key).await.with_context(|| format!("opening {key} in {}", self.name))?;
+            let mut h = Sha256::new();
+            let mut off = 0u64;
+            while off < size {
+                let bytes = reader.read(off..size.min(off + CHUNK as u64)).await?.to_bytes();
+                ensure!(!bytes.is_empty(), "{key} ended early at {off} of {size} bytes");
+                off += bytes.len() as u64;
+                h.update(&bytes);
+            }
+            Ok(Copied { bytes: off, sha256: hex(&h.finalize()) })
+        })
+    }
+}
+
+fn exists_err(e: opendal::Error, key: &str, store: &str) -> anyhow::Error {
+    if e.kind() == ErrorKind::ConditionNotMatch {
+        anyhow::anyhow!("{key} already exists in {store}; nothing was overwritten")
+    } else {
+        anyhow::Error::new(e).context(format!("writing {key} to {store}"))
+    }
+}
+
+pub fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
