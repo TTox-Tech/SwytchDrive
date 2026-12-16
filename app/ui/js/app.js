@@ -98,15 +98,56 @@ function buildChrome() {
   });
   $("#open-assistant").onclick = () => openAssistant();
   $("#open-help").onclick = showShortcuts;
+  $("#open-jump").append(icon("right", 16), el("span", { className: "long" }, "Jump or ask…"), el("kbd", {}, "Ctrl K"));
+  $("#open-jump").onclick = openPalette;
+}
+
+// Ctrl K: jump to a screen, or hand a question to the assistant. Nothing here approves or starts a move.
+function openPalette() {
+  if ($("#app").classList.contains("gate") || $("dialog[open]")) return;
+  const name = { hermes: "Hermes", openclaw: "OpenClaw" }[S.assistant];
+  const screens = [...NAV.flatMap(([, items]) => items.map(([id, label]) => [id, label])), ["settings", "Settings & policies"]];
+  const d = el("dialog", { className: "palette", ariaLabel: "Command palette" });
+  const input = el("input", { type: "text", placeholder: name ? `Go to a screen, or ask ${name}…` : "Go to a screen…", ariaLabel: "Jump or run", autocomplete: "off", spellcheck: false });
+  const list = el("ul", { role: "listbox", ariaLabel: "Results" });
+  let items = [], at = 0;
+  const run = item => { d.close(); item.run(); };
+  const paint = () => {
+    const q = input.value.trim().toLowerCase();
+    items = screens.filter(([, label]) => !q || label.toLowerCase().includes(q)).map(([id, label]) => ({ label, hint: "Go to", run: () => go(id) }));
+    if (q && name) items.push({ label: `Ask ${name}: ${input.value.trim()}`, hint: "Opens Console, you press Send", run: async () => {
+      const text = input.value.trim();
+      await go("console");
+      const ask = $("#main textarea");
+      if (ask && !ask.disabled) { ask.value = text; ask.focus(); }
+    } });
+    at = Math.min(at, Math.max(0, items.length - 1));
+    list.replaceChildren(...items.map((item, i) => el("li", { role: "option", ariaSelected: String(i === at), onclick: () => run(item), onmousemove: () => { if (at !== i) { at = i; paint(); } } },
+      el("span", {}, item.label), el("small", {}, item.hint))));
+    if (!items.length) list.append(el("li", { className: "quiet" }, "No match"));
+  };
+  input.oninput = () => { at = 0; paint(); };
+  input.onkeydown = ev => {
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); at = (at + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % Math.max(1, items.length); paint(); }
+    else if (ev.key === "Enter" && items[at]) { ev.preventDefault(); run(items[at]); }
+  };
+  d.addEventListener("close", () => d.remove(), { once: true });
+  d.append(el("div", { className: "bar" }, icon("right", 16), input, el("kbd", {}, "Esc")), list,
+    el("p", { className: "foot" }, "↑↓ move · Enter open · Approve and Start stay on their own buttons"));
+  document.body.append(d);
+  paint();
+  d.showModal();
+  input.focus();
 }
 
 function showShortcuts() {
-  const rows = [["Alt+0", "Console"], ["Alt+1 … Alt+9", "Accounts, Inventory, Plan, Move, Verify, Approvals, Audit log, Settings, Gmail"], ["Alt+J", "Assistant"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the assistant"], ["?", "This list"]];
+  const rows = [["Ctrl+K", "Jump to a screen or ask the assistant"], ["Alt+0", "Console"], ["Alt+1 … Alt+9", "Accounts, Inventory, Plan, Move, Verify, Approvals, Audit log, Settings, Gmail"], ["Alt+J", "Assistant"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the assistant"], ["?", "This list"]];
   dialog({ title: "Keyboard shortcuts", body: [el("div", { className: "shortcuts" }, ...rows.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])), el("p", { className: "quiet small" }, "No shortcut approves or starts anything. Those always need a click on a reviewed dialog.")] });
 }
 
 document.addEventListener("keydown", ev => {
   if ($("#app").classList.contains("gate")) return;
+  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === "k") { ev.preventDefault(); openPalette(); return; }
   if (ev.key === "Escape" && !$("#drawer").hidden && !$("dialog[open]")) openAssistant();
   const typing = ev.target.closest("input, textarea, select");
   if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
