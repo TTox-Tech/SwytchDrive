@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-72 | 2026-12-16 | Object copy progress rewritten whole after every object | Design review |
 | F-71 | 2026-12-16 | CI image pulls refused by Docker Hub | CI |
 | F-70 | 2026-12-16 | Approval test failed about once in four runs | Repeated local runs |
 | F-69 | 2026-12-16 | Model usage limit shown as an answer | Hermes on ChatGPT |
@@ -77,6 +78,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-72 · Object copy progress rewritten whole after every object
+- **Cause.** `objects copy` kept progress in one JSON file and rewrote all of it after each object, so total writes grew with the square of the object count; the listing and plan were also held in memory.
+- **Fix.** One SQLite plan file: listings stream in, each finished object updates one row. Measured: a 200,000-object plan in about 5 seconds.
 
 ### F-71 · CI failed when Docker Hub refused image pulls
 - **Cause.** On 16 December Docker Hub answered GitHub runners' image pulls with `401 incorrect username or password`. The container builds and the cargo-deny Docker action pull from Docker Hub, so six jobs failed before building anything.
