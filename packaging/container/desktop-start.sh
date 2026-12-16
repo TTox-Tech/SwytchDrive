@@ -21,6 +21,6 @@ i=0; while [ ! -e /tmp/.X11-unix/X1 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1))
 # Keep the window up: if it is closed, open it again. A move in progress continues from its
 # journal either way.
 while kill -0 "$vnc" 2>/dev/null; do
-  dbus-run-session -- swytchdrive-app || true
+  SWYTCHDRIVE_FIT_VNC=1 dbus-run-session -- swytchdrive-app || true
   sleep 1
 done

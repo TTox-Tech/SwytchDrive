@@ -46,6 +46,9 @@ enum Cmd {
     Connect { side: Side, #[arg(long)] email: String },
     /// Show both accounts and their storage.
     Status,
+    /// Check the installed pack, closed write lists and both Drive identities.
+    /// --folder reads source metadata and summarizes one uniquely named subtree.
+    Preflight { #[arg(long)] folder: Option<String> },
     /// Read-only scan of everything in the source Drive.
     Scan,
     /// Show the top level of the scan (ids to use with `plan --select`).
@@ -498,11 +501,16 @@ fn run(cli: Cli) -> Result<()> {
                 }
             }
         }
+        Cmd::Preflight { folder } => {
+            let report = ctx.preflight(folder.as_deref())?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            eprintln!("Local policies validated. Workspace enforcement remains unverified.");
+        }
         Cmd::Scan => {
             let items = ctx.drive().scan(Role::Source, |n| eprint!("\rscanned {n} items"))?;
             eprintln!();
             save_scan(&ctx, &items)?;
-            let owned: u64 = items.iter().filter(|i| i.owned_by_me).map(|i| i.bytes).sum();
+            let owned: u64 = items.iter().filter(|i| i.owned_by_me).map(|i| i.bytes).fold(0, u64::saturating_add);
             println!("{} items, {} owned by the source account.", items.len(), human_bytes(owned));
         }
         Cmd::Ls { folder } => {

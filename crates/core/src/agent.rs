@@ -90,10 +90,14 @@ pub fn pick(url: &str, model: &str, key: &str, instruction: &str, items: &[Item]
         ]
     });
     let answer = complete(url, key, body)?;
+    Ok(resolve_selection(&answer, refs))
+}
+
+fn resolve_selection(answer: &str, refs: std::collections::HashMap<&str, String>) -> Vec<String> {
     let ids: std::collections::HashMap<_, _> = refs.into_iter().map(|(id,r)| (r,id)).collect();
     let mut seen = HashSet::new();
-    Ok(parse_ids(&answer).into_iter().filter_map(|r|ids.get(&r).copied())
-        .filter(|id| seen.insert(*id)).map(str::to_owned).collect())
+    parse_ids(answer).into_iter().filter_map(|r|ids.get(&r).copied())
+        .filter(|id| seen.insert(*id)).map(str::to_owned).collect()
 }
 
 fn complete(url: &str, key: &str, body: Value) -> Result<String> {
@@ -139,12 +143,6 @@ pub fn chat(url: &str, model: &str, key: &str, context: &Value, history: &[(Stri
 const MAX_TURNS: usize = 20;
 const MAX_CHARS: usize = 4000;
 
-/// Keep only ids that really exist in the scan. Anything invented is dropped.
-pub fn validate(answer: &str, items: &[Item]) -> Vec<String> {
-    let known: HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
-    parse_ids(answer).into_iter().filter(|id|known.contains(id.as_str())).collect()
-}
-
 fn parse_ids(answer: &str) -> Vec<String> {
     let start = answer.find('{').unwrap_or(0);
     let end = answer.rfind('}').map(|e| e + 1).unwrap_or(answer.len());
@@ -166,11 +164,18 @@ mod tests {
     }
 
     #[test]
-    fn invented_ids_are_dropped_and_remote_agents_refused() {
+    fn only_offered_references_resolve_once_in_reply_order() {
+        let refs = || std::collections::HashMap::from([("a", "item0".into()), ("b", "item1".into())]);
+        let reply = r#"sure! {"ids":["a","item1",null,"item9","item1","item0"]}"#;
+        assert_eq!(resolve_selection(reply, refs()), ["b", "a"]);
+        for invalid in ["no json", "} broken {", r#"{"ids":["a","b"]}"#] {
+            assert!(resolve_selection(invalid, refs()).is_empty());
+        }
+    }
+
+    #[test]
+    fn remote_agents_refused() {
         let items = vec![Item { id: "a".into(), name: "a".into(), mime: "x".into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true }];
-        assert_eq!(validate("sure! {\"ids\":[\"a\",\"evil\"]}", &items), vec!["a"]);
-        assert!(validate("no json", &items).is_empty());
-        assert!(parse_ids("} broken {").is_empty());
         // A loopback-looking username must never override the actual host.
         let mut remote = url::Url::parse("http://external.invalid/v1").unwrap();
         remote.set_username("localhost").unwrap();

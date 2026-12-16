@@ -4,6 +4,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-58 | 2026-12-16 | Setup policy preservation | Phase 1 review |
+| F-57 | 2026-12-16 | Drive preset conflict handling | Chromium regression |
+| F-56 | 2026-12-16 | Desktop and viewer geometry | TigerVNC loopback |
+| F-55 | 2026-12-16 | Inventory planning overhead | Scan review |
+| F-54 | 2026-12-16 | Capacity overflow | Seeded planner test |
+| F-53 | 2026-12-16 | Duplicate CI and agent test drift | PR 13 timings and test review |
 | F-52 | 2026-12-16 | Synthetic gateway URL | PR 13 secret checks |
 | F-51 | 2026-12-16 | Assistant disclosure | Pre-push review |
 | F-50 | 2026-12-16 | Dataset interpreter selection | Pre-push review |
@@ -58,6 +64,32 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-58 · Repeating setup replaced edited rules
+
+Setup wrote the bundled file before validating the installed policy. Desktop setup now checks for differences before selecting a workspace. Both entry points check before enabling methods and create the policy file only when absent. A different pack stops setup, including an older pack after an upgrade. Preserve the existing file and review changes before retrying. CLI regression checks compare the custom bytes after refusal and rerun with a matching pack. No automatic policy merge or sync. See [read-only checks](TESTING.md#read-only-readiness).
+
+### F-57 · Connected accounts have no editable address field
+
+The first preset picker looked for two rendered inputs. Connected panels display the verified address as text, so the picker could not open. Pass both panels’ address controls directly. Compare both identities before prefilling either field. [Regression coverage](TESTING.md#drive-address-presets) includes an unchanged connected destination and disconnected form fill.
+
+### F-56 · App stayed at its startup size inside TigerVNC
+
+Xvnc starts without a window manager. The app stayed at 1280×800 while the viewer changed the remote display between 1100×780 and 1920×1061. The desktop launcher now sets `SWYTCHDRIVE_FIT_VNC=1`. Linux uses the existing GTK 0.19 dependency to fit monitor zero at startup and on screen-size changes, without polling. Normal desktop sizing is unchanged. [Local checks](TESTING.md#native-window-and-planner-checks) matched both sizes. This does not establish why the earlier viewer exited with a segmentation fault. Verify on the actual VM after rebuilding the image.
+
+### F-55 · Redundant work during inventory
+
+The initial scan built a full plan twice and allocated a temporary list of file references. Reuse one plan for totals and rows. Preserve the difference between total scanned size (40 B fixture) and transferable folder size (20 B). The nested and 10,000-file regressions passed. No timing claim.
+
+### F-54 · Extreme totals could wrap or panic
+
+The generated copy test reproduced an addition panic in a debug build. Check both the total and the safety margin before accepting capacity. An unrepresentable total now fails even for unknown quota. Display counters saturate. Removed a duplicate folder branch in group summaries. Tests cover duplicate roots, permissions, group size and overflow.
+
+### F-53 · Duplicate packaging and agent test drift
+
+[Push](https://github.com/TTox-Tech/SwytchDrive/actions/runs/49632082175) and [PR](https://github.com/TTox-Tech/SwytchDrive/actions/runs/49632092297) ran ten CI jobs totaling 67m30s of job time. PR elapsed time from first start to last finish was 13m07s, including 5m03s before packaging. Security and container workflows are separate. See the [new triggers](TESTING.md#8-ci-matrix). The slowest PR build took 8m01s. Parallel execution depends on runner availability.
+
+The old agent test accepted raw scan IDs via a helper unused by the application. Exercise the actual selection resolver against unknown references, raw IDs, duplicate suggestions and malformed answers. Retain provider simulations for deterministic lost replies and approval refusals. The navigation pass supplies an immediate Accounts reply after the delayed-response tests to avoid blocking on their queue.
 
 ### F-52 · A synthetic URL tripped both secret checks
 

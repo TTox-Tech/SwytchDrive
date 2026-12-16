@@ -2,6 +2,16 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-16.
 
+## CI verification · 16 December
+
+Local checks passed with 62 Rust tests including 512 seeded planner cases, locked workspace build and Clippy, 43 CLI E2E cases, six safety cases, policy scenarios (26/31/31 with the local Drive catalog), VM and installer scripts, Chromium smoke and 24 navigation transitions. Actionlint 1.7.9 passed for ci.yml. Hosted timing and security scans for this revision remain pending. See [F-53 through F-56](FIXES.md). Native WebKitGTK and local TigerVNC smoke passed on disposable first-run profiles. The deployed VM freeze remains unconfirmed. Routing and queue work is [tracked separately](ROADMAP.md#migration-presets-and-queue).
+
+## Drive address presets
+
+Accounts → Drive presets → New preset saves the source and destination email addresses and a label. Duplicate to reuse one side. Edit changes the name or addresses. Archive hides an entry until Restore. Use preset fills disconnected fields for review and refuses a different connected account. Confirm sign-in normally. No token, approval, scan, account session or job is saved in a preset.
+
+The encrypted file `drive-pairs.sdv` belongs to the local data directory and is checked against the configured workspace name. A different name blocks opening or replacing the file. That name is not proof of provider identity. Only one A/B tenant pair remains connected at a time. Live multi-account switching and job scheduling are pending.
+
 ## Local Drive planner
 
 16 December 2026 · CachyOS debug workspace. The Inventory method column supports nested copy, transfer, review and exclude choices. The app and CLI apply the same local restrictions before calculating capacity. Plan IDs are checked against the current policy revision on run. Rule updates validate the installed pack without changing it. See [behavior and limits](ux/SPEC.md#local-drive-rules).
@@ -17,6 +27,10 @@ Debug build passed with 48 Rust tests, 40 fake-provider E2E checks, six migratio
 Inventory supports bulk method selection. Policy Studio and Security Center are available after setup. [Rehearsal steps and limits](ux/SPEC.md#desktop-rehearsal) describe the sample-only workflow. Chromium with mocked desktop calls showed no document or main-panel horizontal overflow at 480, 800 and 1280 px for Builder, Security Center and sample folders. Native WebKit, large inventories, live enforcement and real migration remain unverified.
 
 ## Phase 2 read-only pilot
+
+16 December 2026, CachyOS, CLI 2.28.3. Both tenant statuses reported connected with refresh pending. Governed profile reads then returned distinct identities. A used about 4.7 GiB and B reported about 15 GiB free. Local production-mode pack matched, 26 embedded cases passed and both job and cleanup lists were empty. Drive-only validation warned about missing Gmail targets. The effective workspace policy and remote approval behavior remain unverified.
+
+The enclosing Drive-Pilot-5GB folder was absent. [Manifest path comparison](TESTING.md#read-only-readiness) matched all 10,000 relative file paths exactly once directly under the source root, with 5,000,000,000 quota bytes, zero missing and zero ambiguous. Extra unrelated paths are outside that comparison. No remote content hashes were verified. Never substitute a whole-Drive selection for the missing folder. No migration, policy sync or approval changes.
 
 15 December 2026, CachyOS, swy-project. Swytchcode reported a valid user session and no connected accounts. The app queried drive.about.list through Swy::exec for A and B. Both returned tenant_not_connected. Account identity, destination capacity and remote inventory remain pending. Connect each role and repeat status before scanning. The current scan covers the entire source Drive and saves an encrypted snapshot. Use a dedicated pilot account or a folder-scoped reader. Compare logical sizes separately from quota usage.
 
