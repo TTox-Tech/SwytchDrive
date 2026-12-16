@@ -18,6 +18,10 @@ Assistant setup uses fixed loopback endpoints. Check the CLI and service separat
 
 Local verification passed on the working tree with 67 Rust tests, locked debug build, Clippy, 43 synthetic CLI cases, six migration safety cases, 26/31/31 offline policy scenarios and Chromium smoke. Native WebKitGTK completed five maximize/restore cycles and loopback TigerVNC tracked five size changes. Both used disposable profiles. A populated Ubuntu VM, hosted CI and signed release packages remain open.
 
+## Console UI · 16 December
+
+The desktop opens on Console when an assistant is set: the chat fills the page and a move request shows up in it with Approve and start, Deny and Review plan. The drawer and Console share one conversation. Ctrl+K jumps to a screen or puts a question in the Console box; it never sends or approves. Step pills in the top bar show Connect, Scan, Plan, Copy and Verify. Corners are soft now (8 px controls, 12 px panels) and the installed pack is called policies, as in Swytchcode. Chromium smoke with mocked IPC passed (9 groups). Native WebKitGTK and the VM image are unverified for this change.
+
 ## Agentic mode · 16 December
 
 Hermes can do the migration work through SwytchDrive's own MCP tools (scan, list, preview, draft a copy-only plan, request a move, pause, verify). It gets no terminal, delete, share or Drive IDs; in Agentic mode the managed profile loads only this tool server, in Manual mode no tools. A move starts only from the person's Approve on the inline chat card, for the exact plan requested, plus Telegram when configured. A usage limit (HTTP 429) shows a fallback hint (F-69). Rust tests, CLI E2E over MCP and Chromium mocks passed. Real Hermes tool calling, a live approval and the VM remain unverified.

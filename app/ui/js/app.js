@@ -13,11 +13,12 @@ import approvals from "./screens/approvals.js";
 import audit from "./screens/audit.js";
 import settings from "./screens/settings.js";
 import mail from "./screens/mail.js";
+import consoleScreen from "./screens/console.js";
 import { openAssistant, syncAssistant } from "./screens/assistant.js";
 
-const SCREENS = { studio, security, rehearsal, power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
+const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
-  ["Migration", [["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
+  ["Migration", [["console", "Console", "cube"], ["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
   ["Mail", [["mail", "Gmail", "mail"]]],
   ["Governance", [["studio", "Policy Studio", "studio"], ["security", "Security Center", "shield"], ["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"], ["power", "Power Play", "power"]]],
 ];
@@ -28,7 +29,7 @@ export async function go(name, opts = {}) {
   const screen = SCREENS[name];
   if (!screen) return;
   current = name;
-  syncAssistant(name === "setup");
+  syncAssistant(name === "setup", name === "console");
   $("#app").classList.toggle("gate", name === "setup");
   $$("[data-go]").forEach(b => (b.dataset.go === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   // Each render gets its own box. If another go() starts before this one finishes, this box is
@@ -38,6 +39,7 @@ export async function go(name, opts = {}) {
   $("#hint").textContent = screen.hint ?? "";
   await screen.render(box, opts);
   if (!box.isConnected) return;
+  refreshChrome();
   document.title = `${$("#screen-title")?.textContent ?? "SwytchDrive"} · SwytchDrive`;
   if (opts.focus !== false) main.focus({ preventScroll: true });
 }
@@ -49,6 +51,14 @@ export function refreshChrome() {
   const c = $("#approvals-count");
   c.textContent = S.approvalsWaiting ? String(S.approvalsWaiting) : "";
   c.title = S.approvalsWaiting ? "Items held for approval" : "";
+  // Connect, Scan, Plan, Copy, Verify: done steps get a check, the first open one is current.
+  const p = S.job?.progress;
+  const copied = !!p?.total && p.done >= p.total;
+  const done = [!!(S.accounts.source && S.accounts.dest), !!S.scan || !!S.job, !!(S.plan || S.job), copied, false];
+  const now = done.indexOf(false);
+  $("#steps").replaceChildren(...[["accounts", "Connect"], ["inventory", "Scan"], ["plan", "Plan"], ["move", "Copy"], ["verify", "Verify"]].map(([to, label], i) =>
+    el("li", {}, el("button", { type: "button", className: "flat", onclick: () => go(to), ariaCurrent: i === now ? "step" : null, title: `${label} · ${done[i] ? "done" : i === now ? "next" : "later"}` },
+      done[i] ? icon("check", 14) : el("span", { className: "dot", ariaHidden: "true" }), label))));
 }
 
 function buildChrome() {
@@ -77,10 +87,10 @@ function buildChrome() {
       nav.append(b);
     }
   }
-  $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings & rules"));
+  $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings & policies"));
   $("#session-state").append(icon("check", 15), "Local session");
-  $("#rules-locked").append(icon("lock", 16), el("span", { className: "long" }, "Rule pack"));
-  window.addEventListener("assistant-change", () => syncAssistant(current === "setup"));
+  $("#rules-locked").append(icon("lock", 16), el("span", { className: "long" }, "Policy pack"));
+  window.addEventListener("assistant-change", () => current === "console" ? go("console", { focus: false }) : syncAssistant(current === "setup"));
   $("#open-help").append(icon("keys"));
   document.addEventListener("click", ev => {
     const b = ev.target.closest("[data-go]");
@@ -88,20 +98,62 @@ function buildChrome() {
   });
   $("#open-assistant").onclick = () => openAssistant();
   $("#open-help").onclick = showShortcuts;
+  $("#open-jump").append(icon("right", 16), el("span", { className: "long" }, "Jump or ask…"), el("kbd", {}, "Ctrl K"));
+  $("#open-jump").onclick = openPalette;
+}
+
+// Ctrl K: jump to a screen, or hand a question to the assistant. Nothing here approves or starts a move.
+function openPalette() {
+  if ($("#app").classList.contains("gate") || $("dialog[open]")) return;
+  const name = { hermes: "Hermes", openclaw: "OpenClaw" }[S.assistant];
+  const screens = [...NAV.flatMap(([, items]) => items.map(([id, label]) => [id, label])), ["settings", "Settings & policies"]];
+  const d = el("dialog", { className: "palette", ariaLabel: "Command palette" });
+  const input = el("input", { type: "text", placeholder: name ? `Go to a screen, or ask ${name}…` : "Go to a screen…", ariaLabel: "Jump or run", autocomplete: "off", spellcheck: false });
+  const list = el("ul", { role: "listbox", ariaLabel: "Results" });
+  let items = [], at = 0;
+  const run = item => { d.close(); item.run(); };
+  const paint = () => {
+    const q = input.value.trim().toLowerCase();
+    items = screens.filter(([, label]) => !q || label.toLowerCase().includes(q)).map(([id, label]) => ({ label, hint: "Go to", run: () => go(id) }));
+    if (q && name) items.push({ label: `Ask ${name}: ${input.value.trim()}`, hint: "Opens Console, you press Send", run: async () => {
+      const text = input.value.trim();
+      await go("console");
+      const ask = $("#main textarea");
+      if (ask && !ask.disabled) { ask.value = text; ask.focus(); }
+    } });
+    at = Math.min(at, Math.max(0, items.length - 1));
+    list.replaceChildren(...items.map((item, i) => el("li", { role: "option", ariaSelected: String(i === at), onclick: () => run(item), onmousemove: () => { if (at !== i) { at = i; paint(); } } },
+      el("span", {}, item.label), el("small", {}, item.hint))));
+    if (!items.length) list.append(el("li", { className: "quiet" }, "No match"));
+  };
+  input.oninput = () => { at = 0; paint(); };
+  input.onkeydown = ev => {
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); at = (at + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % Math.max(1, items.length); paint(); }
+    else if (ev.key === "Enter" && items[at]) { ev.preventDefault(); run(items[at]); }
+  };
+  d.addEventListener("close", () => d.remove(), { once: true });
+  d.append(el("div", { className: "bar" }, icon("right", 16), input, el("kbd", {}, "Esc")), list,
+    el("p", { className: "foot" }, "↑↓ move · Enter open · Approve and Start stay on their own buttons"));
+  document.body.append(d);
+  paint();
+  d.showModal();
+  input.focus();
 }
 
 function showShortcuts() {
-  const rows = [["Alt+1 … Alt+9", "Accounts, Inventory, Plan, Move, Verify, Approvals, Audit log, Settings, Gmail"], ["Alt+J", "Assistant"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the assistant"], ["?", "This list"]];
+  const rows = [["Ctrl+K", "Jump to a screen or ask the assistant"], ["Alt+0", "Console"], ["Alt+1 … Alt+9", "Accounts, Inventory, Plan, Move, Verify, Approvals, Audit log, Settings, Gmail"], ["Alt+J", "Assistant"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the assistant"], ["?", "This list"]];
   dialog({ title: "Keyboard shortcuts", body: [el("div", { className: "shortcuts" }, ...rows.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])), el("p", { className: "quiet small" }, "No shortcut approves or starts anything. Those always need a click on a reviewed dialog.")] });
 }
 
 document.addEventListener("keydown", ev => {
   if ($("#app").classList.contains("gate")) return;
+  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === "k") { ev.preventDefault(); openPalette(); return; }
   if (ev.key === "Escape" && !$("#drawer").hidden && !$("dialog[open]")) openAssistant();
   const typing = ev.target.closest("input, textarea, select");
   if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
     const k = ev.key.toLowerCase();
     if (/^[1-9]$/.test(k)) { ev.preventDefault(); go(ORDER[Number(k) - 1]); }
+    else if (k === "0") { ev.preventDefault(); go("console"); }
     else if (k === "j") { ev.preventDefault(); openAssistant(); }
     else if (k === "p" && current === "move") { ev.preventDefault(); $("#pause-resume")?.click(); }
     else if (k === "r" && current === "move") { ev.preventDefault(); $("#retry-failed")?.click(); }
@@ -120,7 +172,8 @@ async function start() {
     refreshChrome();
   } catch { /* no rules or no job yet */ }
   const p = S.job?.progress;
-  go(p && p.done < p.total ? "move" : "accounts");
+  // With an assistant set up, the conversation is home. A move in progress still opens on Move.
+  go(p && p.done < p.total ? "move" : S.assistant !== "none" ? "console" : "accounts");
 }
 window.addEventListener("unhandledrejection", e => { e.preventDefault(); if (!$("#live").textContent) say(String(e.reason), true); });
 start();
