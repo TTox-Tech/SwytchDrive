@@ -2,13 +2,14 @@
 
 SwytchDrive copies objects between storage systems companies run: Amazon S3, Cloudflare R2, Oracle OCI Object Storage, other S3-compatible servers and local disk. This is the first step from a Drive-only tool to a migration engine. Google Cloud Storage and Azure Blob come next on the same code.
 
-**Status, 16 December 2026: preview, CLI only.** Copy only: no overwrite, no delete. Not yet behind Swytchcode policies or the desktop app, and not offered to the assistant. Tested against local disk and an S3-compatible test server, not yet against AWS, R2 or OCI accounts.
+**Status, 16 December 2026: preview, CLI only.** Copy only: no overwrite, no delete. Every copy batch is checked by a Swytchcode policy before its bytes move ([governance](#governance)). Not yet in the desktop app and not offered to the assistant. Tested against local disk and an S3-compatible test server, not yet against AWS, R2 or OCI accounts.
 
 ## Contents
 
 - [How it works](#how-it-works)
 - [Endpoint files](#endpoint-files)
 - [Commands](#commands)
+- [Governance](#governance)
 - [Safeguards](#safeguards)
 - [Limits and unknowns](#limits-and-unknowns)
 - [Testing](#testing)
@@ -18,10 +19,11 @@ SwytchDrive copies objects between storage systems companies run: Amazon S3, Clo
 
 | Step | Command | Changes anything? |
 |---|---|---|
+| 0. Once | `swytchdrive objects setup`, then `swytchdrive objects allow <dest.toml>` for each approved destination | Local Swytchcode project only |
 | 1. Describe each side | an endpoint file (no secrets) | No |
 | 2. List | `swytchdrive objects ls` | No |
 | 3. Plan | `swytchdrive objects plan` lists both sides, skips keys that already exist at the destination, prints a plan hash | No |
-| 4. Approve and copy | `swytchdrive objects copy <plan> --approve <hash>` streams each object, SHA-256 while reading | Writes new objects only |
+| 4. Approve and copy | `swytchdrive objects copy <plan> --approve <hash>` asks Swytchcode before each batch, then streams each object, SHA-256 while reading | Writes new objects only |
 | 5. Verify | `swytchdrive objects verify <plan>` re-reads every copied object from the destination | No |
 
 The code lives in `crates/objects` (`swytchdrive-objects`) and is built on [Apache OpenDAL](https://opendal.apache.org/) 0.60 with only the `s3` and `fs` services compiled in. Bytes pass through the machine running the command. Provider-side copy and transfer services are planned, see the [engine plan](ROADMAP.md#object-storage-engine).
@@ -59,6 +61,8 @@ AWS only: `ambient_credentials = true` uses the machine's own identity (IAM role
 ## Commands
 
 ```bash
+swytchdrive objects setup                 # once per machine
+swytchdrive objects allow oci-archive.toml # approve a destination (--remove to take it back)
 swytchdrive objects ls r2-media.toml --prefix photos/
 swytchdrive objects plan --from r2-media.toml --to oci-archive.toml \
   --from-prefix photos/ --to-prefix 2026/photos/ --out photos.plan.json
@@ -67,6 +71,22 @@ swytchdrive objects verify photos.plan.json
 ```
 
 `copy` saves progress after every object in `<plan>.state.json` and continues where it stopped. Ctrl-C stops after the current object.
+
+## Governance
+
+Swytchcode has no S3, R2 or OCI provider and `swy exec` does not carry file bytes, so SwytchDrive registers its own Swytchcode provider, `swytchdrive.engine`, with one method, `swytchdrive.engine.intent.copy_batch`. Before each batch the engine sends a small intent through `swy exec`: job id, batch number, both endpoint names, kinds and buckets, the destination prefix, object count and bytes. No object keys or file contents.
+
+| Part | What it does |
+|---|---|
+| Batches | Up to 100 objects or 1 GiB; one larger object goes alone |
+| Provider | Points at a listener SwytchDrive opens on 127.0.0.1 for each run. The installed manifest points at port 9, so a call without the run's address fails instead of reaching anything |
+| Grant | The listener answers only the exact intent the engine is about to send, once, with a fresh random grant. The engine copies the batch only if that grant comes back through `swy`. A call that a policy blocks never reaches the listener, so no grant exists |
+| Rule pack | `so-allow-copy-intents` allows only this method (anything else is denied). `so-approved-destinations` blocks destinations not on `lists/objects_destinations.txt`. `so-batch-shape` blocks empty or oversized batches |
+| Approved list | Changed only by `swytchdrive objects allow`, a person's command. No assistant tool writes it |
+
+The pack and provider files live in `policies/objects/` and are installed into a separate Swytchcode project, `<data folder>/swy-objects`, so the Drive rules and the object rules never mix. Setup refuses to replace a `policies.json` there that differs from this build's. A refusal stops the copy before any byte of that batch moves, and the state file keeps what earlier batches finished.
+
+Each batch is one Swytchcode command against the plan's monthly quota. Anonymous `swy` allows only two, so sign in first (`swytchdrive login` or `swytchdrive token`).
 
 ## Safeguards
 
@@ -83,7 +103,10 @@ swytchdrive objects verify photos.plan.json
 
 ## Limits and unknowns
 
-- Not governed by Swytchcode yet. The catalog has no S3, R2 or OCI provider, and `swy exec` is not built for file bytes. The planned design sends a small intent call per batch through Swytchcode before bytes move; it needs the checks listed in the [roadmap](ROADMAP.md#object-storage-engine).
+- The policy decides per batch, not per object, and sees no object names. Key safety is checked by the engine (see above).
+- With a Swytchcode API key, rules saved in the workspace replace local ones (see [F-04](FIXES.md)). A workspace without the objects pack blocks every batch: safe, but the copy cannot run until the pack is saved there.
+- Approval holds (`REQUIRES_APPROVAL`) need Swytchcode's Business plan; the pack uses allow and block only.
+- `swy policy validate` warns that the intent fields are "not an input" of the custom method. The warning is wrong: the policy tests pass and blocking works with the pinned 2.28.3.
 - Listing holds every key in memory. Fine for hundreds of thousands of objects, not for hundreds of millions; inventory-report import is planned.
 - One object at a time; parts of a large object upload four at a time in 8 MiB parts.
 - Metadata (content type, tags, storage class) is not carried yet. Versions: latest only.
@@ -104,6 +127,14 @@ SWYTCHDRIVE_TEST_S3_ACCESS_KEY_ID=testkey SWYTCHDRIVE_TEST_S3_SECRET_ACCESS_KEY=
 ```
 
 CI runs the same in the `objects-s3` job.
+
+The rule pack is checked against the pinned `swy` with `swy exec --explain`, which evaluates policies without making a call:
+
+```bash
+node scripts/fetch-swy.mjs linux-x64
+SWYTCHDRIVE_TEST_REAL_SWY=$PWD/app/src-tauri/binaries/swy-x86_64-unknown-linux-gnu \
+  cargo test -p swytchdrive-core --test objects_swy
+```
 
 ## Sources
 
