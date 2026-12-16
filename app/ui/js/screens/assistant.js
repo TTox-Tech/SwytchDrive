@@ -1,7 +1,8 @@
 // 10. Assistant drawer. It proposes, the person applies. Replies are plain text (textContent).
-import { $, icon, el, button, quiet, n, dialog } from "../ui.js";
+import { $, icon, el, button, quiet, n, dialog, busy } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
+import { agenticMode } from "../gateway.js";
 
 const NAMES = { hermes: "Hermes", openclaw: "OpenClaw" };
 
@@ -28,12 +29,15 @@ export function syncAssistant(gate) {
   toggle.replaceChildren(icon("cube"), NAMES[S.assistant] || "Hermes", el("kbd", {}, "Alt J"));
   d.hidden = gate || collapsed;
   toggle.setAttribute("aria-expanded", String(!d.hidden));
-  if (d.dataset.agent === S.assistant) return;
-  d.dataset.agent = S.assistant;
+  const key = S.assistant + (agenticMode() ? ":agentic" : "");
+  if (d.dataset.agent === key) return;
+  d.dataset.agent = key;
   const history = [];
   let review = null;
   let proposal = null, proposalScan = null, original = [];
+  let request = null;
   const name = NAMES[S.assistant];
+  const agentic = S.assistant === "hermes" && agenticMode();
   const thread = el("div", { className: "thread", role: "log", ariaLive: "polite" });
   const paint = () => {
     thread.replaceChildren();
@@ -43,7 +47,8 @@ export function syncAssistant(gate) {
     }
     if (!history.length && !proposal) thread.append(
       el("p", { className: "quiet" }, "Chat shares messages, check results and job counts. Proposals share names and sizes for checked items, or the full scan if none are checked (up to 200)."),
-      ...[...(name === "Hermes" ? [["Check both accounts", "Check my Drive accounts and available space."],
+      ...[...(agentic ? [["Plan a move", "Check both accounts, scan A and draft a copy plan for one folder I name. Then ask me to approve."]] : []),
+        ...(name === "Hermes" ? [["Check both accounts", "Check my Drive accounts and available space."],
         ["Preview all copies", "Preview copying everything from Drive A to B."]] : []),
         ["Explain my plan", "Explain my job counts and any pending decisions."],
         ["Review risks", "What should I check before approving a copy or transfer?"],
@@ -59,6 +64,16 @@ export function syncAssistant(gate) {
         el("div", { className: "actions" },
           button("Review inventory", () => go("inventory", { rescan: !S.scan }), { disabled: S.running }),
           button("Security Center", () => go("security")))));
+    }
+    if (request) {
+      thread.append(el("div", { className: "inset", ariaLabel: "Move request" },
+        el("span", { className: "label" }, `${name} asks to move · plan ${request.fingerprint}`),
+        el("p", {}, request.summary),
+        el("small", {}, "Nothing moves until you approve. Approve covers only this exact plan; Telegram also asks if it is on."),
+        el("div", { className: "actions" },
+          button("Deny", ev => decide(ev.currentTarget, false)),
+          button("Review plan", () => go("plan")),
+          button("Approve and start", ev => decide(ev.currentTarget, true), { primary: true, disabled: S.running }))));
     }
     if (proposal) {
       thread.append(el("div", { className: "inset" },
@@ -77,6 +92,28 @@ export function syncAssistant(gate) {
     thread.scrollTop = thread.scrollHeight;
   };
 
+  const decide = (btn, approve) => busy(btn, async () => {
+    try {
+      const plan = await quiet("agent_request_decide", { approve });
+      request = null;
+      history.push(["assistant", approve ? "Approved. Starting the move." : "Request denied. Nothing moved."]);
+      paint();
+      if (plan) { S.job = null; go("move", { start: true, plan }); }
+    } catch (e) {
+      request = null;
+      status.textContent = String(e).includes("plan changed") ? "The plan changed after the request. Review it on Plan; nothing moved." : "Could not record your answer. Nothing moved.";
+      paint();
+    }
+  });
+  const checkRequest = async () => {
+    if (!agentic || !thread.isConnected) return;
+    const next = await quiet("agent_request").catch(() => null);
+    if (JSON.stringify(next) !== JSON.stringify(request)) { request = next; paint(); }
+  };
+  if (agentic) {
+    const timer = setInterval(() => thread.isConnected ? (!d.hidden && checkRequest()) : clearInterval(timer), 5000);
+    checkRequest();
+  }
   const ask = el("textarea", { maxLength: 4000, placeholder: name ? "Message, e.g. move only my Photos folder first" : "No assistant selected", disabled: !name, ariaLabel: "Message the assistant" });
   const status = el("p", { role: "status", className: "small quiet" });
   const send = async kind => {
@@ -105,7 +142,7 @@ export function syncAssistant(gate) {
         if (!proposal.length) proposal = null;
       } else {
         const which = S.assistant;
-        const reply = (await quiet("agent_chat", { which, history })).trim();
+        const reply = (await quiet("agent_chat", { which, history, agentic })).trim();
         if (!thread.isConnected || which !== S.assistant) return;
         if (which === "hermes" && ["CHECK_DRIVE", "PREVIEW_COPY_ALL"].includes(reply)) {
           const preview = reply === "PREVIEW_COPY_ALL";
@@ -130,6 +167,7 @@ export function syncAssistant(gate) {
             history.push(["assistant", "Read-only check incomplete. Check Accounts, Security Center and active tasks. No migration started."]);
           }
         } else history.push(["assistant", reply]);
+        await checkRequest();
       }
       status.textContent = "";
     } catch (e) {
@@ -145,7 +183,7 @@ export function syncAssistant(gate) {
 
   d.replaceChildren(
     el("div", { className: "dialoghead" },
-      el("div", {}, el("h2", { id: "drawer-title", className: "row" }, icon("cube", 22), name || "Hermes"), el("span", { className: "sub" }, name === "Hermes" ? "Read-only checks & previews" : name ? "Proposal only" : "Not configured")),
+      el("div", {}, el("h2", { id: "drawer-title", className: "row" }, icon("cube", 22), name || "Hermes"), el("span", { className: "sub" }, agentic ? "Agentic · you approve every move" : name === "Hermes" ? "Read-only checks & previews" : name ? "Proposal only" : "Not configured")),
       button("Collapse", openAssistant, { flat: true, ico: "right" })),
     thread);
   if (name) d.append(el("div", { className: "composer" }, ask, status,
