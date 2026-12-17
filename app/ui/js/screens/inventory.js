@@ -147,12 +147,12 @@ export default {
     if (!S.scan) { undo = last = null; drafts = []; current = 0; kids.clear(); open.clear(); query = ""; }
     const demo = button("Try sample folders", () => go("rehearsal"));
     if (!S.accounts.source) {
-      main.append(head("Inventory", chip("info", "Read only"), null, demo), notice("Connect account A first.", "", button("Open accounts", () => go("accounts"))));
+      main.append(head("Scan", chip("info", "Read only"), null, demo), notice("Connect account A first.", "", button("Open Connect", () => go("accounts"))));
       return;
     }
     const scanBtn = button(S.scan ? "Scan again" : "Scan account A", async ev => busy(ev.currentTarget, () => scan(main)));
     const build = button("Build plan", () => go("plan"), { primary: !!S.scan, disabled: !S.scan || !S.picked.size });
-    main.append(head("Inventory", chip("info", "Read only"), [el("b", {}, "A"), S.accounts.source.email], demo, scanBtn, build));
+    main.append(head("Scan", chip("info", "Read only"), [el("b", {}, "A"), S.accounts.source.email], demo, scanBtn, build));
     if (opts.rescan && !S.scan) return scan(main);
     const gmail = gmailAddon();
     if (!S.scan) { main.append(notice("No scan yet. Read files and folders from A.", "")); if (gmail) main.append(gmail); return; }
