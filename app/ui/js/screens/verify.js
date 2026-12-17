@@ -26,7 +26,7 @@ export default {
   async render(main) {
     const v = await quiet("job_view", { filter: "unchecked", query: "", offset: 0, limit: 200 }).catch(() => null);
     if (!v || !v.progress.done) {
-      main.append(head("Verify results", chip("quiet", "Nothing yet")), notice("No completed items to verify.", "", button("Open move", () => go("move"))));
+      main.append(head("Verify", chip("quiet", "Nothing yet")), notice("No completed items to verify.", "", button("Open move", () => go("move"))));
       return;
     }
     S.job = v;
@@ -39,7 +39,7 @@ export default {
       go("verify", { focus: false });
     }), { primary: true, disabled: S.running });
     const status = el("p", { role: "status", className: "quiet" });
-    main.append(head("Verify results", passed && !v.matched && !failed && v.progress.done === v.progress.total ? chip("ok", "Checked") : chip("pending", "Needs a check"), [el("b", {}, "B"), v.dest],
+    main.append(head("Verify", passed && !v.matched && !failed && v.progress.done === v.progress.total ? chip("ok", "Checked") : chip("pending", "Needs a check"), [el("b", {}, "B"), v.dest],
       button("Export report", () => go("log")), run), status);
     main.append(metrics([["Passed", n(passed)], ["Not passed yet", n(v.matched)], ["Failed", n(failed)], ["Held", n(v.progress.waiting)]]));
     main.append(el("div", { className: "box" },

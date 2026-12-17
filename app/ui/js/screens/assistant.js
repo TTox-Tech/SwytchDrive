@@ -167,7 +167,7 @@ export function mountChat(host, { roomy = false } = {}) {
         if (S.running) throw new Error("This run is locked. Start a new plan to change the order.");
         const scope = [...S.picked];
         if (scope.length > 200 || (!scope.length && S.scan.files > 200)) {
-          C.status = "Check 1–200 items in Inventory first.";
+          C.status = "Check 1–200 items in Scan first.";
           C.history.pop(); ask.value = text; done(); return;
         }
         C.original = scope;
@@ -199,7 +199,7 @@ export function mountChat(host, { roomy = false } = {}) {
             C.review = { details };
             C.history.push(["assistant", details + " No Drive changes. No approval granted."]);
           } catch {
-            C.history.push(["assistant", "Read-only check incomplete. Check Accounts, Security Center and active tasks. No migration started."]);
+            C.history.push(["assistant", "Read-only check incomplete. Check Connect, Security Center and active tasks. No migration started."]);
           }
         } else C.history.push(["assistant", reply]);
         await checkRequest();
