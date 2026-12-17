@@ -242,6 +242,36 @@ impl Endpoint {
         }
     }
 
+    /// Identity, encryption and storage settings in words, for preflight output. No secrets.
+    pub fn settings(&self) -> Vec<(&'static str, String)> {
+        let Location::S3 { ambient_credentials, profile, role, encryption, storage_class, .. } = &self.location else {
+            return vec![("access", "local disk".into())];
+        };
+        let [id_var, ..] = self.key_vars();
+        let mut out = vec![(
+            "identity",
+            match (ambient_credentials, profile) {
+                (true, Some(p)) => format!("keys from {id_var}, else AWS profile {p}"),
+                (true, None) => format!("keys from {id_var}, else this machine's AWS identity"),
+                (false, _) => format!("keys from {id_var}"),
+            },
+        )];
+        if let Some(r) = role {
+            out.push(("role", format!("{}{}", r.arn, if r.external_id.is_some() { " (with external id)" } else { "" })));
+        }
+        out.push((
+            "encryption",
+            match encryption {
+                None => "bucket default".into(),
+                Some(Encryption { mode: EncryptionMode::S3, .. }) => "SSE-S3".into(),
+                Some(Encryption { mode: EncryptionMode::Kms, kms_key_id: Some(k) }) => format!("SSE-KMS {k}, bucket key on"),
+                Some(Encryption { mode: EncryptionMode::Kms, kms_key_id: None }) => "SSE-KMS (AWS-managed key), bucket key on".into(),
+            },
+        ));
+        out.push(("storage class", storage_class.clone().unwrap_or_else(|| "bucket default".into())));
+        out
+    }
+
     /// A one-line description for plans and logs. No secrets.
     pub fn describe(&self) -> String {
         match &self.location {

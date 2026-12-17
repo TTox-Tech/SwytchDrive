@@ -99,6 +99,19 @@ fn round_trip(src_ep: Endpoint, dst_ep: Endpoint, env: &dyn Fn(&str) -> Option<S
 }
 
 #[test]
+fn preflight_reads_without_writing() {
+    let a = tempfile::tempdir().unwrap();
+    fill(a.path());
+    let store = Store::open(&local("disk-a", a.path()), no_env).unwrap();
+    let before = store.list("").unwrap();
+    let c = store.check("photos/").unwrap();
+    assert_eq!((c.listed, c.more, c.keeps_metadata), (3, false, false));
+    assert!(c.read.unwrap().starts_with("photos/"));
+    assert_eq!(store.list("").unwrap(), before, "preflight writes nothing");
+    assert!(store.check("../etc/").is_err(), "prefix rules still apply");
+}
+
+#[test]
 fn local_to_local() {
     let (a, b, s) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     fill(a.path());
@@ -169,6 +182,10 @@ fn s3_compatible_server() {
     }
     let se = s3("s3-src");
     let (src, dst) = (Store::open(&se, env).unwrap(), Store::open(&de, env).unwrap());
+    let pre = src.check(&format!("{run_id}photos/")).unwrap();
+    assert_eq!((pre.listed, pre.more, pre.read.is_some()), (3, false, true));
+    assert!(pre.guards_overwrite && pre.keeps_metadata);
+    assert_eq!(src.check(&format!("{run_id}nothing-here/")).unwrap().read, None);
     let listed = src.list(&format!("{run_id}photos/")).unwrap();
     assert_eq!(listed.len(), 3, "{listed:?}");
     let p = plan(s.path(), "copy", (&se, &src), (&de, &dst), &format!("{run_id}photos/"), &format!("{run_id}moved/"));

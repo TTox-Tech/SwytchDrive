@@ -47,6 +47,23 @@ pub struct Store {
     local: bool,
 }
 
+/// What a preflight found. See [`Store::check`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Check {
+    /// Objects seen under the prefix, up to 1,000.
+    pub listed: usize,
+    /// More than 1,000 objects are there.
+    pub more: bool,
+    /// The object whose first byte was read, if there was one.
+    pub read: Option<String>,
+    /// Writes here refuse to replace an existing object at write time.
+    pub guards_overwrite: bool,
+    /// Headers and user metadata can be kept on writes here.
+    pub keeps_metadata: bool,
+    /// Reads can be pinned to one version.
+    pub pins_reads: bool,
+}
+
 /// What a copy wrote, as measured from the bytes themselves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Copied {
@@ -154,6 +171,49 @@ impl Store {
                 each(&page)?;
             }
             Ok(())
+        })
+    }
+
+    /// Read-only preflight: list up to one page under `prefix` and read the first byte of the first
+    /// object. Proves the credentials, region, bucket and read access (and KMS decrypt) work before a
+    /// plan or copy. Writes nothing: SwytchDrive never leaves test objects behind.
+    pub fn check(&self, prefix: &str) -> Result<Check> {
+        use futures::TryStreamExt;
+        crate::keys::check_prefix(prefix)?;
+        rt().block_on(async {
+            let mut lister = self.op.lister_with(prefix).recursive(true).await.with_context(|| format!("listing {}", self.name))?;
+            let (mut seen, mut first) = (0usize, None);
+            while let Some(en) = lister.try_next().await.with_context(|| format!("listing {}", self.name))? {
+                if en.metadata().is_dir() || en.path().ends_with('/') {
+                    continue;
+                }
+                if seen == LIST_PAGE {
+                    break;
+                }
+                seen += 1;
+                if first.is_none() && crate::keys::check_key(en.path()).is_ok() {
+                    first = Some(en.path().to_string());
+                }
+            }
+            let read = match &first {
+                Some(k) => {
+                    let size = self.op.stat(k).await.with_context(|| format!("checking {k} in {}", self.name))?.content_length();
+                    if size > 0 {
+                        self.op.read_with(k).range(0..1).await.with_context(|| format!("reading {k} in {}", self.name))?;
+                    }
+                    Some(k.clone())
+                }
+                None => None,
+            };
+            let cap = self.op.info().capability();
+            Ok(Check {
+                listed: seen,
+                more: seen == LIST_PAGE,
+                read,
+                guards_overwrite: cap.write_with_if_not_exists(),
+                keeps_metadata: !self.local && cap.write_with_user_metadata(),
+                pins_reads: cap.read_with_if_match(),
+            })
         })
     }
 
