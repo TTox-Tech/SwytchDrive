@@ -24,6 +24,8 @@ pub enum Provider {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+// Two endpoints per plan; the size difference between variants costs nothing worth boxing for.
+#[allow(clippy::large_enum_variant)]
 pub enum Location {
     /// A folder on this machine.
     Local { root: PathBuf },
@@ -49,8 +51,39 @@ pub enum Location {
         /// AWS only: assume this IAM role on top of the keys or the machine's identity.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<Role>,
+        /// Server-side encryption for objects written here. Unset: the bucket's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        encryption: Option<Encryption>,
+        /// Storage class for objects written here. Unset: the bucket's default (usually STANDARD).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        storage_class: Option<String>,
     },
 }
+
+/// Server-side encryption asked for on every write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Encryption {
+    pub mode: EncryptionMode,
+    /// `kms` only: key id, key ARN or `alias/name`. Unset: the account's AWS-managed key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kms_key_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EncryptionMode {
+    /// SSE-S3: keys managed by the service (AES256).
+    S3,
+    /// SSE-KMS (AWS only), with an S3 Bucket Key to cut KMS calls.
+    Kms,
+}
+
+/// Storage classes a copy may write. Archive classes are left out on purpose: verify reads every
+/// object back, and those need a restore first.
+const AWS_CLASSES: &[&str] = &["STANDARD", "STANDARD_IA", "ONEZONE_IA", "INTELLIGENT_TIERING", "GLACIER_IR"];
+const R2_CLASSES: &[&str] = &["STANDARD", "STANDARD_IA"];
+const ARCHIVE_CLASSES: &[&str] = &["GLACIER", "DEEP_ARCHIVE", "REDUCED_REDUNDANCY", "OUTPOSTS", "SNOW", "EXPRESS_ONEZONE"];
 
 /// An IAM role to assume for every request. Short-lived credentials, refreshed as they expire.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,7 +152,7 @@ impl Endpoint {
 
     /// Apply each provider's rules for endpoint and region.
     pub fn resolve(&self) -> Result<Resolved> {
-        let Location::S3 { provider, region, endpoint, account_id, namespace, ambient_credentials, profile, role, .. } = &self.location else {
+        let Location::S3 { provider, region, endpoint, account_id, namespace, ambient_credentials, profile, role, encryption, storage_class, .. } = &self.location else {
             bail!("not an S3 endpoint");
         };
         if *ambient_credentials {
@@ -132,6 +165,18 @@ impl Endpoint {
         if let Some(r) = role {
             ensure!(*provider == Provider::Aws, "role is only for AWS");
             check_role(r)?;
+        }
+        if let Some(enc) = encryption {
+            check_encryption(*provider, enc)?;
+        }
+        if let Some(c) = storage_class {
+            let allowed = match provider {
+                Provider::Aws => AWS_CLASSES,
+                Provider::R2 => R2_CLASSES,
+                _ => &[],
+            };
+            ensure!(!ARCHIVE_CLASSES.contains(&c.as_str()), "storage_class {c} can't be read back without a restore, so verify would fail; use one of {allowed:?}");
+            ensure!(allowed.contains(&c.as_str()), "storage_class for this provider must be one of {allowed:?}");
         }
         let need_region = || -> Result<String> {
             let r = region.clone().context("region is required for this provider")?;
@@ -206,6 +251,19 @@ impl Endpoint {
     }
 }
 
+fn check_encryption(provider: Provider, e: &Encryption) -> Result<()> {
+    match (provider, e.mode) {
+        (Provider::Aws, _) | (Provider::Other, EncryptionMode::S3) => {}
+        (Provider::R2 | Provider::Oci, _) => bail!("R2 and OCI encrypt every object already and don't take encryption headers; leave encryption out"),
+        (Provider::Other, EncryptionMode::Kms) => bail!("kms encryption is AWS only"),
+    }
+    if let Some(k) = &e.kms_key_id {
+        ensure!(e.mode == EncryptionMode::Kms, "kms_key_id needs mode = \"kms\"");
+        ensure!(!k.is_empty() && k.len() <= 2048 && k.bytes().all(|b| b.is_ascii_alphanumeric() || b":/_-".contains(&b)), "kms_key_id must be a key id, key ARN or alias/name");
+    }
+    Ok(())
+}
+
 /// IAM role ARN and external ID rules, so a typo fails here and not halfway through a copy.
 fn check_role(r: &Role) -> Result<()> {
     let bad = || anyhow::anyhow!("role arn must look like arn:aws:iam::123456789012:role/name");
@@ -259,7 +317,7 @@ mod tests {
     use super::*;
 
     fn s3(provider: Provider) -> Location {
-        Location::S3 { provider, bucket: "media-archive".into(), region: None, endpoint: None, account_id: None, namespace: None, ambient_credentials: false, profile: None, role: None }
+        Location::S3 { provider, bucket: "media-archive".into(), region: None, endpoint: None, account_id: None, namespace: None, ambient_credentials: false, profile: None, role: None, encryption: None, storage_class: None }
     }
 
     fn with(mut l: Location, f: impl FnOnce(&mut Option<String>, &mut Option<String>, &mut Option<String>, &mut Option<String>)) -> Endpoint {
@@ -312,6 +370,34 @@ mod tests {
             f(ambient_credentials, profile, role);
         }
         e
+    }
+
+    #[test]
+    fn encryption_and_storage_class_are_checked() {
+        let set = |mut e: Endpoint, enc: Option<Encryption>, class: Option<&str>| {
+            if let Location::S3 { encryption, storage_class, .. } = &mut e.location {
+                *encryption = enc;
+                *storage_class = class.map(Into::into);
+            }
+            e
+        };
+        let kms = |k: Option<&str>| Some(Encryption { mode: EncryptionMode::Kms, kms_key_id: k.map(Into::into) });
+        let sse = Some(Encryption { mode: EncryptionMode::S3, kms_key_id: None });
+        let r2 = || with(s3(Provider::R2), |_, _, a, _| *a = Some("0123456789abcdef0123456789abcdef".into()));
+        let other = || with(s3(Provider::Other), |_, e, _, _| *e = Some("https://s3.example.com".into()));
+        assert!(set(aws(|_, _, _| ()), kms(Some("arn:aws:kms:ap-south-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab")), Some("INTELLIGENT_TIERING")).check().is_ok());
+        assert!(set(aws(|_, _, _| ()), kms(Some("alias/swytchdrive")), None).check().is_ok());
+        assert!(set(aws(|_, _, _| ()), kms(None), Some("GLACIER_IR")).check().is_ok());
+        assert!(set(other(), sse.clone(), None).check().is_ok());
+        assert!(set(r2(), None, Some("STANDARD_IA")).check().is_ok());
+        assert!(set(other(), kms(None), None).check().is_err(), "kms is AWS only");
+        assert!(set(r2(), sse.clone(), None).check().is_err(), "R2 takes no encryption headers");
+        assert!(set(aws(|_, _, _| ()), Some(Encryption { mode: EncryptionMode::S3, kms_key_id: Some("alias/x".into()) }), None).check().is_err());
+        assert!(set(aws(|_, _, _| ()), kms(Some("alias/x y")), None).check().is_err());
+        for class in ["GLACIER", "DEEP_ARCHIVE", "standard", "COLD"] {
+            assert!(set(aws(|_, _, _| ()), None, Some(class)).check().is_err(), "{class}");
+        }
+        assert!(set(other(), None, Some("STANDARD")).check().is_err(), "storage class needs a known provider");
     }
 
     #[test]

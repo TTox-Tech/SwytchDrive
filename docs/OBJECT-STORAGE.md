@@ -81,6 +81,24 @@ external_id = "acme-2026"
 
 The role and profile name are checked when the file loads (ARN shape, 12-digit account, allowed characters). Roles and profiles are AWS only.
 
+### Writing: encryption and storage class
+
+These apply to objects SwytchDrive writes to the endpoint. Unset, the bucket's own defaults apply.
+
+| Setting | Providers | What it does |
+|---|---|---|
+| `[encryption]` `mode = "s3"` | AWS, other | SSE-S3: the service manages the keys |
+| `[encryption]` `mode = "kms"`, optional `kms_key_id` | AWS | SSE-KMS with your key (id, ARN or `alias/name`), or the AWS-managed key when unset. An S3 Bucket Key is turned on, so KMS is called once per bucket key instead of once per object |
+| `storage_class` | AWS: `STANDARD`, `STANDARD_IA`, `ONEZONE_IA`, `INTELLIGENT_TIERING`, `GLACIER_IR`. R2: `STANDARD`, `STANDARD_IA` | Class for every object written |
+
+R2 and OCI encrypt every object already and take no encryption headers, so `[encryption]` is refused for them. Archive classes (`GLACIER`, `DEEP_ARCHIVE`) are refused: verify reads every object back, and those need a restore first. With KMS, the identity that writes needs `kms:GenerateDataKey` on the key, and the one that verifies needs `kms:Decrypt`.
+
+```toml
+[encryption]
+mode = "kms"
+kms_key_id = "alias/swytchdrive-archive"
+```
+
 ## Commands
 
 ```bash
