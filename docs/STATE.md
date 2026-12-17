@@ -1,6 +1,6 @@
 # Current state
 
-Update this page when something starts or stops working. Last update: 2026-12-16.
+Update this page when something starts or stops working. Last update: 2026-12-17.
 
 ## Local review checkpoint
 
@@ -17,6 +17,10 @@ OpenClaw 2026.12.12 was already installed outside the desktop search path. A sep
 Assistant setup uses fixed loopback endpoints. Check the CLI and service separately. Use a dedicated tool-disabled profile and save its gateway key. Test saved connection sends only a fixed synthetic prompt with authentication and expects READY within 30 seconds. A gateway can bill a model or enable tools outside the app. See [Hermes settings](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/reference/environment-variables.md) and [OpenClaw HTTP configuration](https://docs.openclaw.ai/gateway/openai-http-api). Forget saved key affects only this device and provider. Revoke upstream separately if needed.
 
 Local verification passed on the working tree with 67 Rust tests, locked debug build, Clippy, 43 synthetic CLI cases, six migration safety cases, 26/31/31 offline policy scenarios and Chromium smoke. Native WebKitGTK completed five maximize/restore cycles and loopback TigerVNC tracked five size changes. Both used disposable profiles. A populated Ubuntu VM, hosted CI and signed release packages remain open.
+
+## Migration-first navigation · 17 December
+
+Gmail is no longer a rail section. It is an optional part of a Google source: the Scan screen shows "Also in this Google account" with Open Gmail once A is connected, Ctrl+K lists it only then, and its email boxes start with the Drive A and B addresses. The rail, step pills and screen titles all use Connect, Scan, Plan, Move, Verify; Approvals and Audit log lead Governance. Gmail import itself is unchanged. Verified: Chromium smoke with mocked IPC (9 groups), `cargo test -p swytchdrive-core` (61 unit tests). Native WebKitGTK, the VM image and a real Gmail import are unverified for this change.
 
 ## Real S3 settings · 17 December
 
