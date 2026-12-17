@@ -143,7 +143,7 @@ fn s3_compatible_server() {
     let bucket = std::env::var("SWYTCHDRIVE_TEST_S3_BUCKET").expect("SWYTCHDRIVE_TEST_S3_BUCKET");
     let s3 = |name: &str| Endpoint {
         name: name.into(),
-        location: Location::S3 { provider: Provider::Other, bucket: bucket.clone(), region: None, endpoint: Some(endpoint.clone()), account_id: None, namespace: None, ambient_credentials: false },
+        location: Location::S3 { provider: Provider::Other, bucket: bucket.clone(), region: None, endpoint: Some(endpoint.clone()), account_id: None, namespace: None, ambient_credentials: false, profile: None, role: None },
     };
     // Each side gets its own variable names; the test maps both to the one test key.
     let env = |var: &str| {

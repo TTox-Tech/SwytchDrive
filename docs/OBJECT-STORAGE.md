@@ -56,7 +56,30 @@ kind = "local"
 root = "/srv/backup"
 ```
 
-AWS only: `ambient_credentials = true` uses the machine's own identity (IAM role, profile, workload identity) when no keys are set. It is off by default because both sides of a migration often run in the same shell.
+### AWS identity
+
+| Setting | What it does |
+|---|---|
+| keys in `SWYTCHDRIVE_<NAME>_*` | Static keys (or STS keys with the session token). Config files and instance metadata are not read |
+| `ambient_credentials = true` | No keys: use the machine's own identity (EC2 instance role, ECS task role, EKS web identity, SSO, environment). Off by default because both sides of a migration often run in the same shell |
+| `profile = "name"` | With `ambient_credentials`: use this profile from `~/.aws/config` |
+| `[role]` `arn`, `external_id` | Assume this IAM role on top of the keys or the ambient identity. Credentials last an hour and are refreshed; the session name is `swytchdrive`, so the copy shows up as such in CloudTrail. `external_id` is for a cross-account trust policy |
+
+```toml
+# aws-archive.toml: a role in the customer's account, reached from the worker's own identity
+name = "aws-archive"
+kind = "s3"
+provider = "aws"
+bucket = "acme-archive"
+region = "ap-south-1"
+ambient_credentials = true
+
+[role]
+arn = "arn:aws:iam::123456789012:role/swytchdrive-dest"
+external_id = "acme-2026"
+```
+
+The role and profile name are checked when the file loads (ARN shape, 12-digit account, allowed characters). Roles and profiles are AWS only.
 
 ## Commands
 
