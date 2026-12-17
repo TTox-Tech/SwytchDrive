@@ -64,7 +64,7 @@ impl Store {
                 let root = root.to_str().context("local root must be valid UTF-8")?;
                 Operator::new(services::Fs::default().root(root))?
             }
-            Location::S3 { bucket, ambient_credentials, .. } => {
+            Location::S3 { bucket, ambient_credentials, profile, role, .. } => {
                 let r = e.resolve()?;
                 let mut b = services::S3::default().bucket(bucket).region(&r.region);
                 if let Some(url) = &r.endpoint {
@@ -80,8 +80,19 @@ impl Store {
                             b = b.session_token(&t);
                         }
                     }
-                    (None, None) if *ambient_credentials => {}
+                    (None, None) if *ambient_credentials => {
+                        if let Some(p) = profile {
+                            b = b.profile(p);
+                        }
+                    }
                     _ => bail!("set {id_var} and {secret_var} for endpoint {:?}", e.name),
+                }
+                if let Some(r) = role {
+                    // Short-lived role credentials on top of the base identity; the session name shows in CloudTrail.
+                    b = b.role_arn(&r.arn).role_session_name("swytchdrive");
+                    if let Some(x) = &r.external_id {
+                        b = b.external_id(x);
+                    }
                 }
                 Operator::new(b)?
             }

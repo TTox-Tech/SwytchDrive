@@ -43,7 +43,24 @@ pub enum Location {
         /// instead of keys from the environment. Never on by default.
         #[serde(default)]
         ambient_credentials: bool,
+        /// AWS only, with `ambient_credentials`: the named profile from the shared AWS config.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
+        /// AWS only: assume this IAM role on top of the keys or the machine's identity.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<Role>,
     },
+}
+
+/// An IAM role to assume for every request. Short-lived credentials, refreshed as they expire.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Role {
+    /// `arn:aws:iam::<12-digit account>:role/<name>`.
+    pub arn: String,
+    /// The shared secret a cross-account trust policy asks for, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,11 +119,19 @@ impl Endpoint {
 
     /// Apply each provider's rules for endpoint and region.
     pub fn resolve(&self) -> Result<Resolved> {
-        let Location::S3 { provider, region, endpoint, account_id, namespace, ambient_credentials, .. } = &self.location else {
+        let Location::S3 { provider, region, endpoint, account_id, namespace, ambient_credentials, profile, role, .. } = &self.location else {
             bail!("not an S3 endpoint");
         };
         if *ambient_credentials {
             ensure!(*provider == Provider::Aws, "ambient_credentials is only for AWS");
+        }
+        if let Some(p) = profile {
+            ensure!(*ambient_credentials, "profile needs ambient_credentials = true");
+            ensure!(!p.is_empty() && p.len() <= 64 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)), "profile must be letters, digits, -, _ or .");
+        }
+        if let Some(r) = role {
+            ensure!(*provider == Provider::Aws, "role is only for AWS");
+            check_role(r)?;
         }
         let need_region = || -> Result<String> {
             let r = region.clone().context("region is required for this provider")?;
@@ -181,6 +206,19 @@ impl Endpoint {
     }
 }
 
+/// IAM role ARN and external ID rules, so a typo fails here and not halfway through a copy.
+fn check_role(r: &Role) -> Result<()> {
+    let bad = || anyhow::anyhow!("role arn must look like arn:aws:iam::123456789012:role/name");
+    let rest = ["arn:aws:iam::", "arn:aws-us-gov:iam::", "arn:aws-cn:iam::"].iter().find_map(|p| r.arn.strip_prefix(p)).ok_or_else(bad)?;
+    let (account, name) = rest.split_once(":role/").ok_or_else(bad)?;
+    ensure!(account.len() == 12 && account.bytes().all(|b| b.is_ascii_digit()), bad());
+    ensure!(!name.is_empty() && name.len() <= 512 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"+=,.@_/-".contains(&b)), bad());
+    if let Some(x) = &r.external_id {
+        ensure!((2..=1224).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_alphanumeric() || b"+=,.@:/_-".contains(&b)), "external_id must be 2-1224 characters of letters, digits and +=,.@:/_-");
+    }
+    Ok(())
+}
+
 fn is_token(s: &str, max: usize) -> bool {
     !s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
@@ -221,7 +259,7 @@ mod tests {
     use super::*;
 
     fn s3(provider: Provider) -> Location {
-        Location::S3 { provider, bucket: "media-archive".into(), region: None, endpoint: None, account_id: None, namespace: None, ambient_credentials: false }
+        Location::S3 { provider, bucket: "media-archive".into(), region: None, endpoint: None, account_id: None, namespace: None, ambient_credentials: false, profile: None, role: None }
     }
 
     fn with(mut l: Location, f: impl FnOnce(&mut Option<String>, &mut Option<String>, &mut Option<String>, &mut Option<String>)) -> Endpoint {
@@ -268,6 +306,43 @@ mod tests {
         assert!(amb.check().is_err(), "ambient credentials are AWS only");
     }
 
+    fn aws(f: impl FnOnce(&mut bool, &mut Option<String>, &mut Option<Role>)) -> Endpoint {
+        let mut e = with(s3(Provider::Aws), |r, _, _, _| *r = Some("ap-south-1".into()));
+        if let Location::S3 { ambient_credentials, profile, role, .. } = &mut e.location {
+            f(ambient_credentials, profile, role);
+        }
+        e
+    }
+
+    #[test]
+    fn roles_and_profiles_are_checked() {
+        let role = |arn: &str, x: Option<&str>| Some(Role { arn: arn.into(), external_id: x.map(Into::into) });
+        assert!(aws(|_, _, r| *r = role("arn:aws:iam::123456789012:role/swytchdrive-dest", Some("acme-2026"))).check().is_ok());
+        assert!(aws(|_, _, r| *r = role("arn:aws:iam::123456789012:role/path/to/mover", None)).check().is_ok());
+        for bad in ["arn:aws:iam::12345:role/x", "arn:aws:iam::123456789012:user/x", "arn:aws:s3:::bucket", "arn:aws:iam::123456789012:role/", "arn:aws:iam::123456789012:role/a b"] {
+            assert!(aws(|_, _, r| *r = role(bad, None)).check().is_err(), "{bad}");
+        }
+        assert!(aws(|_, _, r| *r = role("arn:aws:iam::123456789012:role/x", Some("a"))).check().is_err(), "external id too short");
+        assert!(aws(|a, p, _| {
+            *a = true;
+            *p = Some("migration".into());
+        })
+        .check()
+        .is_ok());
+        assert!(aws(|_, p, _| *p = Some("migration".into())).check().is_err(), "profile without ambient credentials");
+        assert!(aws(|a, p, _| {
+            *a = true;
+            *p = Some("bad profile".into());
+        })
+        .check()
+        .is_err());
+        let mut r2 = with(s3(Provider::R2), |_, _, a, _| *a = Some("0123456789abcdef0123456789abcdef".into()));
+        if let Location::S3 { role: r, .. } = &mut r2.location {
+            *r = role("arn:aws:iam::123456789012:role/x", None);
+        }
+        assert!(r2.check().is_err(), "roles are AWS only");
+    }
+
     #[test]
     fn plain_http_only_to_this_machine() {
         let ep = |u: &str| with(s3(Provider::Other), |_, e, _, _| *e = Some(u.into()));
@@ -302,5 +377,8 @@ mod tests {
         let ok: Endpoint = toml::from_str("name = \"r2-main\"\nkind = \"s3\"\nprovider = \"r2\"\nbucket = \"media\"\naccount_id = \"0123456789abcdef0123456789abcdef\"\n").unwrap();
         ok.check().unwrap();
         assert!(toml::from_str::<Endpoint>("name = \"x\"\nkind = \"s3\"\nprovider = \"r2\"\nbucket = \"media\"\nsecret_access_key = \"oops\"\n").is_err());
+        let role: Endpoint = toml::from_str("name = \"dest\"\nkind = \"s3\"\nprovider = \"aws\"\nbucket = \"media\"\nregion = \"ap-south-1\"\n[role]\narn = \"arn:aws:iam::123456789012:role/mover\"\nexternal_id = \"acme-2026\"\n").unwrap();
+        role.check().unwrap();
+        assert!(toml::from_str::<Endpoint>("name = \"x\"\nkind = \"s3\"\nprovider = \"aws\"\nbucket = \"media\"\nregion = \"ap-south-1\"\n[role]\narn = \"arn:aws:iam::123456789012:role/mover\"\nsecret = \"oops\"\n").is_err());
     }
 }
