@@ -18,11 +18,12 @@ import { openAssistant, syncAssistant } from "./screens/assistant.js";
 
 const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
-  ["Migration", [["console", "Console", "cube"], ["accounts", "Accounts", "accounts"], ["inventory", "Inventory", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
-  ["Mail", [["mail", "Gmail", "mail"]]],
-  ["Governance", [["studio", "Policy Studio", "studio"], ["security", "Security Center", "shield"], ["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"], ["power", "Power Play", "power"]]],
+  ["Migration", [["console", "Console", "cube"], ["accounts", "Connect", "accounts"], ["inventory", "Scan", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
+  ["Governance", [["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"], ["studio", "Policy Studio", "studio"], ["security", "Security Center", "shield"], ["power", "Power Play", "power"]]],
 ];
-const ORDER = ["accounts", "inventory", "plan", "move", "verify", "approvals", "log", "settings", "mail"];
+const ORDER = ["accounts", "inventory", "plan", "move", "verify", "approvals", "log", "settings"];
+// Screens without a rail entry light up the step they belong to. Gmail is part of a Google source.
+const PARENT = { mail: "inventory" };
 let current = null;
 
 export async function go(name, opts = {}) {
@@ -31,7 +32,8 @@ export async function go(name, opts = {}) {
   current = name;
   syncAssistant(name === "setup", name === "console");
   $("#app").classList.toggle("gate", name === "setup");
-  $$("[data-go]").forEach(b => (b.dataset.go === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
+  const lit = PARENT[name] ?? name;
+  $$("[data-go]").forEach(b => (b.dataset.go === lit ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   // Each render gets its own box. If another go() starts before this one finishes, this box is
   // already detached, so a slow render can't add a second copy of a screen.
   const main = $("#main"), box = el("div", { className: "screen" });
@@ -51,12 +53,12 @@ export function refreshChrome() {
   const c = $("#approvals-count");
   c.textContent = S.approvalsWaiting ? String(S.approvalsWaiting) : "";
   c.title = S.approvalsWaiting ? "Items held for approval" : "";
-  // Connect, Scan, Plan, Copy, Verify: done steps get a check, the first open one is current.
+  // Connect, Scan, Plan, Move, Verify: the rail and the pills use the same words. done steps get a check, the first open one is current.
   const p = S.job?.progress;
   const copied = !!p?.total && p.done >= p.total;
   const done = [!!(S.accounts.source && S.accounts.dest), !!S.scan || !!S.job, !!(S.plan || S.job), copied, false];
   const now = done.indexOf(false);
-  $("#steps").replaceChildren(...[["accounts", "Connect"], ["inventory", "Scan"], ["plan", "Plan"], ["move", "Copy"], ["verify", "Verify"]].map(([to, label], i) =>
+  $("#steps").replaceChildren(...[["accounts", "Connect"], ["inventory", "Scan"], ["plan", "Plan"], ["move", "Move"], ["verify", "Verify"]].map(([to, label], i) =>
     el("li", {}, el("button", { type: "button", className: "flat", onclick: () => go(to), ariaCurrent: i === now ? "step" : null, title: `${label} · ${done[i] ? "done" : i === now ? "next" : "later"}` },
       done[i] ? icon("check", 14) : el("span", { className: "dot", ariaHidden: "true" }), label))));
 }
@@ -107,6 +109,8 @@ function openPalette() {
   if ($("#app").classList.contains("gate") || $("dialog[open]")) return;
   const name = { hermes: "Hermes", openclaw: "OpenClaw" }[S.assistant];
   const screens = [...NAV.flatMap(([, items]) => items.map(([id, label]) => [id, label])), ["settings", "Settings & policies"]];
+  // Gmail only exists for a Google source.
+  if (S.accounts.source) screens.push(["mail", "Gmail (Google source)"]);
   const d = el("dialog", { className: "palette", ariaLabel: "Command palette" });
   const input = el("input", { type: "text", placeholder: name ? `Go to a screen, or ask ${name}…` : "Go to a screen…", ariaLabel: "Jump or run", autocomplete: "off", spellcheck: false });
   const list = el("ul", { role: "listbox", ariaLabel: "Results" });
@@ -141,7 +145,7 @@ function openPalette() {
 }
 
 function showShortcuts() {
-  const rows = [["Ctrl+K", "Jump to a screen or ask the assistant"], ["Alt+0", "Console"], ["Alt+1 … Alt+9", "Accounts, Inventory, Plan, Move, Verify, Approvals, Audit log, Settings, Gmail"], ["Alt+J", "Assistant"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the assistant"], ["?", "This list"]];
+  const rows = [["Ctrl+K", "Jump to a screen or ask the assistant"], ["Alt+0", "Console"], ["Alt+1 … Alt+8", "Connect, Scan, Plan, Move, Verify, Approvals, Audit log, Settings"], ["Alt+J", "Assistant"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the assistant"], ["?", "This list"]];
   dialog({ title: "Keyboard shortcuts", body: [el("div", { className: "shortcuts" }, ...rows.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])), el("p", { className: "quiet small" }, "No shortcut approves or starts anything. Those always need a click on a reviewed dialog.")] });
 }
 

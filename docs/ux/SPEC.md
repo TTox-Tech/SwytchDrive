@@ -35,8 +35,9 @@ Open Inventory → Try sample folders or Security Center → Sample folders. Edi
 | Area | Destination | What lives here | Key |
 |---|---|---|---|
 | Setup | First run | CLI check, API key, assistant choice. Reopen from Settings. | Tab order |
-| Migration | Accounts | A and B, browser sign-in, storage and reconnect | Alt+1 |
-| Migration | Inventory | Read-only scope, folders, ownership, exclusions | Alt+2 |
+| Migration | Connect | A and B, browser sign-in, storage and reconnect | Alt+1 |
+| Migration | Scan | Read-only scope, folders, ownership, exclusions | Alt+2 |
+| Migration | Gmail (no rail entry) | Optional part of a Google source. Opens from the Scan screen's "Also in this Google account" box or Ctrl+K once A is connected; the rail keeps Scan lit. Without a Google source it shows "Connect a Google account as A first" | n/a |
 | Migration | Plan | Methods, order, conflicts, estimates and start | Alt+3 |
 | Migration | Move | Live items, pause, retries and provider waits | Alt+4 |
 | Migration | Verify | Per-folder evidence, mismatches and rechecks | Alt+5 |
@@ -46,7 +47,7 @@ Open Inventory → Try sample folders or Security Center → Sample folders. Edi
 | Header | Assistant | Local side drawer anchored to the current plan | Alt+J |
 | Home | Console | The assistant chat as the main page. A move request appears in the chat as a card with Approve and start, Deny and Review plan. Opens first when an assistant is set and no move is running | Alt+0 |
 | Header | Jump or ask | Ctrl+K palette: go to any screen, or put a question in the Console box. It never sends, approves or starts anything | Ctrl+K |
-| Header | Steps | Connect, Scan, Plan, Copy, Verify pills. Done steps show a check, the next one is orange | n/a |
+| Header | Steps | Connect, Scan, Plan, Move, Verify pills, the same words as the rail. Done steps show a check, the next one is orange | n/a |
 
 First run is a gate, not a permanent sidebar destination. Keep Approvals reachable from both Move and Verify. The count represents review groups, never the number of authorizations. A dry run previews the queue without creating real ownership requests. Navigation never submits an operation.
 
