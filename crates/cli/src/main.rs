@@ -131,6 +131,9 @@ enum ObjCmd {
     /// Put a destination endpoint on the approved list (or take it off with --remove).
     /// Copies to any other destination are blocked by Swytchcode policy.
     Allow { endpoint: std::path::PathBuf, #[arg(long)] remove: bool },
+    /// Preflight an endpoint before planning: credentials, region, bucket, listing and reading one
+    /// object. Read-only; writes are not tried, so nothing is left behind.
+    Check { endpoint: std::path::PathBuf, #[arg(long, default_value = "")] prefix: String },
     /// List objects under a prefix. Read-only.
     Ls { endpoint: std::path::PathBuf, #[arg(long, default_value = "")] prefix: String },
     /// List both sides into a new plan file (SQLite) and print the plan hash to approve. Objects
@@ -251,6 +254,25 @@ fn objects(c: ObjCmd) -> Result<()> {
             let list = objects_gate::set_destination(&swy, &e.name, remove)?;
             println!("{} {}.", e.name, if remove { "removed" } else { "approved" });
             println!("Approved destinations: {}", if list.is_empty() { "none".to_string() } else { list.join(", ") });
+        }
+        ObjCmd::Check { endpoint, prefix } => {
+            let (e, s) = open(&endpoint)?;
+            println!("{}", e.describe());
+            for (what, value) in e.settings() {
+                println!("  {what:<14} {value}");
+            }
+            let c = s.check(&prefix)?;
+            let n = if c.more { "1,000+".to_string() } else { c.listed.to_string() };
+            println!("  {:<14} ok, {n} objects under {:?}", "list", prefix);
+            match &c.read {
+                Some(k) => println!("  {:<14} ok, first byte of {}", "read", k.escape_debug()),
+                None => println!("  {:<14} not tried (no objects under the prefix)", "read"),
+            }
+            let yes = |b: bool| if b { "yes" } else { "no" };
+            println!("  {:<14} {}", "no-overwrite", yes(c.guards_overwrite));
+            println!("  {:<14} {}", "metadata", yes(c.keeps_metadata));
+            println!("  {:<14} {}", "pinned reads", yes(c.pins_reads));
+            println!("Writes are not tried here. As a destination, the first copy batch stops on a denied write.");
         }
         ObjCmd::Ls { endpoint, prefix } => {
             let (_, s) = open(&endpoint)?;
