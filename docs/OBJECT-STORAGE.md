@@ -104,12 +104,15 @@ kms_key_id = "alias/swytchdrive-archive"
 ```bash
 swytchdrive objects setup                 # once per machine
 swytchdrive objects allow oci-archive.toml # approve a destination (--remove to take it back)
+swytchdrive objects check r2-media.toml --prefix photos/   # preflight, read-only
 swytchdrive objects ls r2-media.toml --prefix photos/
 swytchdrive objects plan --from r2-media.toml --to oci-archive.toml \
   --from-prefix photos/ --to-prefix 2026/photos/ --out photos.plan
 swytchdrive objects copy photos.plan --approve <hash printed by plan> [--parallel 8]
 swytchdrive objects verify photos.plan
 ```
+
+`check` prints the endpoint's identity, encryption and storage settings, lists up to 1,000 objects under the prefix and reads the first byte of one. That proves the keys or role, region, bucket, list and read permissions (and KMS decrypt) before anything is planned. It never writes: on a destination, a denied write shows up on the first copy batch, which stops there. It also says whether the service refuses overwrites at write time, keeps metadata and pins reads to one version.
 
 The plan file is one SQLite database: the plan rows, then the progress of every object. `copy` records each object as it finishes and continues where it stopped; failed objects are retried on the next run. `--parallel` (1 to 64, default 8) sets how many objects are in flight; Ctrl-C stops after those. A plan file is never overwritten: plan again into a new file.
 
