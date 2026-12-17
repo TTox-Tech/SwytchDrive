@@ -1,9 +1,10 @@
 # Same swy 2.28.3 findings as security/govulncheck-exceptions.txt, under their CVE ids. Expire 2027-01-13.
 CVE-2026-56864 exp:2027-01-13
 CVE-2026-56865 exp:2027-01-13
-# Go 1.27.4 stdlib in swy 2.28.3, fixed in Go 1.27.5. Published 2026-12-16; same upstream rebuild. Expire 2027-01-13.
+# Go 1.27.4 stdlib in swy 2.28.3, fixed in Go 1.27.5. Published 2026-12-16 (CVE-2026-97050 on 2026-12-17); same upstream rebuild. Expire 2027-01-13.
 CVE-2026-97044 exp:2027-01-13
 CVE-2026-97047 exp:2027-01-13
 CVE-2026-97048 exp:2027-01-13
 CVE-2026-97049 exp:2027-01-13
+CVE-2026-97050 exp:2027-01-13
 CVE-2026-97053 exp:2027-01-13
