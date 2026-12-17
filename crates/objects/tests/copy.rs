@@ -2,12 +2,32 @@
 //! configured: SWYTCHDRIVE_TEST_S3_ENDPOINT (http://127.0.0.1:PORT), SWYTCHDRIVE_TEST_S3_BUCKET and
 //! SWYTCHDRIVE_TEST_S3_ACCESS_KEY_ID / _SECRET_ACCESS_KEY. CI starts one (see .github/workflows/ci.yml).
 
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use swytchdrive_objects::{
     plan::Plan,
-    run::{self, Gate, Intent},
+    run::{self, Gate, Intent, Options, Progress},
     Endpoint, Location, Provider, Store,
 };
+
+static GO: AtomicBool = AtomicBool::new(false);
+
+fn opts() -> Options<'static> {
+    Options { parallel: 4, stop: &GO }
+}
+
+/// Plan `from` -> `to` into a fresh file in `dir`.
+fn plan(dir: &Path, file: &str, (se, src): (&Endpoint, &Store), (de, dst): (&Endpoint, &Store), from: &str, to: &str) -> Plan {
+    run::plan(&dir.join(file), se, de, from, to, src, dst).unwrap()
+}
+
+fn copy(p: &Plan, src: &Store, dst: &Store, gate: &mut dyn Gate) -> anyhow::Result<Progress> {
+    run::copy(p, &p.hash().unwrap(), src, dst, gate, &opts(), |_, _| {})
+}
+
+fn done_failed(p: &Progress) -> (u64, u64) {
+    (p.done, p.failed)
+}
 
 /// Records every intent and allows it.
 #[derive(Default)]
@@ -46,36 +66,35 @@ fn fill(dir: &std::path::Path) {
     std::fs::write(dir.join("photos/big.bin"), big).unwrap();
 }
 
-/// Plan, approve, copy, verify, then resume and re-run: nothing is copied twice and nothing is
-/// overwritten.
-fn round_trip(src_ep: Endpoint, dst_ep: Endpoint, env: &dyn Fn(&str) -> Option<String>, state_dir: &std::path::Path) {
+/// Plan, approve, copy, verify, then lose the progress and re-run: nothing is copied twice and
+/// nothing is overwritten.
+fn round_trip(src_ep: Endpoint, dst_ep: Endpoint, env: &dyn Fn(&str) -> Option<String>, dir: &Path) {
     let src = Store::open(&src_ep, env).unwrap();
     let dst = Store::open(&dst_ep, env).unwrap();
     let listed = src.list("photos/").unwrap();
     assert_eq!(listed.len(), 3, "{listed:?}");
-    let plan = Plan::build(src_ep.clone(), dst_ep.clone(), "photos/", "moved/", &listed, &dst.list("moved/").unwrap()).unwrap();
-    assert_eq!(plan.items.len(), 3);
-    let state = state_dir.join("plan.json.state.json");
-    let stop = AtomicBool::new(false);
+    let p = plan(dir, "a.plan", (&src_ep, &src), (&dst_ep, &dst), "photos/", "moved/");
+    assert_eq!(p.summary().unwrap().items, 3);
 
-    assert!(run::copy(&plan, "not-the-hash", &src, &dst, &state, &mut Record::default(), &stop, |_, _| {}).is_err(), "wrong approval must not copy");
+    assert!(run::copy(&p, "not-the-hash", &src, &dst, &mut Record::default(), &opts(), |_, _| {}).is_err(), "wrong approval must not copy");
     assert!(!dst.exists("moved/2024/a.jpg").unwrap());
 
-    let p = run::copy(&plan, &plan.hash(), &src, &dst, &state, &mut Record::default(), &stop, |_, _| {}).unwrap();
-    assert_eq!((p.done, p.failed), (3, 0));
-    let v = run::verify(&plan, &dst, &state).unwrap();
-    assert_eq!((v.ok, v.missing.len(), v.mismatched.len()), (3, 0, 0));
+    assert_eq!(done_failed(&copy(&p, &src, &dst, &mut Record::default()).unwrap()), (3, 0));
+    let v = run::verify(&p, &dst).unwrap();
+    assert_eq!((v.ok, v.missing, v.mismatched_total), (3, 0, 0));
     assert_eq!(dst.digest("moved/big.bin").unwrap(), src.digest("photos/big.bin").unwrap());
 
-    // Lost state after a finished write: recovery accepts identical bytes instead of overwriting.
-    std::fs::remove_file(&state).unwrap();
-    let p = run::copy(&plan, &plan.hash(), &src, &dst, &state, &mut Record::default(), &stop, |_, _| {}).unwrap();
-    assert_eq!((p.done, p.failed), (3, 0));
+    // Progress lost after finished writes (a second plan of the same objects, made before the
+    // copy): recovery accepts identical bytes instead of overwriting.
+    let stale = Plan::create(&dir.join("b.plan"), src_ep.clone(), dst_ep.clone(), "photos/", "moved/").unwrap();
+    let mut stale = stale;
+    stale.add_source(&listed).unwrap();
+    stale.finish().unwrap();
+    assert_eq!(done_failed(&copy(&stale, &src, &dst, &mut Record::default()).unwrap()), (3, 0));
 
     // A fresh plan now sees every object already there and plans nothing.
-    let again = Plan::build(src_ep, dst_ep, "photos/", "moved/", &src.list("photos/").unwrap(), &dst.list("moved/").unwrap()).unwrap();
-    assert!(again.items.is_empty());
-    assert_eq!(again.skipped.len(), 3);
+    let again = plan(dir, "c.plan", (&src_ep, &src), (&dst_ep, &dst), "photos/", "moved/");
+    assert_eq!((again.summary().unwrap().items, again.summary().unwrap().skipped), (0, 3));
 }
 
 #[test]
@@ -91,13 +110,12 @@ fn different_bytes_at_the_destination_are_never_overwritten() {
     fill(a.path());
     let (sa, sb) = (local("disk-a", a.path()), local("disk-b", b.path()));
     let (src, dst) = (Store::open(&sa, no_env).unwrap(), Store::open(&sb, no_env).unwrap());
-    let plan = Plan::build(sa, sb, "photos/", "moved/", &src.list("photos/").unwrap(), &[]).unwrap();
+    let p = plan(s.path(), "p", (&sa, &src), (&sb, &dst), "photos/", "moved/");
     // Someone writes to the destination after planning.
     std::fs::create_dir_all(b.path().join("moved/2024")).unwrap();
     std::fs::write(b.path().join("moved/2024/a.jpg"), b"theirs").unwrap();
-    let state = s.path().join("state.json");
-    let p = run::copy(&plan, &plan.hash(), &src, &dst, &state, &mut Record::default(), &AtomicBool::new(false), |_, _| {}).unwrap();
-    assert_eq!((p.done, p.failed), (2, 1));
+    assert_eq!(done_failed(&copy(&p, &src, &dst, &mut Record::default()).unwrap()), (2, 1));
+    assert!(p.failures(10).unwrap()[0].1.contains("left untouched"));
     assert_eq!(std::fs::read(b.path().join("moved/2024/a.jpg")).unwrap(), b"theirs");
 }
 
@@ -107,11 +125,13 @@ fn a_source_that_changed_after_planning_is_not_copied() {
     fill(a.path());
     let (sa, sb) = (local("disk-a", a.path()), local("disk-b", b.path()));
     let (src, dst) = (Store::open(&sa, no_env).unwrap(), Store::open(&sb, no_env).unwrap());
-    let plan = Plan::build(sa, sb, "photos/", "moved/", &src.list("photos/").unwrap(), &[]).unwrap();
+    let p = plan(s.path(), "p", (&sa, &src), (&sb, &dst), "photos/", "moved/");
     std::fs::write(a.path().join("photos/2024/a.jpg"), b"alpha, edited").unwrap();
-    let p = run::copy(&plan, &plan.hash(), &src, &dst, &s.path().join("state.json"), &mut Record::default(), &AtomicBool::new(false), |_, _| {}).unwrap();
-    assert_eq!((p.done, p.failed), (2, 1));
+    assert_eq!(done_failed(&copy(&p, &src, &dst, &mut Record::default()).unwrap()), (2, 1));
     assert!(!dst.exists("moved/2024/a.jpg").unwrap());
+    // Fixed at the source: the next run retries only that one and clears the failure.
+    std::fs::write(a.path().join("photos/2024/a.jpg"), b"alpha").unwrap();
+    assert_eq!(done_failed(&copy(&p, &src, &dst, &mut Record::default()).unwrap()), (3, 0));
 }
 
 #[test]
@@ -138,36 +158,38 @@ fn s3_compatible_server() {
     let seed = Store::open(&disk, no_env).unwrap();
     let up = s3("s3-seed");
     let s3_seed = Store::open(&up, env).unwrap();
-    let plan = Plan::build(disk, up, "photos/", &format!("{run_id}photos/"), &seed.list("photos/").unwrap(), &[]).unwrap();
-    let p = run::copy(&plan, &plan.hash(), &seed, &s3_seed, &s.path().join("seed.json"), &mut Record::default(), &AtomicBool::new(false), |_, _| {}).unwrap();
-    assert_eq!((p.done, p.failed), (3, 0));
+    let p = plan(s.path(), "seed", (&disk, &seed), (&up, &s3_seed), "photos/", &format!("{run_id}photos/"));
+    assert_eq!(done_failed(&copy(&p, &seed, &s3_seed, &mut Record::default()).unwrap()), (3, 0));
 
-    let (src, dst) = (Store::open(&s3("s3-src"), env).unwrap(), Store::open(&s3("s3-dst"), env).unwrap());
+    let (se, de) = (s3("s3-src"), s3("s3-dst"));
+    let (src, dst) = (Store::open(&se, env).unwrap(), Store::open(&de, env).unwrap());
     let listed = src.list(&format!("{run_id}photos/")).unwrap();
     assert_eq!(listed.len(), 3, "{listed:?}");
-    let plan = Plan::build(s3("s3-src"), s3("s3-dst"), &format!("{run_id}photos/"), &format!("{run_id}moved/"), &listed, &[]).unwrap();
-    let p = run::copy(&plan, &plan.hash(), &src, &dst, &s.path().join("copy.json"), &mut Record::default(), &AtomicBool::new(false), |_, _| {}).unwrap();
-    assert_eq!((p.done, p.failed), (3, 0));
-    let v = run::verify(&plan, &dst, &s.path().join("copy.json")).unwrap();
-    assert_eq!((v.ok, v.mismatched.len()), (3, 0));
-    // A second identical plan over the same keys must refuse to overwrite.
-    let p2 = run::copy(&plan, &plan.hash(), &src, &dst, &s.path().join("again.json"), &mut Record::default(), &AtomicBool::new(false), |_, _| {}).unwrap();
-    assert_eq!(p2.done, 3, "identical bytes are recognised, not rewritten");
+    let p = plan(s.path(), "copy", (&se, &src), (&de, &dst), &format!("{run_id}photos/"), &format!("{run_id}moved/"));
+    assert_eq!(done_failed(&copy(&p, &src, &dst, &mut Record::default()).unwrap()), (3, 0));
+    let v = run::verify(&p, &dst).unwrap();
+    assert_eq!((v.ok, v.mismatched_total), (3, 0));
+
+    // A second plan made before that copy (it saw nothing at the destination) must not rewrite.
+    let mut again = Plan::create(&s.path().join("again"), se.clone(), de.clone(), &format!("{run_id}photos/"), &format!("{run_id}moved/")).unwrap();
+    again.add_source(&listed).unwrap();
+    again.finish().unwrap();
+    assert_eq!(copy(&again, &src, &dst, &mut Record::default()).unwrap().done, 3, "identical bytes are recognised, not rewritten");
 
     // Different bytes already at a destination key stay as they are.
-    let theirs_ep = local("disk-t", a.path());
-    std::fs::create_dir_all(a.path().join("t")).unwrap();
-    std::fs::write(a.path().join("t/x.bin"), b"theirs").unwrap();
-    std::fs::write(a.path().join("t/y.bin"), b"mine!!").unwrap();
-    let theirs = Store::open(&theirs_ep, no_env).unwrap();
-    let put = Plan::build(theirs_ep.clone(), s3("s3-dst"), "t/", &format!("{run_id}t/"), &theirs.list("t/").unwrap()[..1], &[]).unwrap();
-    run::copy(&put, &put.hash(), &theirs, &dst, &s.path().join("put.json"), &mut Record::default(), &AtomicBool::new(false), |_, _| {}).unwrap();
-    let clash = Plan {
-        items: vec![swytchdrive_objects::plan::Item { src: "t/y.bin".into(), dst: format!("{run_id}t/x.bin"), bytes: 6 }],
-        ..put.clone()
-    };
-    let p3 = run::copy(&clash, &clash.hash(), &theirs, &dst, &s.path().join("clash.json"), &mut Record::default(), &AtomicBool::new(false), |_, _| {}).unwrap();
-    assert_eq!((p3.done, p3.failed), (0, 1));
+    for (dir, body) in [("t", b"theirs"), ("u", b"mine!!")] {
+        std::fs::create_dir_all(a.path().join(dir)).unwrap();
+        std::fs::write(a.path().join(format!("{dir}/x.bin")), body).unwrap();
+    }
+    let disk_t = local("disk-t", a.path());
+    let theirs = Store::open(&disk_t, no_env).unwrap();
+    let put = plan(s.path(), "put", (&disk_t, &theirs), (&de, &dst), "t/", &format!("{run_id}t/"));
+    copy(&put, &theirs, &dst, &mut Record::default()).unwrap();
+    // Planned without looking at the destination, as if the other write happened after planning.
+    let mut clash = Plan::create(&s.path().join("clash"), disk_t.clone(), de.clone(), "u/", &format!("{run_id}t/")).unwrap();
+    clash.add_source(&theirs.list("u/").unwrap()).unwrap();
+    clash.finish().unwrap();
+    assert_eq!(done_failed(&copy(&clash, &theirs, &dst, &mut Record::default()).unwrap()), (0, 1));
     assert_eq!(dst.digest(&format!("{run_id}t/x.bin")).unwrap(), theirs.digest("t/x.bin").unwrap());
 }
 
@@ -180,26 +202,53 @@ fn every_batch_is_checked_first_and_a_refusal_stops_before_any_byte() {
     }
     let (sa, sb) = (local("disk-a", a.path()), local("disk-b", b.path()));
     let (src, dst) = (Store::open(&sa, no_env).unwrap(), Store::open(&sb, no_env).unwrap());
-    let plan = Plan::build(sa, sb, "p/", "q/", &src.list("p/").unwrap(), &[]).unwrap();
-    let state = s.path().join("state.json");
+    let p = plan(s.path(), "p", (&sa, &src), (&sb, &dst), "p/", "q/");
 
     // Refused at batch 1: nothing is written at all.
     let mut gate = BlockFrom(1, vec![]);
-    assert!(run::copy(&plan, &plan.hash(), &src, &dst, &state, &mut gate, &AtomicBool::new(false), |_, _| {}).is_err());
+    assert!(copy(&p, &src, &dst, &mut gate).is_err());
     assert!(dst.list("q/").unwrap().is_empty());
 
     // Refused at batch 2: exactly the first 100 objects arrive.
     let mut gate = BlockFrom(2, vec![]);
-    let err = run::copy(&plan, &plan.hash(), &src, &dst, &state, &mut gate, &AtomicBool::new(false), |_, _| {}).unwrap_err();
+    let err = copy(&p, &src, &dst, &mut gate).unwrap_err();
     assert!(format!("{err:#}").contains("batch 2"), "{err:#}");
     assert_eq!(dst.list("q/").unwrap().len(), 100);
     let first = &gate.1[0];
-    assert_eq!((first.objects, first.dest.as_str(), first.dest_kind.as_str(), first.job_id.as_str()), (100, "disk-b", "local", plan.hash().as_str()));
+    assert_eq!((first.objects, first.dest.as_str(), first.dest_kind.as_str(), first.job_id.as_str()), (100, "disk-b", "local", p.hash().unwrap().as_str()));
     assert_eq!(gate.1[1].objects, 50);
 
     // Allowed later: the run resumes and asks only about what is left.
     let mut gate = Record::default();
-    let p = run::copy(&plan, &plan.hash(), &src, &dst, &state, &mut gate, &AtomicBool::new(false), |_, _| {}).unwrap();
-    assert_eq!(p.done, 150);
+    assert_eq!(copy(&p, &src, &dst, &mut gate).unwrap().done, 150);
     assert_eq!(gate.0.iter().map(|i| i.objects).collect::<Vec<_>>(), [50]);
+}
+
+#[test]
+fn stop_finishes_what_is_in_flight_and_a_rerun_completes() {
+    let (a, b, s) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::create_dir_all(a.path().join("p")).unwrap();
+    for n in 0..40 {
+        std::fs::write(a.path().join(format!("p/{n:03}.txt")), n.to_string()).unwrap();
+    }
+    let (sa, sb) = (local("disk-a", a.path()), local("disk-b", b.path()));
+    let (src, dst) = (Store::open(&sa, no_env).unwrap(), Store::open(&sb, no_env).unwrap());
+    let p = plan(s.path(), "p", (&sa, &src), (&sb, &dst), "p/", "q/");
+    let stop = AtomicBool::new(false);
+    let o = Options { parallel: 1, stop: &stop };
+    let first = run::copy(&p, &p.hash().unwrap(), &src, &dst, &mut Record::default(), &o, |pr, _| {
+        if pr.done == 10 {
+            stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    })
+    .unwrap();
+    // The single worker may already have the next object in flight when the stop lands.
+    assert!((10..=11).contains(&first.done), "{}", first.done);
+    drop(p);
+    // Reopened from disk, as after a restart: only the rest is copied.
+    let p = Plan::open(&s.path().join("p")).unwrap();
+    let mut gate = Record::default();
+    assert_eq!(copy(&p, &src, &dst, &mut gate).unwrap().done, 40);
+    assert_eq!(gate.0.iter().map(|i| i.objects).sum::<u64>(), 40 - first.done);
+    assert_eq!(dst.list("q/").unwrap().len(), 40);
 }
