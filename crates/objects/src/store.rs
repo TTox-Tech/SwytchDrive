@@ -177,10 +177,33 @@ impl Store {
             // can: an S3-compatible server that ignores If-None-Match still gets the first check.
             ensure!(!dst.op.exists(dst_key).await?, "{dst_key} already exists in {}", dst.name);
             let guarded = dst.guards_overwrite();
-            let size = self.op.stat(src_key).await.with_context(|| format!("checking {src_key} in {}", self.name))?.content_length();
+            let meta = self.op.stat(src_key).await.with_context(|| format!("checking {src_key} in {}", self.name))?;
+            let size = meta.content_length();
             ensure!(size == expect_bytes, "{src_key} is {size} bytes now, plan says {expect_bytes}; plan again");
             let reader = self.op.reader(src_key).await.with_context(|| format!("opening {src_key} in {}", self.name))?;
-            let mut w = dst.op.writer_with(dst_key).chunk(part_size(size)).concurrent(PARALLEL_PARTS).if_not_exists(guarded).await.map_err(|e| exists_err(e, dst_key, &dst.name))?;
+            let mut w = dst.op.writer_with(dst_key).chunk(part_size(size)).concurrent(PARALLEL_PARTS).if_not_exists(guarded);
+            // Object storage keeps headers and user metadata with the object; local disk has nowhere to put them.
+            if !dst.local {
+                if let Some(v) = meta.content_type() {
+                    w = w.content_type(v);
+                }
+                if let Some(v) = meta.cache_control() {
+                    w = w.cache_control(v);
+                }
+                if let Some(v) = meta.content_disposition() {
+                    w = w.content_disposition(v);
+                }
+                if let Some(v) = meta.content_encoding() {
+                    w = w.content_encoding(v);
+                }
+                if let Some(v) = meta.content_language() {
+                    w = w.content_language(v);
+                }
+                if let Some(um) = meta.user_metadata().filter(|u| !u.is_empty() && dst.op.info().capability().write_with_user_metadata()) {
+                    w = w.user_metadata(um.into_iter().map(|(k, v)| (k.to_string(), v.to_string())));
+                }
+            }
+            let mut w = w.await.map_err(|e| exists_err(e, dst_key, &dst.name))?;
             let mut h = Sha256::new();
             let mut off = 0u64;
             while off < size {
