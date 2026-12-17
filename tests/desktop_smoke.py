@@ -370,7 +370,7 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Open Gmail").click()
     page.get_by_text("Connect Gmail A", exact=True).wait_for()
     assert page.locator('[data-go=inventory]').get_attribute("aria-current") == "page"
-    page.locator('input[type=email]').first.fill('a@example.org')
+    assert page.locator('input[type=email]').first.input_value() == 'a@example.org'
     page.get_by_text("Connect Gmail A", exact=True).click()
     page.get_by_text("Sent to your browser.", exact=False).wait_for()
     assert not page.get_by_label("Sign-in link").count()
