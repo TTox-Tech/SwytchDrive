@@ -37,6 +37,7 @@ Open Inventory → Try sample folders or Security Center → Sample folders. Edi
 | Setup | First run | CLI check, API key, assistant choice. Reopen from Settings. | Tab order |
 | Migration | Accounts | A and B, browser sign-in, storage and reconnect | Alt+1 |
 | Migration | Inventory | Read-only scope, folders, ownership, exclusions | Alt+2 |
+| Migration | Gmail (no rail entry) | Optional part of a Google source. Opens from Inventory's "Also in this Google account" box or Ctrl+K once A is connected; the rail keeps Inventory lit. Without a Google source it shows "Connect a Google account as A first" | n/a |
 | Migration | Plan | Methods, order, conflicts, estimates and start | Alt+3 |
 | Migration | Move | Live items, pause, retries and provider waits | Alt+4 |
 | Migration | Verify | Per-folder evidence, mismatches and rechecks | Alt+5 |

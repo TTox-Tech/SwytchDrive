@@ -2,6 +2,7 @@
 import { el, button, chip, call, busy, head, metrics, notice, icon, n, plural } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
+import { gmailAddon } from "./mail.js";
 
 const open = new Set();          // folders expanded in this window
 const kids = new Map();          // folder id -> child nodes
@@ -153,7 +154,8 @@ export default {
     const build = button("Build plan", () => go("plan"), { primary: !!S.scan, disabled: !S.scan || !S.picked.size });
     main.append(head("Inventory", chip("info", "Read only"), [el("b", {}, "A"), S.accounts.source.email], demo, scanBtn, build));
     if (opts.rescan && !S.scan) return scan(main);
-    if (!S.scan) { main.append(notice("No scan yet. Read files and folders from A.", "")); return; }
+    const gmail = gmailAddon();
+    if (!S.scan) { main.append(notice("No scan yet. Read files and folders from A.", "")); if (gmail) main.append(gmail); return; }
 
     const picked = [...S.picked].map(id => S.nodes.get(id)).filter(Boolean);
     const files = picked.reduce((s, x) => s + x.files - x.restricted, 0);
@@ -172,6 +174,7 @@ export default {
         el("tbody", {}, ...body))) : el("p", { className: "empty" }, "No items match these filters. ", button("Clear filters", () => { query = ""; showExcluded = true; rerender(); }, { flat: true })),
       el("div", { className: "boxfoot" }, el("span", { className: "mono" }, S.picked.size ? `Selected ${plural(files, "file")} in ${plural(S.picked.size, "item")}` : "Nothing selected yet"),
         el("span", { className: "quiet" }, `${n(S.scan.restricted)} restricted items will remain in A.`))));
+    if (gmail) main.append(gmail);
     if (opts.search != null) search.value = opts.search;
     if (S.focusSearch || opts.search != null) search.focus();
   },

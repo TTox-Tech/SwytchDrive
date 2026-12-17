@@ -1,6 +1,8 @@
-// Gmail: connect both mailboxes, list A (read-only), import into B with labels and dates, verify.
+// Gmail: an optional part of a Google source, not a migration of its own. Connect both mailboxes,
+// list A (read-only), import into B with labels and dates, verify.
 // Mail in A is never changed. Swytchcode rules block send, delete and edits on either side.
 import { signInLink, connectionProblem, $, el, button, chip, call, quiet, busy, head, notice, table, listen, metrics, dialog, n, say } from "../ui.js";
+import { S } from "../state.js";
 import { go, currentScreen } from "../app.js";
 
 const SIDES = { source: "A / SOURCE", dest: "B / DESTINATION" };
@@ -98,9 +100,23 @@ function confirmStart(btn) {
   });
 }
 
+/** The Gmail row shown under a Google source. Returns null for any other source. */
+export function gmailAddon() {
+  if (!S.accounts.source) return null;
+  return el("div", { className: "box" },
+    el("div", { className: "boxhead" }, el("h2", {}, "Also in this Google account"), button("Open Gmail", () => go("mail"))),
+    el("div", { className: "boxfoot" }, el("p", { className: "quiet" }, "Gmail is optional. It signs in separately, imports into B with labels and dates, and never changes mail in A.")));
+}
+
 export default {
   hint: "Read-only on A. B only receives imports; nothing is sent, deleted or changed.",
   async render(main) {
+    const back = button("Back to inventory", () => go("inventory"), { flat: true });
+    if (!S.accounts.source) {
+      main.append(head("Gmail", chip("quiet", "Google source only"), null, back),
+        notice("Gmail is part of a Google source. Connect a Google account as A first.", "", button("Open accounts", () => go("accounts"))));
+      return;
+    }
     if (!boxes) boxes = await quiet("mail_accounts").catch(() => ({ source: null, dest: null }));
     if (!running) {
       const saved = await quiet("mail_status").catch(() => null);
@@ -116,7 +132,7 @@ export default {
     if (running) actions.push(button("Pause import", async ev => busy(ev.currentTarget, async () => { await call("stop_move"); say("Pausing after the current message…"); }), { primary: true }));
     else if (view && !complete && p.total) actions.push(button(p.done ? "Resume import" : "Start import", ev => confirmStart(ev.currentTarget), { primary: true }));
     else if (complete) actions.push(button("Verify in B", async ev => busy(ev.currentTarget, async () => { view = await call("mail_verify"); go("mail", { focus: false }); }), { primary: true }));
-    main.append(head("Gmail", state, view ? [el("b", {}, "A"), view.source, "→", el("b", {}, "B"), view.dest] : ["Mail moves after Drive"], ...actions));
+    main.append(head("Gmail", state, view ? [el("b", {}, "A"), view.source, "→", el("b", {}, "B"), view.dest] : ["Optional part of the Google source"], back, ...actions));
 
     main.append(el("div", { className: "accounts" }, panel("source"), panel("dest")));
 
