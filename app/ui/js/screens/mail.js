@@ -45,7 +45,8 @@ function panel(side) {
   if (m) {
     body.push(el("div", { className: "who" }, m.email), chip("ok", "Gmail connected"), el("span", { className: "mono quiet" }, `${n(m.total)} messages`));
   } else {
-    const email = el("input", { type: "email", autocomplete: "email", placeholder: side === "source" ? "you@gmail.com" : "other@gmail.com", ariaLabel: `${SIDES[side]} email` });
+    // Usually the same Google accounts as Drive, so start from those. Sign-in still checks identity.
+    const email = el("input", { type: "email", autocomplete: "email", value: S.accounts[side]?.email ?? "", placeholder: side === "source" ? "you@gmail.com" : "other@gmail.com", ariaLabel: `${SIDES[side]} email` });
     const connect = button(`Connect Gmail ${side === "source" ? "A" : "B"}`, async ev => busy(ev.currentTarget, async () => {
       const typed = email.value.trim();
       if (!/^[^@\s]+@[^@\s]+$/.test(typed)) { out.textContent = "Type the account's email first."; email.setAttribute("aria-invalid", "true"); return email.focus(); }
