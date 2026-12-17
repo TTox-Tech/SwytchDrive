@@ -22,7 +22,7 @@ SwytchDrive copies objects between storage systems companies run: Amazon S3, Clo
 | 0. Once | `swytchdrive objects setup`, then `swytchdrive objects allow <dest.toml>` for each approved destination | Local Swytchcode project only |
 | 1. Describe each side | an endpoint file (no secrets) | No |
 | 2. List | `swytchdrive objects ls` | No |
-| 3. Plan | `swytchdrive objects plan` lists both sides, skips keys that already exist at the destination, prints a plan hash | No |
+| 3. Plan | `swytchdrive objects plan` streams both listings into a new plan file (SQLite), skips keys that already exist at the destination, prints a plan hash | No |
 | 4. Approve and copy | `swytchdrive objects copy <plan> --approve <hash>` asks Swytchcode before each batch, then streams each object, SHA-256 while reading | Writes new objects only |
 | 5. Verify | `swytchdrive objects verify <plan>` re-reads every copied object from the destination | No |
 
@@ -65,12 +65,22 @@ swytchdrive objects setup                 # once per machine
 swytchdrive objects allow oci-archive.toml # approve a destination (--remove to take it back)
 swytchdrive objects ls r2-media.toml --prefix photos/
 swytchdrive objects plan --from r2-media.toml --to oci-archive.toml \
-  --from-prefix photos/ --to-prefix 2026/photos/ --out photos.plan.json
-swytchdrive objects copy photos.plan.json --approve <hash printed by plan>
-swytchdrive objects verify photos.plan.json
+  --from-prefix photos/ --to-prefix 2026/photos/ --out photos.plan
+swytchdrive objects copy photos.plan --approve <hash printed by plan> [--parallel 8]
+swytchdrive objects verify photos.plan
 ```
 
-`copy` saves progress after every object in `<plan>.state.json` and continues where it stopped. Ctrl-C stops after the current object.
+The plan file is one SQLite database: the plan rows, then the progress of every object. `copy` records each object as it finishes and continues where it stopped; failed objects are retried on the next run. `--parallel` (1 to 64, default 8) sets how many objects are in flight; Ctrl-C stops after those. A plan file is never overwritten: plan again into a new file.
+
+| What | How it scales |
+|---|---|
+| Listing | Streamed in pages of 1,000 straight into the plan file; never held in memory |
+| Diff | Walks the source in key order with an indexed lookup on the destination |
+| Plan hash | SHA-256 streamed over the header and every row; re-checked (and every row re-validated) before copy and verify |
+| Progress | One row update per object (SQLite write-ahead log), not a rewrite of the whole state |
+| Large objects | Upload part size grows with the object (8 MiB up to 5 GiB) so any object fits in 9,000 parts |
+
+A 200,000-object plan (listing, diff and hash) runs in about 5 seconds in the unit tests.
 
 ## Governance
 
@@ -92,11 +102,11 @@ Each batch is one Swytchcode command against the plan's monthly quota. Anonymous
 
 | Risk | What happens |
 |---|---|
-| Overwriting data at the destination | The plan skips existing keys. Before each write the object is checked again, and S3 writes also send `If-None-Match: *`. A differing object found later is left untouched and reported as failed. |
+| Overwriting data at the destination | The plan skips existing keys and reports a different-size object under the same name separately. Before each write the object is checked again, and S3 writes also send `If-None-Match: *`. A differing object found later is left untouched and reported as failed. |
 | Lost state after a finished write | On retry, an existing destination object is accepted only if its bytes hash the same as the source. |
 | Source changed after planning | The size is checked before reading; a changed object fails and needs a new plan. |
 | Hostile or odd object keys | Keys with `..`, `.`, empty segments, a leading `/`, backslashes or control characters, or longer than 1,024 bytes are skipped. Keys are printed escaped. |
-| A changed or hand-edited plan | Copy needs the exact plan hash; loading re-checks every item against the plan's prefixes. |
+| A changed or hand-edited plan | The hash is recomputed from the rows before every copy and verify; any edit changes it or fails a row check (prefix mapping, order, size). An unfinished plan (listing stopped) can't be opened. |
 | Keys leaking between sides | Each endpoint reads only its own variables; config files and instance metadata are not read when keys are given. |
 | Keys over plain HTTP | `http://` is accepted only for localhost test servers. |
 | Wrong provider endpoint | R2 and OCI endpoints are derived, never typed; overriding them is refused. |
@@ -107,8 +117,9 @@ Each batch is one Swytchcode command against the plan's monthly quota. Anonymous
 - With a Swytchcode API key, rules saved in the workspace replace local ones (see [F-04](FIXES.md)). A workspace without the objects pack blocks every batch: safe, but the copy cannot run until the pack is saved there.
 - Approval holds (`REQUIRES_APPROVAL`) need Swytchcode's Business plan; the pack uses allow and block only.
 - `swy policy validate` warns that the intent fields are "not an input" of the custom method. The warning is wrong: the policy tests pass and blocking works with the pinned 2.28.3.
-- Listing holds every key in memory. Fine for hundreds of thousands of objects, not for hundreds of millions; inventory-report import is planned.
-- One object at a time; parts of a large object upload four at a time in 8 MiB parts.
+- Same name and same size at the destination counts as already copied; contents are compared only by `verify` on copied objects. Checksum-based comparison is planned.
+- Fixed parallelism; adaptive backoff on throttling is planned. Each object in flight can hold up to four parts in memory (32 MiB at the default part size).
+- Listing 100 million keys is still sequential per side; ranged parallel listing and inventory-report import are planned.
 - Metadata (content type, tags, storage class) is not carried yet. Versions: latest only.
 - `If-None-Match` support varies across S3-compatible servers, which is why the explicit check runs first. Not yet confirmed on OCI.
 - Not yet run against real AWS, R2 or OCI buckets.
