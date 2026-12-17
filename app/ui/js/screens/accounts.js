@@ -95,7 +95,7 @@ export default {
     const scan = button("Scan account A", () => go("inventory", { rescan: !S.scan }), { primary: !!ready, disabled: !a });
     const panels = ["source", "dest"].map(side => panel(side, rerender));
     const presets = button("Drive presets", () => openPairs(main, panels.map(p => p.email)));
-    main.append(head("Accounts", ready ? chip("ok", "Both connected") : chip("pending", !a && !b ? "Connect A and B" : !a ? "Connect A" : !b ? "Connect B" : "Choose different accounts"), [el("b", {}, "A"), "source", el("span", {}, "→"), el("b", {}, "B"), "destination"], presets, scan));
+    main.append(head("Connect", ready ? chip("ok", "Both connected") : chip("pending", !a && !b ? "Connect A and B" : !a ? "Connect A" : !b ? "Connect B" : "Choose different accounts"), [el("b", {}, "A"), "source", el("span", {}, "→"), el("b", {}, "B"), "destination"], presets, scan));
     main.append(el("div", { className: "accounts" }, ...panels.map(p => p.view)));
 
     const capacity = el("div", { className: "box" }, el("div", { className: "boxhead" }, el("h2", {}, "Capacity check"),

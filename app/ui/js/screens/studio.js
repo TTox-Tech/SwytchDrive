@@ -145,7 +145,7 @@ async function impact(main) {
   const rule = { ...draft };
   main.append(panel(rule.name, el("p", {}, describe()), notice("Checks file names and source paths in your last scan. Rules apply to future plans across both the desktop app and CLI.")));
   if (!select.length || !S.scan) {
-    main.append(notice("Select files in Inventory before reviewing a local rule.", "", button("Open inventory", () => go("inventory"))));
+    main.append(notice("Select files in Scan before reviewing a local rule.", "", button("Open Scan", () => go("inventory"))));
     return;
   }
   const scan = S.scan;
@@ -159,7 +159,7 @@ async function impact(main) {
         el("div", { className: "actions" }, button("Edit draft", jump("Builder")),
           button("Review activation", () => confirmRule(rule, "activate", report.revision), { primary: true, disabled: S.running }))));
   } catch {
-    main.append(notice("Cannot preview this selection. Check the rule and refresh Inventory.", "error"));
+    main.append(notice("Cannot preview this selection. Check the rule and scan again.", "error"));
   }
 }
 
@@ -278,7 +278,7 @@ export const rehearsal = {
     const bulk = method => () => { selection.forEach(i => { methods[i] = method; }); refresh(); };
     const selected = [...selection];
     main.append(head("Bulk actions", chip("pending", "Sample data"), "One example file per folder · No account access",
-      button("Inventory", () => go("inventory")), button("Test against draft", jump("Simulator"), { primary: true })),
+      button("Scan", () => go("inventory")), button("Test against draft", jump("Simulator"), { primary: true })),
       metrics([["Selected", selection.size], ["Selected MB", selected.reduce((sum, i) => sum + samples[i][2], 0)],
         ["Transfer", methods.filter(x => x === "Transfer").length], ["Excluded", methods.filter(x => x === "Exclude").length]]),
       el("div", { className: "box" }, el("div", { className: "bulk" },
@@ -329,7 +329,7 @@ export const security = {
       panel("Drive readiness", evidence, check,
         el("p", { className: "quiet small" }, "Workspace enforcement is unverified. Review workspace policies and approvals separately.")),
       panel("Before a migration",
-        line("Account identity", "Confirm the source, destination and available space.", "Accounts", "accounts"),
+        line("Account identity", "Confirm the source, destination and available space.", "Connect", "accounts"),
         line("Local rules", "Review restrictions and validate the installed pack.", "Policy Studio", "studio", { tab: "Policies" }),
         line("Agent access", "Preference · " + S.assistant + ". Gateway and tools unverified.", "Assistant settings", "settings", { tab: "assistant" }),
         line("Rule impact", "Explore with synthetic files in an isolated preview.", "Sample folders", "rehearsal"),
