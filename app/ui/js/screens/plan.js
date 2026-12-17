@@ -15,11 +15,11 @@ export default {
   async render(main) {
     const rerender = () => go("plan", { focus: false });
     if (!S.picked.size) {
-      main.append(head("Move plan", chip("info", "Dry run")), notice("Select at least one eligible item in Inventory.", "", button("Open inventory", () => go("inventory"))));
+      main.append(head("Plan", chip("info", "Dry run")), notice("Select at least one eligible item in Scan.", "", button("Open Scan", () => go("inventory"))));
       return;
     }
     if (S.running) {
-      main.append(head("Move plan", chip("info", "Locked")), notice("This run is locked. Let it finish or pause it before planning again.", "", button("Open move", () => go("move"))));
+      main.append(head("Plan", chip("info", "Locked")), notice("This run is locked. Let it finish or pause it before planning again.", "", button("Open move", () => go("move"))));
       return;
     }
     const status = el("p", { role: "status", className: "quiet" }, "Checking methods and available space. No changes are being made.");
@@ -35,7 +35,7 @@ export default {
     status.remove();
     const p = S.plan, a = S.accounts.source, b = S.accounts.dest;
     const start = button("Start move", () => confirmStart(p), { primary: true, disabled: !p.fits });
-    main.append(head("Move plan", chip("info", "Dry run"), [el("b", {}, "A"), a?.email ?? "", "→", el("b", {}, "B"), b?.email ?? ""],
+    main.append(head("Plan", chip("info", "Dry run"), [el("b", {}, "A"), a?.email ?? "", "→", el("b", {}, "B"), b?.email ?? ""],
       button("Review scope", () => go("inventory")), start));
 
     main.append(metrics([["In scope", n(p.in_scope)], ["Planned size", p.needed], ["Free in B", p.free ?? "No limit"], ["Excluded", n(p.excluded)]]));
@@ -52,7 +52,7 @@ export default {
       el("div", { className: "boxfoot" }, el("span", { className: "quiet" }, "Estimate unavailable until a move has measured this connection."), el("span", { className: "mono" }, `Keeps ${p.margin} spare in B`))));
 
     const notes = [];
-    if (Object.keys(S.per).length) notes.push(notice("The default method applies only where Inventory has no override. Check the effective file counts below before confirming."));
+    if (Object.keys(S.per).length) notes.push(notice("The default method applies only where Scan has no override. Check the effective file counts below before confirming."));
     notes.push(metrics([["Copies", n(p.copy)], ["Transfers", n(p.transfer)], ["Folders", n(p.folders)], ["Held or skipped", n(p.excluded)]]));
     if (!p.fits) notes.push(notice(`B doesn't have room for this plan (needs ${p.needed} plus ${p.margin} spare, has ${p.free}). Free space in B or pick less.`, "error", button("Review scope", () => go("inventory"))));
     if (p.transfer) notes.push(notice(`${plural(p.transfer, "ownership request")} need B. B becomes the owner, A keeps editor access. Nothing is deleted from A.`, "", button("Review policies", () => go("settings", { tab: "rules" }), { flat: true })));
