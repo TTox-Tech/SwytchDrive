@@ -180,7 +180,13 @@ impl Store {
             let meta = self.op.stat(src_key).await.with_context(|| format!("checking {src_key} in {}", self.name))?;
             let size = meta.content_length();
             ensure!(size == expect_bytes, "{src_key} is {size} bytes now, plan says {expect_bytes}; plan again");
-            let reader = self.op.reader(src_key).await.with_context(|| format!("opening {src_key} in {}", self.name))?;
+            // Pin the version we just measured: if the object is replaced mid-copy, the read fails
+            // instead of stitching two versions together.
+            let mut open = self.op.reader_with(src_key);
+            if let Some(etag) = meta.etag().filter(|_| self.op.info().capability().read_with_if_match()) {
+                open = open.if_match(etag);
+            }
+            let reader = open.await.with_context(|| format!("opening {src_key} in {}", self.name))?;
             let mut w = dst.op.writer_with(dst_key).chunk(part_size(size)).concurrent(PARALLEL_PARTS).if_not_exists(guarded);
             // Object storage keeps headers and user metadata with the object; local disk has nowhere to put them.
             if !dst.local {
