@@ -146,6 +146,7 @@ Each batch is one Swytchcode command against the plan's monthly quota. Anonymous
 | Overwriting data at the destination | The plan skips existing keys and reports a different-size object under the same name separately. Before each write the object is checked again, and S3 writes also send `If-None-Match: *`. A differing object found later is left untouched and reported as failed. |
 | Lost state after a finished write | On retry, an existing destination object is accepted only if its bytes hash the same as the source. |
 | Source changed after planning | The size is checked before reading; a changed object fails and needs a new plan. |
+| Losing object headers | Content-Type, Cache-Control, Content-Disposition, Content-Encoding, Content-Language and user metadata are copied with each object between object stores. Copies to local disk keep only the bytes. Object tags, ACLs and legal holds are not copied yet. |
 | Hostile or odd object keys | Keys with `..`, `.`, empty segments, a leading `/`, backslashes or control characters, or longer than 1,024 bytes are skipped. Keys are printed escaped. |
 | A changed or hand-edited plan | The hash is recomputed from the rows before every copy and verify; any edit changes it or fails a row check (prefix mapping, order, size). An unfinished plan (listing stopped) can't be opened. |
 | Keys leaking between sides | Each endpoint reads only its own variables; config files and instance metadata are not read when keys are given. |
