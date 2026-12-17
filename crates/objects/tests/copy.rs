@@ -197,6 +197,42 @@ fn s3_compatible_server() {
     clash.finish().unwrap();
     assert_eq!(done_failed(&copy(&clash, &theirs, &dst, &mut Record::default()).unwrap()), (0, 1));
     assert_eq!(dst.digest(&format!("{run_id}t/x.bin")).unwrap(), theirs.digest("t/x.bin").unwrap());
+
+    // Headers and user metadata travel with the object between buckets; local disk just gets the bytes.
+    let raw = opendal::Operator::new(
+        opendal::services::S3::default()
+            .bucket(&bucket)
+            .endpoint(&endpoint)
+            .region("us-east-1")
+            .access_key_id(&std::env::var("SWYTCHDRIVE_TEST_S3_ACCESS_KEY_ID").unwrap())
+            .secret_access_key(&std::env::var("SWYTCHDRIVE_TEST_S3_SECRET_ACCESS_KEY").unwrap())
+            .disable_config_load()
+            .disable_ec2_metadata(),
+    )
+    .unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        raw.write_with(&format!("{run_id}meta/index.html"), "<p>hi</p>")
+            .content_type("text/html; charset=utf-8")
+            .cache_control("max-age=60")
+            .content_disposition("inline")
+            .user_metadata([("owner".to_string(), "media-team".to_string())])
+            .await
+    })
+    .unwrap();
+    let p = plan(s.path(), "meta", (&se, &src), (&de, &dst), &format!("{run_id}meta/"), &format!("{run_id}meta-copy/"));
+    assert_eq!(done_failed(&copy(&p, &src, &dst, &mut Record::default()).unwrap()), (1, 0));
+    let m = rt.block_on(raw.stat(&format!("{run_id}meta-copy/index.html"))).unwrap();
+    assert_eq!(m.content_type(), Some("text/html; charset=utf-8"));
+    assert_eq!(m.cache_control(), Some("max-age=60"));
+    assert_eq!(m.content_disposition(), Some("inline"));
+    assert_eq!(m.user_metadata().and_then(|u| u.get("owner")), Some("media-team"));
+    let out = tempfile::tempdir().unwrap();
+    let disk_out = local("disk-out", out.path());
+    let to_disk = Store::open(&disk_out, no_env).unwrap();
+    let p = plan(s.path(), "meta-disk", (&se, &src), (&disk_out, &to_disk), &format!("{run_id}meta/"), "meta/");
+    assert_eq!(done_failed(&copy(&p, &src, &to_disk, &mut Record::default()).unwrap()), (1, 0));
+    assert_eq!(std::fs::read(out.path().join("meta/index.html")).unwrap(), b"<p>hi</p>");
 }
 
 #[test]
