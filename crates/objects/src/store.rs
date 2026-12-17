@@ -1,7 +1,7 @@
 //! One open endpoint. Every byte read is hashed; every write refuses to replace an existing object
 //! where the service can promise that.
 
-use crate::endpoint::{Endpoint, Location};
+use crate::endpoint::{EncryptionMode, Endpoint, Location};
 use anyhow::{bail, ensure, Context, Result};
 use opendal::{layers::RetryLayer, services, ErrorKind, Operator};
 use sha2::{Digest, Sha256};
@@ -64,7 +64,7 @@ impl Store {
                 let root = root.to_str().context("local root must be valid UTF-8")?;
                 Operator::new(services::Fs::default().root(root))?
             }
-            Location::S3 { bucket, ambient_credentials, profile, role, .. } => {
+            Location::S3 { bucket, ambient_credentials, profile, role, encryption, storage_class, .. } => {
                 let r = e.resolve()?;
                 let mut b = services::S3::default().bucket(bucket).region(&r.region);
                 if let Some(url) = &r.endpoint {
@@ -93,6 +93,20 @@ impl Store {
                     if let Some(x) = &r.external_id {
                         b = b.external_id(x);
                     }
+                }
+                if let Some(enc) = encryption {
+                    b = match (enc.mode, &enc.kms_key_id) {
+                        (EncryptionMode::S3, _) => b.server_side_encryption_with_s3_key(),
+                        (EncryptionMode::Kms, Some(k)) => b.server_side_encryption_with_customer_managed_kms_key(k),
+                        (EncryptionMode::Kms, None) => b.server_side_encryption_with_aws_managed_kms_key(),
+                    };
+                    if enc.mode == EncryptionMode::Kms {
+                        // One data key per bucket instead of one KMS call per object: far fewer requests and cost.
+                        b = b.server_side_encryption_bucket_key_enabled(true);
+                    }
+                }
+                if let Some(c) = storage_class {
+                    b = b.default_storage_class(c);
                 }
                 Operator::new(b)?
             }

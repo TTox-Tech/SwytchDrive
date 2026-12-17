@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 use swytchdrive_objects::{
     plan::Plan,
     run::{self, Gate, Intent, Options, Progress},
+    endpoint::{Encryption, EncryptionMode},
     Endpoint, Location, Provider, Store,
 };
 
@@ -143,7 +144,7 @@ fn s3_compatible_server() {
     let bucket = std::env::var("SWYTCHDRIVE_TEST_S3_BUCKET").expect("SWYTCHDRIVE_TEST_S3_BUCKET");
     let s3 = |name: &str| Endpoint {
         name: name.into(),
-        location: Location::S3 { provider: Provider::Other, bucket: bucket.clone(), region: None, endpoint: Some(endpoint.clone()), account_id: None, namespace: None, ambient_credentials: false, profile: None, role: None },
+        location: Location::S3 { provider: Provider::Other, bucket: bucket.clone(), region: None, endpoint: Some(endpoint.clone()), account_id: None, namespace: None, ambient_credentials: false, profile: None, role: None, encryption: None, storage_class: None },
     };
     // Each side gets its own variable names; the test maps both to the one test key.
     let env = |var: &str| {
@@ -161,7 +162,12 @@ fn s3_compatible_server() {
     let p = plan(s.path(), "seed", (&disk, &seed), (&up, &s3_seed), "photos/", &format!("{run_id}photos/"));
     assert_eq!(done_failed(&copy(&p, &seed, &s3_seed, &mut Record::default()).unwrap()), (3, 0));
 
-    let (se, de) = (s3("s3-src"), s3("s3-dst"));
+    // The destination asks for SSE-S3 on every write, as a production bucket would.
+    let mut de = s3("s3-dst");
+    if let Location::S3 { encryption, .. } = &mut de.location {
+        *encryption = Some(Encryption { mode: EncryptionMode::S3, kms_key_id: None });
+    }
+    let se = s3("s3-src");
     let (src, dst) = (Store::open(&se, env).unwrap(), Store::open(&de, env).unwrap());
     let listed = src.list(&format!("{run_id}photos/")).unwrap();
     assert_eq!(listed.len(), 3, "{listed:?}");
