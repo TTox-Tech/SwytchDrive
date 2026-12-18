@@ -1,7 +1,8 @@
 # Hermes dependency overrides for the desktop image
 
-`pyproject.toml` is Hermes v0.21.5's own file with one change: a line at the top of
-`[tool.uv] override-dependencies` that raises 12 Python packages to versions without known
+`pyproject.toml` is Hermes v0.21.5's own file with two changes: its exact pins for Pillow,
+PyJWT, certifi, mcp, httpx2, aiohttp and brotlicffi are raised to the versions in the lock, and a
+line at the top of `[tool.uv] override-dependencies` raises 12 Python packages (also transitive) to versions without known
 HIGH/CRITICAL advisories (PyJWT, aiohttp, anyio, brotlicffi, certifi, httpcore2, httpx2, mcp,
 msgpack, pillow, tornado, urllib3). `uv.lock` is the lock uv produced from it, with hashes.
 
