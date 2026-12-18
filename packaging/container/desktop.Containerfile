@@ -62,18 +62,19 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
  && cp target/release/swytchdrive target/release/swytchdrive-app /
 
 # 3. Hermes (Nous Research), pinned to a release commit (the tag must point at it), so Agentic mode works inside the image.
-# uv is checked against the sha256 Hermes' own installer pins; Python and every package come from
-# Hermes' uv.lock (hash-checked). Editable install from the checkout, as Hermes requires.
+# uv is checked against the sha256 Hermes' own installer pins; Python is uv-managed and every
+# package is installed hash-checked with --no-deps. Hermes itself is an editable install from the
+# checkout, as Hermes requires. UV_NO_CONFIG keeps uv from reading any pyproject while it installs.
 # Same base as the runtime stage, so the paths and libraries match when copied.
-# packaging/container/hermes holds Hermes' pyproject with security overrides and its lock
-# (see the README there). Upstream's file is checked by sha256 before they are swapped in.
+# packaging/container/hermes/requirements.txt pins Hermes' runtime dependencies with hashes and
+# security overrides (see the README there). Upstream's pyproject is checked by sha256 first.
 FROM public.ecr.aws/docker/library/ubuntu:26.04 AS hermes
 ARG TARGETARCH
 ARG HERMES_TAG=v2026.9.24
 ARG HERMES_COMMIT=f97608f178d1ffeca59860195ab7da295f7c8e5f
 ARG UV_VERSION=0.13.5
 ARG HERMES_PYPROJECT_SHA256=6f969b9fdff95e7269ec808361e3ae8be5357036e6257e53a3306878cf8c41dd
-COPY packaging/container/hermes/pyproject.toml packaging/container/hermes/uv.lock /tmp/hermes-lock/
+COPY packaging/container/hermes/requirements.txt /tmp/hermes-requirements.txt
 RUN --mount=type=secret,id=ca,required=false,mode=0444 \
     if [ -f /run/secrets/ca ]; then \
       echo 'Acquire::https::CaInfo "/run/secrets/ca";' > /etc/apt/apt.conf.d/99ca; \
@@ -96,12 +97,13 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
  && test "$(git -C /opt/hermes/src rev-parse HEAD)" = "$HERMES_COMMIT" \
  && rm -rf /opt/hermes/src/.git /opt/hermes/src/website /opt/hermes/src/tests /opt/hermes/src/tests-js \
  && echo "$HERMES_PYPROJECT_SHA256  /opt/hermes/src/pyproject.toml" | sha256sum -c - \
- && cp /tmp/hermes-lock/pyproject.toml /tmp/hermes-lock/uv.lock /opt/hermes/src/ \
- && cd /opt/hermes/src \
- && UV_PYTHON_INSTALL_DIR=/opt/hermes/python UV_PROJECT_ENVIRONMENT=/opt/hermes/venv \
-    UV_PYTHON_PREFERENCE=only-managed UV_CACHE_DIR=/tmp/uv-cache UV_COMPILE_BYTECODE=1 \
-    uv sync --locked --no-dev --python 3.13 --extra mcp --extra messaging \
- && rm -rf /tmp/uv-cache /tmp/hermes-lock /opt/hermes/python/*/lib/python3.*/ensurepip \
+ && cd / \
+ && export UV_NO_CONFIG=1 UV_PYTHON_INSTALL_DIR=/opt/hermes/python UV_PYTHON_PREFERENCE=only-managed \
+    UV_CACHE_DIR=/tmp/uv-cache UV_COMPILE_BYTECODE=1 \
+ && uv venv --python 3.13 /opt/hermes/venv \
+ && uv pip install --python /opt/hermes/venv/bin/python --require-hashes --no-deps -r /tmp/hermes-requirements.txt \
+ && uv pip install --python /opt/hermes/venv/bin/python --no-deps -e /opt/hermes/src \
+ && rm -rf /tmp/uv-cache /tmp/hermes-requirements.txt /opt/hermes/python/*/lib/python3.*/ensurepip \
       /opt/hermes/python/*/lib/python3.*/site-packages/pip /opt/hermes/python/*/lib/python3.*/site-packages/pip-*.dist-info \
  && /opt/hermes/venv/bin/hermes --version
 
