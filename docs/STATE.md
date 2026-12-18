@@ -46,6 +46,12 @@ The desktop opens on Console when an assistant is set: the chat fills the page a
 
 Hermes can do the migration work through SwytchDrive's own MCP tools (scan, list, preview, draft a copy-only plan, request a move, pause, verify). It gets no terminal, delete, share or Drive IDs; in Agentic mode the managed profile loads only this tool server, in Manual mode no tools. A move starts only from the person's Approve on the inline chat card, for the exact plan requested, plus Telegram when configured. A usage limit (HTTP 429) shows a fallback hint (F-69). Rust tests, CLI E2E over MCP and Chromium mocks passed. Real Hermes tool calling, a live approval and the VM remain unverified.
 
+## Hermes on the VM and policy presets · 18 December
+
+The VM desktop image now carries a pinned Hermes (v0.21.5, commit e3dd27e, uv 0.13.5 sha256-checked, packages from Hermes' uv.lock). Inside the image the app finds it at `/opt/hermes`, enables Sign in / Start / Stop, and signs in to ChatGPT with Hermes' device-code flow: only the fixed OpenAI device page and the code reach the webview. Outside the image nothing changes (browser sign-in). The gateway started from a read-only copy of the install and answered `/v1/models` in 8 s using about 215 MB. Image build, Trivy and a live device sign-in on the VM are unverified.
+
+Hermes has two more tools: `list_policies` (read-only) and `draft_policy_preset` (1-10 Block or Review rules saved as a proposal). The Console shows the proposal with Activate policies / Deny. Activate turns on exactly those rules if the local rules did not change since Hermes asked; there is no tool to retire, edit or undo a rule, and the rule format has no Allow, so a proposal can only add restrictions. Core tests cover approve, stale revision and the tool list.
+
 ## Gemini as a swappable model · 18 December
 
 Hermes keeps the ChatGPT sign-in by default. Saving a Gemini API key switches the managed profile to the `gemini` provider (`gemini-3.8-flash`, Google's recommended Flash model for agentic work); forgetting it switches back. A Gemini model name is never sent to the ChatGPT provider and the reverse. The key stays in the vault and reaches only the gateway process as `GEMINI_API_KEY`. Rust tests and Clippy passed. A live Gemini-backed Hermes run is unverified.

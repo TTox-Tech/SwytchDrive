@@ -48,6 +48,17 @@ when it supports demo mode.
   Keep clipboard reception enabled in the viewer. Clear private links from clipboard
   history afterwards. Never paste them into logs or issues.
 
+### Hermes on the VM
+
+The desktop image ships Hermes v0.21.5 (pinned release commit, hash-checked dependencies) at
+`/opt/hermes`. In Settings → Assistant pick Hermes, then **Sign in with ChatGPT**: the app shows
+`https://auth.openai.com/codex/device` and a short code. Open that page on your phone or laptop,
+enter the code, and come back. No browser or port forward is needed on the VM. Then choose
+Agentic and **Start Hermes**. Hermes runs inside the container on its loopback port with a
+random key from the vault, and its profile stays on the `swytchdrive` volume. A Gemini API key
+(**Use Gemini key**) works instead of ChatGPT. Hermes needs about 220 MB of memory; on a 2 GB VM
+add swap first.
+
 ### Tenant OAuth preflight
 
 After image startup, Setup checks the container CLI, workspace, methods, rule pack, list files and available access. A browser-only demo prompts again on launch. Choose Continue without changes to keep an existing setup, or Save and continue to refresh it. Settings → Connections → Review setup returns here. Paste a workspace key selected in Swytchcode to replace the saved one. No host keyring import. Forget removes the saved key. An environment key still overrides login. The relay path alone cannot prove a viewer is listening.
