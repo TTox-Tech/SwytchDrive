@@ -3,6 +3,9 @@
 //! The assistant never sees Google tokens, has no terminal and moves no bytes. It can read status,
 //! scan A, draft a copy plan and ask for a move. Starting a move always needs a person to click
 //! Approve in the app (plus Telegram when that is on). There is no delete or cleanup tool.
+//! For policies the assistant can read the local rules and propose a preset of new Block or
+//! Review rules. Proposals only add restrictions, and only a person's Activate turns them on.
+//! It cannot retire, edit or undo a rule.
 //! Every Google call still goes through `swy exec` and the policy pack, and lands in the audit log.
 
 use crate::{
@@ -25,6 +28,56 @@ const REQUEST: &str = "agent-request.json";
 pub const STOP_REQUEST: &str = "stop-request";
 const MAX_REFS: usize = 200;
 const MAX_ROWS: usize = 200;
+const POLICY_REQUEST: &str = "policy-request.json";
+const MAX_PRESET: usize = 10;
+
+/// A preset of local rules the assistant proposed. Only a person can activate it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PolicyRequest {
+    pub name: String,
+    pub rules: Vec<crate::studio::Rule>,
+    pub lines: Vec<String>,
+    /// The rule library revision the proposal was made against.
+    pub revision: String,
+    pub at: String,
+}
+
+impl PolicyRequest {
+    pub fn load(dir: &Path) -> Result<Option<PolicyRequest>> {
+        match std::fs::read(dir.join(POLICY_REQUEST)) {
+            Ok(b) => {
+                let req: PolicyRequest = serde_json::from_slice(&b)?;
+                ensure!((1..=MAX_PRESET).contains(&req.rules.len()), "Invalid policy request");
+                for r in &req.rules {
+                    r.check()?;
+                }
+                Ok(Some(req))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn clear(dir: &Path) -> Result<()> {
+        match std::fs::remove_file(dir.join(POLICY_REQUEST)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// The person's Activate. Caller holds the writer lease. Valid only if the local rules did
+    /// not change since the assistant asked. Returns how many rules were turned on.
+    pub fn approve(dir: &Path) -> Result<usize> {
+        let req = Self::load(dir)?.context("No policy proposal is waiting.")?;
+        Self::clear(dir)?;
+        let mut library = crate::studio::Library::load(dir)?;
+        ensure!(library.revision == req.revision, "Local rules changed after the assistant asked. Ask for a new proposal.");
+        for rule in &req.rules {
+            library.update(dir, rule.clone(), "activate")?;
+        }
+        Ok(req.rules.len())
+    }
+}
 
 /// A move the assistant asked for. Only a person can turn it into a running job.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -75,7 +128,18 @@ pub fn tools() -> Value {
         {"name": "draft_copy_plan", "description": "Save a copy plan for 1-200 refs from the saved scan (folders include their contents). Originals stay in A. Starts nothing.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1, "maxItems": MAX_REFS}}, "required": ["scan_id", "refs"], "additionalProperties": false}},
         {"name": "request_move", "description": "Ask the person to approve starting or resuming the saved plan. Returns at once; the person decides in SwytchDrive. Poll status to see progress.", "inputSchema": {"type": "object", "properties": {"plan_id": {"type": "string"}}, "required": ["plan_id"], "additionalProperties": false}},
         {"name": "pause_move", "description": "Ask a running move to stop safely after the current files.", "inputSchema": none},
-        {"name": "verify", "description": "Check the destination against the saved plan and report verified counts. Changes no Drive files.", "inputSchema": none}
+        {"name": "verify", "description": "Check the destination against the saved plan and report verified counts. Changes no Drive files.", "inputSchema": none},
+        {"name": "list_policies", "description": "The active local rules, any proposal waiting for the person, and the allowed rule choices. The Swytchcode policy pack is enforced on top and cannot be changed here. Read-only.", "inputSchema": none},
+        {"name": "draft_policy_preset", "description": "Propose 1-10 new local rules as one preset. Each rule only restricts: Block or Review files by folder, type and action. Saves a proposal; the person activates or denies it in SwytchDrive. Cannot retire or edit rules.", "inputSchema": {"type": "object", "properties": {
+            "name": {"type": "string", "maxLength": 80},
+            "rules": {"type": "array", "minItems": 1, "maxItems": MAX_PRESET, "items": {"type": "object", "properties": {
+                "name": {"type": "string", "maxLength": 80},
+                "folder": {"type": "string", "maxLength": 80, "description": "Source path prefix like Finance/Receipts, or empty for anywhere"},
+                "type": {"enum": ["Any", "PDF", "XLSX", "JPG", "DOCX", "MP4"]},
+                "action": {"enum": ["Any", "Copy", "Transfer"]},
+                "effect": {"enum": ["Block", "Review"]}},
+                "required": ["name", "folder", "type", "action", "effect"], "additionalProperties": false}}},
+            "required": ["name", "rules"], "additionalProperties": false}}
     ])
 }
 
@@ -149,8 +213,49 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             let verified = job.entries.iter().filter(|e| e.status == crate::job::Status::Verified).count();
             Ok(json!({"verified": verified, "total": p.total, "failed": p.failed}))
         }
+        "list_policies" => list_policies(&ctx),
+        "draft_policy_preset" => draft_policy_preset(&ctx, args),
         _ => bail!("Unknown tool"),
     }
+}
+
+fn list_policies(ctx: &Ctx) -> Result<Value> {
+    let library = crate::studio::Library::load(&ctx.data_dir)?;
+    let waiting = PolicyRequest::load(&ctx.data_dir)?.map(|r| json!({"name": r.name, "rules": r.lines}));
+    Ok(json!({
+        "active_local_rules": library.active.iter().map(|r| r.describe()).collect::<Vec<_>>(),
+        "proposal_waiting_for_person": waiting,
+        "choices": {"type": ["Any", "PDF", "XLSX", "JPG", "DOCX", "MP4"], "action": ["Any", "Copy", "Transfer"], "effect": ["Block", "Review"]},
+        "note": "Block stops matching files; Review holds them until the person approves each one. Folder is a source path prefix. Rules apply to future plans."
+    }))
+}
+
+fn draft_policy_preset(ctx: &Ctx, args: &Value) -> Result<Value> {
+    let name = args["name"].as_str().unwrap_or_default().trim().to_owned();
+    ensure!(!name.is_empty() && name.chars().count() <= 80 && !name.chars().any(char::is_control), "Give the preset a short name.");
+    let rules: Vec<crate::studio::Rule> = serde_json::from_value(args["rules"].clone()).context("Each rule needs name, folder, type, action and effect.")?;
+    ensure!((1..=MAX_PRESET).contains(&rules.len()), "Propose 1 to {MAX_PRESET} rules.");
+    let library = crate::studio::Library::load(&ctx.data_dir)?;
+    let mut names: Vec<String> = library.active.iter().map(|r| r.name.trim().to_lowercase()).collect();
+    for r in &rules {
+        r.check()?;
+        let n = r.name.trim().to_lowercase();
+        ensure!(!names.contains(&n), "Rule name already used: {}", r.name.trim());
+        names.push(n);
+    }
+    ensure!(library.active.len() + rules.len() <= 64, "Too many active rules.");
+    let req = PolicyRequest {
+        name,
+        lines: rules.iter().map(|r| r.describe()).collect(),
+        rules,
+        revision: library.revision,
+        at: crate::audit::now(),
+    };
+    let _lease = Lease::take(&ctx.data_dir)?;
+    let tmp = ctx.data_dir.join(format!("{POLICY_REQUEST}.tmp"));
+    std::fs::write(&tmp, serde_json::to_vec(&req)?)?;
+    std::fs::rename(tmp, ctx.data_dir.join(POLICY_REQUEST))?;
+    Ok(json!({"state": "waiting_for_person", "rules": req.lines, "note": "Nothing is active yet. The person activates or denies this preset in SwytchDrive."}))
 }
 
 fn status(ctx: &Ctx) -> Result<Value> {
@@ -337,6 +442,40 @@ mod tests {
         std::fs::write(dir.join(REQUEST), serde_json::to_vec(&MoveRequest { fingerprint: "old".into(), ..req }).unwrap()).unwrap();
         assert!(MoveRequest::approve(&dir).is_err());
         assert!(MoveRequest::load(&dir).unwrap().is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+        match previous {
+            Some(v) => std::env::set_var("SWYTCHDRIVE_PASSPHRASE", v),
+            None => std::env::remove_var("SWYTCHDRIVE_PASSPHRASE"),
+        }
+    }
+
+    #[test]
+    fn policy_presets_only_add_rules_after_the_person_activates() {
+        let _guard = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let previous = std::env::var_os("SWYTCHDRIVE_PASSPHRASE");
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+        let dir = std::env::temp_dir().join(format!("sd-mcp-policy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tools = tools();
+        let names: Vec<_> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"draft_policy_preset") && !names.iter().any(|n| n.contains("retire") || n.contains("delete")));
+        assert!(PolicyRequest::approve(&dir).is_err());
+        let rules: Vec<crate::studio::Rule> = serde_json::from_value(json!([
+            {"name": "No videos", "folder": "", "type": "MP4", "action": "Any", "effect": "Block"},
+            {"name": "Finance review", "folder": "Finance", "type": "Any", "action": "Any", "effect": "Review"}])).unwrap();
+        // "Allow" is not a rule effect, so a proposal can never loosen anything.
+        assert!(serde_json::from_value::<crate::studio::Rule>(json!({"name": "x", "folder": "", "type": "Any", "action": "Any", "effect": "Allow"})).unwrap().check().is_err());
+        let req = PolicyRequest { name: "Demo".into(), lines: rules.iter().map(|r| r.describe()).collect(), rules, revision: String::new(), at: String::new() };
+        assert_eq!(req.lines[0], "No videos: Block MP4 files anywhere (any action)");
+        std::fs::write(dir.join(POLICY_REQUEST), serde_json::to_vec(&req).unwrap()).unwrap();
+        assert_eq!(PolicyRequest::approve(&dir).unwrap(), 2);
+        assert!(PolicyRequest::load(&dir).unwrap().is_none());
+        let library = crate::studio::Library::load(&dir).unwrap();
+        assert_eq!(library.active.len(), 2);
+        // A proposal made against old rules is refused and removed.
+        std::fs::write(dir.join(POLICY_REQUEST), serde_json::to_vec(&req).unwrap()).unwrap();
+        assert!(PolicyRequest::approve(&dir).is_err());
+        assert!(PolicyRequest::load(&dir).unwrap().is_none());
         std::fs::remove_dir_all(dir).unwrap();
         match previous {
             Some(v) => std::env::set_var("SWYTCHDRIVE_PASSPHRASE", v),
