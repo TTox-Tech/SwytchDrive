@@ -190,7 +190,7 @@ cat <<EOF
 Done. The app is running on this server, reachable only on 127.0.0.1:5901.
 VNC password: $(podman exec "$NAME" cat /data/.vnc/password.txt 2>/dev/null || echo "not ready yet; run: podman exec $NAME cat /data/.vnc/password.txt")
 
-On your Pi or PC:
+On your computer:
   ssh -N -L 5901:127.0.0.1:5901 <this server>     # leave it open
   then open a VNC viewer at localhost:5901 and type the password above.
 
