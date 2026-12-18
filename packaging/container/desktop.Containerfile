@@ -1,5 +1,5 @@
 # SwytchDrive desktop image: the app window, served over VNC, for a server you reach by SSH.
-# The CLI is inside too. Guide: docs/DEPLOY-VM.md ("Desktop window from the server").
+# The CLI and a pinned Hermes are inside too. Guide: docs/DEPLOY-VM.md ("Desktop window from the server").
 #
 # Build:  podman build -f packaging/container/desktop.Containerfile -t swytchdrive-desktop .
 # Run:    podman run -d --name swytchdrive-desktop -p 127.0.0.1:5901:5901 \
@@ -61,7 +61,44 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
  && cargo build --release --locked -p swytchdrive -p swytchdrive-app \
  && cp target/release/swytchdrive target/release/swytchdrive-app /
 
-# 3. Runtime: the app, the CLI, swy, WebKitGTK and a VNC server. Runs as a non-root user.
+# 3. Hermes (Nous Research), pinned to a release commit, so Agentic mode works inside the image.
+# uv is checked against the sha256 Hermes' own installer pins; Python and every package come from
+# Hermes' uv.lock (hash-checked). Editable install from the checkout, as Hermes requires.
+# Same base as the runtime stage, so the paths and libraries match when copied.
+FROM public.ecr.aws/docker/library/ubuntu:26.04 AS hermes
+ARG TARGETARCH
+ARG HERMES_TAG=v2026.9.24
+ARG HERMES_COMMIT=e3dd27ee2d8b011737a4eea8e3eb3d711ab78690
+ARG UV_VERSION=0.13.5
+RUN --mount=type=secret,id=ca,required=false,mode=0444 \
+    if [ -f /run/secrets/ca ]; then \
+      echo 'Acquire::https::CaInfo "/run/secrets/ca";' > /etc/apt/apt.conf.d/99ca; \
+      sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources; \
+    fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git \
+ && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99ca
+RUN --mount=type=secret,id=ca,required=false,mode=0444 \
+    case "$TARGETARCH" in \
+      amd64) t=x86_64-unknown-linux-gnu; sum=f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f ;; \
+      arm64) t=aarch64-unknown-linux-gnu; sum=4bb69cf95ed13f23713bb7bc09f241896ea0c75b7c557e615a20604b82f9c403 ;; \
+      *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+ && ca=""; if [ -f /run/secrets/ca ]; then ca="--cacert /run/secrets/ca"; export SSL_CERT_FILE=/run/secrets/ca GIT_SSL_CAINFO=/run/secrets/ca; fi \
+ && curl -fsSL $ca --proto '=https' --tlsv1.2 -o /tmp/uv.tgz "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$t.tar.gz" \
+ && echo "$sum  /tmp/uv.tgz" | sha256sum -c - \
+ && tar -xzf /tmp/uv.tgz -C /tmp && mv "/tmp/uv-$t/uv" /usr/local/bin/uv && rm -rf /tmp/uv* \
+ && git clone -q --depth 1 --branch "$HERMES_TAG" https://github.com/NousResearch/hermes-agent /opt/hermes/src \
+ && test "$(git -C /opt/hermes/src rev-parse HEAD)" = "$HERMES_COMMIT" \
+ && rm -rf /opt/hermes/src/.git /opt/hermes/src/website /opt/hermes/src/tests /opt/hermes/src/tests-js \
+ && cd /opt/hermes/src \
+ && UV_PYTHON_INSTALL_DIR=/opt/hermes/python UV_PROJECT_ENVIRONMENT=/opt/hermes/venv \
+    UV_PYTHON_PREFERENCE=only-managed UV_CACHE_DIR=/tmp/uv-cache UV_COMPILE_BYTECODE=1 \
+    uv sync --locked --no-dev --python 3.13 --extra mcp --extra messaging \
+ && rm -rf /tmp/uv-cache \
+ && /opt/hermes/venv/bin/hermes --version
+
+# 4. Runtime: the app, the CLI, swy, Hermes, WebKitGTK and a VNC server. Runs as a non-root user.
 FROM public.ecr.aws/docker/library/ubuntu:26.04
 # /usr/bin/pebble is an unused Go service manager from the base image with its own Go stdlib CVEs.
 RUN --mount=type=secret,id=ca,required=false,mode=0444 \
@@ -78,13 +115,14 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
  && useradd --uid 10001 --create-home --home-dir /data --shell /usr/sbin/nologin swytch
 COPY --from=build /swytchdrive /swytchdrive-app /usr/local/bin/
 COPY --from=swy /swy /usr/local/bin/swy
+COPY --from=hermes /opt/hermes /opt/hermes
 COPY packaging/container/desktop-start.sh /usr/local/bin/swytchdrive-desktop
 # HOME=/data keeps Swytchcode's credentials.db, our job state and the VNC password on one volume.
 # WebKit's own bubblewrap sandbox cannot start inside an unprivileged container; the container
 # is the sandbox here, and the page it renders is only SwytchDrive's bundled UI.
 ENV HOME=/data SWYTCHDRIVE_HOME=/data/swytchdrive SWYTCHDRIVE_SWY=/usr/local/bin/swy \
     DISPLAY=:1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 \
-    LIBGL_ALWAYS_SOFTWARE=1
+    LIBGL_ALWAYS_SOFTWARE=1 PYTHONDONTWRITEBYTECODE=1
 USER 10001:10001
 WORKDIR /data
 VOLUME ["/data"]
