@@ -61,14 +61,14 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
  && cargo build --release --locked -p swytchdrive -p swytchdrive-app \
  && cp target/release/swytchdrive target/release/swytchdrive-app /
 
-# 3. Hermes (Nous Research), pinned to a release commit, so Agentic mode works inside the image.
+# 3. Hermes (Nous Research), pinned to a release commit (the tag must point at it), so Agentic mode works inside the image.
 # uv is checked against the sha256 Hermes' own installer pins; Python and every package come from
 # Hermes' uv.lock (hash-checked). Editable install from the checkout, as Hermes requires.
 # Same base as the runtime stage, so the paths and libraries match when copied.
 FROM public.ecr.aws/docker/library/ubuntu:26.04 AS hermes
 ARG TARGETARCH
 ARG HERMES_TAG=v2026.9.24
-ARG HERMES_COMMIT=e3dd27ee2d8b011737a4eea8e3eb3d711ab78690
+ARG HERMES_COMMIT=f97608f178d1ffeca59860195ab7da295f7c8e5f
 ARG UV_VERSION=0.13.5
 RUN --mount=type=secret,id=ca,required=false,mode=0444 \
     if [ -f /run/secrets/ca ]; then \
