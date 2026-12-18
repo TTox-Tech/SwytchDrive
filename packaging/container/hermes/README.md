@@ -7,8 +7,8 @@ with `--no-deps`. The list holds only what the image runs (the `mcp` and `messag
 so the dependency scanners see exactly what ships.
 
 The list was made from Hermes' `pyproject.toml` with `overrides.patch` applied. The patch raises
-14 packages (also transitive) to versions without known advisories: filelock, multidict, PyJWT,
-aiohttp, anyio, brotlicffi, certifi, httpcore2, httpx2, mcp, msgpack, pillow, tornado, urllib3.
+15 packages (also transitive) to versions without known advisories: filelock, multidict,
+opentelemetry-api, PyJWT, aiohttp, anyio, brotlicffi, certifi, httpcore2, httpx2, mcp, msgpack, pillow, tornado, urllib3.
 Fixed releases newer than Hermes' 14-day `exclude-newer` window are listed under
 `[tool.uv.exclude-newer-package]`. `pip check` will report that Hermes asks for older
 PyJWT, Pillow and certifi; that is the point of the override.
