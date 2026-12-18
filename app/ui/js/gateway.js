@@ -76,6 +76,29 @@ export function gatewayCheck(key) {
       if (current === revision) status.textContent = "Setup incomplete. Close other browser sign-ins, check the gateway and retry.";
     }
   }));
+  // Gemini API key: Hermes runs on Gemini instead of the ChatGPT sign-in. Stored in the keychain.
+  const gemKey = el("input", { type: "password", autocomplete: "off", placeholder: "Gemini API key (AI Studio)", "aria-label": "Gemini API key" });
+  const gemState = el("small", { role: "status" });
+  const gemShow = async () => {
+    try {
+      const saved = await quiet("gemini_key_status");
+      gemState.textContent = saved ? "Hermes uses Gemini (gemini-3.8-flash). Restart Hermes after a change."
+        : "Hermes uses your ChatGPT sign-in. Save a Gemini key to switch.";
+      gemForget.hidden = !saved;
+    } catch { gemState.textContent = "Key storage unavailable."; }
+  };
+  const gemSave = button("Use Gemini key", ev => busy(ev.currentTarget, async () => {
+    try {
+      await quiet("save_gemini_key", { key: gemKey.value });
+      gemKey.value = "";
+      await gemShow();
+      status.textContent = "Gemini key saved. Stop and start Hermes to apply it.";
+    } catch { gemState.textContent = "Not saved. Paste the full key from Google AI Studio."; }
+  }));
+  const gemForget = button("Forget Gemini key", ev => busy(ev.currentTarget, async () => {
+    try { await quiet("forget_gemini_key"); await gemShow(); } catch { gemState.textContent = "Could not remove the key."; }
+  }));
+  const gemini = el("div", { className: "field" }, el("div", { className: "row" }, gemKey, gemSave, gemForget), gemState);
   const detect = async () => {
     const request = ++lookup;
     const current = revision;
@@ -147,7 +170,7 @@ export function gatewayCheck(key) {
     el("small", {}, "For an existing gateway only. Never enter a ChatGPT password or an OAuth code here."));
   const mode = modeChoice(() => { status.textContent = "Mode saved. Stop and start Hermes to apply it."; });
   const field = el("div", { className: "field" }, mode, cli,
-    el("div", { className: "row" }, install, login, start, stop), status, stored,
+    el("div", { className: "row" }, install, login, start, stop), gemini, status, stored,
     el("div", { className: "row" }, test), advanced,
     el("small", {}, "Port check sends no key or prompt. Testing sends the saved key and a fixed READY prompt to the local gateway. It may use a paid cloud model. SwytchDrive runs Hermes in its own profile: no tools in Manual, only SwytchDrive's tools in Agentic."));
   return { field, refresh, select(value) {
@@ -157,7 +180,8 @@ export function gatewayCheck(key) {
     key.value = "";
     status.textContent = "";
     field.hidden = !endpoints[value];
-    mode.hidden = value !== "hermes";
+    mode.hidden = gemini.hidden = value !== "hermes";
+    if (value === "hermes") gemShow();
     install.textContent = value === "hermes" ? "Install Hermes" : "Install OpenClaw";
     advanced.open = false;
     if (!field.hidden) { refresh(); detect(); }

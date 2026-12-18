@@ -90,6 +90,35 @@ fn hermes() -> R<Command> {
 }
 
 const MODEL: &str = "gpt-6.1-sol";
+/// Google's recommended Flash model for agentic work (Gemini API models page, Dec 2026).
+const GEMINI_MODEL: &str = "gemini-3.8-flash";
+/// Vault entry for a Gemini API key. When present, Hermes runs on Gemini instead of ChatGPT.
+pub const GEMINI_KEY: &str = "hermes-gemini-key";
+
+/// Which model account Hermes uses. A saved Gemini key wins over the ChatGPT sign-in.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Provider {
+    ChatGpt,
+    Gemini,
+}
+
+impl Provider {
+    fn saved() -> Provider {
+        match vault::secret_get(GEMINI_KEY) {
+            Ok(Some(_)) => Provider::Gemini,
+            _ => Provider::ChatGpt,
+        }
+    }
+    /// Keep the person's own model choice only when it belongs to this provider.
+    fn model(self, current: String) -> String {
+        match self {
+            Provider::Gemini if current.starts_with("gemini-") => current,
+            Provider::Gemini => GEMINI_MODEL.to_owned(),
+            Provider::ChatGpt if current.starts_with("gemini-") => MODEL.to_owned(),
+            Provider::ChatGpt => current,
+        }
+    }
+}
 const TOOLS: [&str; 9] = [
     "status", "check_accounts", "scan_source", "list_folder", "preview_copy_all",
     "draft_copy_plan", "request_move", "pause_move", "verify",
@@ -115,9 +144,14 @@ fn current_model(text: &str) -> String {
 /// The whole managed profile, rewritten before every start so edits cannot add tools.
 /// JSON is valid YAML. Chat mode: no tools at all. Agentic mode: only SwytchDrive's own tool
 /// server. Listing mobile_device as known stops Hermes enabling that plugin as "new".
-fn profile_config(model: &str, agent: Option<&Path>) -> String {
+fn profile_config(provider: Provider, model: &str, agent: Option<&Path>) -> String {
+    let model = match provider {
+        Provider::ChatGpt => serde_json::json!({"provider": "openai-codex", "default": model}),
+        Provider::Gemini => serde_json::json!({"provider": "gemini", "default": model,
+            "base_url": "https://generativelanguage.googleapis.com/v1beta"}),
+    };
     let mut v = serde_json::json!({
-        "model": {"provider": "openai-codex", "default": model},
+        "model": model,
         "platform_toolsets": {"api_server": if agent.is_some() { vec!["swytchdrive"] } else { vec![] }},
         "known_plugin_toolsets": {"api_server": ["mobile_device"]},
     });
@@ -136,18 +170,18 @@ fn profile_config(model: &str, agent: Option<&Path>) -> String {
 }
 
 fn chat_profile(dir: &Path) -> R<PathBuf> {
-    write_profile(dir, None)
+    write_profile(dir, Provider::ChatGpt, None)
 }
 
-fn write_profile(dir: &Path, agent: Option<&Path>) -> R<PathBuf> {
+fn write_profile(dir: &Path, provider: Provider, agent: Option<&Path>) -> R<PathBuf> {
     let profile = dir.join("hermes-chat");
     let file = profile.join("config.yaml");
     if !profile.exists() {
         std::fs::create_dir(&profile).map_err(super::e)?;
     }
-    let model = current_model(&std::fs::read_to_string(&file).unwrap_or_default());
+    let model = provider.model(current_model(&std::fs::read_to_string(&file).unwrap_or_default()));
     let tmp = profile.join("config.yaml.tmp");
-    std::fs::write(&tmp, profile_config(&model, agent)).map_err(super::e)?;
+    std::fs::write(&tmp, profile_config(provider, &model, agent)).map_err(super::e)?;
     std::fs::rename(tmp, file).map_err(super::e)?;
     Ok(profile)
 }
@@ -216,12 +250,18 @@ pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
     if a.port_open() {
         return Err("Gateway port already in use. Test the saved connection.".into());
     }
-    if !dir.join("hermes-chat").exists() {
-        return Err("Sign in with ChatGPT first, or start your existing gateway yourself.".into());
+    let provider = Provider::saved();
+    if provider == Provider::ChatGpt && !dir.join("hermes-chat").exists() {
+        return Err("Sign in with ChatGPT or save a Gemini API key first.".into());
     }
     let mut cmd = hermes()?;
     let server = if agentic.unwrap_or(false) { Some(tool_server()?) } else { None };
-    cmd.env("HERMES_HOME", write_profile(&dir, server.as_deref())?);
+    cmd.env("HERMES_HOME", write_profile(&dir, provider, server.as_deref())?);
+    // The Gemini key goes to the gateway process only. It is never written to the profile.
+    if provider == Provider::Gemini {
+        let k = vault::secret_get(GEMINI_KEY).map_err(super::e)?.ok_or("Gemini key missing.")?;
+        cmd.env("GEMINI_API_KEY", k);
+    }
     // The tool server needs the same data folder and unlock settings as this app.
     for var in ["SWYTCHDRIVE_HOME", "SWYTCHDRIVE_PASSPHRASE", "SWYTCHDRIVE_SWY"] {
         if let Some(v) = std::env::var_os(var) {
@@ -251,6 +291,32 @@ pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
         .map_err(super::e)?;
     *gateway = Some(child);
     Ok(())
+}
+
+/// A Gemini API key from Google AI Studio. Kept in the OS keychain, like other secrets.
+fn gemini_key_ok(k: &str) -> bool {
+    (30..=128).contains(&k.len()) && k.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+}
+
+#[tauri::command]
+pub async fn save_gemini_key(key: String) -> R<()> {
+    let k = key.trim();
+    if !gemini_key_ok(k) {
+        return Err("That does not look like a Gemini API key.".into());
+    }
+    let _lease = swytchdrive_core::lease::Lease::take(&super::ctx()?.data_dir).map_err(super::e)?;
+    vault::secret_set(GEMINI_KEY, k).map_err(super::e)
+}
+
+#[tauri::command]
+pub async fn gemini_key_status() -> R<bool> {
+    Ok(vault::secret_get(GEMINI_KEY).map_err(super::e)?.is_some())
+}
+
+#[tauri::command]
+pub async fn forget_gemini_key() -> R<()> {
+    let _lease = swytchdrive_core::lease::Lease::take(&super::ctx()?.data_dir).map_err(super::e)?;
+    vault::secret_delete(GEMINI_KEY).map_err(super::e)
 }
 
 /// Stop the gateway this app started. Gateways started elsewhere are left alone.
@@ -354,13 +420,27 @@ mod tests {
         assert!(chat.get("mcp_servers").is_none());
         // A YAML rewrite by `hermes model` keeps the model but not any added tools.
         std::fs::write(&config, "model:\n  provider: openai-codex\n  default: gpt-6-luna\nplatform_toolsets:\n  api_server: [terminal]\n").unwrap();
-        write_profile(&root, Some(Path::new("/opt/sd/swytchdrive-app"))).unwrap();
+        write_profile(&root, Provider::ChatGpt, Some(Path::new("/opt/sd/swytchdrive-app"))).unwrap();
         let agent: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
         assert_eq!(agent["model"]["default"], "gpt-6-luna");
         assert_eq!(agent["platform_toolsets"]["api_server"], serde_json::json!(["swytchdrive"]));
         assert_eq!(agent["mcp_servers"].as_object().unwrap().len(), 1);
         assert_eq!(agent["mcp_servers"]["swytchdrive"]["args"], serde_json::json!(["mcp"]));
         assert_eq!(current_model("default: \"$(rm -rf ~)\""), MODEL);
+        // Gemini: a ChatGPT model is replaced, tools stay the same, and no key lands on disk.
+        write_profile(&root, Provider::Gemini, Some(Path::new("/opt/sd/swytchdrive-app"))).unwrap();
+        let text = std::fs::read_to_string(&config).unwrap();
+        let gem: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(gem["model"]["provider"], "gemini");
+        assert_eq!(gem["model"]["default"], GEMINI_MODEL);
+        assert_eq!(gem["platform_toolsets"]["api_server"], serde_json::json!(["swytchdrive"]));
+        assert!(!text.contains("API_KEY="));
+        // Back to ChatGPT: a Gemini model must not be sent to the ChatGPT provider.
+        write_profile(&root, Provider::ChatGpt, None).unwrap();
+        let back: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(back["model"]["default"], MODEL);
+        assert!(gemini_key_ok("AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q"));
+        assert!(!gemini_key_ok("AIza key; rm -rf"));
         std::fs::remove_dir_all(root).unwrap();
     }
 }
