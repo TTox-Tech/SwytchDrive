@@ -25,7 +25,17 @@ fn found(a: Agent, dirs: impl Iterator<Item = PathBuf>) -> bool {
     })
 }
 
+/// Hermes shipped inside the VM desktop image (packaging/container). Pinned at image build.
+const BUNDLED_HERMES: &str = "/opt/hermes/venv/bin/hermes";
+
+fn bundled(a: Agent) -> bool {
+    a == Agent::Hermes && demo_home() && Path::new(BUNDLED_HERMES).is_file()
+}
+
 fn installed(a: Agent) -> bool {
+    if bundled(a) {
+        return true;
+    }
     let path = std::env::var_os("PATH").unwrap_or_default();
     let local = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin"));
     found(a, std::env::split_paths(&path).chain(local))
@@ -41,7 +51,7 @@ fn can_install() -> bool {
 #[tauri::command]
 pub fn assistant_cli(which: String) -> R<(bool, bool)> {
     let a = Agent::parse(&which).map_err(super::e)?;
-    Ok((installed(a), can_install()))
+    Ok((installed(a), can_install() || bundled(a)))
 }
 
 use std::process::{Command, Stdio};
@@ -51,6 +61,11 @@ fn desktop(program: &Path) -> R<Command> {
     if !can_install() {
         return Err("Desktop setup unavailable.".into());
     }
+    Ok(clean(program))
+}
+
+/// A child with only the variables a desktop session needs. No webview input reaches it.
+fn clean(program: &Path) -> Command {
     let mut cmd = Command::new(program);
     cmd.env_clear()
         .current_dir("/")
@@ -74,10 +89,13 @@ fn desktop(program: &Path) -> R<Command> {
         }
     }
     cmd.env("PATH", "/usr/bin:/bin");
-    Ok(cmd)
+    cmd
 }
 
 fn hermes() -> R<Command> {
+    if bundled(Agent::Hermes) {
+        return Ok(clean(Path::new(BUNDLED_HERMES)));
+    }
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|h| h.is_absolute())
@@ -119,9 +137,9 @@ impl Provider {
         }
     }
 }
-const TOOLS: [&str; 9] = [
+const TOOLS: [&str; 11] = [
     "status", "check_accounts", "scan_source", "list_folder", "preview_copy_all",
-    "draft_copy_plan", "request_move", "pause_move", "verify",
+    "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset",
 ];
 
 /// The model the person last chose with `hermes model`, if it looks like a model name.
@@ -209,12 +227,15 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> R<T> + Send + 'stati
 // Hermes owns PKCE and the callback. No CLI output, OAuth code or token goes to the renderer.
 // Sign-in always uses the managed profile, never the user's own ~/.hermes.
 #[tauri::command]
-pub async fn hermes_sign_in() -> R<()> {
+pub async fn hermes_sign_in(app: tauri::AppHandle) -> R<()> {
     let dir = super::ctx()?.data_dir;
     blocking(move || {
         let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
         let mut cmd = hermes()?;
         cmd.env("HERMES_HOME", chat_profile(&dir)?);
+        if bundled(Agent::Hermes) {
+            return device_sign_in(cmd, &app);
+        }
         let ok = cmd
             .args([
                 "auth",
@@ -234,6 +255,73 @@ pub async fn hermes_sign_in() -> R<()> {
         Ok(())
     })
     .await
+}
+
+/// The only page the device code may be entered on. Hermes prints it; we never show another.
+const DEVICE_PAGE: &str = "https://auth.openai.com/codex/device";
+
+/// A sign-in code like ABCD-1234: upper-case letters and digits in dash-separated groups.
+fn device_code(line: &str) -> Option<String> {
+    let clean: String = strip_ansi(line).trim().to_owned();
+    let groups: Vec<&str> = clean.split('-').collect();
+    let ok = clean.len() <= 20
+        && groups.len() >= 2
+        && groups.iter().all(|g| (3..=8).contains(&g.len()) && g.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()));
+    ok.then_some(clean)
+}
+
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            for n in chars.by_ref() {
+                if n.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Headless ChatGPT sign-in (VM image): Hermes' device-code flow. The app shows the fixed
+/// OpenAI page and the code; the person approves on any device. No token reaches the webview.
+fn device_sign_in(mut cmd: Command, app: &tauri::AppHandle) -> R<()> {
+    use std::io::BufRead;
+    use tauri::Emitter;
+    // Python buffers a piped stdout; the code must arrive while Hermes waits.
+    let mut child = cmd
+        .env("PYTHONUNBUFFERED", "1")
+        .stdout(Stdio::piped())
+        .args(["auth", "add", "openai-codex", "--type", "oauth", "--no-browser", "--timeout", "600"])
+        .spawn()
+        .map_err(super::e)?;
+    let out = child.stdout.take().ok_or("Sign-in did not start.")?;
+    let mut page_ok = false;
+    let mut shown = false;
+    for line in std::io::BufReader::new(out).lines().map_while(Result::ok).take(200) {
+        let plain = strip_ansi(&line);
+        if plain.trim() == DEVICE_PAGE {
+            page_ok = true;
+        } else if page_ok && !shown {
+            if let Some(code) = device_code(&plain) {
+                shown = true;
+                let _ = app.emit("hermes-device-code", serde_json::json!({"page": DEVICE_PAGE, "code": code}));
+            }
+        }
+    }
+    let ok = child.wait().map_err(super::e)?.success();
+    let _ = app.emit("hermes-device-code", serde_json::Value::Null);
+    if !shown {
+        return Err("Hermes did not offer a sign-in code. Update the image and retry.".into());
+    }
+    if !ok {
+        return Err("Sign-in did not complete. Start again for a new code.".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -441,6 +529,10 @@ mod tests {
         assert_eq!(back["model"]["default"], MODEL);
         assert!(gemini_key_ok("AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q"));
         assert!(!gemini_key_ok("AIza key; rm -rf"));
+        assert_eq!(device_code("     \u{1b}[94mAB12-CD34\u{1b}[0m").as_deref(), Some("AB12-CD34"));
+        assert!(device_code("https://evil.example/AB12-CD34").is_none());
+        assert!(device_code("Enter this code:").is_none());
+        assert_eq!(strip_ansi("\u{1b}[94mhttps://auth.openai.com/codex/device\u{1b}[0m"), DEVICE_PAGE);
         std::fs::remove_dir_all(root).unwrap();
     }
 }
