@@ -1,4 +1,4 @@
-import { el, button, quiet, busy, dialog } from "./ui.js";
+import { el, button, quiet, busy, dialog, listen } from "./ui.js";
 
 const endpoints = { hermes: "127.0.0.1:8642", openclaw: "127.0.0.1:18789" };
 
@@ -62,10 +62,19 @@ export function gatewayCheck(key) {
       if (current === revision) status.textContent = stopped ? "Hermes stopped." : "No gateway started by SwytchDrive is running.";
     } catch { if (current === revision) status.textContent = "Could not stop Hermes. Check running processes."; }
   }));
+  // VM image: Hermes signs in with a device code. Open the page on any device and enter the code.
+  const device = el("div", { className: "box", hidden: true, role: "status" });
+  listen("hermes-device-code", ({ payload }) => {
+    device.hidden = !payload;
+    if (payload) device.replaceChildren(
+      el("p", {}, "On your phone or laptop, open ", el("code", {}, payload.page), " and enter this code:"),
+      el("p", { className: "lead" }, el("code", {}, payload.code)),
+      el("small", {}, "Only enter it on that OpenAI page. Waiting for you to finish there…"));
+  });
   const login = button("Sign in with ChatGPT", ev => busy(ev.currentTarget, async () => {
     const current = revision;
     try {
-      status.textContent = "Finish ChatGPT sign-in in your browser. Return here when done.";
+      status.textContent = "Finish ChatGPT sign-in in your browser (or with the code below). Return here when done.";
       await quiet("hermes_sign_in");
       if (current !== revision) return;
       const open = await quiet("agent_port_open", { which: "hermes" });
@@ -170,7 +179,7 @@ export function gatewayCheck(key) {
     el("small", {}, "For an existing gateway only. Never enter a ChatGPT password or an OAuth code here."));
   const mode = modeChoice(() => { status.textContent = "Mode saved. Stop and start Hermes to apply it."; });
   const field = el("div", { className: "field" }, mode, cli,
-    el("div", { className: "row" }, install, login, start, stop), gemini, status, stored,
+    el("div", { className: "row" }, install, login, start, stop), device, gemini, status, stored,
     el("div", { className: "row" }, test), advanced,
     el("small", {}, "Port check sends no key or prompt. Testing sends the saved key and a fixed READY prompt to the local gateway. It may use a paid cloud model. SwytchDrive runs Hermes in its own profile: no tools in Manual, only SwytchDrive's tools in Agentic."));
   return { field, refresh, select(value) {
