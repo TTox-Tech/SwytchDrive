@@ -110,6 +110,17 @@ export function mountChat(host, { roomy = false } = {}) {
       box.setAttribute("aria-label", "Move request");
       thread.append(box);
     }
+    if (C.policy) {
+      const box = card("ask", `${name} proposes policies · ${C.policy.name}`,
+        el("ul", {}, ...C.policy.lines.map(line => el("li", {}, line))),
+        el("small", {}, "These only add restrictions to future plans. Nothing is active until you activate it. The Swytchcode policy pack still checks every call."),
+        el("div", { className: "actions" },
+          button("Activate policies", ev => decidePolicy(ev.currentTarget, true), { primary: true, disabled: S.running }),
+          button("Deny", ev => decidePolicy(ev.currentTarget, false)),
+          button("Open Policy Studio", () => go("studio", { tab: "Policies" }), { flat: true })));
+      box.setAttribute("aria-label", "Policy proposal");
+      thread.append(box);
+    }
     if (C.proposal) {
       thread.append(card("", "Proposed selection",
         el("p", {}, `${n(C.proposal.length)} items from the scan match. Applying replaces your checked items. Review folder contents and overrides before starting.`),
@@ -139,10 +150,21 @@ export function mountChat(host, { roomy = false } = {}) {
       paintAll();
     }
   });
+  const decidePolicy = (btn, activate) => busy(btn, async () => {
+    try {
+      const count = await quiet("policy_request_decide", { activate });
+      C.history.push(["assistant", activate ? `Activated ${count} ${count === 1 ? "policy" : "policies"}. They apply to the next plan.` : "Policy proposal denied. Nothing changed."]);
+    } catch (e) {
+      C.status = String(e).includes("changed") ? "Your local rules changed after the proposal. Ask for a new one; nothing changed." : "Could not record your answer. Nothing changed.";
+    }
+    C.policy = null;
+    paintAll();
+  });
   const checkRequest = async () => {
     if (!agentic || !thread.isConnected) return;
     const next = await quiet("agent_request").catch(() => null);
-    if (JSON.stringify(next) !== JSON.stringify(C.request)) { C.request = next; paintAll(); }
+    const policy = await quiet("policy_request").catch(() => null);
+    if (JSON.stringify(next) !== JSON.stringify(C.request) || JSON.stringify(policy) !== JSON.stringify(C.policy)) { C.request = next; C.policy = policy; paintAll(); }
   };
   if (agentic) {
     const timer = setInterval(() => thread.isConnected ? (thread.offsetParent && checkRequest()) : clearInterval(timer), 5000);

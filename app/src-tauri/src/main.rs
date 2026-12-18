@@ -511,6 +511,27 @@ async fn agent_request_decide(approve: bool) -> R<Option<String>> {
     }
 }
 
+#[tauri::command]
+async fn policy_request() -> R<Option<swytchdrive_core::mcp::PolicyRequest>> {
+    swytchdrive_core::mcp::PolicyRequest::load(&ctx()?.data_dir).map_err(e)
+}
+
+/// The person's answer to a policy preset the assistant proposed. Activate turns on exactly
+/// those rules (only restrictions); Deny removes the proposal.
+#[tauri::command]
+async fn policy_request_decide(activate: bool, state: State<'_, AppState>) -> R<usize> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err("Wait for the move to finish or pause it first.".into());
+    }
+    let c = ctx()?;
+    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+    if activate {
+        swytchdrive_core::mcp::PolicyRequest::approve(&c.data_dir).map_err(e)
+    } else {
+        swytchdrive_core::mcp::PolicyRequest::clear(&c.data_dir).map(|_| 0).map_err(e)
+    }
+}
+
 /// Start (or resume) the move in the background. Progress arrives as "progress" events.
 #[tauri::command]
 fn start_move(plan: String, app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
@@ -1120,7 +1141,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, start_move, stop_move, verify,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
             assistant_setup::start_hermes, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
