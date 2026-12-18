@@ -1,0 +1,14 @@
+# Hermes dependency overrides for the desktop image
+
+`pyproject.toml` is Hermes v0.21.5's own file with one change: a line at the top of
+`[tool.uv] override-dependencies` that raises 12 Python packages to versions without known
+HIGH/CRITICAL advisories (PyJWT, aiohttp, anyio, brotlicffi, certifi, httpcore2, httpx2, mcp,
+msgpack, pillow, tornado, urllib3). `uv.lock` is the lock uv produced from it, with hashes.
+
+The image build checks that the upstream `pyproject.toml` still has sha256
+`6f969b9fdff95e7269ec808361e3ae8be5357036e6257e53a3306878cf8c41dd` before swapping these in,
+so a different Hermes release fails loudly instead of mixing files.
+
+To refresh: check out the new Hermes tag, add the overrides again, run
+`uv lock --python 3.13`, copy both files here and update the sha256 in the Containerfile.
+Then run `hermes mcp test swytchdrive` against the app's tool server.
