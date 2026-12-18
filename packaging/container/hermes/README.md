@@ -1,17 +1,31 @@
-# Hermes dependency overrides for the desktop image
+# Hermes dependencies for the desktop image
 
-`pyproject.toml` is Hermes v0.21.5's own file with three changes: its exact pins for Pillow,
-PyJWT, certifi, mcp, httpx2, aiohttp and brotlicffi are raised to the versions in the lock, and a
-line at the top of `[tool.uv] override-dependencies` raises 13 Python packages (also transitive) to versions without known
-advisories (filelock, PyJWT, aiohttp, anyio, brotlicffi, certifi, httpcore2, httpx2, mcp,
-msgpack, pillow, tornado, urllib3). filelock's fixed release is newer than Hermes'
-14-day `exclude-newer` window, so it is also listed under `[tool.uv.exclude-newer-package]`.
-`uv.lock` is the lock uv produced from it, with hashes.
+The desktop image installs Hermes v0.21.5 from its release tag. Its Python dependencies come
+from `requirements.txt` here, not from Hermes' own lock: every package is pinned with sha256
+hashes and installed with `--require-hashes --no-deps`, then Hermes itself is installed on top
+with `--no-deps`. The list holds only what the image runs (the `mcp` and `messaging` extras),
+so the dependency scanners see exactly what ships.
+
+The list was made from Hermes' `pyproject.toml` with `overrides.patch` applied. The patch raises
+14 packages (also transitive) to versions without known advisories: filelock, multidict, PyJWT,
+aiohttp, anyio, brotlicffi, certifi, httpcore2, httpx2, mcp, msgpack, pillow, tornado, urllib3.
+Fixed releases newer than Hermes' 14-day `exclude-newer` window are listed under
+`[tool.uv.exclude-newer-package]`. `pip check` will report that Hermes asks for older
+PyJWT, Pillow and certifi; that is the point of the override.
 
 The image build checks that the upstream `pyproject.toml` still has sha256
-`6f969b9fdff95e7269ec808361e3ae8be5357036e6257e53a3306878cf8c41dd` before swapping these in,
-so a different Hermes release fails loudly instead of mixing files.
+`6f969b9fdff95e7269ec808361e3ae8be5357036e6257e53a3306878cf8c41dd`, so a different Hermes
+release fails loudly instead of running against a list made for another one.
 
-To refresh: check out the new Hermes tag, add the overrides again, run
-`uv lock --python 3.13`, copy both files here and update the sha256 in the Containerfile.
-Then run `hermes mcp test swytchdrive` against the app's tool server.
+To refresh, in a checkout of the new Hermes tag:
+
+```
+git apply /path/to/overrides.patch     # fix it up by hand if the tag moved lines
+uv lock --python 3.13
+uv export --frozen --no-dev --extra mcp --extra messaging --no-emit-project \
+  --format requirements-txt -o requirements.txt
+```
+
+Copy `requirements.txt` and a fresh `git diff -U0 pyproject.toml > overrides.patch` here, update
+the tag, commit and sha256 in the Containerfile, then run `hermes mcp test swytchdrive` against
+the app's tool server.
