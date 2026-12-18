@@ -46,6 +46,10 @@ The desktop opens on Console when an assistant is set: the chat fills the page a
 
 Hermes can do the migration work through SwytchDrive's own MCP tools (scan, list, preview, draft a copy-only plan, request a move, pause, verify). It gets no terminal, delete, share or Drive IDs; in Agentic mode the managed profile loads only this tool server, in Manual mode no tools. A move starts only from the person's Approve on the inline chat card, for the exact plan requested, plus Telegram when configured. A usage limit (HTTP 429) shows a fallback hint (F-69). Rust tests, CLI E2E over MCP and Chromium mocks passed. Real Hermes tool calling, a live approval and the VM remain unverified.
 
+## Gemini as a swappable model · 18 December
+
+Hermes keeps the ChatGPT sign-in by default. Saving a Gemini API key switches the managed profile to the `gemini` provider (`gemini-3.8-flash`, Google's recommended Flash model for agentic work); forgetting it switches back. A Gemini model name is never sent to the ChatGPT provider and the reverse. The key stays in the vault and reaches only the gateway process as `GEMINI_API_KEY`. Rust tests and Clippy passed. A live Gemini-backed Hermes run is unverified.
+
 ## Assistant setup fixes · 16 December
 
 F-65 to F-68 on top of the local review checkpoint. Setup work runs off the async runtime. Sign-in always uses the managed profile. The app stops the gateway it started (button and exit). Installation falls back to Zenity and logs to the data folder. A full copy preview needs a confirmation. 67 Rust tests, Clippy, CLI E2E and Chromium smoke passed in a Linux build container. Live Hermes sign-in, GNOME install and the VM remain unverified.
