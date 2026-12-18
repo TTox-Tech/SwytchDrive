@@ -56,6 +56,6 @@ Note on R7: SwytchDrive's seal combines X25519 and ML-KEM-768 through HKDF-SHA25
 | Question | Why it matters | How we'll answer it |
 |---|---|---|
 | Can two personal Gmail accounts transfer ownership of non-Google files (PDF, video)? Google's API guide could not be fetched from here. | Decides whether "transfer" or "copy" is the default for most files | A 3-file live test (see [TESTING.md](TESTING.md#5-real-account-acceptance)) |
-| Can one Swytchcode project hold two Google accounts of the same provider? The managed-auth docs don't say. | The whole A + B model depends on it | Ask Swytchcode (Chilarai) |
+| Can one Swytchcode project hold two Google accounts of the same provider? The managed-auth docs don't say. | The whole A + B model depends on it | Ask the Swytchcode team |
 | Exact Swytchcode method ids for Drive | The app calls them by name | `swy get google-drive`, then `swytchdrive methods` |
 | Exact policy-file field names | The rule pack must load | `swy policy validate` on a real install |
