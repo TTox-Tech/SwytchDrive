@@ -24,6 +24,14 @@ pub struct Rule {
 }
 
 impl Rule {
+    /// One plain line for an approval card, e.g. "Block Any of MP4 files in Demo/Videos".
+    pub fn describe(&self) -> String {
+        let place = if self.folder.trim().is_empty() { "anywhere".to_owned() } else { format!("in {}", self.folder.trim()) };
+        let kind = if self.extension == "Any" { "all".to_owned() } else { self.extension.clone() };
+        let act = if self.action == "Any" { "any action".to_owned() } else { self.action.to_lowercase() };
+        format!("{}: {} {} files {} ({})", self.name.trim(), self.effect, kind, place, act)
+    }
+
     pub fn check(&self) -> Result<()> {
         ensure!(
             !self.name.trim().is_empty()
