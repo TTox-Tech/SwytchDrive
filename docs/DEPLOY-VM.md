@@ -4,12 +4,13 @@ For a Linux server you reach over SSH, like an Ubuntu cloud VM. No desktop neede
 
 ## One-command desktop demo
 
-From a Linux desktop terminal, run `swytchdrive-demo`. The launcher uses the
-`swytch-vm` SSH alias, a private per-run Unix socket and TigerVNC. Keep that
+From a Linux desktop terminal, run `swytchdrive-demo`. The launcher uses your SSH host alias
+(`SWYTCHDRIVE_VM`, default `swytch-vm`; define it in `~/.ssh/config`), a private per-run Unix
+socket and TigerVNC. Keep that
 terminal open. Closing the viewer closes its tunnel and leaves the VM running.
 Inside an existing Ubuntu SSH session, the same command prepares the desktop
 and displays its password. A remote shell cannot start a viewer on the client.
-For that mode, run `ssh -NT -L 127.0.0.1:15901:127.0.0.1:5901 swytch-vm` on the
+For that mode, run `ssh -NT -L 127.0.0.1:15901:127.0.0.1:5901 <your-ssh-alias>` on the
 client and `vncviewer -SendClipboard=0 -SendPrimary=0 127.0.0.1::15901` in another terminal.
 
 Install once from a reviewed checkout on both hosts with
@@ -228,11 +229,11 @@ docker run --rm -v swytchdrive:/data busybox cat /data/report.txt > report.txt
 ## Desktop window from the server
 
 The app runs on the server, in a rootless Podman container, and its window shows up on your
-computer (a Raspberry Pi works). Close the viewer and the app keeps running; open it again and
+computer (any Linux desktop, including a Raspberry Pi). Close the viewer and the app keeps running; open it again and
 you're back where you were.
 
 ```
-Pi: VNC viewer ──▶ ssh tunnel ──▶ server 127.0.0.1:5901 ──▶ container: VNC + SwytchDrive app
+Your computer: VNC viewer ──▶ ssh tunnel ──▶ server 127.0.0.1:5901 ──▶ container: VNC + SwytchDrive app
 ```
 
 | Choice | Why |
@@ -276,7 +277,7 @@ podman run -d --name swytchdrive-desktop -p 127.0.0.1:5901:5901 \
 podman exec swytchdrive-desktop cat /data/.vnc/password.txt   # the VNC password
 ```
 
-**On the Pi (Parrot OS or Raspberry Pi OS):**
+**On your computer (Debian or Ubuntu based):**
 
 ```sh
 sudo apt install -y tigervnc-viewer
@@ -284,7 +285,7 @@ ssh -N -L 5901:127.0.0.1:5901 you@your-server &    # or your ssh alias
 xtigervncviewer localhost:5901                      # type the VNC password
 ```
 
-If the app offers manual sign-in, use the private link once in the Pi’s browser.
+If the app offers manual sign-in, use the private link once in your computer's browser.
 
 | Do | Command (on the server) |
 |---|---|
