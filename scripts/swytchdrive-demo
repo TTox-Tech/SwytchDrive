@@ -10,21 +10,24 @@ case "$mode" in
   *) echo "Usage: swytchdrive-demo [--check|--build]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
+# Your SSH host alias for the server (from ~/.ssh/config). Override with SWYTCHDRIVE_VM.
+host=${SWYTCHDRIVE_VM:-swytch-vm}
+[[ $host =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || { echo "SWYTCHDRIVE_VM must be an SSH host alias." >&2; exit 2; }
 source /etc/os-release
 printf '%s · %s · %s · %s\n' "$PRETTY_NAME" "$(uname -m)" "${SHELL##*/}" "${TERM:-unknown}"
 if [[ -z ${SSH_CONNECTION:-} ]]; then
-  if [[ $mode == --check ]]; then exec ssh swytch-vm '~/.local/bin/swytchdrive-demo --check'; fi
+  if [[ $mode == --check ]]; then exec ssh -- "$host" '~/.local/bin/swytchdrive-demo --check'; fi
   [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} && -t 0 && -t 1 ]] || { echo "Run in a graphical desktop terminal." >&2; exit 1; }
   viewer=$(command -v vncviewer || command -v xtigervncviewer) || { echo "Install TigerVNC viewer."; exit 1; }
   dir=$(mktemp -d /tmp/swytchdrive.XXXXXXXX)
-  trap 'ssh -S "$dir/socket" -O exit swytch-vm 2>/dev/null || true; unlink "$dir/vnc" 2>/dev/null || true; rmdir "$dir"' EXIT
-  ssh -M -S "$dir/socket" -o ExitOnForwardFailure=yes -fNT -L "$dir/vnc:127.0.0.1:5901" swytch-vm
-  ssh -S "$dir/socket" -t swytch-vm "~/.local/bin/swytchdrive-demo $mode"
-  ssh -S "$dir/socket" -O check swytch-vm
+  trap 'ssh -S "$dir/socket" -O exit "$host" 2>/dev/null || true; unlink "$dir/vnc" 2>/dev/null || true; rmdir "$dir"' EXIT
+  ssh -M -S "$dir/socket" -o ExitOnForwardFailure=yes -fNT -L "$dir/vnc:127.0.0.1:5901" -- "$host"
+  ssh -S "$dir/socket" -t -- "$host" "~/.local/bin/swytchdrive-demo $mode"
+  ssh -S "$dir/socket" -O check -- "$host"
   [[ -S $dir/vnc ]] || exit 1
   helper=$HOME/.local/lib/swytchdrive/demo_browser.py
   if [[ -r $helper ]] && /usr/bin/python3 -I -c 'from gi.repository import Gio' 2>/dev/null; then
-    /usr/bin/python3 -I "$helper" "$dir" "$viewer"
+    /usr/bin/python3 -I "$helper" "$dir" "$viewer" "$host"
   else
     echo "Browser handoff unavailable. Copy the sign-in link manually."
     "$viewer" -SendClipboard=0 -SendPrimary=0 -AcceptClipboard=1 "$dir/vnc"
@@ -32,7 +35,7 @@ if [[ -z ${SSH_CONNECTION:-} ]]; then
   exit
 fi
 
-[[ $ID == ubuntu && -n ${SSH_CONNECTION:-} ]] || { echo "Use a Linux desktop or SSH into swytch-vm."; exit 1; }
+[[ $ID == ubuntu && -n ${SSH_CONNECTION:-} ]] || { echo "Use a Linux desktop or SSH into the server."; exit 1; }
 [[ $mode == --check || ( -t 0 && -t 1 ) ]] || { echo "Interactive SSH terminal required."; exit 1; }
 for tool in git flock; do
   command -v "$tool" >/dev/null || { echo "Missing $tool on Ubuntu. Install it before launching."; exit 1; }

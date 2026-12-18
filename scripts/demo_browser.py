@@ -79,9 +79,12 @@ def open_uri(url):
                   Gio.DBusCallFlags.NONE, 5000, None)
 
 
-def main(directory, viewer):
+def main(directory, viewer, host="swytch-vm"):
+    if not host[:1].isalnum() or not all(c.isalnum() or c in "._@-" for c in host):
+        print("Invalid SSH host alias.", file=sys.stderr)
+        return 2
     channel = subprocess.Popen(["ssh", "-S", directory + "/socket", "-o", "ProxyCommand=false",
-                                "-T", "swytch-vm", REMOTE], stdin=subprocess.PIPE,
+                                "-T", "--", host, REMOTE], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         if select.select([channel.stdout], [], [], 8)[0] and channel.stdout.readline(16) == b"ready\n":
