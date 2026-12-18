@@ -116,12 +116,12 @@ def rpc(method, params=None):
     n += 1
     p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": n, "method": method, "params": params or {}}) + "\n"); p.stdin.flush()
     return json.loads(p.stdout.readline())["result"]
-def tool(name, **args):
-    r = rpc("tools/call", {"name": name, "arguments": args})
+def tool(tool_name, **args):
+    r = rpc("tools/call", {"name": tool_name, "arguments": args})
     return r["isError"], r.get("structuredContent") or r["content"][0]["text"]
 rpc("initialize", {"protocolVersion": "2025-06-18"})
 names = {t["name"] for t in rpc("tools/list")["tools"]}
-assert names == {"status", "check_accounts", "scan_source", "list_folder", "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify"}, names
+assert names == {"status", "check_accounts", "scan_source", "list_folder", "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset"}, names
 err, scan = tool("scan_source"); assert not err, scan
 assert "rootA" not in json.dumps(scan) and "f1" not in json.dumps(scan), "Drive IDs must not reach the assistant"
 photos = [r["ref"] for r in scan["top_level"] if r["name"] == "Photos"][0]
@@ -132,12 +132,17 @@ err, req = tool("request_move", plan_id=plan["plan_id"]); assert not err and req
 err, st = tool("status"); assert st["move_request_waiting_for_person"]["plan_id"] == plan["plan_id"]
 err, _ = tool("pause_move"); assert not err and os.path.exists(home + "/stop-request")
 err, msg = tool("delete_files"); assert err
+err, pol = tool("list_policies"); assert not err and pol["proposal_waiting_for_person"] is None, pol
+err, msg = tool("draft_policy_preset", name="Demo", rules=[{"name": "Open all", "folder": "", "type": "Any", "action": "Any", "effect": "Allow"}]); assert err, msg
+err, pre = tool("draft_policy_preset", name="Demo", rules=[{"name": "No videos", "folder": "", "type": "MP4", "action": "Any", "effect": "Block"}]); assert not err and pre["state"] == "waiting_for_person", pre
+err, pol = tool("list_policies"); assert pol["active_local_rules"] == [] and pol["proposal_waiting_for_person"]["rules"], pol
+err, msg = tool("retire_rule", rule="No videos"); assert err
 p.stdin.close(); p.wait()
 s = json.load(open(state))
 assert all(x["owner"] == "a@example.com" for x in s["files"].values()), "the assistant wrote to Drive"
 PY
 test "$before" = "$(python3 -I -c "import json,sys;print(len(json.load(open(sys.argv[1]))['files']))" "$FAKE_STATE")"
-rm -f "$SWYTCHDRIVE_HOME/agent-request.json" "$SWYTCHDRIVE_HOME/stop-request"
+rm -f "$SWYTCHDRIVE_HOME/agent-request.json" "$SWYTCHDRIVE_HOME/stop-request" "$SWYTCHDRIVE_HOME/policy-request.json"
 $BIN plan --mode transfer >/dev/null
 ok "agentic tools scan, draft and request without writing to Drive or exposing Drive IDs"
 
