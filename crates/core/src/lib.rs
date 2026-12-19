@@ -284,6 +284,15 @@ fn find_url(text: &str) -> Option<String> {
     text.split_whitespace().find(|w| w.starts_with("https://")).map(|w| w.trim_matches(|c| c == '"' || c == ',').to_string())
 }
 
+/// Characters that hide or reorder text a person reads: controls, bidi overrides and isolates,
+/// zero-width marks and line separators. Agent-written text that a person approves must not
+/// contain them, so what is shown is what is stored (Trojan Source, CVE-2021-42574).
+pub fn hidden_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
+}
+
 pub fn human_bytes(b: u64) -> String {
     const U: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
     let mut v = b as f64;
@@ -313,6 +322,14 @@ mod tests {
             let error = dispatch(Command::new(program).arg("private-state")).unwrap_err();
             assert!(!error.to_string().contains("private-state"));
         }
+    }
+
+    #[test]
+    fn hidden_characters() {
+        for c in ['\n', '\u{202E}', '\u{2066}', '\u{200B}', '\u{200D}', '\u{FEFF}', '\u{2028}', '\u{E0041}'] {
+            assert!(hidden_char(c), "{c:?}");
+        }
+        assert!(!"Finance review, Fotos 2024 é ü 日本".chars().any(hidden_char));
     }
 
     #[test]
