@@ -127,7 +127,12 @@ def tool(tool_name, **args):
     return r["isError"], r.get("structuredContent") or r["content"][0]["text"]
 rpc("initialize", {"protocolVersion": "2025-06-18"})
 names = {t["name"] for t in rpc("tools/list")["tools"]}
-assert names == {"status", "check_accounts", "scan_source", "list_folder", "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset"}, names
+assert names == {"status", "check_accounts", "scan_source", "list_folder", "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset", "list_setups", "ask_person"}, names
+err, setups = tool("list_setups"); assert not err and setups["google"]["source_a"] and "supported" in setups, setups
+err, msg = tool("ask_person", question="Your API key?", fields=[{"id": "k", "label": "API key", "kind": "text"}]); assert err and "Settings" in msg, msg
+err, msg = tool("ask_person", question="Which?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Only one"]}]); assert err, msg
+err, asked = tool("ask_person", question="Which move?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Drive to Drive", "Drive to S3"]}]); assert not err and asked["state"] == "shown_to_person", asked
+assert json.load(open(home + "/agent-ask.json"))["fields"][0]["options"] == ["Drive to Drive", "Drive to S3"]
 err, scan = tool("scan_source"); assert not err, scan
 assert "rootA" not in json.dumps(scan) and "f1" not in json.dumps(scan), "Drive IDs must not reach the assistant"
 photos = [r["ref"] for r in scan["top_level"] if r["name"] == "Photos"][0]
@@ -148,9 +153,9 @@ s = json.load(open(state))
 assert all(x["owner"] == "a@example.com" for x in s["files"].values()), "the assistant wrote to Drive"
 PY
 test "$before" = "$(python3 -I -c "import json,sys;print(len(json.load(open(sys.argv[1]))['files']))" "$FAKE_STATE")"
-rm -f "$SWYTCHDRIVE_HOME/agent-request.json" "$SWYTCHDRIVE_HOME/stop-request" "$SWYTCHDRIVE_HOME/policy-request.json"
+rm -f "$SWYTCHDRIVE_HOME/agent-request.json" "$SWYTCHDRIVE_HOME/stop-request" "$SWYTCHDRIVE_HOME/policy-request.json" "$SWYTCHDRIVE_HOME/agent-ask.json"
 $BIN plan --mode transfer >/dev/null
-ok "agentic tools scan, draft and request without writing to Drive or exposing Drive IDs"
+ok "agentic tools list setups, ask with a short form, scan, draft and request without writing to Drive or exposing Drive IDs"
 
 for flag in FAKE_POLICY_FAIL FAKE_POLICY_WARNING; do
   if (export "$flag=1"; move_yes) > "$T/guard"; then exit 1; fi
