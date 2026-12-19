@@ -235,8 +235,11 @@ pub fn tools() -> Value {
 
 /// Serve MCP over stdio until the client closes stdin. One JSON-RPC message per line.
 pub fn serve(input: impl BufRead, mut output: impl Write) -> Result<()> {
-    for line in input.lines() {
+    // Split on bytes, not `lines()`: one line of invalid UTF-8 must be a parse error, not the
+    // end of the server.
+    for line in input.split(b'\n') {
         let line = line?;
+        let line = String::from_utf8_lossy(&line);
         if line.trim().is_empty() {
             continue;
         }
@@ -621,5 +624,14 @@ mod tests {
             Some(v) => std::env::set_var("SWYTCHDRIVE_PASSPHRASE", v),
             None => std::env::remove_var("SWYTCHDRIVE_PASSPHRASE"),
         }
+    }
+
+    #[test]
+    fn invalid_utf8_is_a_parse_error_not_the_end_of_the_server() {
+        let mut out = Vec::new();
+        serve(&b"\xff\xfe\n{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n"[..], &mut out).unwrap();
+        let replies: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(replies[0]["error"]["code"], -32700);
+        assert_eq!(replies[1]["id"], 7);
     }
 }
