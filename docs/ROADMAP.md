@@ -62,7 +62,7 @@ A selection preset belongs to one scan. A migration preset describes a reusable 
 
 ### System design checks for every phase
 
-Before implementation, trace the data flow, trust boundaries, state owner, resource budget and recovery path. Reuse existing components first. Route every Google operation through `swy::Swy::exec`. Record the exact official reference, check date, pinned CLI version (current baseline 2.28.3), installed tool schema, entitlement, free-tier limits, licensing, fallback and unknowns in the [change record](../CONTRIBUTING.md#change-record).
+Before implementation, trace the data flow, trust boundaries, state owner, resource budget and recovery path. Reuse existing components first. Route every Google operation through `swy::Swy::exec`. Record the exact official reference, check date, pinned CLI version (current baseline 2.28.5), installed tool schema, entitlement, free-tier limits, licensing, fallback and unknowns in the [change record](../CONTRIBUTING.md#change-record).
 
 For governance changes, compare the [policy schema](https://docs.swytchcode.com/configuration/policy-json/) and [policy guidance](https://docs.swytchcode.com/policies/best-practices/) with the pinned CLI. Validate isolated allow and deny cases. Record effective workspace evidence separately. If the docs and runtime disagree on a required safeguard, keep the affected action disabled until resolved.
 
