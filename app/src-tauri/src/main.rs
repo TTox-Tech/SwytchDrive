@@ -147,6 +147,49 @@ async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
     Ok(())
 }
 
+/// The form the assistant wants shown above the chat box, if any.
+#[tauri::command]
+async fn agent_ask() -> R<Option<swytchdrive_core::mcp::AskRequest>> {
+    swytchdrive_core::mcp::AskRequest::load(&ctx()?.data_dir).map_err(e)
+}
+
+/// The person answered (or dismissed) the form. The answer goes to the assistant as a message.
+#[tauri::command]
+async fn agent_ask_clear() -> R<()> {
+    swytchdrive_core::mcp::AskRequest::clear(&ctx()?.data_dir).map_err(e)
+}
+
+/// "Not you?": end the Swytchcode browser session on this device. A saved key is kept;
+/// forget it separately.
+#[tauri::command]
+async fn swytchcode_logout() -> R<()> {
+    let c = ctx()?;
+    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
+    if c.swy.session().is_some() {
+        c.swy.run(&["logout"]).map_err(|_| "Could not sign out of Swytchcode. Check the CLI.")?;
+    }
+    Ok(())
+}
+
+/// Switch this device's project to another existing Swytchcode workspace, then reinstall the
+/// methods and rules there. The policy pack is never replaced silently (see setup).
+#[tauri::command]
+async fn change_workspace(name: String) -> R<()> {
+    let name = name.trim().to_owned();
+    validate_workspace(&name)?;
+    let c = ctx()?;
+    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
+    c.swy.init_project().map_err(|_| "Project setup failed. Check the local project.")?;
+    c.swy.run(&["workspace", "use", &name]).map_err(|_| "Workspace selection failed. Check the name and your access.")?;
+    if workspace(&c).as_deref() != Some(name.as_str()) {
+        return Err("Workspace selection failed. Recheck the local project.".into());
+    }
+    let pack = c.methods.policies(swytchdrive_core::POLICIES);
+    c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
+        .map_err(|_| "Workspace changed, but setup there failed. Open Setup and press Continue.")?;
+    Ok(())
+}
+
 /// The person chose to replace a differing pack: back it up, install this build's. Returns
 /// the backup file name, if a pack was replaced. Setup runs again afterwards.
 #[tauri::command]
@@ -813,13 +856,14 @@ fn rules() -> R<Vec<Rule>> {
 #[derive(Serialize)]
 struct SettingsInfo {
     data_dir: String,
+    project: String,
     telegram: bool,
 }
 
 #[tauri::command]
 fn settings_info() -> R<SettingsInfo> {
     let c = ctx()?;
-    Ok(SettingsInfo { data_dir: c.data_dir.display().to_string(), telegram: swytchdrive_core::approve::Telegram::load().map_err(e)?.is_some() })
+    Ok(SettingsInfo { data_dir: c.data_dir.display().to_string(), project: c.swy.project.display().to_string(), telegram: swytchdrive_core::approve::Telegram::load().map_err(e)?.is_some() })
 }
 
 /// Spreadsheet apps run cells that start with these. Prefix a quote so they stay text.
@@ -1160,7 +1204,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
