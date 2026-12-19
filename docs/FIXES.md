@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-88 | 2026-12-19 | Whole app froze while the agent answered a chat | Operator on the VM |
 | F-87 | 2026-12-19 | Drive names could hide or reverse text in the app | Audit review |
 | F-86 | 2026-12-19 | Verify could write back a stale or replaced plan | Audit review |
 | F-82 | 2026-12-19 | The agent's form picked answers for the person and asked accounts as plain emails | Operator review |
@@ -93,6 +94,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-88 · Whole app froze while the agent answered a chat
+- **Trigger.** Agentic Console on the demo VM, 19 Dec: one message to Hermes, then "Waiting for the assistant…".
+- **Symptom.** Nothing in the window responded: no screen in the rail opened, Settings and the 5-second checks for approval cards and the agent's form never came back. It stayed that way until Hermes answered or the 300 s request limit ran out.
+- **Cause.** Tauri runs `async` commands on a Tokio runtime with one worker per CPU, and the VM has one vCPU. `agent_chat` made its blocking HTTP call to Hermes inside that worker, so every other command queued behind a turn that, in agentic mode, runs tools and can take minutes. A laptop with many cores hid it.
+- **Fix.** The app starts its own command runtime with at least 4 workers (`runtime()` in `app/src-tauri/src/main.rs`). Model calls (`agent_chat`, `agent_pick`, `test_agent`, `studio_suggest`) run on the blocking pool through one shared `blocking()` helper, which setup already used.
+- **Regression check.** App tests `a_blocked_command_does_not_stall_the_others` (fails with one worker) and `slow_work_runs_off_the_command_workers`.
+- **Lesson.** Test on the smallest machine you ship to. Anything that waits on the network goes to the blocking pool.
 
 ### F-87 · Drive names could hide or reverse text in the app
 - **Trigger.** 19 Dec audit, follow-up to F-84 for names that come from Google rather than the assistant.
