@@ -149,13 +149,14 @@ fn keychain_key_uncached() -> Result<Key> {
 
 fn aead(key: &[u8; 32], plain: &[u8]) -> Result<(Vec<u8>, [u8; 24])> {
     let nonce = rand_bytes::<24>();
-    let ct = XChaCha20Poly1305::new(key.into()).encrypt(XNonce::from_slice(&nonce), plain).map_err(|_| anyhow!("encrypt failed"))?;
+    let ct = XChaCha20Poly1305::new(key.into()).encrypt(&XNonce::from(nonce), plain).map_err(|_| anyhow!("encrypt failed"))?;
     Ok((ct, nonce))
 }
 
 fn unaead(key: &[u8; 32], nonce: &[u8], ct: &[u8]) -> Result<Vec<u8>> {
+    let nonce = XNonce::try_from(nonce).map_err(|_| anyhow!("bad nonce"))?;
     XChaCha20Poly1305::new(key.into())
-        .decrypt(XNonce::from_slice(nonce), ct)
+        .decrypt(&nonce, ct)
         .map_err(|_| anyhow!("cannot decrypt: wrong key or the file was changed"))
 }
 
