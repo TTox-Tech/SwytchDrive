@@ -4,6 +4,9 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-76 | 2026-12-19 | Hermes asked for ChatGPT again although it was signed in | Operator onboarding |
+| F-75 | 2026-12-19 | Onboarding mixed setup, diagnostics and operator tools | Operator onboarding |
+| F-74 | 2026-12-19 | A new session kept the last person's Google accounts | Operator on the VM |
 | F-73 | 2026-12-19 | Demo started inside SSH showed no window | Operator on the VM |
 | F-72 | 2026-12-16 | Object copy progress rewritten whole after every object | Design review |
 | F-71 | 2026-12-16 | CI image pulls refused by Docker Hub | CI |
@@ -79,6 +82,26 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-76 · Hermes asked for ChatGPT again although it was signed in
+- **Trigger.** The operator's own Hermes was already signed in to ChatGPT, but onboarding still showed "Sign in with ChatGPT" next to Start and Stop Hermes.
+- **Cause.** The app runs Hermes in a managed profile and only looked at whether that folder existed, never at the person's own sign-in. Copying the token is not safe: ChatGPT refresh tokens are single-use, so two copies revoke each other.
+- **Fix.** `hermes_status` reads only which providers each `auth.json` holds. With no own sign-in but one in `~/.hermes`, the gateway runs as the named profile `~/.hermes/profiles/swytchdrive`. Hermes (v2026.9.24, `hermes_cli/auth.py`, `_load_provider_state_with_source`) reads the root sign-in read-only for a profile and rotates its refresh token in place. Nothing else in `~/.hermes` is written. The profile sets `gateway.standalone: true`, so a gateway the person runs never serves it. The VM image has no own Hermes and keeps the managed profile. A sign-in made in the app still wins.
+- **Regression check.** `assistant_setup::tests::reuses_the_persons_own_chatgpt_sign_in_only_when_present`; desktop smoke "existing Hermes sign-in reused". Not yet verified against a real Hermes on the laptop.
+- **Lesson.** Detect what the person already set up before asking them to do it again.
+
+### F-75 · Onboarding mixed setup, diagnostics and operator tools
+- **Trigger.** The operator could not tell what was required: workspace name, workspace operator authorization, ChatGPT sign-in, Start and Stop Hermes, Gemini key and gateway key were all on one screen.
+- **Fix.** Setup has two steps. 1 Swytchcode: one sign-in button, hidden once signed in or a key is saved; the API key sits under "Use an API key instead". 2 AI assistant (optional): one line each for "Hermes found" and the model account, one button for the next missing step, Gemini under "Use a Gemini API key instead". Hermes starts by itself on Continue. Start, Stop, Test, port check and gateway key moved under Advanced, as did device diagnostics, the workspace name and the operator authorization, now labelled as not needed to move files. One Continue replaces "Save and continue" and "Continue without changes": with nothing changed it skips reinstalling methods.
+- **Regression check.** Desktop smoke "simple setup" and "manual gateway check".
+- **Lesson.** One screen, one next step. Put operator and diagnostic tools behind a fold.
+
+### F-74 · A new session kept the last person's Google accounts
+- **Trigger.** Opening a new SwytchDrive session showed the Google accounts from the previous one; the operator wanted to connect different ones.
+- **Cause.** Google connections live in Swytchcode under fixed tenants, not in the app, so a new window or a recreated container sees the old ones. The only way out was Change account on each side, and Gmail stayed connected.
+- **Fix.** On every app start (not on a reload) that finds a Google account connected, a "Welcome back" dialog lists them and offers Start fresh or Keep. Keep is the first choice while a move is unfinished. Start fresh disconnects Drive and Gmail for A and B and empties the destination share list; "Also sign out of Swytchcode" ends the session and forgets the saved key. The same is in Settings → Connections and as `swytchdrive reset [--sign-out]`. Files in Google and local records are not touched. An account that was never connected is not an error (the "not connected" wording of swy 2.28.5 is unverified; the check matches common phrasings).
+- **Regression check.** `tests/e2e.sh` (reset twice, `--sign-out`), core test `fresh_start_ignores_accounts_that_were_never_connected`, desktop smoke "welcome back".
+- **Lesson.** Sessions on shared machines need a visible way to sign out.
 
 ### F-73 · Demo started inside an SSH login showed no window
 - **Trigger.** On 19 December the operator ran `swytchdrive-demo` in an SSH session on the VM. The desktop came up on image `25dc682`, but nothing opened.
