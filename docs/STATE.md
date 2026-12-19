@@ -223,4 +223,4 @@ The local workspace build, Clippy, 37 Rust tests, CLI E2E suite, four migration 
 
 - Gmail and Drive method ids need checking with `swy list methods`.
 - Swytchcode's own approvals for cleanup need its Business plan; the app's review is used instead.
-- swy 2.28.3 Go advisories accepted until 2027-01-12.
+- swy 2.28.5 (Go 1.27.5) clears the 6 Go stdlib advisories of 2.28.3. The 2 x/mod advisories (not linked code) stay accepted until 2027-01-12.

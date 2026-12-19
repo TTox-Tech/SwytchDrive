@@ -99,7 +99,7 @@ Grounded in [RESEARCH.md](RESEARCH.md) (R1–R4).
 
 | Component | Control |
 |---|---|
-| Swytchcode CLI | Version pinned (2.28.3); npm sha512 integrity checked before bundling (`scripts/fetch-swy.mjs`) |
+| Swytchcode CLI | Version pinned (2.28.5); npm sha512 integrity checked before bundling (`scripts/fetch-swy.mjs`) |
 | Rust crates | `Cargo.lock` committed; `cargo audit` in CI fails on vulnerabilities (caught RUSTSEC-2026-0620 in curve25519-dalek, fixed by upgrading) |
 | Tauri CLI | Pinned `@tauri-apps/cli@2.13.0` |
 | Releases (planned) | Signed artifacts, SHA256SUMS, SLSA provenance from CI |

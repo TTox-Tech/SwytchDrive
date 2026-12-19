@@ -119,7 +119,7 @@ Before v1.0 we run the [real-account acceptance test](docs/TESTING.md#5-real-acc
 | Server over SSH, app window on your PC or Pi | container: `ghcr.io/ttox-tech/swytchdrive-desktop`, viewed over an SSH tunnel, see [server guide](docs/DEPLOY-VM.md#desktop-window-from-the-server) | same |
 | macOS | planned | planned |
 
-Builds come from [CI](.github/workflows/ci.yml). No 32-bit builds, because Swytchcode ships no 32-bit CLI. The Swytchcode CLI is bundled (pinned 2.28.3, hash-checked).
+Builds come from [CI](.github/workflows/ci.yml). No 32-bit builds, because Swytchcode ships no 32-bit CLI. The Swytchcode CLI is bundled (pinned 2.28.5, hash-checked).
 
 AppImage: `chmod +x SwytchDrive_*.AppImage && ./SwytchDrive_*.AppImage`
 
