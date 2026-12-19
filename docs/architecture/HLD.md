@@ -50,7 +50,7 @@ Files never pass through the user's machine. The app sends instructions (share, 
 | App shell | Rust (`app/src-tauri`) | Tauri commands, runs the mover on a thread, sends progress events | No |
 | CLI | Rust (`crates/cli`, `clap`) | The same features as the app, scriptable | No |
 | Core | Rust (`crates/core`) | Plan, mover, verify, vault, assistant client, Swytchcode wrapper | Reads keys from the OS keyring only |
-| Swytchcode CLI | Go binary `swy`, pinned 2.28.3, checked against its sha512 | Allowlist, policies, auth, the actual HTTP calls | Yes: provider tokens in `~/.swytchcode/credentials.db` |
+| Swytchcode CLI | Go binary `swy`, pinned 2.28.5, checked against its sha512 | Allowlist, policies, auth, the actual HTTP calls | Yes: provider tokens in `~/.swytchcode/credentials.db` |
 | OS keyring | Secret Service (GNOME Keyring or KWallet), Windows Credential Manager | Swytchcode token, local state key, assistant keys, recipient key | Yes |
 | Assistant (optional) | Hermes, OpenClaw or ZeroClaw, OpenAI-style chat API on 127.0.0.1 | Turn "skip the movies" into a list of item ids | Its own model keys |
 
