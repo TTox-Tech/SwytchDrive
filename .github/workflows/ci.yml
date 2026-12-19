@@ -14,6 +14,24 @@ concurrency:
 
 permissions: { contents: read }
 jobs:
+  # Independent checks run as separate jobs, so they start together instead of one after another.
+  policies:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: node scripts/fetch-swy.mjs linux-x64
+      - run: scripts/validate-policies.sh
+
+  clippy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsecret-1-dev
+      - run: node scripts/fetch-swy.mjs linux-x64
+      - run: cargo clippy --locked --workspace -- -D warnings
+
   test:
     runs-on: ubuntu-24.04
     steps:
@@ -21,14 +39,27 @@ jobs:
         with: { persist-credentials: false }
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsecret-1-dev
       - run: node scripts/fetch-swy.mjs linux-x64
-      - run: scripts/validate-policies.sh
-      - run: cargo clippy --locked --workspace -- -D warnings
       # The objects rule pack is also checked against the pinned swy (`exec --explain`, no calls).
       - run: cargo test --locked --workspace
         env:
           SWYTCHDRIVE_TEST_REAL_SWY: ${{ github.workspace }}/app/src-tauri/binaries/swy-x86_64-unknown-linux-gnu
+
+  # CLI end to end against tests/fake_swy.py. The CLI needs no GTK, only D-Bus headers for the keyring.
+  e2e:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
       - run: cargo build --locked -p swytchdrive && tests/e2e.sh
       - run: python3 tests/migration_safety.py
+
+  # Shell-only tests: no build needed.
+  scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - run: bash tests/vm_update.sh
       - run: bash tests/assistant_install.sh
 
