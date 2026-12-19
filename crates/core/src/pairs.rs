@@ -21,6 +21,11 @@ pub struct Book {
 }
 
 impl Book {
+    /// Saved Drive presets that are not archived: (name, source email, destination email).
+    pub fn active(&self) -> Vec<(&str, &str, &str)> {
+        self.pairs.iter().filter(|p| !p.archived).map(|p| (p.name.as_str(), p.source.as_str(), p.dest.as_str())).collect()
+    }
+
     pub fn read(dir: &Path, workspace: &str) -> Result<Self> {
         let bytes = match fs::read(dir.join("drive-pairs.sdv")) {
             Ok(bytes) => bytes,
