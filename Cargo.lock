@@ -5022,6 +5022,7 @@ dependencies = [
  "swytchdrive-core",
  "tauri",
  "tauri-build",
+ "tokio",
 ]
 
 [[package]]

@@ -40,6 +40,26 @@ type R<T> = Result<T, String>;
 fn e<E: std::fmt::Display>(x: E) -> String {
     format!("{x:#}")
 }
+
+/// Commands run on this runtime. Tokio gives it one worker per CPU, and the demo VM has one
+/// CPU: a single command that blocks (a model reply can take minutes) then held the only
+/// worker, and every other command, including the ones behind each screen, waited behind it.
+/// A floor of workers keeps the window usable; long calls also go to the blocking pool.
+const MIN_WORKERS: usize = 4;
+
+fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(cpus.max(MIN_WORKERS))
+        .thread_name("swytchdrive-cmd")
+        .enable_all()
+        .build()
+}
+
+/// Run blocking work (model calls, `swy`, Drive) on the blocking pool, never on a worker.
+pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(e)?
+}
 fn ctx() -> R<Ctx> {
     Ctx::open().map_err(e)
 }
@@ -519,7 +539,7 @@ async fn agent_pick(which: String, ask: String, scope: Vec<String>, state: State
         inventory.verify(&source.email)?;
         agent::selection_scope(&inventory.items, &scope).map_err(e)?
     };
-    agent::pick(a.default_url(), a.model(), &key, &ask, &items).map_err(e)
+    blocking(move || agent::pick(a.default_url(), a.model(), &key, &ask, &items).map_err(e)).await
 }
 
 /// Connect only to the selected built-in loopback port. No credentials or HTTP.
@@ -545,8 +565,11 @@ async fn forget_agent_key(which: String) -> R<()> {
 #[tauri::command]
 async fn test_agent(which: String) -> R<()> {
     let a = agent::Agent::parse(&which).map_err(e)?;
-    let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("Save a gateway key first.")?;
-    agent::probe(a, &key).map_err(e)
+    blocking(move || {
+        let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("Save a gateway key first.")?;
+        agent::probe(a, &key).map_err(e)
+    })
+    .await
 }
 
 /// Save the local assistant's API key in the keychain. The window never reads it back.
@@ -564,22 +587,26 @@ fn save_agent_key(which: String, key: String) -> R<()> {
 /// One chat turn with the local assistant. It sees the job's counts and error notes only.
 #[tauri::command]
 async fn agent_chat(which: String, history: Vec<(String, String)>, agentic: Option<bool>) -> R<String> {
-    let a = agent::Agent::parse(&which).map_err(e)?;
-    let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first (step 3)")?;
-    let c = ctx()?;
-    let job = Job::load(&c.data_dir).map_err(e)?;
-    let rules = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
-    let context = serde_json::json!({
-        "drive_review": a == agent::Agent::Hermes,
-        "agentic": a == agent::Agent::Hermes && agentic == Some(true),
-        "active_local_rules": rules.active.len(),
-        "plan": job.map(|j| {
-            let p = j.progress();
-            serde_json::json!({"total_items_including_folders":p.total,"done":p.done,"failed":p.failed,"waiting":p.waiting,
-                "rules_current": j.rule_revision == rules.revision})
-        })
-    });
-    agent::chat(a.default_url(), a.model(), &key, &context, &history).map_err(e)
+    // An agentic turn runs Hermes tools and can take minutes (F-88).
+    blocking(move || {
+        let a = agent::Agent::parse(&which).map_err(e)?;
+        let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first (step 3)")?;
+        let c = ctx()?;
+        let job = Job::load(&c.data_dir).map_err(e)?;
+        let rules = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
+        let context = serde_json::json!({
+            "drive_review": a == agent::Agent::Hermes,
+            "agentic": a == agent::Agent::Hermes && agentic == Some(true),
+            "active_local_rules": rules.active.len(),
+            "plan": job.map(|j| {
+                let p = j.progress();
+                serde_json::json!({"total_items_including_folders":p.total,"done":p.done,"failed":p.failed,"waiting":p.waiting,
+                    "rules_current": j.rule_revision == rules.revision})
+            })
+        });
+        agent::chat(a.default_url(), a.model(), &key, &context, &history).map_err(e)
+    })
+    .await
 }
 
 /// The move the assistant asked for, if any. Shown as an Approve/Deny card.
@@ -1218,6 +1245,8 @@ fn main() {
         }
         return;
     }
+    let commands = runtime().expect("start the command runtime");
+    tauri::async_runtime::set(commands.handle().clone());
     tauri::Builder::default()
         .manage(AppState::default())
         .setup(|_app| {
@@ -1250,6 +1279,42 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    // F-88: on a one-CPU machine a chat turn that blocked its worker froze every other command.
+    // Here one task blocks a worker until a second task runs; with a single worker it never would.
+    #[test]
+    fn a_blocked_command_does_not_stall_the_others() {
+        let rt = super::runtime().unwrap();
+        assert!(rt.metrics().num_workers() >= super::MIN_WORKERS);
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let stuck = rt.spawn(async move { rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok() });
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        rt.spawn(async move { tx.send(()).unwrap() });
+        assert!(rt.block_on(stuck).unwrap(), "second command waited behind the blocked one");
+    }
+
+    // More slow calls than workers must all run at once: they live on the blocking pool.
+    #[test]
+    fn slow_work_runs_off_the_command_workers() {
+        use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
+        let rt = super::runtime().unwrap();
+        tauri::async_runtime::set(rt.handle().clone());
+        let n = rt.metrics().num_workers() + 1;
+        let started = Arc::new(AtomicUsize::new(0));
+        let calls: Vec<_> = (0..n).map(|_| {
+            let started = started.clone();
+            rt.spawn(super::blocking(move || {
+                started.fetch_add(1, Ordering::SeqCst);
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                while started.load(Ordering::SeqCst) < n && std::time::Instant::now() < until {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Ok(started.load(Ordering::SeqCst) >= n)
+            }))
+        }).collect();
+        for call in calls {
+            assert!(rt.block_on(call).unwrap().unwrap(), "slow calls queued behind each other");
+        }
+    }
     #[test]
     fn scans_require_the_original_source() {
         let inventory = super::Inventory { source: "a@example.com".into(), items: vec![] };
