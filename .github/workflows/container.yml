@@ -1,6 +1,7 @@
 # Container gate: build the CLI image on both arches, scan it with Trivy (NVD + Debian
 # security tracker + GitHub advisories), scan the Dockerfile and workflows for misconfig.
-# Publish to ghcr.io only from main or a version tag, and only after the scan passed.
+# Publish to ghcr.io only from main or a version tag, and only after the scans passed.
+# The config scan and the image builds run in parallel; publishing waits for all of them.
 name: container
 
 on:
@@ -31,7 +32,6 @@ jobs:
           exit-code: "1"
 
   image:
-    needs: config
     strategy:
       fail-fast: false
       matrix:
@@ -74,7 +74,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
-    needs: image
+    needs: [config, image]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -97,7 +97,6 @@ jobs:
 
   # Desktop image: the app window over VNC for servers reached by SSH (docs/DEPLOY-VM.md).
   desktop:
-    needs: config
     strategy:
       fail-fast: false
       matrix:
@@ -153,7 +152,7 @@ jobs:
 
   desktop-publish:
     if: github.event_name == 'push'
-    needs: desktop
+    needs: [config, desktop]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
