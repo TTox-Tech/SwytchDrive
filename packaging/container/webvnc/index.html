@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- The SwytchDrive desktop in a browser tab. Served by websockify inside the container, reached
+     only through an SSH tunnel to the server's 127.0.0.1:6080. The VNC password is still required. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'">
+<meta name="referrer" content="no-referrer">
+<title>SwytchDrive</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111214; color: #e8e6e3; font: 14px/1.4 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  #screen { flex: 1; min-height: 0; }
+  form, #clip { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: #1b1c1f; border-bottom: 1px solid #2a2b2f; }
+  form[hidden], #clip[hidden] { display: none; }
+  input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #3a3b40; border-radius: 6px; background: #111214; color: inherit; font: 13px ui-monospace, monospace; }
+  button { padding: 6px 12px; border: 0; border-radius: 6px; background: #ff7a1a; color: #111214; font-weight: 600; cursor: pointer; }
+  #status { padding: 6px 12px; color: #a9a7a3; }
+</style>
+</head>
+<body>
+<form id="login">
+  <label for="password">VNC password</label>
+  <input id="password" type="password" autocomplete="off" maxlength="8" autofocus required>
+  <button>Connect</button>
+</form>
+<div id="clip" hidden>
+  <label for="clipText">Copied in the app</label>
+  <input id="clipText" readonly spellcheck="false">
+  <button id="copy" type="button">Copy</button>
+</div>
+<div id="status" role="status">Type the VNC password from the terminal.</div>
+<div id="screen"></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
