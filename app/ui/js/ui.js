@@ -3,15 +3,23 @@
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
+// Invisible and direction-changing characters (bidi overrides and isolates, zero-width spaces,
+// line separators, tag characters). A Drive file can be named "invoice\u202Efdp.exe" so it reads
+// "invoiceexe.pdf". Show them as a visible code instead. ZWJ and ZWNJ stay: Indic scripts and
+// emoji need them, and they cannot reorder text.
+const HIDDEN = /[\u00AD\u061C\u180E\u200B\u200E\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]|\uDB40[\uDC00-\uDC7F]/g;
+export const reveal = s => s.replace(HIDDEN, c => `⟨U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
+
 /** el("button", {className: "primary", onclick}, "Label", child...) */
 export function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (v == null || v === false) continue;
-    if (k.startsWith("aria") || k.startsWith("data-") || k === "role" || k === "for") n.setAttribute(k.replace(/^aria([A-Z])/, (_, c) => "aria-" + c.toLowerCase()), v);
-    else n[k] = v;
+    const shown = typeof v === "string" && (k === "title" || k === "textContent" || k.startsWith("aria")) ? reveal(v) : v;
+    if (k.startsWith("aria") || k.startsWith("data-") || k === "role" || k === "for") n.setAttribute(k.replace(/^aria([A-Z])/, (_, c) => "aria-" + c.toLowerCase()), shown);
+    else n[k] = shown;
   }
-  n.append(...kids.flat().filter(k => k != null && k !== false));
+  n.append(...kids.flat().filter(k => k != null && k !== false).map(k => (typeof k === "string" ? reveal(k) : k)));
   return n;
 }
 
