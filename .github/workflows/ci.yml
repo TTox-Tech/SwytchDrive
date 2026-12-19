@@ -53,6 +53,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
       - run: cargo build --locked -p swytchdrive && tests/e2e.sh
       - run: python3 tests/migration_safety.py
+      - run: python3 tests/agent_redteam.py
 
   # Shell-only tests: no build needed.
   scripts:
