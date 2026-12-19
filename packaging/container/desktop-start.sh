@@ -1,7 +1,8 @@
 #!/bin/sh
 # Start a VNC display with only the SwytchDrive window on it.
-# VNC listens on port 5901 inside the container; publish it on the host's 127.0.0.1 only and
-# reach it through an SSH tunnel. A VNC password is required as well (made on first start).
+# VNC listens on port 5901 inside the container, and a browser view of it on 6080. Publish both
+# on the host's 127.0.0.1 only and reach them through an SSH tunnel. The VNC password is
+# required on both (made on first start).
 set -eu
 umask 077
 mkdir -p "$HOME/.vnc"
@@ -16,7 +17,13 @@ Xvnc :1 -geometry "${SWYTCHDRIVE_GEOMETRY:-1100x780}" -depth 24 -rfbport 5901 \
   -SecurityTypes VncAuth -PasswordFile "$HOME/.vnc/passwd" -AlwaysShared=0 -NeverShared=1 \
   -AcceptSetDesktopSize=1 -nolisten tcp &
 vnc=$!
-trap 'kill "$vnc" 2>/dev/null' EXIT INT TERM
+# Browser view: static noVNC page plus a WebSocket bridge that can only reach this VNC display.
+web=
+if [ -x /opt/webvnc/venv/bin/websockify ]; then
+  /opt/webvnc/venv/bin/websockify --web /opt/webvnc/www 6080 127.0.0.1:5901 >/dev/null 2>&1 &
+  web=$!
+fi
+trap 'kill "$vnc" $web 2>/dev/null' EXIT INT TERM
 i=0; while [ ! -e /tmp/.X11-unix/X1 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 # Keep the window up: if it is closed, open it again. A move in progress continues from its
 # journal either way.
