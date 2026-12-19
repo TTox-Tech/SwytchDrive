@@ -5,7 +5,7 @@
 use crate::drive::{Drive, Item, Role};
 use crate::plan::{Action, Plan};
 use crate::swy::{SwyError, JOB_FILES};
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -416,6 +416,11 @@ impl Job {
     /// One listing of everything the job tagged in B; a per-file read only for what it misses.
     pub fn verify(&mut self, d: &Drive, dir: &Path) -> Result<Progress> {
         let _lease = crate::lease::Lease::take(dir)?;
+        // Callers load the job before this lease. A move may have saved progress in between, so
+        // work on the saved copy; never write back a stale one or one for a different plan.
+        let saved = Job::load(dir)?.context("No saved plan.")?;
+        ensure!(saved.id == self.id, "The saved plan changed. Check status and verify again.");
+        *self = saved;
         self.validate_accounts(d)?;
         let listed = d.job_files(&self.id)?;
         for e in self.entries.iter_mut().filter(|e| matches!(e.status, Status::Placed | Status::Verified)) {
@@ -655,6 +660,26 @@ mod tests {
         assert_eq!(Job::load(&dir).unwrap().unwrap().entries[1].status, Status::Placed);
         std::fs::remove_dir_all(dir).unwrap();
     }
+    #[test]
+    fn verify_never_writes_back_a_stale_or_replaced_plan() {
+        let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+        let dir = tempfile::tempdir().unwrap();
+        let items = ["a", "b"].map(|id| PlanItem { item: item(id, "text/plain"), action: Action::Copy, path: id.into() });
+        let plan = Plan { mode: crate::plan::Mode::Copy, items: items.to_vec() };
+        let mut stale = Job::new(&plan, "a@x", "b@x");
+        stale.save(dir.path()).unwrap();
+        // A different plan is saved after the caller loaded `stale` (another process, or the agent).
+        let newer = Job::new(&plan, "a@x", "b@x");
+        newer.save(dir.path()).unwrap();
+        // No Drive call is reached: a swy that does not exist would fail loudly if one were.
+        let swy = crate::swy::Swy { bin: "/nonexistent/swy".into(), project: dir.path().into(), token: None, audit_dir: None, env: vec![] };
+        let m = crate::methods::Methods::default();
+        let err = stale.verify(&Drive { swy: &swy, m: &m }, dir.path()).unwrap_err();
+        assert!(err.to_string().contains("saved plan changed"), "{err}");
+        assert_eq!(Job::load(dir.path()).unwrap().unwrap().id, newer.id, "the newer plan must survive");
+    }
+
     #[test]
     fn files_wait_for_a_planned_folder_instead_of_landing_in_the_root() {
         let mut e = Entry {
