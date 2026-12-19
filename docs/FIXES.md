@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-73 | 2026-12-19 | Demo started inside SSH showed no window | Operator on the VM |
 | F-72 | 2026-12-16 | Object copy progress rewritten whole after every object | Design review |
 | F-71 | 2026-12-16 | CI image pulls refused by Docker Hub | CI |
 | F-70 | 2026-12-16 | Approval test failed about once in four runs | Repeated local runs |
@@ -78,6 +79,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-73 · Demo started inside an SSH login showed no window
+- **Trigger.** On 19 December the operator ran `swytchdrive-demo` in an SSH session on the VM. The desktop came up on image `25dc682`, but nothing opened.
+- **Cause.** By design: from the server side the launcher only printed the VNC password and "forward localhost:5901". A process on the VM cannot open a window on the client, and the client path needed a Linux desktop with TigerVNC, so a Pi without the viewer, macOS or another person's laptop had no working path.
+- **Fix.** The desktop image serves a browser view on 6080 (websockify plus noVNC core, sha256-pinned), published on the server's 127.0.0.1 only and still behind the VNC password. From an SSH login the launcher checks the port answers and prints `http://localhost:6080/` with the one-time `LocalForward` line. On a client without TigerVNC it forwards the first free local port 6080-6089 itself and opens the browser. Containers without the 6080 binding are recreated on the next demo run.
+- **Regression check.** `tests/vm_update.sh` (browser link, VNC-only output, invalid view value, port migration). Manually: page against a real Xvnc through websockify 0.13.0 in Chromium (wrong password message, connect, session resize, clipboard bar); client path against a local sshd (port 6080 busy, fell back to 6081, tunnel closed on Enter).
+- **Lesson.** A remote demo has to reach the screen in front of the person. Plan the viewer with the launch.
 
 ### F-72 · Object copy progress rewritten whole after every object
 - **Cause.** `objects copy` kept progress in one JSON file and rewrote all of it after each object, so total writes grew with the square of the object count; the listing and plan were also held in memory.
