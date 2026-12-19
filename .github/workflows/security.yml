@@ -5,10 +5,13 @@
 #   3. GitHub Advisory Database   -> dependency-review on every pull request
 #   4. Go vulnerability DB        -> govulncheck on the bundled Swytchcode binary
 #   5. NVD + distro feeds         -> Trivy on the container image (container.yml)
-# Plus: secret scanning on every push. Runs nightly too, so new CVEs in old code are caught.
+# Plus: secret scanning on every pull request and main push. Runs nightly too, so new CVEs in old code are caught.
 name: security
 on:
+  # Branch pushes are covered by their pull request run; a second push run only adds skipped jobs.
   push:
+    branches: [main]
+    tags: ['**']
   pull_request:
   schedule:
     - cron: "17 2 * * *"
