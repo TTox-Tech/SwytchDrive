@@ -1,5 +1,6 @@
 // Only these complete phrases can run. Input is never forwarded as arguments.
-use super::{ctx, human_bytes, AppState, Role, State, R};
+use super::{blocking, ctx, human_bytes, AppState, Role, R};
+use tauri::Manager;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const BUSY: &str = "Another task is running. Wait for it to finish.";
@@ -41,46 +42,50 @@ fn parse(input: &str) -> R<Action> {
 }
 
 #[tauri::command]
-pub async fn console(input: String, state: State<'_, AppState>) -> R<String> {
-    let action = parse(&input)?;
-    let _busy = Reservation::take(&state.running)?;
-    let c = ctx().map_err(|_| FAILED)?;
-    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| BUSY)?;
-    match action {
-        Action::Identity => {
-            let key = if c.swy.token.is_some() {
-                "Saved key"
-            } else if super::environment_key() {
-                "Environment key"
-            } else {
-                "No key"
-            };
-            let session = if c.swy.session().is_some() {
-                "valid"
-            } else {
-                "unavailable"
-            };
-            Ok(format!("{key} · Browser session {session}"))
+pub async fn console(input: String, app: tauri::AppHandle) -> R<String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let action = parse(&input)?;
+        let _busy = Reservation::take(&state.running)?;
+        let c = ctx().map_err(|_| FAILED)?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| BUSY)?;
+        match action {
+            Action::Identity => {
+                let key = if c.swy.token.is_some() {
+                    "Saved key"
+                } else if super::environment_key() {
+                    "Environment key"
+                } else {
+                    "No key"
+                };
+                let session = if c.swy.session().is_some() {
+                    "valid"
+                } else {
+                    "unavailable"
+                };
+                Ok(format!("{key} · Browser session {session}"))
+            }
+            Action::Policy => {
+                c.swy
+                    .validate_drive_policy(&c.methods)
+                    .map_err(|_| "Local rule validation failed.")?;
+                Ok("Local policy validation passed. Workspace rules may differ.".into())
+            }
+            Action::Status(role) => {
+                let account = c.drive().account(role).map_err(|_| FAILED)?;
+                Ok(format!(
+                    "{} used · {} in Drive",
+                    human_bytes(account.usage),
+                    human_bytes(account.usage_in_drive)
+                ))
+            }
+            Action::Scan => {
+                let items = c.drive().scan(Role::Source, |_| {}).map_err(|_| FAILED)?;
+                Ok(format!("{} source items. Plan unchanged.", items.len()))
+            }
         }
-        Action::Policy => {
-            c.swy
-                .validate_drive_policy(&c.methods)
-                .map_err(|_| "Local rule validation failed.")?;
-            Ok("Local policy validation passed. Workspace rules may differ.".into())
-        }
-        Action::Status(role) => {
-            let account = c.drive().account(role).map_err(|_| FAILED)?;
-            Ok(format!(
-                "{} used · {} in Drive",
-                human_bytes(account.usage),
-                human_bytes(account.usage_in_drive)
-            ))
-        }
-        Action::Scan => {
-            let items = c.drive().scan(Role::Source, |_| {}).map_err(|_| FAILED)?;
-            Ok(format!("{} source items. Plan unchanged.", items.len()))
-        }
-    }
+    })
+    .await
 }
 
 #[cfg(test)]
