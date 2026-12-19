@@ -108,6 +108,13 @@ enum Cmd {
     },
     /// Log out of a Google account (or both) and forget it.
     Disconnect { side: Option<Side> },
+    /// Start fresh: disconnect both Google accounts (Drive and Gmail) on this device.
+    /// Files in Google and local records stay as they are.
+    Reset {
+        /// Also sign out of Swytchcode and forget the saved key.
+        #[arg(long)]
+        sign_out: bool,
+    },
     /// Ask on your phone before every move: `approvals telegram` (bot token from stdin) or `approvals off`.
     Approvals { how: ApprovalArg },
     /// Move Gmail: connect, plan, move, verify, status.
@@ -886,6 +893,14 @@ fn run(cli: Cli) -> Result<()> {
                 ctx.disconnect(r)?;
                 println!("{} disconnected.", r.label());
             }
+        }
+        Cmd::Reset { sign_out } => {
+            let failed = ctx.start_fresh(sign_out)?;
+            if !failed.is_empty() {
+                bail!("not fully reset; check access and retry: {}", failed.join(", "));
+            }
+            println!("Both Google accounts disconnected{}. Files in Google were not touched.",
+                if sign_out { ", signed out of Swytchcode" } else { "" });
         }
     }
     Ok(())

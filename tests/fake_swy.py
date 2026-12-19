@@ -84,6 +84,10 @@ def main():
         save(s)
         print("https://app.swytchcode.com/device?code=synthetic-only")
         return
+    if argv == ["logout"]:
+        s["logged_in"] = False
+        save(s)
+        return
     if argv[:2] == ["auth", "connect"]:
         t = flags(argv)["tenant"]
         s["connected"][t] = EMAILS[t]
