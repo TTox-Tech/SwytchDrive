@@ -83,6 +83,8 @@ with sync_playwright() as pl:
       if(name==='swytchcode_logout') { window.loggedOut=true; window.loggedIn=false; sessionStorage.setItem('signedOut','1'); return null; }
       if(name==='change_workspace') { window.workspace=opts.name; return null; }
       if(name==='settings_info') return {data_dir:'/data/swytchdrive',project:'/data/swytchdrive/swy-project',telegram:false};
+      if(name==='list_endpoints') return window.endpoints ?? [];
+      if(name==='save_endpoint') { window.savedEndpoint=opts; const n=opts.fields.name.toUpperCase(); return {saved:{name:opts.fields.name,kind:opts.fields.provider,key_vars:[`SWYTCHDRIVE_${n}_ACCESS_KEY_ID`,`SWYTCHDRIVE_${n}_SECRET_ACCESS_KEY`],path:'/data/endpoints/x.toml'},approved:true}; }
       if(name==='agent_ask') return window.askReq ?? null;
       if(name==='agent_ask_clear') { window.askReq=null; window.askCleared=(window.askCleared||0)+1; return null; }
       if(name==='replace_policy_pack') { window.packDiffers=false; window.replaced=true; return 'policies-1.json'; }
@@ -386,9 +388,9 @@ with sync_playwright() as pl:
     page.get_by_role("heading", name="Console", exact=True).wait_for()
     print("PASS simple setup: account + assistant only, Not you?, existing Hermes sign-in reused, Agentic opens the chat")
     # The agent asks for missing setup with a small form docked right above the message box.
-    page.evaluate("""window.askReq={question:'Which move do you want to set up?',at:'t1',fields:[
-      {id:'kind',label:'Move',kind:'choice',options:['Drive to Drive','Drive to S3']},
-      {id:'region',label:'Region',kind:'choice',options:['us','eu','ap','sa','af']},
+    page.evaluate("""window.askReq={question:'How should this move run?',at:'t1',fields:[
+      {id:'mode',label:'Method',kind:'choice',options:['Copy','Transfer ownership']},
+      {id:'when',label:'Start',kind:'choice',options:['Now','Tonight','This weekend','Pick a date','Ask me later']},
       {id:'what',label:'Include',kind:'multi',options:['Docs','Photos']},
       {id:'keep',label:'Keep originals in A',kind:'toggle',options:[]}]}; window.reply='Noted.'""")
     page.get_by_label("Message the assistant").fill("set me up")
@@ -398,28 +400,67 @@ with sync_playwright() as pl:
     assert page.evaluate("document.querySelector('#main .composer form.askform').parentElement.nextElementSibling.tagName") == "TEXTAREA"
     assert form.locator("input[type=radio]").count() == 2 and form.locator("select").count() == 1
     assert form.locator("input[type=checkbox]").count() == 3
-    form.get_by_text("Drive to S3", exact=True).click()
-    form.locator("select").select_option("eu")
+    # Nothing is picked for the person.
+    assert form.locator("input[type=radio]:checked").count() == 0
+    form.get_by_role("button", name="Send answer").click()
+    page.get_by_text("Method: choose one.").wait_for()
+    form.get_by_text("Copy", exact=True).click()
+    form.locator("select").select_option("Tonight")
     form.get_by_text("Photos", exact=True).click()
     form.get_by_role("switch").check()
     form.get_by_role("button", name="Send answer").click()
     page.wait_for_function("window.askCleared===1")
-    page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Move: Drive to S3'))")
-    last = page.evaluate("window.chatArgs.history.find(m=>m[1].includes('Move: Drive to S3'))[1]")
-    assert "Region: eu" in last and "Include: Photos" in last and "Keep originals in A: Yes" in last, last
+    page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Method: Copy'))")
+    last = page.evaluate("window.chatArgs.history.find(m=>m[1].includes('Method: Copy'))[1]")
+    assert "Start: Tonight" in last and "Include: Photos" in last and "Keep originals in A: Yes" in last, last
     assert not form.count()
-    # A Google account field connects through Google's sign-in before the answer is sent.
-    page.evaluate("window.askReq={question:'Which account do files go to?',at:'t2',fields:[{id:'b',label:'Destination',kind:'google_dest',options:[]}]}; window.retry=true; window.reply='Thanks.'")
+    # Account B, nothing set up yet: pick the type, then that provider's standard settings.
+    page.evaluate("import('/js/state.js').then(m=>{window.keptAccounts={...m.S.accounts}; m.S.accounts.source=null; m.S.accounts.dest=null})")
+    page.evaluate("window.endpoints=[]; window.askReq={question:'Where should the files go?',at:'t2',fields:[{id:'b',label:'Account B',kind:'dest_account',options:[]}]}; window.reply='Thanks.'")
     page.get_by_label("Message the assistant").fill("next")
     page.get_by_label("Message the assistant").press("Enter")
     form.wait_for()
-    form.locator("input[type=email]").fill("not-an-email")
+    kind = form.get_by_label("Account type")
+    kind.wait_for()
+    assert form.locator("option[value=azure]").is_disabled() and form.locator("option[value=gcs]").is_disabled()
+    kind.select_option("aws")
+    region = form.get_by_label("Region", exact=True)
+    assert region.input_value() == ""  # no silent region
+    assert form.locator("option[value=us-east-1]").inner_text() == "US East (N. Virginia) · us-east-1"
+    assert form.locator("option[value=ap-south-1]").count() == 1
+    form.get_by_label("Name in SwytchDrive").fill("archive")
+    form.get_by_text("SWYTCHDRIVE_ARCHIVE_ACCESS_KEY_ID", exact=False).wait_for()
     form.get_by_role("button", name="Send answer").click()
-    page.get_by_text("Destination: type a valid email.").wait_for()
-    form.locator("input[type=email]").fill("b2@example.org")
+    page.get_by_text("Bucket is required.").wait_for()
+    form.get_by_label("Bucket", exact=True).fill("my-archive")
     form.get_by_role("button", name="Send answer").click()
-    page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('b2@example.org (connected)'))")
-    page.evaluate("window.retry=null")
+    page.get_by_text("Region is required.").wait_for()
+    region.select_option("eu-west-1")
+    form.get_by_text("More settings").click()
+    form.get_by_text("SSE-KMS", exact=True).click()
+    form.get_by_label("KMS key (optional)").fill("alias/archive")
+    form.get_by_label("Storage class").select_option("STANDARD_IA")
+    form.get_by_role("button", name="Send answer").click()
+    page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Amazon S3 · archive'))")
+    assert page.evaluate("window.savedEndpoint") == {"role": "dest", "fields": {"name": "archive", "kind": "s3", "provider": "aws", "bucket": "my-archive", "region": "eu-west-1",
+        "ambient_credentials": False, "storage_class": "STANDARD_IA", "encryption": {"mode": "kms", "kms_key_id": "alias/archive"}}}
+    line = page.evaluate("window.chatArgs.history.find(m=>m[1].includes('Amazon S3 · archive'))[1]")
+    assert "bucket my-archive, eu-west-1" in line and "SWYTCHDRIVE_ARCHIVE_SECRET_ACCESS_KEY" in line, line
+    # Account A when something exists: use it, or set up new (here Google, through Google's sign-in).
+    page.evaluate("window.endpoints=[{name:'archive',kind:'aws',bucket:'my-archive',region:'eu-west-1'}]; window.askReq={question:'Where are the files now?',at:'t3',fields:[{id:'a',label:'Account A',kind:'source_account',options:[]}]}; window.retry=true")
+    page.get_by_label("Message the assistant").fill("and the source")
+    page.get_by_label("Message the assistant").press("Enter")
+    form.get_by_text("Use existing", exact=True).wait_for()
+    form.get_by_text("Amazon S3 · archive (my-archive, eu-west-1)", exact=True).wait_for()
+    form.get_by_text("Set up new", exact=True).click()
+    form.get_by_label("Account type").select_option("google")
+    form.get_by_label("Google account email").fill("not-an-email")
+    form.get_by_role("button", name="Send answer").click()
+    page.get_by_text("Google account email: type a valid email.").wait_for()
+    form.get_by_label("Google account email").fill("a2@example.org")
+    form.get_by_role("button", name="Send answer").click()
+    page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Google Drive · a2@example.org (connected)'))")
+    page.evaluate("window.retry=null; import('/js/state.js').then(m=>{m.S.accounts.source=window.keptAccounts.source; m.S.accounts.dest=window.keptAccounts.dest})")
     # Skip clears the form and sends nothing.
     page.evaluate("window.askReq={question:'Anything else?',at:'t3',fields:[{id:'x',label:'Note',kind:'text',options:[]}]}")
     sent = page.evaluate("window.chatArgs.history.length")
@@ -428,7 +469,7 @@ with sync_playwright() as pl:
     form.wait_for()
     form.get_by_role("button", name="Skip").click()
     assert not form.count() and page.evaluate("window.chatArgs.history.length") == sent + 2
-    print("PASS agent form above the chat box: fitting controls, Google connect on submit, Skip")
+    print("PASS agent form above the chat box: no silent defaults, account type then provider fields, existing or new, Skip")
     # Manual: no chat anywhere; Console falls back to Connect.
     page.evaluate("localStorage.setItem('assistant-mode','manual'); window.dispatchEvent(new Event('assistant-change'))")
     page.wait_for_function("document.querySelector('[data-go=accounts]').getAttribute('aria-current')==='page'")
