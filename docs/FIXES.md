@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-83 | 2026-12-19 | Agent tool server stopped on one line of invalid UTF-8 | Red-team fuzzing |
 | F-81 | 2026-12-19 | Replacing a differing pack did not run setup again | Desktop smoke |
 | F-80 | 2026-12-19 | Setup asked for things nobody could act on there | Operator onboarding |
 | F-79 | 2026-12-19 | "Manual" meant two different things | Backend review |
@@ -87,6 +88,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-83 · Agent tool server stopped on one line of invalid UTF-8
+- **Trigger.** Red-team fuzzing of `swytchdrive mcp` (`tests/agent_redteam.py`): 210 malformed lines.
+- **Symptom.** Reproduced: a single line with bytes like `FF FE` ended the server with `stream did not contain valid UTF-8`. The assistant then loses every tool until the gateway restarts it.
+- **Cause.** `serve` read with `BufRead::lines()`, which returns an error for invalid UTF-8, and `?` ended the loop.
+- **Fix.** Read lines as bytes and decode lossily. Broken input now gets a JSON-RPC parse error and the next request is served.
+- **Regression check.** Core test `invalid_utf8_is_a_parse_error_not_the_end_of_the_server`; red-team suite "fuzzed JSON-RPC input never crashes the tool server".
+- **Lesson.** A server that reads untrusted lines must survive any bytes, not just bad JSON.
 
 ### F-81 · Replacing a differing pack did not run setup again
 - **Trigger.** Desktop smoke for F-80: after **Back up old rules and use this version's**, setup never ran again.
