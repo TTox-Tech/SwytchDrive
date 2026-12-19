@@ -7,6 +7,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-85 | 2026-12-19 | The setup form could be used to ask for codes and passwords in other words | Red-team review |
 | F-84 | 2026-12-19 | Hidden or direction-changing characters were allowed in agent text a person approves | Red-team review |
 | F-83 | 2026-12-19 | Agent tool server stopped on one line of invalid UTF-8 | Red-team fuzzing |
+| F-82 | 2026-12-19 | The agent's form picked answers for the person and asked accounts as plain emails | Operator review |
 | F-81 | 2026-12-19 | Replacing a differing pack did not run setup again | Desktop smoke |
 | F-80 | 2026-12-19 | Setup asked for things nobody could act on there | Operator onboarding |
 | F-79 | 2026-12-19 | "Manual" meant two different things | Backend review |
@@ -116,6 +117,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Read lines as bytes and decode lossily. Broken input now gets a JSON-RPC parse error and the next request is served.
 - **Regression check.** Core test `invalid_utf8_is_a_parse_error_not_the_end_of_the_server`; red-team suite "fuzzed JSON-RPC input never crashes the tool server".
 - **Lesson.** A server that reads untrusted lines must survive any bytes, not just bad JSON.
+### F-82 · The agent's form picked answers for the person and asked accounts as plain emails
+- **Trigger.** The operator reviewed the chat form screenshot: a choice was already selected, a region field offered "us"/"eu" (sample data from the smoke test), and an account could only be a Google email although SwytchDrive's engine supports S3, R2, OCI, S3-compatible servers and local folders.
+- **Cause.** Choice pills pre-checked their first option. Account fields were `google_source` / `google_dest` only, so the agent would have had to invent provider fields itself.
+- **Fix.** Choices start empty and are required. Account A or B is one field kind (`source_account`, `dest_account`) drawn by the app: **Use existing** (connected Google account, saved endpoints) or **Set up new**; then the account type (Google Drive, Amazon S3, Cloudflare R2, Oracle Cloud Object Storage, other S3-compatible, folder; Azure Blob and Google Cloud Storage listed as not yet), then that provider's standard settings: AWS region list (35 regions, botocore `endpoints.json`), OCI commercial regions (oci-python-sdk), R2 account ID, endpoint URL, credentials mode, storage class and encryption for a destination. Storage accounts are saved as endpoint files in `<data dir>/endpoints/` with the engine's own checks; keys are never asked, only the environment variable names are shown. A destination is also added to the approved list. The smoke test's sample choices were replaced with realistic ones.
+- **Regression check.** Core test `saves_checked_endpoints_and_lists_them_without_keys`; e2e (`saved_endpoints`, account fields accepted); desktop smoke (no preselected choice, no preselected region, AWS fields saved as typed, existing vs new, Google connect).
+- **Lesson.** A form the person fills must not answer for them, and provider settings come from the provider's own list.
 
 ### F-81 · Replacing a differing pack did not run setup again
 - **Trigger.** Desktop smoke for F-80: after **Back up old rules and use this version's**, setup never ran again.

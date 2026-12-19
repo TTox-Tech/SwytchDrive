@@ -94,15 +94,17 @@ pub struct AskRequest {
 pub struct AskField {
     pub id: String,
     pub label: String,
-    /// choice (pick one), multi (pick any), toggle (yes/no), text, email, or google_source /
-    /// google_dest: an email the app connects through Google's sign-in when the person submits.
+    /// choice (pick one), multi (pick any), toggle (yes/no), text, email, or source_account /
+    /// dest_account: the app's own account picker (use existing or set up new; type, then that
+    /// provider's standard fields; Google connects through Google's sign-in, storage is saved as
+    /// an endpoint file without keys).
     /// The app picks the control that fits: buttons for a few options, a list for many.
     pub kind: String,
     #[serde(default)]
     pub options: Vec<String>,
 }
 
-const ASK_KINDS: [&str; 7] = ["choice", "multi", "toggle", "text", "email", "google_source", "google_dest"];
+const ASK_KINDS: [&str; 7] = ["choice", "multi", "toggle", "text", "email", "source_account", "dest_account"];
 
 fn plain(s: &str, max: usize) -> bool {
     !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)
@@ -144,6 +146,9 @@ impl AskRequest {
             }
             let l = f.label.to_lowercase();
             ensure!(!["password", "secret", "key", "token"].iter().any(|w| l.contains(w)), "Never ask for passwords or keys in chat. Point the person to Settings.");
+        }
+        for side in ["source_account", "dest_account"] {
+            ensure!(self.fields.iter().filter(|f| f.kind == side).count() <= 1, "Ask for each account at most once per form.");
         }
         Ok(())
     }
@@ -218,7 +223,7 @@ pub fn tools() -> Value {
     let none = json!({"type": "object", "properties": {}, "additionalProperties": false});
     json!([
         {"name": "list_setups", "description": "Call this first. What is already set up on this device: the connected Google accounts (source A, destination B), saved Drive presets, object storage destinations a person approved, and which sources and destinations SwytchDrive supports. Read-only.", "inputSchema": none},
-        {"name": "ask_person", "description": "Show the person a short form docked above the chat box, to collect setup you could not find with list_setups (which kind of move, which accounts, which endpoint). Pick the kind that fits the data: choice (pick one of 2-8), multi (pick any of 2-8), toggle (yes/no), text, email, google_source / google_dest (an email; the app then opens Google's own sign-in for that account). Never ask for passwords or keys: keys are entered in Settings. Returns at once; the answer arrives as the person's next message. Ask one thing at a time.", "inputSchema": {"type": "object", "properties": {
+        {"name": "ask_person", "description": "Show the person a short form docked above the chat box, to collect setup you could not find with list_setups (which kind of move, which accounts, which endpoint). Pick the kind that fits the data: choice (pick one of 2-8), multi (pick any of 2-8), toggle (yes/no), text, email, source_account / dest_account (the whole account A or B: the app offers what already exists or a new one, the provider type, then that provider's standard settings, and connects or saves it; never ask provider fields yourself). Never ask for passwords or keys: they never go through chat. Returns at once; the answer arrives as the person's next message. Ask one thing at a time.", "inputSchema": {"type": "object", "properties": {
             "question": {"type": "string", "maxLength": 200},
             "fields": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "object", "properties": {
                 "id": {"type": "string", "maxLength": 32},
@@ -282,7 +287,7 @@ fn handle(line: &str, call: Call) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "swytchdrive", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "SwytchDrive moves files between accounts (Google Drive A to B today). Start with list_setups. Reuse what is set up; for anything missing, ask with ask_person one step at a time (options, not open questions). Then inspect, scan, draft a copy plan and request a move. A person must approve every move in the app. Never claim a move is approved or running unless status says so."
+            "instructions": "SwytchDrive moves files between accounts (Google Drive A to B today). Start with list_setups and tell the person what already exists. To pick or add account A or B, call ask_person with one source_account or dest_account field: the app itself offers use existing or set up new, with the right fields for each provider. For anything else, ask one step at a time with options. Then inspect, scan, draft a copy plan and request a move. A person must approve every move in the app. Never claim a move is approved or running unless status says so."
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -351,6 +356,7 @@ fn list_setups(ctx: &Ctx) -> Result<Value> {
         "google": {"source_a": email(Role::Source), "destination_b": email(Role::Dest)},
         "drive_presets": presets,
         "object_storage_destinations_approved": objects,
+        "saved_endpoints": crate::endpoints::list(&ctx.data_dir).into_iter().map(|e| json!({"name": e.name, "kind": e.kind, "bucket": e.bucket, "region": e.region})).collect::<Vec<_>>(),
         "saved_plan": Job::load(&ctx.data_dir)?.map(|j| json!({"plan_id": j.id, "from": j.source_email, "to": j.dest_email, "unfinished": j.needs_resume()})),
         "supported": {
             "in_app_with_you": ["Google Drive to Google Drive", "Gmail to Gmail (part of a Google source)"],
@@ -540,6 +546,8 @@ mod tests {
         assert!(ask(vec![field("choice", "One", &["only"])]).save(dir.path()).is_err());
         assert!(ask(vec![field("shell", "Run", &[])]).save(dir.path()).is_err());
         assert!(ask(vec![field("email", "A", &["x", "y"])]).save(dir.path()).is_err());
+        ask(vec![field("source_account", "Account A", &[]), field("dest_account", "Account B", &[])]).save(dir.path()).unwrap();
+        assert!(ask(vec![field("dest_account", "B", &[]), field("dest_account", "B again", &[])]).save(dir.path()).is_err());
         AskRequest::clear(dir.path()).unwrap();
         assert!(AskRequest::load(dir.path()).unwrap().is_none());
     }

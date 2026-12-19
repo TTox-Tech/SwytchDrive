@@ -153,6 +153,34 @@ async fn agent_ask() -> R<Option<swytchdrive_core::mcp::AskRequest>> {
     swytchdrive_core::mcp::AskRequest::load(&ctx()?.data_dir).map_err(e)
 }
 
+/// Saved object storage endpoints (no keys exist in them).
+#[tauri::command]
+async fn list_endpoints() -> R<Vec<swytchdrive_core::endpoints::Saved>> {
+    Ok(swytchdrive_core::endpoints::list(&ctx()?.data_dir))
+}
+
+#[derive(Serialize)]
+struct EndpointSaved {
+    saved: swytchdrive_core::endpoints::Saved,
+    /// Destination only: added to the approved list the objects rule pack checks.
+    approved: Option<bool>,
+}
+
+/// The person filled the account form for object storage. Same checks as an endpoint file;
+/// a destination is also added to the approved list (a person's action, never the agent's).
+#[tauri::command]
+async fn save_endpoint(fields: serde_json::Map<String, serde_json::Value>, role: String) -> R<EndpointSaved> {
+    let c = ctx()?;
+    let dest = match role.as_str() { "source" => false, "dest" => true, _ => return Err("Unknown account role.".into()) };
+    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
+    let saved = swytchdrive_core::endpoints::save(&c.data_dir, fields).map_err(e)?;
+    let approved = dest.then(|| {
+        let swy = c.objects_swy();
+        swytchdrive_core::objects_gate::setup(&swy).and_then(|_| swytchdrive_core::objects_gate::set_destination(&swy, &saved.name, false)).is_ok()
+    });
+    Ok(EndpointSaved { saved, approved })
+}
+
 /// The person answered (or dismissed) the form. The answer goes to the assistant as a message.
 #[tauri::command]
 async fn agent_ask_clear() -> R<()> {
@@ -1204,7 +1232,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
