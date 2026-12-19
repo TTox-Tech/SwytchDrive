@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-90 | 2026-12-19 | Demo viewer froze on Ctrl+Z and a LocalForward line broke the tunnel | Operator on the laptop |
 | F-88 | 2026-12-19 | Whole app froze while the agent answered a chat | Operator on the VM |
 | F-87 | 2026-12-19 | Drive names could hide or reverse text in the app | Audit review |
 | F-86 | 2026-12-19 | Verify could write back a stale or replaced plan | Audit review |
@@ -94,6 +95,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-90 · Demo viewer froze on Ctrl+Z and a LocalForward line broke the tunnel
+- **Trigger.** Laptop run of `swytchdrive-demo`, 19 Dec. Ctrl+Z in Konsole, then a second run.
+- **Symptom.** Ctrl+Z stopped the TigerVNC viewer: its window stayed open, white and unresponsive. The next run failed with `cannot listen to port: 6080`, so the Google sign-in browser never opened. The VM's hint had suggested `LocalForward 6080` in `~/.ssh/config`, and the stopped job still held that port. The launcher forced `ExitOnForwardFailure=yes`, so a forward it never asked for killed its own tunnel.
+- **Fix.** The tunnel uses `ExitOnForwardFailure=no` and checks its own VNC socket (or browser port) itself. The browser view picks a free local port before connecting. The viewer runs in its own session, and the helper treats Ctrl+C, Ctrl+Z, hangup and kill the same way: it says what it got, closes the viewer and the tunnel, and exits. Without the helper the launcher does the same in shell. The browser view's tunnel closes on Enter, Ctrl+C or Ctrl+Z. On the VM, setup ignores Ctrl+Z so git or podman are never left stopped halfway, and it says so. The VM hint now recommends running the launcher on the client first.
+- **Regression check.** `tests/demo_browser.py` "Ctrl+C, Ctrl+Z, hangup and kill close the viewer". `tests/vm_update.sh` checks the VM prints the Ctrl+Z note. Checked by hand against a real sshd with a busy `LocalForward 6080`: both keys close the viewer, the ssh master and the temp dir, on the VNC, no-helper and browser paths.
+- **Lesson.** Every key a person may press in a launcher terminal needs a defined result. A stopped GUI looks exactly like a hung app.
 
 ### F-89 · Slow swy, keychain and file calls could still stall screens
 - **Trigger.** Follow-up to F-88 after reproducing the freeze with the real app pinned to one CPU (`taskset -c 0`) and a fake gateway that answers after 40 s.
