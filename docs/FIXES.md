@@ -4,6 +4,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-81 | 2026-12-19 | Replacing a differing pack did not run setup again | Desktop smoke |
+| F-80 | 2026-12-19 | Setup asked for things nobody could act on there | Operator onboarding |
+| F-79 | 2026-12-19 | "Manual" meant two different things | Backend review |
+| F-78 | 2026-12-19 | The demo reopened Setup on every launch while signed in | Backend review |
 | F-77 | 2026-12-19 | Setup stuck on "Project setup failed" after an upgrade | Operator onboarding |
 | F-76 | 2026-12-19 | Hermes asked for ChatGPT again although it was signed in | Operator onboarding |
 | F-75 | 2026-12-19 | Onboarding mixed setup, diagnostics and operator tools | Operator onboarding |
@@ -83,6 +87,34 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-81 · Replacing a differing pack did not run setup again
+- **Trigger.** Desktop smoke for F-80: after **Back up old rules and use this version's**, setup never ran again.
+- **Cause.** The F-77 button re-clicked Continue. Continue skips setup when the device already counts as configured and no new key is typed, and the typed key had already been cleared from the page.
+- **Fix.** The button now runs setup again directly with the same answers. A pasted key is kept only in that closure, never put back into the page.
+- **Regression check.** Desktop smoke "rules from another version" asserts a second setup call after the click.
+- **Lesson.** Retry the action, not the button that leads to it.
+
+### F-80 · Setup asked for things nobody could act on there
+- **Trigger.** The operator: setup showed CLI and device details, a workspace field, the workspace operator's Google Drive app setup and Start/Stop Hermes, none of which could be configured there. Settings → Review setup sent people back to that same screen, and Setup sent them to Settings for operator work.
+- **Cause.** Each fix added one more thing to the first screen; the two screens pointed at each other.
+- **Fix.** Setup asks two things: the Swytchcode account (signed-in id with **Not you?**, browser sign-in, or **Use an API key instead**) and the assistant with how you work. Settings → Connections holds the account (same block), the workspace (switch to another existing one with `change_workspace`, which reinstalls methods and rules there and never replaces a differing pack), the project folder, Start fresh, the Google Drive app authorization (workspace owner only) and device details. Start/Stop Hermes, port check, test and gateway key stay under Settings → Assistant → Advanced. **Not you?** runs `swy logout` under the writer lease; a saved key is kept until forgotten. The project folder itself is still set with `SWYTCHDRIVE_HOME`, not in the app.
+- **Regression check.** Desktop smoke "simple setup" and "Settings: workspace change, Drive app, device details, Hermes Advanced".
+- **Lesson.** The first screen asks only what the person can answer right there.
+
+### F-79 · "Manual" meant two different things
+- **Trigger.** Backend review against the operator's definition: Agentic is the chat, Manual is the app with no chat.
+- **Cause.** Manual meant "Hermes chats without tools" in the Hermes profile and the Console, while the operator meant "no chat". The default was Manual, so someone who picked Hermes got a chat that could do nothing, and changing the mode needed a manual Stop and Start under Advanced.
+- **Fix.** Manual now hides every chat surface: the drawer and its button, Console in the rail and on Alt+0, and "Ask" in Ctrl K; the app opens on Connect. Agentic (the default once an assistant is picked) opens on Console. Hermes starts only in Agentic, and changing the mode restarts a running Hermes (or stops it for Manual). The backend profiles are unchanged: tools load only for Agentic.
+- **Regression check.** Desktop smoke "Manual hides every chat surface" and the setup flow (`start_hermes` called with `agentic: true`).
+- **Lesson.** One word, one meaning, in the UI and in the backend.
+
+### F-78 · The demo reopened Setup on every launch while signed in
+- **Trigger.** Backend review: on the VM, a `swy login` browser session never counted as configured access, so every launch opened Setup even after setup passed with that session (13 December run).
+- **Cause.** F-32 required a key in the demo container to force a review before a key replacement. That review now happens inside the setup command (tenant check before a key is saved), so the start-screen rule only contradicted the browser sign-in that F-32 and PR 7 made the recommended path.
+- **Fix.** The start check accepts a browser session in the demo too. Key replacement still goes through the setup command.
+- **Regression check.** Desktop smoke opens `?demo` with a session and expects no Setup.
+- **Lesson.** When a check moves into the backend, remove its old copy in the UI.
 
 ### F-77 · Setup stuck on "Project setup failed" after an upgrade
 - **Trigger.** After PR 28, Continue showed "Project setup failed. Review the installed policy pack before retrying. No rules replaced." with Swytchcode, Hermes and ChatGPT all signed in.
