@@ -1,0 +1,14 @@
+# Weekly update PRs for pinned dependencies. Each PR still has to pass the full CI and security gate.
+# Base images stay on tags by design (docs/DEVSECOPS.md §8). The Swytchcode CLI pin (scripts/fetch-swy.mjs) and Hermes (packaging/container/hermes) are bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      cargo: { patterns: ["*"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
