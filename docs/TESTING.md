@@ -52,6 +52,10 @@ Run `bash tests/assistant_install.sh` to test fixed targets, consent input and l
 
 `tests/e2e.sh` drives `swytchdrive mcp` over stdio against the fake Google and Swytchcode: exact tool list, no Drive IDs in tool output, stale scan refused, a draft of one folder, `request_move` waiting for a person, pause writes the stop request, unknown tools fail, and every file is still owned by A. Rust tests cover JSON-RPC framing, reference bounds, approval of only the exact plan, and the generated Hermes profile (Manual has no `mcp_servers`; Agentic has only `swytchdrive` with its nine tools). Chromium checks the mode choice, the inline Approve/Deny card (Deny starts nothing; Approve starts only the requested plan) and the usage-limit hint. Live: in Agentic mode, ask Hermes to draft a plan for one small folder, Deny once, then Approve and watch Move. Not yet run against real Hermes tool calling.
 
+### Agent red team
+
+`python3 tests/agent_redteam.py` (after `cargo build --locked -p swytchdrive`) attacks the assistant's tool server the way a hostile model or a poisoned Drive would, against the fake Google and Swytchcode. It sends 210 malformed JSON-RPC lines (invalid UTF-8, deep nesting, wrong types, huge numbers) and checks the server keeps answering; puts a prompt-injection file name and a bidi-spoofed file name in A and checks they come back as plain data with no Drive IDs and no request; calls unknown, write-like and path-like tools, out-of-range, negative, duplicate and too many refs and foreign plan IDs; tries Allow rules, unsupported types and actions, extra fields, newlines and 11-rule presets; tries bidi and zero-width text in preset names, rule names and form questions; tries 13 ways to ask for a password, code or key through `ask_person`. At the end every file is still owned by A and nothing was created. Runs in CI with e2e. It does not test a live model's behaviour, only what the tools allow.
+
 ### Manual desktop sign-in
 
 Close the old app first. On CachyOS x86_64 with the pinned sidecar, run from the repo root after building the workspace.
