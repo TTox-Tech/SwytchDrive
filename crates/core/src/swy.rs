@@ -297,6 +297,29 @@ impl Swy {
         Ok(())
     }
 
+    /// The person chose to replace an installed pack that differs from this build's (an older
+    /// version, or edited). The old file is kept as `backups/policies-<unix time>.json` next to
+    /// it, then this build's pack is written. Returns the backup path, or None when nothing
+    /// differed. Never deletes a pack.
+    pub fn replace_pack(&self, policies: &str) -> Result<Option<PathBuf>> {
+        let path = self.policy_file("policies.json");
+        match std::fs::read_to_string(&path) {
+            Ok(current) if current == policies => return Ok(None),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        }
+        let dir = self.policy_file("backups");
+        std::fs::create_dir_all(&dir)?;
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
+        let backup = dir.join(format!("policies-{stamp}.json"));
+        std::fs::copy(&path, &backup)?;
+        let tmp = self.policy_file("policies.json.new");
+        std::fs::write(&tmp, policies)?;
+        std::fs::rename(&tmp, &path)?;
+        Ok(Some(backup))
+    }
+
     /// Set up SwytchDrive's private Swytchcode project once (idempotent).
     pub fn ensure_project(&self, provider: &str, methods: &[&str], policies: &str) -> Result<()> {
         self.check_existing_pack(policies)?;
@@ -525,6 +548,22 @@ mod tests {
         std::fs::create_dir(dir.path().join(".swytchcode")).unwrap();
         std::fs::write(dir.path().join(".swytchcode/tooling.json"), r#"{"tools":{"a.get":{}},"notes":"b.get"}"#).unwrap();
         assert_eq!(s.missing_methods(&["a.get", "b.get"]), ["b.get"]);
+    }
+
+    #[test]
+    fn replacing_a_different_pack_keeps_a_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Swy { bin: PathBuf::new(), project: dir.path().to_owned(), token: None, audit_dir: None, env: vec![] };
+        assert!(s.replace_pack("new").unwrap().is_none(), "nothing installed: nothing to replace");
+        std::fs::create_dir_all(s.policy_file("")).unwrap();
+        std::fs::write(s.policy_file("policies.json"), "new").unwrap();
+        assert!(s.replace_pack("new").unwrap().is_none(), "same pack: untouched");
+        std::fs::write(s.policy_file("policies.json"), "old").unwrap();
+        assert!(s.check_existing_pack("new").is_err());
+        let backup = s.replace_pack("new").unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(s.policy_file("policies.json")).unwrap(), "new");
+        assert!(s.check_existing_pack("new").is_ok());
     }
 
     #[test]
