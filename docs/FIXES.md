@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-87 | 2026-12-19 | Drive names could hide or reverse text in the app | Audit review |
 | F-86 | 2026-12-19 | Verify could write back a stale or replaced plan | Audit review |
 | F-82 | 2026-12-19 | The agent's form picked answers for the person and asked accounts as plain emails | Operator review |
 | F-85 | 2026-12-19 | The setup form could be used to ask for codes and passwords in other words | Red-team review |
@@ -92,6 +93,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-87 · Drive names could hide or reverse text in the app
+- **Trigger.** 19 Dec audit, follow-up to F-84 for names that come from Google rather than the assistant.
+- **Symptom.** A file named `invoice\u202Efdp.exe` showed as `invoiceexe.pdf` in Plan, Move, Verify, Approvals and the log. No script could run (`textContent` everywhere), but a person could approve the wrong thing.
+- **Cause.** Names were shown exactly as Google returns them.
+- **Fix.** `el()` in `app/ui/js/ui.js` shows bidi controls, zero-width spaces, line separators and tag characters as a visible code such as `⟨U+202E⟩` in text, titles and labels. ZWJ and ZWNJ are kept because Hindi and other Indic scripts and emoji need them. Stored names are unchanged.
+- **Regression check.** Desktop smoke "hidden and direction-changing characters in names are shown, joiners kept".
+- **Lesson.** Escape for the reader as well as for the parser.
 
 ### F-86 · Verify could write back a stale or replaced plan
 - **Trigger.** 19 Dec audit, code review of the agent's `verify` tool and the app's Verify button.
