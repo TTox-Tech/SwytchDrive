@@ -11,9 +11,10 @@ export default {
   async render(main) {
     const name = NAMES[S.assistant];
     const agentic = S.assistant === "hermes" && agenticMode();
+    // Console exists only in Agentic mode (Manual has no chat). OpenClaw chats without tools.
     main.append(head("Console",
-      chip(agentic ? "info" : "quiet", agentic ? "Agentic" : name ? "Manual" : "No assistant"),
-      agentic ? `${name} scans and drafts. Moves wait for your Approve.` : name ? `${name} answers and previews. You start every move.` : "Pick an assistant in Settings to chat here."));
+      chip("info", "Agentic"),
+      agentic ? `${name} checks what is set up, asks for what is missing, scans and drafts. Moves wait for your Approve.` : `${name} answers and proposes selections. You start every move.`));
     const box = el("section", { className: "console", ariaLabel: "Conversation" });
     main.append(box);
     mountChat(box, { roomy: true });
