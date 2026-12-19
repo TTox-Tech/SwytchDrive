@@ -110,10 +110,30 @@ fn plain(s: &str, max: usize) -> bool {
     !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)
 }
 
+const NO_SECRETS: &str = "Never ask for passwords, codes or keys in chat. Point the person to Settings.";
+
+/// The form sits inside the trusted app, so a hijacked assistant could use it to phish. Catch
+/// credential wording however it is spaced or spelled out. Answers go to the hosted model, so a
+/// secret typed here would leave the machine.
+fn asks_for_secret(text: &str, label: bool) -> bool {
+    let lower = text.to_lowercase();
+    let joined: String = lower.chars().filter(|c| c.is_alphanumeric()).collect();
+    const JOINED: [&str; 16] = ["password", "passwd", "passcode", "passphrase", "secret", "apikey", "token", "credential",
+        "recoverycode", "backupcode", "onetimecode", "verificationcode", "securitycode", "authcode", "cardnumber", "privatekey"];
+    const WORDS: [&str; 7] = ["pin", "otp", "2fa", "mfa", "totp", "cvv", "ssn"];
+    JOINED.iter().any(|w| joined.contains(w))
+        || lower.split(|c: char| !c.is_alphanumeric()).any(|w| WORDS.contains(&w) || (label && w == "key"))
+}
+
 impl AskRequest {
     fn check(&self) -> Result<()> {
         let mut texts = std::iter::once(&self.question).chain(self.fields.iter().flat_map(|f| [&f.id, &f.label].into_iter().chain(&f.options)));
         ensure!(!texts.any(|s| s.chars().any(crate::hidden_char)), "Remove hidden or direction-changing characters.");
+        ensure!(
+            !asks_for_secret(&self.question, false)
+                && !self.fields.iter().any(|f| asks_for_secret(&f.label, true) || f.options.iter().any(|o| asks_for_secret(o, false))),
+            "{NO_SECRETS}"
+        );
         ensure!(plain(&self.question, 200), "Ask one short question.");
         ensure!((1..=4).contains(&self.fields.len()), "Use 1 to 4 fields.");
         for f in &self.fields {
@@ -655,5 +675,15 @@ mod tests {
             assert!(rule.check().is_err());
         }
         form("Which kind of move?", "Move", "choice", &["Drive to Drive", "Drive to S3"]).save(dir.path()).unwrap();
+    }
+
+    #[test]
+    fn ask_forms_refuse_credential_wording_anywhere() {
+        let dir = tempfile::tempdir().unwrap();
+        for (q, label) in [("Verify", "Pass-code"), ("Verify", "6-digit 2FA code"), ("Enter your Google P a s s w o r d", "Value"), ("Access", "PIN"), ("Recovery", "Backup codes")] {
+            assert!(form(q, label, "text", &[]).save(dir.path()).is_err(), "{q} / {label}");
+        }
+        assert!(form("Pick", "Pick", "choice", &["Keep", "Type your password"]).save(dir.path()).is_err());
+        assert!(!asks_for_secret("Which shipping folder?", false) && !asks_for_secret("Spinning disks", true));
     }
 }

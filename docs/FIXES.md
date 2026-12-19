@@ -5,6 +5,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | # | Date | Area | Found by |
 |---|---|---|---|
 | F-82 | 2026-12-19 | The agent's form picked answers for the person and asked accounts as plain emails | Operator review |
+| F-85 | 2026-12-19 | The setup form could be used to ask for codes and passwords in other words | Red-team review |
 | F-84 | 2026-12-19 | Hidden or direction-changing characters were allowed in agent text a person approves | Red-team review |
 | F-83 | 2026-12-19 | Agent tool server stopped on one line of invalid UTF-8 | Red-team fuzzing |
 | F-81 | 2026-12-19 | Replacing a differing pack did not run setup again | Desktop smoke |
@@ -97,6 +98,15 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Choices start empty and are required. Account A or B is one field kind (`source_account`, `dest_account`) drawn by the app: **Use existing** (connected Google account, saved endpoints) or **Set up new**; then the account type (Google Drive, Amazon S3, Cloudflare R2, Oracle Cloud Object Storage, other S3-compatible, folder; Azure Blob and Google Cloud Storage listed as not yet), then that provider's standard settings: AWS region list (35 regions, botocore `endpoints.json`), OCI commercial regions (oci-python-sdk), R2 account ID, endpoint URL, credentials mode, storage class and encryption for a destination. Storage accounts are saved as endpoint files in `<data dir>/endpoints/` with the engine's own checks; keys are never asked, only the environment variable names are shown. A destination is also added to the approved list. The smoke test's sample choices were replaced with realistic ones.
 - **Regression check.** Core test `saves_checked_endpoints_and_lists_them_without_keys`; e2e (`saved_endpoints`, account fields accepted); desktop smoke (no preselected choice, no preselected region, AWS fields saved as typed, existing vs new, Google connect).
 - **Lesson.** A form the person fills must not answer for them, and provider settings come from the provider's own list.
+### F-85 · The setup form could be used to ask for codes and passwords in other words
+- **Trigger.** Red-team suite: a hijacked assistant asks through `ask_person` with wording the old check missed.
+- **Symptom.** Reproduced: the form refused labels containing password, secret, key or token, but accepted "Passcode", "6-digit 2FA code", "Backup codes", "PIN", "Pass phrase", spaced-out words, and any credential request placed in the question or the options. The form sits inside SwytchDrive, so a person may trust it, and answers go to the hosted model.
+- **Cause.** A substring check on the label only.
+- **Fix.** `asks_for_secret` checks the question, labels and options, with separators removed, against password, passcode, passphrase, recovery, backup, one-time, verification and security codes, card numbers, API and private keys, plus the words PIN, OTP, 2FA, MFA, TOTP, CVV and SSN. Normal setup questions still pass.
+- **Regression check.** Core test `ask_forms_refuse_credential_wording_anywhere`; red-team suite "the setup form refuses credential wording".
+- **Residual risk.** A word list can be evaded by a determined model. The real boundary stays the same: keys are entered in Settings, Google sign-in happens on Google's page, and the form shows no secret field type.
+- **Lesson.** Phishing checks belong on every string the person reads, not just one field.
+
 ### F-84 · Hidden or direction-changing characters were allowed in agent text a person approves
 - **Trigger.** Red-team suite: a preset named `Block \u202Eslif lla` was saved for approval.
 - **Symptom.** Reproduced: the assistant could put bidi overrides (U+202A-U+202E, U+2066-U+2069), zero-width marks and similar format characters in preset names, rule names and folders, and in the setup form's question, labels and options. These render as different text from what is stored (Trojan Source, CVE-2021-42574), so the card a person approves could read differently from what it does.
