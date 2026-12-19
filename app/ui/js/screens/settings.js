@@ -2,6 +2,7 @@
 import { el, button, chip, call, quiet, busy, head, notice } from "../ui.js";
 import { S, setAssistant } from "../state.js";
 import { gatewayCheck } from "../gateway.js";
+import { offerFreshStart } from "../fresh.js";
 import { go } from "../app.js";
 
 let tab = "connections";
@@ -31,6 +32,14 @@ export default {
           if (S.running) { out.textContent = "Stop the active move first."; return; }
           go("setup");
         }))),
+        el("div", {}, el("dt", {}, "Google accounts"), el("dd", { className: "row" }, el("span", { className: "grow quiet" }, "Sign both accounts out of SwytchDrive, for a new person or a new session."), button("Start fresh", async ev => busy(ev.currentTarget, async () => {
+          if (S.running) { out.textContent = "Stop the active move first."; return; }
+          S.accounts = await quiet("accounts").catch(() => S.accounts);
+          offerFreshStart({ onDone: (fresh, signedOut) => {
+            if (signedOut) go("setup");
+            else if (fresh) out.textContent = "Both Google accounts are signed out. Connect new ones on Connect.";
+          } });
+        })))),
         el("div", {}, el("dt", {}, "Local execution"), el("dd", {}, "Moves run in this app on this device. No TTox.Tech server.")),
         el("div", {}, el("dt", {}, "Online policy checks"), el("dd", {}, "Every Google call goes through Swytchcode, which needs the network.")))));
     }
@@ -62,7 +71,7 @@ export default {
         const which = pick.value;
         if (which !== "none" && key.value.trim()) await call("save_agent_key", { which, key: key.value });
         if (pick.value !== which) return;
-        if (which !== "none") gateway.refresh();
+        if (which !== "none") { await gateway.refresh(); gateway.ensureRunning(); }
         key.value = "";
         setAssistant(pick.value);
         out.textContent = "Local preferences saved.";
