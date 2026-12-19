@@ -151,6 +151,44 @@ impl Ctx {
         let _lease = lease::Lease::take(&self.data_dir)?;
         self.swy.run(&["auth", "disconnect", &self.methods.provider, "--tenant", role.tenant()]).map(|_| ())
     }
+
+    /// Start fresh on this device: disconnect both Google accounts (Drive and Gmail) and empty
+    /// the destination share list. With `sign_out`, also end the Swytchcode browser session and
+    /// forget the saved key. Files in Google and local records (scan, plan, journal, audit log)
+    /// are not touched. Returns the steps that failed; an account that was never connected is
+    /// not a failure.
+    pub fn start_fresh(&self, sign_out: bool) -> Result<Vec<String>> {
+        let _lease = lease::Lease::take(&self.data_dir)?;
+        let mut failed = Vec::new();
+        for role in [Role::Source, Role::Dest] {
+            for provider in [&self.methods.provider, &self.methods.mail.provider] {
+                if let Err(e) = self.swy.run(&["auth", "disconnect", provider, "--tenant", role.tenant()]) {
+                    if !not_connected(&e.to_string()) {
+                        failed.push(format!("{} {provider}", role.label()));
+                    }
+                }
+            }
+        }
+        let list = self.swy.policy_file("lists/dest_accounts.txt");
+        if list.is_file() && std::fs::write(&list, "").is_err() {
+            failed.push("destination share list".into());
+        }
+        if sign_out {
+            if self.swy.session().is_some() && self.swy.run(&["logout"]).is_err() {
+                failed.push("Swytchcode sign-out".into());
+            }
+            if vault::secret_delete("swytchcode-token").is_err() {
+                failed.push("saved Swytchcode key".into());
+            }
+        }
+        Ok(failed)
+    }
+}
+
+/// swy's answer when there is nothing to disconnect for that tenant.
+fn not_connected(err: &str) -> bool {
+    let e = err.to_ascii_lowercase();
+    ["not connected", "no connected", "not found", "no connection"].iter().any(|s| e.contains(s))
 }
 
 /// Owner-only permissions on our folders (Unix). Windows profile folders are already per-user.
@@ -244,6 +282,12 @@ pub fn human_bytes(b: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fresh_start_ignores_accounts_that_were_never_connected() {
+        assert!(not_connected("swy auth failed: Error: no connected account for tenant swytchdrive-dest"));
+        assert!(not_connected("Account NOT FOUND"));
+        assert!(!not_connected("swy auth failed: network unreachable"));
+    }
     #[test]
     #[cfg(unix)]
     fn opener_requires_a_successful_exit() {
