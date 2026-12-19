@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-19.
 
+## Chat-first setup (F-78 to F-81)
+
+19 December 2026. Setup asks two things: the Swytchcode account (Not you?, browser sign-in or an API key) and the assistant with its mode. Agentic (default) opens the chat; Manual has no chat anywhere. Workspace, device details, Drive app authorization and Start/Stop Hermes moved to Settings. In Agentic mode Hermes gets two more MCP tools: `list_setups` (connected Google accounts, Drive presets, approved object destinations, supported sources and destinations) and `ask_person`, which shows a short form docked above the chat box. Controls follow the data: pills for 2-4 choices, a list for more, checkboxes, a switch, text and email; a Google account field connects through Google's sign-in before the answer goes back as the person's next message. Forms never ask for keys or passwords. Verified with Rust tests, Clippy, `tests/e2e.sh` and the desktop smoke in Chromium. Not yet verified: a real Hermes calling `ask_person`, and `change_workspace` against a real Swytchcode workspace.
+
 ## Simpler onboarding and Start fresh (F-74 to F-76)
 
 19 December 2026. Setup is two steps (Swytchcode, optional assistant) with one next step each; diagnostics, operator authorization, Start/Stop Hermes and gateway keys sit under Advanced. A new app session that finds Google accounts connected asks Keep or Start fresh (also Settings → Connections and `swytchdrive reset`). Hermes reuses the person's own ChatGPT sign-in from `~/.hermes` through the named profile `swytchdrive`. Verified with unit tests, `tests/e2e.sh` against the fake swy and the desktop smoke in Chromium. Not yet verified: real swy 2.28.5 wording for disconnecting a tenant that was never connected, and the reused sign-in with a real Hermes.
