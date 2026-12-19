@@ -33,3 +33,14 @@ assert opened == [url]
 assert events.getvalue().count("Duplicate sign-in blocked") == 2
 assert "a.b-c_d" not in events.getvalue() and "https://" not in events.getvalue()
 print("PASS equivalent OAuth states open once without logging links")
+
+# Ctrl+C or a closed terminal must end the viewer instead of leaving it behind.
+import os
+import signal
+import threading
+for signum in (signal.SIGINT, signal.SIGTSTP, signal.SIGTERM, signal.SIGHUP):
+    threading.Timer(0.3, os.kill, (os.getpid(), signum)).start()
+    with redirect_stdout(io.StringIO()):
+        assert demo["run_viewer"](["sleep", "30"]) == 130, signum
+assert demo["run_viewer"](["true"]) == 0
+print("PASS Ctrl+C, Ctrl+Z, hangup and kill close the viewer")

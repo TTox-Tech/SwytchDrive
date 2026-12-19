@@ -3,6 +3,7 @@ import hashlib
 import os
 import re
 import select
+import signal
 import subprocess
 import sys
 import threading
@@ -79,7 +80,48 @@ def open_uri(url):
                   Gio.DBusCallFlags.NONE, 5000, None)
 
 
-def main(directory, viewer, host="swytch-vm"):
+def run_viewer(argv):
+    """Run the viewer until it closes. Ctrl+C, Ctrl+Z, a closed terminal or kill end it too.
+
+    The viewer gets its own session, so keys typed here reach only this process. A Ctrl+Z that
+    reached the viewer would stop it and leave a frozen window open.
+    """
+    catch_stop_keys()
+    viewer = subprocess.Popen(argv, start_new_session=True)
+    try:
+        return viewer.wait()
+    except Interrupted as why:
+        print(f"\n{why}: closing the viewer. The app keeps running on the server.", flush=True)
+        viewer.terminate()
+        try:
+            viewer.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            viewer.kill()
+            viewer.wait()
+        return 130
+
+
+class Interrupted(Exception):
+    pass
+
+
+STOP_NAMES = {signal.SIGINT: "Ctrl+C", signal.SIGTSTP: "Ctrl+Z",
+              signal.SIGTERM: "Stop request", signal.SIGHUP: "Terminal closed"}
+
+
+def catch_stop_keys():
+    def stop(signum, _frame):
+        raise Interrupted(STOP_NAMES[signum])
+    for signum in STOP_NAMES:
+        signal.signal(signum, stop)
+
+
+def main(directory, viewer, host="swytch-vm", handoff="on"):
+    catch_stop_keys()
+    if handoff == "off":
+        print("Browser handoff unavailable. Copy the sign-in link manually.", flush=True)
+        return run_viewer([viewer, "-SendClipboard=0", "-SendPrimary=0",
+                           "-AcceptClipboard=1", os.path.join(directory, "vnc")])
     if not host[:1].isalnum() or not all(c.isalnum() or c in "._@-" for c in host):
         print("Invalid SSH host alias.", file=sys.stderr)
         return 2
@@ -92,8 +134,8 @@ def main(directory, viewer, host="swytch-vm"):
             threading.Thread(target=relay, args=(channel.stdout, open_uri), daemon=True).start()
         else:
             print("Browser handoff unavailable. Use manual sign-in.", file=sys.stderr)
-        return subprocess.call([viewer, "-SendClipboard=0", "-SendPrimary=0",
-                                "-AcceptClipboard=1", os.path.join(directory, "vnc")])
+        return run_viewer([viewer, "-SendClipboard=0", "-SendPrimary=0",
+                           "-AcceptClipboard=1", os.path.join(directory, "vnc")])
     finally:
         channel.stdin.close()
         try:
@@ -104,4 +146,7 @@ def main(directory, viewer, host="swytch-vm"):
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:]))
+    try:
+        sys.exit(main(*sys.argv[1:]))
+    except (KeyboardInterrupt, Interrupted):
+        sys.exit(130)
