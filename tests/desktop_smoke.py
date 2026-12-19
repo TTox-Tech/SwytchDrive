@@ -78,7 +78,9 @@ with sync_playwright() as pl:
       if(name==='mail_accounts') return {source:null,dest:null};
       if(name==='operator_login' && window.operatorReady) return privateLink;
       if(name==='operator_login') throw 'setup_required synthetic-secret';
+      if(name==='setup' && window.packDiffers) { window.attempts++; throw 'Policy pack differs. The installed policy pack is from another SwytchDrive version or was edited. No rules replaced.'; }
       if(name==='setup') { window.workspace=opts.workspaceName; window.attempts++; throw 'synthetic-secret'; }
+      if(name==='replace_policy_pack') { window.packDiffers=false; window.replaced=true; return 'policies-1.json'; }
       if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,session:sessionStorage.getItem('signedOut') && !window.loggedIn ? null : 'test'};
       if(name==='connect' && window.retry==='failed') throw 'Browser launch failed. synthetic-secret';
       if(name==='connect' && window.retry) return privateLink;
@@ -364,6 +366,16 @@ with sync_playwright() as pl:
     assert page.evaluate("workspace") == "my-drive"
     assert page.evaluate("attempts") == 1 and not page.locator("#sc-key").input_value()
     assert "synthetic-secret" not in page.locator("body").inner_text()
+    # Rules from another version: never overwritten silently; one explicit button backs them up.
+    page.evaluate("window.packDiffers=true; window.attempts=0")
+    page.locator("#sc-key").fill("synthetic-secret")
+    page.get_by_role("button", name="Continue", exact=True).click()
+    page.get_by_text("from another SwytchDrive version", exact=False).wait_for()
+    assert not page.evaluate("window.replaced")
+    page.get_by_role("button", name="Back up old rules and use this version's").click()
+    page.wait_for_function("window.attempts===2")
+    assert page.evaluate("window.replaced")
+    page.get_by_text("Setup could not finish", exact=False).wait_for()
     # Not signed in: browser sign-in is the one button.
     page.evaluate("sessionStorage.setItem('signedOut','1')")
     page.goto("http://localhost/index.html?demo")
