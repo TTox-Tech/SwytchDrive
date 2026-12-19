@@ -112,6 +112,20 @@ export default {
         } catch (err) { operator.textContent = connectionProblem(err); }
       })), operator);
 
+    // The installed rules come from another SwytchDrive version (or were edited). Offer one
+    // explicit way out: keep a backup, install this version's pack, run setup again.
+    const offerReplace = save => {
+      const replace = button("Back up old rules and use this version's", async ev => busy(ev.currentTarget, async () => {
+        try {
+          const backup = await quiet("replace_policy_pack");
+          status.replaceChildren(backup ? `Old rules saved as backups/${backup}. Finishing setup…` : "Finishing setup…");
+          save.click();
+        } catch (err) { status.textContent = String(err); }
+      }), { primary: true });
+      status.replaceChildren(
+        el("p", {}, "The installed policy pack is from another SwytchDrive version, or it was edited. Setup will not overwrite it on its own."),
+        el("div", { className: "row" }, replace));
+    };
     // Saves the assistant choice, starts Hermes in the background when it is ready, moves on.
     const finish = async v => {
       if (v !== "none" && agentKey.value.trim()) await call("save_agent_key", { which: v, key: agentKey.value });
@@ -141,6 +155,7 @@ export default {
         }
         await finish(syncAgent());
       } catch (e) {
+        if (String(e).startsWith("Policy pack differs.")) return offerReplace(ev.currentTarget);
         status.textContent = /^(Workspace selection failed|Check the API key format|Project setup failed|Check the project workspace|Tenant status failed|Unlock credential storage|Device busy)\./.test(String(e))
           ? String(e) : "Setup could not finish. Check access and credential storage, then check again.";
       }

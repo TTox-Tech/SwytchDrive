@@ -62,6 +62,12 @@ cp "$T/original" "$pack"
 "$BIN" setup >/dev/null
 cmp "$pack" "$T/original"
 ok "setup preserves custom policies and accepts an unchanged pack"
+cp "$T/custom" "$pack"
+grep -q -- '--replace-pack' "$T/drift"
+$BIN setup --replace-pack > "$T/replace"; grep -q "Old policy pack kept at" "$T/replace"
+cmp "$pack" "$T/original"
+cmp "$(dirname "$pack")"/backups/policies-*.json "$T/custom"
+ok "setup --replace-pack backs up the old pack and installs this version's"
 $BIN login >"$T/login" 2>&1
 grep -q "Signed in to Swytchcode" "$T/login"
 if grep -q "synthetic-only" "$T/login"; then exit 1; fi
