@@ -2,7 +2,7 @@
 # The CLI and a pinned Hermes are inside too. Guide: docs/DEPLOY-VM.md ("Desktop window from the server").
 #
 # Build:  podman build -f packaging/container/desktop.Containerfile -t swytchdrive-desktop .
-# Run:    podman run -d --name swytchdrive-desktop -p 127.0.0.1:5901:5901 \
+# Run:    podman run -d --name swytchdrive-desktop -p 127.0.0.1:5901:5901 -p 127.0.0.1:6080:6080 \
 #           -v swytchdrive:/data -e SWYTCHDRIVE_PASSPHRASE swytchdrive-desktop
 #
 # Ubuntu base: it ships WebKitGTK 4.1 and TigerVNC from its own archive, so no third-party
@@ -107,7 +107,31 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
       /opt/hermes/python/*/lib/python3.*/site-packages/pip /opt/hermes/python/*/lib/python3.*/site-packages/pip-*.dist-info \
  && /opt/hermes/venv/bin/hermes --version
 
-# 4. Runtime: the app, the CLI, swy, Hermes, WebKitGTK and a VNC server. Runs as a non-root user.
+# Browser view (port 6080): websockify from PyPI and noVNC's core from npm, both checked by sha256.
+# websockify runs on Hermes' uv-managed Python in its own venv, without optional extras: numpy only
+# speeds up unmasking browser-to-server frames, and its token plugins (redis, jwcrypto) are unused.
+# Ubuntu's novnc package would pull in Node.js, so only noVNC's core library is taken and the page
+# is our own (packaging/container/webvnc).
+ARG WEBSOCKIFY_VERSION=0.13.0
+ARG WEBSOCKIFY_SHA256=ac497a8dafc7f51d28ca989f01cdf5f8add663a497d425a56b159dcb8d6a314c
+ARG NOVNC_VERSION=1.7.0
+ARG NOVNC_SHA256=32689f18d6abe96bc6530828a6bd0b9ae33bda07c083a6575ed255b5a8f2e903
+RUN --mount=type=secret,id=ca,required=false,mode=0444 \
+    ca=""; if [ -f /run/secrets/ca ]; then ca="--cacert /run/secrets/ca"; export SSL_CERT_FILE=/run/secrets/ca; fi \
+ && export UV_NO_CONFIG=1 UV_PYTHON_INSTALL_DIR=/opt/hermes/python UV_PYTHON_PREFERENCE=only-managed \
+    UV_CACHE_DIR=/tmp/uv-cache UV_COMPILE_BYTECODE=1 \
+ && uv venv --python 3.13 /opt/webvnc/venv \
+ && printf 'websockify==%s --hash=sha256:%s\n' "$WEBSOCKIFY_VERSION" "$WEBSOCKIFY_SHA256" > /tmp/webvnc.txt \
+ && uv pip install --python /opt/webvnc/venv/bin/python --require-hashes --no-deps -r /tmp/webvnc.txt \
+ && curl -fsSL $ca --proto '=https' --tlsv1.2 -o /tmp/novnc.tgz \
+      "https://registry.npmjs.org/@novnc/novnc/-/novnc-$NOVNC_VERSION.tgz" \
+ && echo "$NOVNC_SHA256  /tmp/novnc.tgz" | sha256sum -c - \
+ && mkdir -p /opt/webvnc/www \
+ && tar -xzf /tmp/novnc.tgz -C /opt/webvnc/www --strip-components=1 package/core package/vendor package/LICENSE.txt \
+ && rm -rf /tmp/uv-cache /tmp/webvnc.txt /tmp/novnc.tgz \
+ && /opt/webvnc/venv/bin/websockify --help >/dev/null
+
+# 4. Runtime: the app, the CLI, swy, Hermes, WebKitGTK, a VNC server and its browser view. Runs as a non-root user.
 FROM public.ecr.aws/docker/library/ubuntu:26.04
 # /usr/bin/pebble is an unused Go service manager from the base image with its own Go stdlib CVEs.
 RUN --mount=type=secret,id=ca,required=false,mode=0444 \
@@ -125,6 +149,8 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
 COPY --from=build /swytchdrive /swytchdrive-app /usr/local/bin/
 COPY --from=swy /swy /usr/local/bin/swy
 COPY --from=hermes /opt/hermes /opt/hermes
+COPY --from=hermes /opt/webvnc /opt/webvnc
+COPY packaging/container/webvnc/ /opt/webvnc/www/
 COPY packaging/container/desktop-start.sh /usr/local/bin/swytchdrive-desktop
 # HOME=/data keeps Swytchcode's credentials.db, our job state and the VNC password on one volume.
 # WebKit's own bubblewrap sandbox cannot start inside an unprivileged container; the container
@@ -135,5 +161,5 @@ ENV HOME=/data SWYTCHDRIVE_HOME=/data/swytchdrive SWYTCHDRIVE_SWY=/usr/local/bin
 USER 10001:10001
 WORKDIR /data
 VOLUME ["/data"]
-EXPOSE 5901
+EXPOSE 5901 6080
 ENTRYPOINT ["swytchdrive-desktop"]

@@ -4,7 +4,7 @@ Method: STRIDE per trust boundary, ranked by likelihood × impact. Scope: Swytch
 
 ## Pilot boundaries
 
-Raw Gmail imports pass through the host process and a temporary file in the private project folder. A process crash may leave plaintext mail encoded as base64 on disk. Restrict host access and review orphan files before reuse. Use synthetic messages only. Do not expose OAuth responses, screenshots or VNC credentials in logs. CLI credentials and retained containers require the same host protections as the data volume.
+Raw Gmail imports pass through the host process and a temporary file in the private project folder. A process crash may leave plaintext mail encoded as base64 on disk. Restrict host access and review orphan files before reuse. Use synthetic messages only. Do not expose OAuth responses, screenshots or VNC credentials in logs. CLI credentials and retained containers require the same host protections as the data volume. The browser view on port 6080 is plain HTTP and WebSocket carried inside the SSH tunnel. Like 5901 it is bound to the server's 127.0.0.1 and gated by the VNC password, so any account on the server that learns that password can view the desktop. websockify forwards only to the container's own VNC port.
 
 A start-time identity check cannot prevent an external account change during an in-flight operation. Keep one operator, no concurrent sign-ins, and separate test identities. Review effective policy in Swytchcode. A pre-request block and a withheld response can both produce exit 6. Check provider state before retrying writes.
 
