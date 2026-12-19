@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-86 | 2026-12-19 | Verify could write back a stale or replaced plan | Audit review |
 | F-82 | 2026-12-19 | The agent's form picked answers for the person and asked accounts as plain emails | Operator review |
 | F-81 | 2026-12-19 | Replacing a differing pack did not run setup again | Desktop smoke |
 | F-80 | 2026-12-19 | Setup asked for things nobody could act on there | Operator onboarding |
@@ -88,6 +89,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-86 · Verify could write back a stale or replaced plan
+- **Trigger.** 19 Dec audit, code review of the agent's `verify` tool and the app's Verify button.
+- **Symptom.** Not reproduced live; found by reading. Both load the saved job, then `Job::verify` takes the writer lease. If a move saved progress, or the agent drafted a new plan, in that gap, verify saved its older copy over it. Lost progress means a resume would redo files; a replaced plan would be overwritten by the old one.
+- **Cause.** The job was read before the lease and written after it.
+- **Fix.** Inside the lease, `verify` reloads the saved job, refuses if it is a different plan, and works on the fresh copy.
+- **Regression check.** Core test `verify_never_writes_back_a_stale_or_replaced_plan`.
+- **Lesson.** Read and write under the same lock.
 
 ### F-82 · The agent's form picked answers for the person and asked accounts as plain emails
 - **Trigger.** The operator reviewed the chat form screenshot: a choice was already selected, a region field offered "us"/"eu" (sample data from the smoke test), and an account could only be a Google email although SwytchDrive's engine supports S3, R2, OCI, S3-compatible servers and local folders.
