@@ -15,6 +15,7 @@ import settings from "./screens/settings.js";
 import mail from "./screens/mail.js";
 import consoleScreen from "./screens/console.js";
 import { openAssistant, syncAssistant } from "./screens/assistant.js";
+import { offerFreshStart } from "./fresh.js";
 
 const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
@@ -177,7 +178,26 @@ async function start() {
   } catch { /* no rules or no job yet */ }
   const p = S.job?.progress;
   // With an assistant set up, the conversation is home. A move in progress still opens on Move.
-  go(p && p.done < p.total ? "move" : S.assistant !== "none" ? "console" : "accounts");
+  const unfinished = !!(p && p.done < p.total);
+  await go(unfinished ? "move" : S.assistant !== "none" ? "console" : "accounts");
+  welcomeBack(unfinished);
+}
+
+// A new app session that finds Google accounts still connected asks once: keep them or start
+// fresh. Asked once per app start (sessionStorage survives a reload, not a restart).
+async function welcomeBack(unfinished) {
+  try {
+    if (sessionStorage.getItem("fresh-asked")) return;
+    sessionStorage.setItem("fresh-asked", "1");
+  } catch { return; }
+  const got = await quiet("accounts").catch(() => null);
+  if (!got?.source && !got?.dest) return;
+  S.accounts = got;
+  refreshChrome();
+  offerFreshStart({ title: "Welcome back", unfinished, onDone: (fresh, signedOut) => {
+    if (signedOut) go("setup");
+    else if (fresh) go("accounts");
+  } });
 }
 window.addEventListener("unhandledrejection", e => { e.preventDefault(); if (!$("#live").textContent) say(String(e.reason), true); });
 start();
