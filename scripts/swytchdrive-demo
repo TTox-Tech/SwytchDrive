@@ -32,12 +32,14 @@ if [[ -z ${SSH_CONNECTION:-} || $ID != ubuntu ]]; then
   trap 'ssh -S "$dir/socket" -O exit "$host" 2>/dev/null || true; unlink "$dir/vnc" 2>/dev/null || true; rmdir "$dir"' EXIT
   if [[ -z $viewer ]]; then
     # Browser view: only ssh and a browser are needed. Take the first free local port.
-    ssh -M -S "$dir/socket" -fNT -- "$host"
     port=
     for p in {6080..6089}; do
-      if ssh -S "$dir/socket" -O forward -L "127.0.0.1:$p:127.0.0.1:6080" -- "$host" 2>/dev/null; then port=$p; break; fi
+      if ! (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then port=$p; break; fi
     done
     [[ -n $port ]] || { echo "Local ports 6080-6089 are busy. Free one and retry."; exit 1; }
+    # ExitOnForwardFailure=no: a LocalForward in ~/.ssh/config whose port is busy only warns.
+    ssh -M -S "$dir/socket" -o ExitOnForwardFailure=no -fNT -L "127.0.0.1:$port:127.0.0.1:6080" -- "$host"
+    (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || { echo "Could not open local port $port."; exit 1; }
     ssh -S "$dir/socket" -t -- "$host" "SWYTCHDRIVE_VIEW=browser:$port ~/.local/bin/swytchdrive-demo $mode"
     url=http://localhost:$port/
     opener=$(command -v xdg-open || command -v open || true)
@@ -49,19 +51,31 @@ if [[ -z ${SSH_CONNECTION:-} || $ID != ubuntu ]]; then
       echo "This terminal is an SSH login itself, so the link only works in a browser on this machine."
       echo "To view it on the computer in front of you, run swytchdrive-demo there instead."
     fi
-    read -rp "Press Enter to close the tunnel. The app keeps running on the server. " _
+    trap 'printf "\nClosing the tunnel. The app keeps running on the server.\n"; exit 130' INT TSTP HUP TERM
+    read -rp "Press Enter, Ctrl+C or Ctrl+Z to close the tunnel. The app keeps running on the server. " _
     exit
   fi
-  ssh -M -S "$dir/socket" -o ExitOnForwardFailure=yes -fNT -L "$dir/vnc:127.0.0.1:5901" -- "$host"
+  # ExitOnForwardFailure=no: a LocalForward in ~/.ssh/config whose port is busy (say 6080, held
+  # by another ssh) only warns instead of killing this tunnel. The VNC socket is checked below.
+  ssh -M -S "$dir/socket" -o ExitOnForwardFailure=no -fNT -L "$dir/vnc:127.0.0.1:5901" -- "$host"
   ssh -S "$dir/socket" -t -- "$host" "SWYTCHDRIVE_VIEW=vnc ~/.local/bin/swytchdrive-demo $mode"
   ssh -S "$dir/socket" -O check -- "$host"
-  [[ -S $dir/vnc ]] || exit 1
+  [[ -S $dir/vnc ]] || { echo "The VNC tunnel did not open."; exit 1; }
+  # Ctrl+C and Ctrl+Z both close the viewer and the tunnel. A stopped viewer (plain Ctrl+Z)
+  # would keep its window open without ever redrawing it.
+  echo "Press Ctrl+C or Ctrl+Z here, or close the viewer window, to quit. The app keeps running on the server."
   helper=$HOME/.local/lib/swytchdrive/demo_browser.py
-  if [[ -r $helper ]] && /usr/bin/python3 -I -c 'from gi.repository import Gio' 2>/dev/null; then
-    /usr/bin/python3 -I "$helper" "$dir" "$viewer" "$host"
+  handoff=off
+  if /usr/bin/python3 -I -c 'from gi.repository import Gio' 2>/dev/null; then handoff=on; fi
+  if [[ -r $helper && -x /usr/bin/python3 ]]; then
+    # The helper owns the keys; this shell only waits for it, then closes the tunnel.
+    trap '' INT TSTP
+    /usr/bin/python3 -I "$helper" "$dir" "$viewer" "$host" "$handoff" || true
   else
     echo "Browser handoff unavailable. Copy the sign-in link manually."
-    "$viewer" -SendClipboard=0 -SendPrimary=0 -AcceptClipboard=1 "$dir/vnc"
+    "$viewer" -SendClipboard=0 -SendPrimary=0 -AcceptClipboard=1 "$dir/vnc" & pid=$!
+    trap 'printf "\nClosing the viewer.\n"; kill -TERM "$pid" 2>/dev/null; kill -CONT "$pid" 2>/dev/null; wait "$pid"; exit 130' INT TSTP HUP TERM
+    wait "$pid" || true
   fi
   exit
 fi
@@ -70,6 +84,10 @@ fi
 view=${SWYTCHDRIVE_VIEW:-}
 [[ -z $view || $view == vnc || $view =~ ^browser:60[89][0-9]$ ]] || { echo "Unknown SWYTCHDRIVE_VIEW."; exit 2; }
 [[ $mode == --check || ( -t 0 && -t 1 ) ]] || { echo "Interactive SSH terminal required."; exit 1; }
+# A Ctrl+Z here would stop git or podman halfway and leave the terminal hanging. Every step
+# below inherits the ignore, so only Ctrl+C stops setup. The app itself runs in its container.
+trap '' TSTP
+[[ $mode == --check ]] || echo "Ctrl+C stops setup. Ctrl+Z is ignored here."
 for tool in git flock; do
   command -v "$tool" >/dev/null || { echo "Missing $tool on Ubuntu. Install it before launching."; exit 1; }
 done
@@ -132,9 +150,9 @@ fi
 [[ $view == browser:* ]] && exit 0
 cat <<EOF
 Open http://localhost:6080/ in a browser on the computer you typed ssh on.
-That needs your ssh to forward the port. One-time setup on that computer, in ~/.ssh/config
-under this server's Host entry:
+Best: install swytchdrive-demo on that computer and run it there. It sets up the tunnel itself
+and opens Google sign-in in that computer's browser.
+Otherwise reconnect once with: ssh -L 6080:127.0.0.1:6080 <your-ssh-alias>
+or add under this server's Host entry in ~/.ssh/config on that computer:
     LocalForward 6080 127.0.0.1:6080
-Or reconnect once with: ssh -L 6080:127.0.0.1:6080 <your-ssh-alias>
-Or install swytchdrive-demo on that computer and run it there. It sets up the tunnel itself.
 EOF
