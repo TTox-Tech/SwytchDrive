@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, copyFileSync, chmodSync, mkdirSync, readdir
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const VERSION = "2.28.3"; // pin: bump deliberately, after reading the changelog
+const VERSION = "2.28.5"; // pin: bump deliberately, after reading the changelog
 const plat = process.argv[2] ?? `${process.platform}-${process.arch}`;
 const triples = {
   "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu",
