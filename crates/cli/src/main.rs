@@ -1,6 +1,6 @@
 //! swytchdrive: the command-line face of SwytchDrive (Linux and Windows).
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,7 +33,12 @@ impl From<Side> for Role {
 #[derive(Subcommand)]
 enum Cmd {
     /// One-time setup: private Swytchcode project + SwytchDrive policy pack.
-    Setup,
+    Setup {
+        /// The installed pack differs from this version's (older or edited): back it up under
+        /// integrations/backups/ and install this version's pack.
+        #[arg(long)]
+        replace_pack: bool,
+    },
     /// Sign in to Swytchcode in your browser (instead of an API key).
     Login,
     /// Save a Swytchcode token in the OS keychain (read from stdin).
@@ -603,8 +608,15 @@ fn run(cli: Cli) -> Result<()> {
     }
     let ctx = Ctx::open()?;
     match cli.cmd {
-        Cmd::Setup => {
-            ctx.setup()?;
+        Cmd::Setup { replace_pack } => {
+            if replace_pack {
+                if let Some(b) = ctx.replace_pack()? {
+                    println!("Old policy pack kept at {}", b.display());
+                }
+            }
+            ctx.setup().map_err(|e| if e.to_string().contains("policy pack differs") {
+                anyhow!("{e} To keep a backup and install this version's pack: swytchdrive setup --replace-pack")
+            } else { e })?;
             println!("Ready. Swytchcode project: {}", ctx.swy.project.display());
             println!("Policy pack installed. Validate it with: swy policy validate (in that folder)");
         }
