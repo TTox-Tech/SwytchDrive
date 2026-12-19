@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Run from a Linux desktop or inside the Ubuntu SSH session.
+# Run it anywhere. On the Ubuntu server inside an SSH session it starts the desktop and prints a
+# browser link. On any other computer it connects to that server over SSH and opens a viewer:
+# TigerVNC when installed, otherwise the browser view.
 set -euo pipefail
 
 # conmon outlives the launcher. Never let it inherit either setup lock.
@@ -13,16 +15,45 @@ esac
 # Your SSH host alias for the server (from ~/.ssh/config). Override with SWYTCHDRIVE_VM.
 host=${SWYTCHDRIVE_VM:-swytch-vm}
 [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || { echo "SWYTCHDRIVE_VM must be an SSH host alias." >&2; exit 2; }
+ID='' PRETTY_NAME=$(uname -s)
+if [[ -r /etc/os-release ]]; then
 source /etc/os-release
+fi
 printf '%s · %s · %s · %s\n' "$PRETTY_NAME" "$(uname -m)" "${SHELL##*/}" "${TERM:-unknown}"
-if [[ -z ${SSH_CONNECTION:-} ]]; then
+# Server side: an SSH login on Ubuntu. Everywhere else this is the client.
+if [[ -z ${SSH_CONNECTION:-} || $ID != ubuntu ]]; then
   if [[ $mode == --check ]]; then exec ssh -- "$host" '~/.local/bin/swytchdrive-demo --check'; fi
-  [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} && -t 0 && -t 1 ]] || { echo "Run in a graphical desktop terminal." >&2; exit 1; }
-  viewer=$(command -v vncviewer || command -v xtigervncviewer) || { echo "Install TigerVNC viewer."; exit 1; }
-  dir=$(mktemp -d /tmp/swytchdrive.XXXXXXXX)
+  [[ -t 0 && -t 1 ]] || { echo "Run in an interactive terminal." >&2; exit 1; }
+  viewer=
+  if [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
+    viewer=$(command -v vncviewer || command -v xtigervncviewer || true)
+  fi
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/swytchdrive.XXXXXXXX")
   trap 'ssh -S "$dir/socket" -O exit "$host" 2>/dev/null || true; unlink "$dir/vnc" 2>/dev/null || true; rmdir "$dir"' EXIT
+  if [[ -z $viewer ]]; then
+    # Browser view: only ssh and a browser are needed. Take the first free local port.
+    ssh -M -S "$dir/socket" -fNT -- "$host"
+    port=
+    for p in {6080..6089}; do
+      if ssh -S "$dir/socket" -O forward -L "127.0.0.1:$p:127.0.0.1:6080" -- "$host" 2>/dev/null; then port=$p; break; fi
+    done
+    [[ -n $port ]] || { echo "Local ports 6080-6089 are busy. Free one and retry."; exit 1; }
+    ssh -S "$dir/socket" -t -- "$host" "SWYTCHDRIVE_VIEW=browser:$port ~/.local/bin/swytchdrive-demo $mode"
+    url=http://localhost:$port/
+    opener=$(command -v xdg-open || command -v open || true)
+    if [[ -n $opener && ( -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} || $(uname -s) == Darwin ) ]]; then
+      "$opener" "$url" >/dev/null 2>&1 || true
+    fi
+    echo "Browser view: $url  (type the VNC password shown above)"
+    if [[ -n ${SSH_CONNECTION:-} ]]; then
+      echo "This terminal is an SSH login itself, so the link only works in a browser on this machine."
+      echo "To view it on the computer in front of you, run swytchdrive-demo there instead."
+    fi
+    read -rp "Press Enter to close the tunnel. The app keeps running on the server. " _
+    exit
+  fi
   ssh -M -S "$dir/socket" -o ExitOnForwardFailure=yes -fNT -L "$dir/vnc:127.0.0.1:5901" -- "$host"
-  ssh -S "$dir/socket" -t -- "$host" "~/.local/bin/swytchdrive-demo $mode"
+  ssh -S "$dir/socket" -t -- "$host" "SWYTCHDRIVE_VIEW=vnc ~/.local/bin/swytchdrive-demo $mode"
   ssh -S "$dir/socket" -O check -- "$host"
   [[ -S $dir/vnc ]] || exit 1
   helper=$HOME/.local/lib/swytchdrive/demo_browser.py
@@ -35,7 +66,9 @@ if [[ -z ${SSH_CONNECTION:-} ]]; then
   exit
 fi
 
-[[ $ID == ubuntu && -n ${SSH_CONNECTION:-} ]] || { echo "Use a Linux desktop or SSH into the server."; exit 1; }
+# The client says which viewer it opened. Unset means a plain SSH login.
+view=${SWYTCHDRIVE_VIEW:-}
+[[ -z $view || $view == vnc || $view =~ ^browser:60[89][0-9]$ ]] || { echo "Unknown SWYTCHDRIVE_VIEW."; exit 2; }
 [[ $mode == --check || ( -t 0 && -t 1 ) ]] || { echo "Interactive SSH terminal required."; exit 1; }
 for tool in git flock; do
   command -v "$tool" >/dev/null || { echo "Missing $tool on Ubuntu. Install it before launching."; exit 1; }
@@ -83,4 +116,25 @@ bash "$updater" --demo
 podman exec -d "$name" tigervncconfig -nowin
 printf 'Desktop %s ready. VNC password: ' "${rev:0:12}"
 podman exec "$name" cat /data/.vnc/password.txt
-echo "For a separate viewer, forward localhost:5901 over SSH."
+[[ $view == vnc ]] && exit 0
+web=
+if [[ $(podman port "$name" 6080/tcp 2>/dev/null) == 127.0.0.1:6080 ]]; then
+  for _ in {1..10}; do
+    web=$(timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/6080; printf "HEAD / HTTP/1.0\r\n\r\n" >&3; head -c 7 <&3' 2>/dev/null || true)
+    [[ $web == HTTP/1.* ]] && break
+    sleep 1
+  done
+fi
+if [[ $web != HTTP/1.* ]]; then
+  echo "Browser view is not answering. Use a VNC viewer on localhost:5901 over SSH."
+  exit 0
+fi
+[[ $view == browser:* ]] && exit 0
+cat <<EOF
+Open http://localhost:6080/ in a browser on the computer you typed ssh on.
+That needs your ssh to forward the port. One-time setup on that computer, in ~/.ssh/config
+under this server's Host entry:
+    LocalForward 6080 127.0.0.1:6080
+Or reconnect once with: ssh -L 6080:127.0.0.1:6080 <your-ssh-alias>
+Or install swytchdrive-demo on that computer and run it there. It sets up the tunnel itself.
+EOF
