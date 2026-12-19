@@ -1,5 +1,6 @@
 //! Local discovery only. Never execute a program found via PATH to identify it.
 use super::{agent::Agent, demo_home, R};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 fn name(a: Agent) -> &'static str {
@@ -168,7 +169,9 @@ fn profile_config(provider: Provider, model: &str, agent: Option<&Path>) -> Stri
         Provider::Gemini => serde_json::json!({"provider": "gemini", "default": model,
             "base_url": "https://generativelanguage.googleapis.com/v1beta"}),
     };
+    // standalone: a gateway the person runs themselves never picks this profile up.
     let mut v = serde_json::json!({
+        "gateway": {"standalone": true},
         "model": model,
         "platform_toolsets": {"api_server": if agent.is_some() { vec!["swytchdrive"] } else { vec![] }},
         "known_plugin_toolsets": {"api_server": ["mobile_device"]},
@@ -187,15 +190,71 @@ fn profile_config(provider: Provider, model: &str, agent: Option<&Path>) -> Stri
     serde_json::to_string_pretty(&v).unwrap() + "\n"
 }
 
-fn chat_profile(dir: &Path) -> R<PathBuf> {
-    write_profile(dir, Provider::ChatGpt, None)
+/// Our own sign-in lives here. Only `hermes_sign_in` adds one.
+fn managed(dir: &Path) -> PathBuf {
+    dir.join("hermes-chat")
 }
 
-fn write_profile(dir: &Path, provider: Provider, agent: Option<&Path>) -> R<PathBuf> {
-    let profile = dir.join("hermes-chat");
+/// Does this Hermes home hold a ChatGPT (openai-codex) sign-in? Reads key names only.
+fn chatgpt_signed_in(home: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(home.join("auth.json")) else { return false };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return false };
+    v["providers"]["openai-codex"].as_object().is_some_and(|o| !o.is_empty())
+        || v["credential_pool"]["openai-codex"].as_array().is_some_and(|a| !a.is_empty())
+}
+
+/// The person's own Hermes (~/.hermes), on a desktop only. Never inside the VM image.
+fn own_hermes() -> Option<PathBuf> {
+    if demo_home() {
+        return None;
+    }
+    std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute()).map(|h| h.join(".hermes"))
+}
+
+/// Which ChatGPT sign-in Hermes will use: SwytchDrive's own, or the one the person already
+/// made in their own Hermes. None means a sign-in is still needed.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum SignIn {
+    App,
+    Hermes,
+}
+
+fn sign_in(dir: &Path, own: Option<&Path>) -> Option<SignIn> {
+    if chatgpt_signed_in(&managed(dir)) {
+        Some(SignIn::App)
+    } else if own.is_some_and(chatgpt_signed_in) {
+        Some(SignIn::Hermes)
+    } else {
+        None
+    }
+}
+
+/// Where the gateway's profile lives. To reuse the person's own ChatGPT sign-in it must be a
+/// named profile of their Hermes (~/.hermes/profiles/swytchdrive): Hermes then reads that
+/// sign-in read-only and rotates its refresh token in place, so the two never diverge. Nothing
+/// else in ~/.hermes is written. Without that sign-in, our own folder is used as before.
+fn profile_home(dir: &Path, own: Option<&Path>) -> PathBuf {
+    match (sign_in(dir, own), own) {
+        (Some(SignIn::Hermes), Some(root)) => root.join("profiles").join("swytchdrive"),
+        _ => managed(dir),
+    }
+}
+
+fn chat_profile(dir: &Path) -> R<PathBuf> {
+    write_profile(&managed(dir), Provider::ChatGpt, None)
+}
+
+fn write_profile(profile: &Path, provider: Provider, agent: Option<&Path>) -> R<PathBuf> {
+    let profile = profile.to_path_buf();
     let file = profile.join("config.yaml");
     if !profile.exists() {
-        std::fs::create_dir(&profile).map_err(super::e)?;
+        std::fs::create_dir_all(&profile).map_err(super::e)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o700)).map_err(super::e)?;
+        }
     }
     let model = provider.model(current_model(&std::fs::read_to_string(&file).unwrap_or_default()));
     let tmp = profile.join("config.yaml.tmp");
@@ -339,12 +398,17 @@ pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
         return Err("Gateway port already in use. Test the saved connection.".into());
     }
     let provider = Provider::saved();
-    if provider == Provider::ChatGpt && !dir.join("hermes-chat").exists() {
+    let own = own_hermes();
+    if provider == Provider::ChatGpt && sign_in(&dir, own.as_deref()).is_none() {
         return Err("Sign in with ChatGPT or save a Gemini API key first.".into());
     }
     let mut cmd = hermes()?;
     let server = if agentic.unwrap_or(false) { Some(tool_server()?) } else { None };
-    cmd.env("HERMES_HOME", write_profile(&dir, provider, server.as_deref())?);
+    let home = match provider {
+        Provider::ChatGpt => profile_home(&dir, own.as_deref()),
+        Provider::Gemini => managed(&dir),
+    };
+    cmd.env("HERMES_HOME", write_profile(&home, provider, server.as_deref())?);
     // The Gemini key goes to the gateway process only. It is never written to the profile.
     if provider == Provider::Gemini {
         let k = vault::secret_get(GEMINI_KEY).map_err(super::e)?.ok_or("Gemini key missing.")?;
@@ -379,6 +443,28 @@ pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
         .map_err(super::e)?;
     *gateway = Some(child);
     Ok(())
+}
+
+#[derive(Serialize)]
+pub struct HermesStatus {
+    installed: bool,
+    /// "app" or "hermes" when a ChatGPT sign-in is ready; null when one is needed.
+    signed_in: Option<SignIn>,
+    gemini: bool,
+    running: bool,
+}
+
+/// Everything onboarding needs to show one line per question. Reads files and a port only.
+#[tauri::command]
+pub async fn hermes_status() -> R<HermesStatus> {
+    let dir = super::ctx()?.data_dir;
+    let own = own_hermes();
+    Ok(HermesStatus {
+        installed: installed(Agent::Hermes),
+        signed_in: sign_in(&dir, own.as_deref()),
+        gemini: vault::secret_get(GEMINI_KEY).ok().flatten().is_some(),
+        running: Agent::Hermes.port_open(),
+    })
 }
 
 /// A Gemini API key from Google AI Studio. Kept in the OS keychain, like other secrets.
@@ -508,7 +594,7 @@ mod tests {
         assert!(chat.get("mcp_servers").is_none());
         // A YAML rewrite by `hermes model` keeps the model but not any added tools.
         std::fs::write(&config, "model:\n  provider: openai-codex\n  default: gpt-6-luna\nplatform_toolsets:\n  api_server: [terminal]\n").unwrap();
-        write_profile(&root, Provider::ChatGpt, Some(Path::new("/opt/sd/swytchdrive-app"))).unwrap();
+        write_profile(&managed(&root), Provider::ChatGpt, Some(Path::new("/opt/sd/swytchdrive-app"))).unwrap();
         let agent: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
         assert_eq!(agent["model"]["default"], "gpt-6-luna");
         assert_eq!(agent["platform_toolsets"]["api_server"], serde_json::json!(["swytchdrive"]));
@@ -516,7 +602,7 @@ mod tests {
         assert_eq!(agent["mcp_servers"]["swytchdrive"]["args"], serde_json::json!(["mcp"]));
         assert_eq!(current_model("default: \"$(rm -rf ~)\""), MODEL);
         // Gemini: a ChatGPT model is replaced, tools stay the same, and no key lands on disk.
-        write_profile(&root, Provider::Gemini, Some(Path::new("/opt/sd/swytchdrive-app"))).unwrap();
+        write_profile(&managed(&root), Provider::Gemini, Some(Path::new("/opt/sd/swytchdrive-app"))).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         let gem: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(gem["model"]["provider"], "gemini");
@@ -524,7 +610,7 @@ mod tests {
         assert_eq!(gem["platform_toolsets"]["api_server"], serde_json::json!(["swytchdrive"]));
         assert!(!text.contains("API_KEY="));
         // Back to ChatGPT: a Gemini model must not be sent to the ChatGPT provider.
-        write_profile(&root, Provider::ChatGpt, None).unwrap();
+        write_profile(&managed(&root), Provider::ChatGpt, None).unwrap();
         let back: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
         assert_eq!(back["model"]["default"], MODEL);
         assert!(gemini_key_ok("AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q"));
@@ -533,6 +619,35 @@ mod tests {
         assert!(device_code("https://evil.example/AB12-CD34").is_none());
         assert!(device_code("Enter this code:").is_none());
         assert_eq!(strip_ansi("\u{1b}[94mhttps://auth.openai.com/codex/device\u{1b}[0m"), DEVICE_PAGE);
+        assert_eq!(chat["gateway"]["standalone"], true);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reuses_the_persons_own_chatgpt_sign_in_only_when_present() {
+        let root = std::env::temp_dir().join(format!("sd-signin-{}", std::process::id()));
+        let own = root.join("own");
+        std::fs::create_dir_all(&own).unwrap();
+        // Nothing signed in: our own folder, and a sign-in is needed.
+        assert_eq!(sign_in(&root, Some(&own)), None);
+        assert_eq!(profile_home(&root, Some(&own)), managed(&root));
+        // A different provider in the person's Hermes does not count.
+        std::fs::write(own.join("auth.json"), r#"{"providers":{"nous":{"x":1}}}"#).unwrap();
+        assert_eq!(sign_in(&root, Some(&own)), None);
+        // Their ChatGPT sign-in: reuse it through a named profile of their Hermes.
+        std::fs::write(own.join("auth.json"), r#"{"credential_pool":{"openai-codex":[{"id":"a"}]}}"#).unwrap();
+        assert_eq!(sign_in(&root, Some(&own)), Some(SignIn::Hermes));
+        assert_eq!(profile_home(&root, Some(&own)), own.join("profiles/swytchdrive"));
+        // Inside the VM image there is no own Hermes to borrow from.
+        assert_eq!(sign_in(&root, None), None);
+        // Our own sign-in wins once it exists.
+        std::fs::create_dir_all(managed(&root)).unwrap();
+        std::fs::write(managed(&root).join("auth.json"), r#"{"providers":{"openai-codex":{"tokens":{}}}}"#).unwrap();
+        assert_eq!(sign_in(&root, Some(&own)), Some(SignIn::App));
+        assert_eq!(profile_home(&root, Some(&own)), managed(&root));
+        // A broken file is "not signed in", never a crash.
+        std::fs::write(own.join("auth.json"), "not json").unwrap();
+        assert!(!chatgpt_signed_in(&own));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

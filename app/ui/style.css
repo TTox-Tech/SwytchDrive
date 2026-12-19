@@ -138,6 +138,7 @@ tbody tr { transition: background var(--motion-row) ease-out; }
 .field { display: grid; gap: 6px; }
 .field > span:first-child { font: 500 12px/16px var(--m); letter-spacing: .04em; text-transform: uppercase; color: var(--q); }
 .field input, .field select, .field textarea { width: 100%; }
+.field input[type=radio], .field input[type=checkbox] { width: auto; flex: none; }
 .inline { display: flex; gap: 8px; } .inline input { flex: 1; }
 fieldset { border: var(--edge); padding: 12px 16px 16px; margin: 0; }
 legend { padding: 0 6px; font: 500 12px var(--m); letter-spacing: .04em; text-transform: uppercase; color: var(--q); }

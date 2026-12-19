@@ -1,4 +1,5 @@
-// 1. First run: Swytchcode CLI, API key, optional assistant. A gate, not a rail destination.
+// 1. First run: sign in to Swytchcode, optionally pick an assistant. A gate, not a rail destination.
+// Plain answers first, one button for the next step; diagnostics and operator tools sit under Advanced.
 import { connectionProblem, signInLink, el, button, chip, call, quiet, busy } from "../ui.js";
 import { S, setAssistant } from "../state.js";
 import { gatewayCheck } from "../gateway.js";
@@ -24,9 +25,11 @@ export default {
         el("small", {}, "A pasted key replaces the saved key after setup and a tenant status check. A saved key overrides the environment key. Browser session status alone cannot confirm which credential the service used."),
         el("small", {}, "For tenant sign-in, confirm the workspace API key, effective policies and Google Drive OAuth app in Swytchcode. Browser login alone does not verify them."),
         ...(d.manual_login ? [el("small", {}, "Manual sign-in enabled. Open each private link once in your browser.")] : d.demo ? [el("small", {}, d.relay ? "Browser relay path present. Use swytchdrive-demo for automatic Drive links." : "No relay detected. Use the private link on your desktop.")] : []));
+      checks.append(el("div", {}, `CLI · ${d.cli ?? "not found"}`));
+      cliRow.hidden = !!d.cli;
       cliRow.replaceChildren(
-        d.cli ? chip("ok", "Swytchcode CLI found") : chip("bad", "Swytchcode CLI not found"),
-        el("code", { className: "grow quiet" }, d.cli ?? "Install it (npm i -g swytchcode), then check again."),
+        chip("bad", "Swytchcode CLI not found"),
+        el("code", { className: "grow quiet" }, "Install it (npm i -g swytchcode), then check again."),
         button("Check again", async ev => busy(ev.currentTarget, async () => {
           status.textContent = "Checking the Swytchcode CLI…";
           S.doctor = await quiet("doctor");
@@ -42,7 +45,8 @@ export default {
       showCli(d);
       const items = [];
       if (d.session) items.push(chip("ok", "Signed in"), el("code", { className: "grow quiet" }, d.session));
-      else items.push(chip("bad", "Not signed in"), el("span", { className: "grow quiet small" }, "Sign in once in your browser, or paste an API key below."));
+      else if (d.token || d.environment) items.push(chip("ok", d.token ? "API key saved" : "API key from environment"), el("span", { className: "grow" }));
+      else items.push(chip("bad", "Not signed in"), el("span", { className: "grow quiet small" }, "Sign in once in your browser."));
       if (d.token) items.push(button("Forget saved key", async ev => busy(ev.currentTarget, async () => {
         await call("clear_token");
         S.doctor = await quiet("doctor");
@@ -51,6 +55,7 @@ export default {
         status.textContent = "Saved key removed. Check the active access method above.";
       })));
       who.replaceChildren(...items);
+      signIn.hidden = !!(d.session || d.token || d.environment);
     };
     const link = el("div", { className: "grow" });
     const signIn = button("Sign in with browser", async ev => busy(ev.currentTarget, async () => {
@@ -80,7 +85,7 @@ export default {
     const toggle = button("Show", () => { const hidden = key.type === "password"; key.type = hidden ? "text" : "password"; toggle.textContent = hidden ? "Hide" : "Show"; });
     toggle.setAttribute("aria-controls", "sc-key");
 
-    const agentKey = el("input", { type: "password", autocomplete: "off", ariaLabel: "Assistant gateway key", placeholder: "Gateway key (optional during setup)" });
+    const agentKey = el("input", { type: "password", autocomplete: "off", ariaLabel: "Assistant gateway key", placeholder: "Gateway key" });
     const gateway = gatewayCheck(agentKey);
     const radios = ["none", "hermes", "openclaw"].map(v => el("label", {}, el("input", { type: "radio", name: "assistant", value: v, checked: S.assistant === v }), { none: "None", hermes: "Hermes", openclaw: "OpenClaw" }[v]));
     const syncAgent = () => {
@@ -93,8 +98,8 @@ export default {
 
     const operator = el("div", { role: "status", className: "small" });
     const provider = el("details", { className: "inset" },
-      el("summary", {}, "Workspace operator · Google Drive setup"),
-      el("p", {}, "Only for workspace operators. This starts a separate Google authorization for the current workspace and active credentials. Save any new key first. Accounts A and B stay separate."),
+      el("summary", {}, "Workspace operator: Google Drive app setup"),
+      el("p", {}, "Not needed to move your files. Only for the person who runs the Swytchcode workspace: it authorizes the workspace's own Google Drive app. Accounts A and B are connected in the next step."),
       button("Start operator authorization", async ev => busy(ev.currentTarget, async () => {
         if (!S.doctor?.configured || key.value.trim() || (!S.doctor.workspace && workspace.value.trim())) {
           operator.textContent = "Save setup first, then return via Settings → Review setup.";
@@ -107,10 +112,22 @@ export default {
         } catch (err) { operator.textContent = connectionProblem(err); }
       })), operator);
 
-    const save = button("Save and continue", async ev => busy(ev.currentTarget, async () => {
+    // Saves the assistant choice, starts Hermes in the background when it is ready, moves on.
+    const finish = async v => {
+      if (v !== "none" && agentKey.value.trim()) await call("save_agent_key", { which: v, key: agentKey.value });
+      agentKey.value = "";
+      setAssistant(v);
+      gateway.ensureRunning();
+      go("accounts");
+    };
+    const save = button("Continue", async ev => busy(ev.currentTarget, async () => {
       key.removeAttribute("aria-invalid");
       if (!S.doctor?.cli) { status.textContent = "Swytchcode CLI wasn't found. Install it and check again."; return; }
       if (!key.value.trim() && !S.doctor?.token && !S.doctor?.environment && !S.doctor?.session) { status.textContent = "Sign in with your browser, or paste a Swytchcode API key."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
+      const v0 = syncAgent();
+      const unchanged = S.doctor.configured && !key.value.trim() && !(!S.doctor.workspace && workspace.value.trim())
+        && (S.doctor.token || S.doctor.environment || S.doctor.session);
+      if (unchanged) return finish(v0);
       try {
         status.textContent = "Installing methods and policies, then checking access…";
         const token = key.value.trim() || null;
@@ -122,11 +139,7 @@ export default {
           status.textContent = "Setup incomplete. Review access and workspace above.";
           return;
         }
-        const v = syncAgent();
-        if (v !== "none" && agentKey.value.trim()) await call("save_agent_key", { which: v, key: agentKey.value });
-        agentKey.value = "";
-        setAssistant(v);
-        go("accounts");
+        await finish(syncAgent());
       } catch (e) {
         status.textContent = /^(Workspace selection failed|Check the API key format|Project setup failed|Check the project workspace|Tenant status failed|Unlock credential storage|Device busy)\./.test(String(e))
           ? String(e) : "Setup could not finish. Check access and credential storage, then check again.";
@@ -136,18 +149,13 @@ export default {
 
     main.append(el("div", { className: "setup" },
       el("div", { className: "identity" }, el("img", { src: "img/lockup.svg", alt: "SwytchDrive", width: 200 })),
-      el("div", {}, el("span", { className: "label" }, "Setup / 1 of 2"), el("h1", { id: "screen-title" }, "Set up this device")),
-      checks, cliRow, chooseWorkspace,
-      el("div", { className: "field" }, el("span", { className: "label" }, "Swytchcode account"), who, el("div", { className: "row" }, signIn, link), el("small", {}, "On a remote desktop, open the sign-in link on your own computer.")),
-      el("div", { className: "field" }, el("label", { for: "sc-key" }, el("span", { className: "label" }, "Or an API key")), el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "Use a workspace key you select in Swytchcode. Stored in the OS keychain or encrypted demo volume.")),
-      provider,
-      el("fieldset", {}, el("legend", {}, "Assistant"), el("div", { className: "radios" }, ...radios), el("small", {}, "Optional. You can enable an assistant later. It can propose plan changes, never run them."), gateway.field),
-      el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Save installs Drive methods and refreshes local policies. Connect Google accounts separately in the next step."), save),
+      el("div", {}, el("span", { className: "label" }, "Setup"), el("h1", { id: "screen-title" }, "Set up SwytchDrive")),
+      el("section", { className: "field" }, el("span", { className: "label" }, "1 · Swytchcode"), cliRow, who, el("div", { className: "row" }, signIn, link),
+        el("details", { open: !!S.doctor?.token }, el("summary", {}, "Use an API key instead"),
+          el("div", { className: "inline" }, key, toggle), el("small", { id: "sc-key-hint" }, "A workspace key from Swytchcode. Kept in the OS keychain (or the encrypted demo volume)."))),
+      el("fieldset", {}, el("legend", {}, "2 · AI assistant (optional)"), el("div", { className: "radios" }, ...radios), el("small", {}, "It can propose plans and ask you to approve. It never deletes."), gateway.field),
+      el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Next: connect the two Google accounts."), save),
       status,
-      S.doctor?.configured && (S.doctor.token || S.doctor.environment || S.doctor.session) &&
-        button("Continue without changes", () => {
-          if (S.doctor.configured && (S.doctor.token || S.doctor.environment || S.doctor.session)) go("accounts");
-          else status.textContent = "Check access before continuing.";
-        })));
+      el("details", {}, el("summary", {}, "Device details and workspace operator"), checks, chooseWorkspace, provider)));
   },
 };

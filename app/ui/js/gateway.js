@@ -1,4 +1,4 @@
-import { el, button, quiet, busy, dialog, listen } from "./ui.js";
+import { el, button, chip, quiet, busy, dialog, listen } from "./ui.js";
 
 const endpoints = { hermes: "127.0.0.1:8642", openclaw: "127.0.0.1:18789" };
 
@@ -10,58 +10,62 @@ function modeChoice(onChange) {
   const box = el("fieldset", { className: "field" }, el("legend", {}, "How Hermes works"));
   for (const [value, label, help] of [
     ["manual", "Manual", "Hermes answers and previews. You pick files and start the move."],
-    ["agentic", "Agentic", "Hermes scans, drafts a copy plan and asks to move. You approve here (and on Telegram, if on). It can't delete."]]) {
+    ["agentic", "Agentic", "Hermes scans, drafts a copy plan and asks you to approve. It can't delete."]]) {
     const input = el("input", { type: "radio", name: "assistant-mode", value, checked: agenticMode() === (value === "agentic") });
     input.onchange = () => { localStorage.setItem("assistant-mode", value); onChange(); };
-    box.append(el("label", { className: "row" }, input, el("span", {}, el("strong", {}, label), " · ", help)));
+    box.append(el("label", { style: "display:flex;gap:10px;align-items:baseline;cursor:pointer" }, input, el("span", {}, el("strong", {}, label), " · ", help)));
   }
   return box;
 }
 
-// One explicit probe. Never carry a draft secret or a result across providers.
+// One assistant block for onboarding and Settings. Plain answers first (installed? signed in?),
+// one button for the next step, everything else under "Advanced". Never carries a draft secret
+// or a result across providers.
 export function gatewayCheck(key) {
-  const endpoint = el("code", { className: "quiet" });
+  let selected, revision = 0, hermes = null;
   const status = el("small", { role: "status" });
-  let selected, revision = 0, lookup = 0;
-  const cli = el("small", { role: "status" });
   const install = button("Install", async ev => {
     const current = revision;
-    cli.textContent = "Review the installer permissions. Setup may take a few minutes.";
+    status.textContent = "Review the installer permissions. Setup may take a few minutes.";
     await busy(ev.currentTarget, async () => {
       try {
         await quiet("assistant_install", { which: selected });
-        if (revision === current) await detect();
+        if (revision === current) { status.textContent = ""; await refresh(); }
       } catch {
-        if (revision === current) cli.textContent = "Installation cancelled or incomplete. See assistant-install.log in the SwytchDrive data folder.";
+        if (revision === current) status.textContent = "Installation cancelled or incomplete. See assistant-install.log in the SwytchDrive data folder.";
       }
     });
   });
+  const found = el("div", { className: "row" });
+  const account = el("div", { className: "row" });
+
+  // Hermes starts by itself when you continue; Start/Stop stay under Advanced.
   const startGateway = async current => {
-    status.textContent = "Starting the local Hermes gateway…";
+    status.textContent = "Starting Hermes…";
     await quiet("start_hermes", { agentic: agenticMode() });
     for (let i = 0; i < 45 && current === revision; i++) {
       if (await quiet("agent_port_open", { which: "hermes" })) {
-        if (current !== revision) return;
-        status.textContent = "Port open. Test the connection before chatting.";
-        await refresh();
-        return;
+        if (current === revision) { status.textContent = "Hermes is running."; await refresh(); }
+        return true;
       }
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
-    if (current === revision) status.textContent = "Still unavailable. Check Hermes and try again.";
+    if (current === revision) status.textContent = "Hermes did not start. Open Advanced and try Start Hermes.";
+    return false;
   };
   const start = button("Start Hermes", ev => busy(ev.currentTarget, async () => {
     const current = revision;
     try { await startGateway(current); }
-    catch { if (current === revision) status.textContent = "Check the local port. If Hermes is already running, test the saved key. Otherwise sign in first."; }
+    catch { if (current === revision) status.textContent = "Could not start Hermes. If it is already running, test the connection."; }
   }));
   const stop = button("Stop Hermes", ev => busy(ev.currentTarget, async () => {
     const current = revision;
     try {
       const stopped = await quiet("stop_hermes");
-      if (current === revision) status.textContent = stopped ? "Hermes stopped." : "No gateway started by SwytchDrive is running.";
+      if (current === revision) { status.textContent = stopped ? "Hermes stopped." : "No Hermes started by SwytchDrive is running."; await refresh(); }
     } catch { if (current === revision) status.textContent = "Could not stop Hermes. Check running processes."; }
   }));
+
   // VM image: Hermes signs in with a device code. Open the page on any device and enter the code.
   const device = el("div", { className: "box", hidden: true, role: "status" });
   listen("hermes-device-code", ({ payload }) => {
@@ -74,69 +78,42 @@ export function gatewayCheck(key) {
   const login = button("Sign in with ChatGPT", ev => busy(ev.currentTarget, async () => {
     const current = revision;
     try {
-      status.textContent = "Finish ChatGPT sign-in in your browser (or with the code below). Return here when done.";
+      status.textContent = "Finish the ChatGPT sign-in in your browser (or with the code below).";
       await quiet("hermes_sign_in");
-      if (current !== revision) return;
-      const open = await quiet("agent_port_open", { which: "hermes" });
-      if (current !== revision) return;
-      if (!open) await startGateway(current);
-      else status.textContent = "Sign-in complete. Test the running gateway.";
+      if (current === revision) { status.textContent = "Signed in to ChatGPT."; await refresh(); }
     } catch {
-      if (current === revision) status.textContent = "Setup incomplete. Close other browser sign-ins, check the gateway and retry.";
+      if (current === revision) status.textContent = "Sign-in did not finish. Close other sign-in tabs and retry.";
     }
-  }));
-  // Gemini API key: Hermes runs on Gemini instead of the ChatGPT sign-in. Stored in the keychain.
+  }), { primary: true });
+
+  // Gemini instead of ChatGPT. The key stays in the keychain and goes to Hermes only.
   const gemKey = el("input", { type: "password", autocomplete: "off", placeholder: "Gemini API key (AI Studio)", "aria-label": "Gemini API key" });
-  const gemState = el("small", { role: "status" });
-  const gemShow = async () => {
-    try {
-      const saved = await quiet("gemini_key_status");
-      gemState.textContent = saved ? "Hermes uses Gemini (gemini-3.8-flash). Restart Hermes after a change."
-        : "Hermes uses your ChatGPT sign-in. Save a Gemini key to switch.";
-      gemForget.hidden = !saved;
-    } catch { gemState.textContent = "Key storage unavailable."; }
-  };
-  const gemSave = button("Use Gemini key", ev => busy(ev.currentTarget, async () => {
+  const gemSave = button("Use Gemini", ev => busy(ev.currentTarget, async () => {
     try {
       await quiet("save_gemini_key", { key: gemKey.value });
       gemKey.value = "";
-      await gemShow();
-      status.textContent = "Gemini key saved. Stop and start Hermes to apply it.";
-    } catch { gemState.textContent = "Not saved. Paste the full key from Google AI Studio."; }
+      status.textContent = hermes?.running ? "Gemini saved. Stop and start Hermes (Advanced) to switch." : "Gemini saved.";
+      await refresh();
+    } catch { status.textContent = "Not saved. Paste the full key from Google AI Studio."; }
   }));
-  const gemForget = button("Forget Gemini key", ev => busy(ev.currentTarget, async () => {
-    try { await quiet("forget_gemini_key"); await gemShow(); } catch { gemState.textContent = "Could not remove the key."; }
-  }));
-  const gemini = el("div", { className: "field" }, el("div", { className: "row" }, gemKey, gemSave, gemForget), gemState);
-  const detect = async () => {
-    const request = ++lookup;
-    const current = revision;
-    install.hidden = login.hidden = start.hidden = stop.hidden = true;
-    cli.textContent = "Looking for the selected CLI…";
-    try {
-      const [found, supported] = await quiet("assistant_cli", { which: selected });
-      if (revision !== current || request !== lookup) return;
-      stop.hidden = start.hidden = login.hidden = selected !== "hermes" || !found || !supported;
-      install.hidden = found || !supported;
-      cli.textContent = found ? "CLI found. Use your saved connection or sign in."
-        : supported ? "CLI not found. Install the stable release after reviewing permissions."
-        : "CLI not found. Use the official install guide where the app runs.";
-    } catch {
-      if (revision === current && request === lookup) cli.textContent = "Could not check the CLI.";
-    }
-  };
-  const recheck = button("Recheck CLI", ev => busy(ev.currentTarget, detect));
+  const gemForget = button("Use ChatGPT instead", ev => busy(ev.currentTarget, async () => {
+    try { await quiet("forget_gemini_key"); status.textContent = "Gemini key removed."; await refresh(); }
+    catch { status.textContent = "Could not remove the key."; }
+  }), { flat: true });
+  const gemini = el("details", {}, el("summary", {}, "Use a Gemini API key instead"),
+    el("div", { className: "row" }, gemKey, gemSave), el("small", {}, "Hermes then runs on Gemini (gemini-3.8-flash) instead of ChatGPT."));
+
+  // Advanced: only for people who run their own gateway or want to check it by hand.
+  const endpoint = el("code", { className: "quiet" });
   const check = button("Check local port", ev => busy(ev.currentTarget, async () => {
     const current = revision;
     status.textContent = "Checking…";
     try {
       const open = await quiet("agent_port_open", { which: selected });
       if (current === revision) status.textContent = open
-        ? "Port open. Verify the service before entering a key. Authentication and model access are untested."
-        : "Port unavailable. Start the selected gateway where SwytchDrive runs, or continue without AI.";
-    } catch {
-      if (current === revision) status.textContent = "Could not check this port.";
-    }
+        ? "Port open. Test the connection to confirm a model answers."
+        : "Port unavailable. Start the gateway where SwytchDrive runs, or continue without AI.";
+    } catch { if (current === revision) status.textContent = "Could not check this port."; }
   }));
   const stored = el("small", { role: "status" });
   const forget = button("Forget saved key", () => {
@@ -152,20 +129,48 @@ export function gatewayCheck(key) {
       } catch { if (revision === current) status.textContent = "Could not remove the key. Check storage and active tasks."; }
     })] });
   });
-  const test = button("Test saved connection", ev => busy(ev.currentTarget, async () => {
+  const test = button("Test connection", ev => busy(ev.currentTarget, async () => {
     const current = revision;
     if (key.value) { status.textContent = "Save your replacement key before testing."; return; }
     status.textContent = "Waiting for a model reply…";
     try {
       await quiet("test_agent", { which: selected });
-      if (current === revision) status.textContent = "Model replied as expected. Tool permissions remain unverified.";
+      if (current === revision) status.textContent = "Model replied as expected.";
     } catch {
-      if (current === revision) status.textContent = "No expected reply. Check the local service, saved key, HTTP endpoint and model.";
+      if (current === revision) status.textContent = "No reply. Check that the gateway runs and the saved key matches.";
     }
   }));
+  const keyField = el("div", { className: "field" }, el("span", { className: "label" }, "Gateway key"), key, forget, stored,
+    el("small", {}, "Only for a gateway you run yourself. Never enter a ChatGPT password here."));
+  const lifecycle = el("div", { className: "row" }, start, stop);
+  const advanced = el("details", {}, el("summary", {}, "Advanced"), endpoint, lifecycle,
+    el("div", { className: "row" }, check, test), keyField,
+    el("small", {}, "Port check sends nothing. Test sends a fixed READY prompt, which may use a paid model."));
+  const mode = modeChoice(() => { status.textContent = hermes?.running ? "Mode saved. Stop and start Hermes (Advanced) to apply it." : "Mode saved."; });
+
+  const field = el("div", { className: "field" }, found, account, device, gemini, mode, status, advanced);
+
+  const paintHermes = h => {
+    hermes = h;
+    found.replaceChildren(...(h.installed
+      ? [chip("ok", "Hermes found"), h.running ? chip("ok", "Running") : el("span", { className: "quiet small" }, "Starts when you continue.")]
+      : [chip("bad", "Hermes not installed"), install]));
+    install.textContent = "Install Hermes";
+    const items = [];
+    if (h.gemini) items.push(chip("ok", "Gemini API key"), gemForget);
+    else if (h.signed_in === "hermes") items.push(chip("ok", "ChatGPT"), el("span", { className: "quiet small" }, "Using the sign-in you already made in Hermes."));
+    else if (h.signed_in === "app") items.push(chip("ok", "ChatGPT"), el("span", { className: "quiet small" }, "Signed in."));
+    else if (h.installed) items.push(login, el("span", { className: "quiet small" }, "One time. Uses your ChatGPT plan."));
+    account.replaceChildren(...items);
+    account.hidden = !items.length;
+    gemini.hidden = h.gemini || !h.installed;
+    if (h.gemini || h.signed_in) device.hidden = true;
+    stop.disabled = !h.running;
+    start.disabled = h.running || !h.installed || !(h.gemini || h.signed_in);
+  };
+
   const refresh = async () => {
     const current = ++revision;
-    test.hidden = forget.hidden = true;
     stored.textContent = "Checking key storage…";
     try {
       const saved = await quiet("agent_key_status", { which: selected });
@@ -173,27 +178,44 @@ export function gatewayCheck(key) {
       test.hidden = forget.hidden = !saved;
       stored.textContent = saved ? "Key saved. Enter a new key to replace it." : "No saved gateway key.";
     } catch { if (current === revision) stored.textContent = "Key storage unavailable."; }
+    if (selected === "hermes") {
+      try {
+        const h = await quiet("hermes_status");
+        if (current === revision) paintHermes(h);
+      } catch { if (current === revision) status.textContent = "Could not check Hermes."; }
+    } else if (selected === "openclaw") {
+      try {
+        const [present, supported] = await quiet("assistant_cli", { which: selected });
+        if (current !== revision) return;
+        install.textContent = "Install OpenClaw";
+        found.replaceChildren(...(present ? [chip("ok", "OpenClaw found")] : [chip("bad", "OpenClaw not installed"), supported ? install : el("small", {}, "Use the official install guide.")]));
+      } catch { if (current === revision) found.replaceChildren(el("small", {}, "Could not check for OpenClaw.")); }
+    }
   };
-  const advanced = el("details", {}, el("summary", {}, "Connection details & gateway key"), endpoint,
-    el("div", { className: "row" }, recheck, check), key, forget,
-    el("small", {}, "For an existing gateway only. Never enter a ChatGPT password or an OAuth code here."));
-  const mode = modeChoice(() => { status.textContent = "Mode saved. Stop and start Hermes to apply it."; });
-  const field = el("div", { className: "field" }, mode, cli,
-    el("div", { className: "row" }, install, login, start, stop), device, gemini, status, stored,
-    el("div", { className: "row" }, test), advanced,
-    el("small", {}, "Port check sends no key or prompt. Testing sends the saved key and a fixed READY prompt to the local gateway. It may use a paid cloud model. SwytchDrive runs Hermes in its own profile: no tools in Manual, only SwytchDrive's tools in Agentic."));
-  return { field, refresh, select(value) {
-    if (selected === value) return;
-    selected = value;
-    revision++;
-    key.value = "";
-    status.textContent = "";
-    field.hidden = !endpoints[value];
-    mode.hidden = gemini.hidden = value !== "hermes";
-    if (value === "hermes") gemShow();
-    install.textContent = value === "hermes" ? "Install Hermes" : "Install OpenClaw";
-    advanced.open = false;
-    if (!field.hidden) { refresh(); detect(); }
-    endpoint.textContent = field.hidden ? "" : `http://${endpoints[value]}/v1`;
-  }};
+
+  return { field, refresh,
+    /** Hermes only: start it when it is set up and not running. Returns without waiting. */
+    ensureRunning() {
+      if (selected !== "hermes" || !hermes?.installed || hermes.running || !(hermes.gemini || hermes.signed_in)) return;
+      startGateway(revision).catch(() => {});
+    },
+    select(value) {
+      if (selected === value) return;
+      selected = value;
+      revision++;
+      hermes = null;
+      key.value = "";
+      status.textContent = "";
+      found.replaceChildren();
+      account.replaceChildren();
+      field.hidden = !endpoints[value];
+      const isHermes = value === "hermes";
+      mode.hidden = gemini.hidden = lifecycle.hidden = !isHermes;
+      account.hidden = device.hidden = !isHermes;
+      // OpenClaw has no sign-in of its own: its gateway key is the setup, so show it up front.
+      if (isHermes) advanced.append(keyField); else field.insertBefore(keyField, status);
+      advanced.open = false;
+      endpoint.textContent = field.hidden ? "" : `http://${endpoints[value]}/v1`;
+      if (!field.hidden) refresh();
+    } };
 }
