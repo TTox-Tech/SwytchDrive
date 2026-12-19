@@ -15,7 +15,7 @@ for fd in 8 9; do
 done
 echo "$*" >> "$TRACE"
 case $1 in
-  port) echo "${BINDING:-127.0.0.1:5901}" ;;
+  port) if [[ $3 == 6080/tcp ]]; then echo "${WEB_BINDING-127.0.0.1:6080}"; else echo "${BINDING:-127.0.0.1:5901}"; fi ;;
   container) [[ ${EMPTY:-0} == 0 && $3 == swytchdrive-desktop ]] ;;
   inspect)
     case $3 in
@@ -34,7 +34,7 @@ case $1 in
   *) exit 1 ;;
 esac
 STUB
-printf '#!/bin/sh\necho RFB\n' > "$T/timeout"
+printf '#!/bin/sh\ncase "$*" in *6080*) echo HTTP/1.1 ;; *) echo RFB ;; esac\n' > "$T/timeout"
 chmod +x "$T/podman" "$T/timeout"
 export PATH="$T:$PATH"
 check() {
@@ -91,7 +91,13 @@ grep -q '^pull --arch .*swytchdrive-desktop:abc123' "$TRACE"
 script -qec "bash $T/demo" /dev/null </dev/null
 grep -q '^exec -d swytchdrive-desktop tigervncconfig -nowin' "$TRACE"
 grep -q '^exec swytchdrive-desktop cat /data/.vnc/password.txt' "$TRACE"
-echo "PASS dirty checkout, pinned image, preflight and interactive VNC handoff"
+grep -q '^port swytchdrive-desktop 6080/tcp' "$TRACE"
+script -qec "bash $T/demo" "$T/out" </dev/null >/dev/null
+grep -q 'LocalForward 6080 127.0.0.1:6080' "$T/out"
+SWYTCHDRIVE_VIEW=vnc script -qec "bash $T/demo" "$T/out" </dev/null >/dev/null
+! grep -q 'localhost:6080' "$T/out" || exit 1
+if SWYTCHDRIVE_VIEW='browser:1;x' script -qec "bash $T/demo" /dev/null </dev/null >/dev/null; then exit 1; fi
+echo "PASS dirty checkout, pinned image, preflight, VNC handoff and browser link"
 
 opener="$HOME/.local/lib/swytchdrive/demo-xdg-open"
 cp scripts/demo-xdg-open "$opener"
@@ -101,7 +107,10 @@ MOUNTED="$opener" check current --demo
 grep -q '^start swytchdrive-desktop$' "$TRACE"
 ! grep '^run ' "$TRACE" || exit 1
 python3 tests/demo_browser.py
-echo "PASS first browser mount and subsequent same-image restart"
+# A container from before the browser view has no 6080 binding and must be recreated.
+MOUNTED="$opener" WEB_BINDING= check current --demo
+grep -q '^run .*127.0.0.1:6080:6080 ' "$TRACE"
+echo "PASS first browser mount, same-image restart and browser port migration"
 
 # No existing container. Check denial, orphaned data, failed inspection and first launch.
 fresh_demo() {
@@ -118,7 +127,7 @@ for answer in n $'y\ntest\ndifferent'; do
 done
 fresh_demo 1 $'y\ntest\ntest'
 grep -q '^volume create swytchdrive' "$TRACE"
-grep -q '^run .*127.0.0.1:5901:5901 .*swytchdrive:/data current' "$TRACE"
+grep -q '^run .*127.0.0.1:5901:5901 -p 127.0.0.1:6080:6080 .*swytchdrive:/data current' "$TRACE"
 echo "PASS fresh demo consent, volume safeguards and passphrase confirmation"
 
 # Force the missing-tool path even when the test host has Podman.

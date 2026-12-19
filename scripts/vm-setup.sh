@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Set up a fresh Ubuntu server to run the SwytchDrive desktop app, viewed over an SSH tunnel.
+# Set up a fresh Ubuntu server to run the SwytchDrive desktop app, viewed over an SSH tunnel
+# with a VNC viewer (port 5901) or a browser (port 6080).
 # Run it on the server as your normal user (it uses sudo where needed):
 #   curl -fsSLO https://raw.githubusercontent.com/TTox-Tech/SwytchDrive/main/scripts/vm-setup.sh
 #   bash vm-setup.sh
@@ -24,7 +25,7 @@ esac
 
 browser_mount=()
 launch() {
-  podman run -d --name "$NAME" -p 127.0.0.1:5901:5901 \
+  podman run -d --name "$NAME" -p 127.0.0.1:5901:5901 -p 127.0.0.1:6080:6080 \
     --read-only --cap-drop=all --security-opt no-new-privileges --memory 1g \
     -e SWYTCHDRIVE_GEOMETRY=1280x800 -e SWYTCHDRIVE_PASSPHRASE \
     "${browser_mount[@]}" -v swytchdrive:/data "$1" >/dev/null
@@ -76,6 +77,8 @@ if type -P podman >/dev/null && podman container exists "$NAME"; then
     fi
     if [[ $(podman inspect --format '{{.State.Running}}' "$NAME") != true ]]; then podman start "$NAME"; fi
     [[ $(podman port "$NAME" 5901/tcp) == 127.0.0.1:5901 ]] || { echo "Unexpected VNC binding."; exit 1; }
+    # Containers from before the browser view have no 6080 binding. Ports are fixed at creation.
+    if [[ $(podman port "$NAME" 6080/tcp 2>/dev/null) != 127.0.0.1:6080 ]]; then replace=1; fi
   fi
   # The initial read-only browser mount also requires container replacement.
   if (( replace )); then
@@ -113,7 +116,7 @@ if type -P podman >/dev/null && podman container exists "$NAME"; then
       podman rename "$NAME-previous" "$NAME-history-$(date +%s)"
     fi
     podman rename "$backup" "$NAME-previous"
-    echo "Updated. Previous container retained. VNC on localhost:5901."
+    echo "Updated. Previous container retained. VNC on localhost:5901, browser view on localhost:6080."
     exit 0
   fi
   echo "Replacement failed its startup check. Restoring previous container." >&2
@@ -187,12 +190,14 @@ loginctl enable-linger "$USER" 2>/dev/null || true
 
 cat <<EOF
 
-Done. The app is running on this server, reachable only on 127.0.0.1:5901.
+Done. The app is running on this server, reachable only on 127.0.0.1:5901 (VNC)
+and 127.0.0.1:6080 (browser view).
 VNC password: $(podman exec "$NAME" cat /data/.vnc/password.txt 2>/dev/null || echo "not ready yet; run: podman exec $NAME cat /data/.vnc/password.txt")
 
-On your computer:
-  ssh -N -L 5901:127.0.0.1:5901 <this server>     # leave it open
-  then open a VNC viewer at localhost:5901 and type the password above.
+On your computer (any OS with ssh and a browser):
+  ssh -N -L 6080:127.0.0.1:6080 <this server>     # leave it open
+  then open http://localhost:6080/ and type the password above.
+Or with a VNC viewer: ssh -N -L 5901:127.0.0.1:5901 <this server>, then localhost:5901.
 
 Every day:  podman start $NAME  /  podman stop $NAME
 Update:     bash vm-setup.sh --update   (data stays in the volume)
