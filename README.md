@@ -131,6 +131,7 @@ swytchdrive setup                                  # private Swytchcode project 
 swytchdrive connect source --email a@gmail.com     # browser opens; must be this account
 swytchdrive connect dest   --email b@gmail.com
 swytchdrive status                                 # storage on both sides
+swytchdrive reset                                  # start fresh: sign both Google accounts out
 swytchdrive scan && swytchdrive ls                 # read-only
 swytchdrive plan --select <id> --select <id>       # checks the fit; changes nothing
 swytchdrive move                                   # Ctrl-C pauses; run again to resume
