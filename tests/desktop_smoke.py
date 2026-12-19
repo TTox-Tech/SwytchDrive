@@ -80,6 +80,11 @@ with sync_playwright() as pl:
       if(name==='operator_login') throw 'setup_required synthetic-secret';
       if(name==='setup' && window.packDiffers) { window.attempts++; throw 'Policy pack differs. The installed policy pack is from another SwytchDrive version or was edited. No rules replaced.'; }
       if(name==='setup') { window.workspace=opts.workspaceName; window.attempts++; throw 'synthetic-secret'; }
+      if(name==='swytchcode_logout') { window.loggedOut=true; window.loggedIn=false; sessionStorage.setItem('signedOut','1'); return null; }
+      if(name==='change_workspace') { window.workspace=opts.name; return null; }
+      if(name==='settings_info') return {data_dir:'/data/swytchdrive',project:'/data/swytchdrive/swy-project',telegram:false};
+      if(name==='agent_ask') return window.askReq ?? null;
+      if(name==='agent_ask_clear') { window.askReq=null; window.askCleared=(window.askCleared||0)+1; return null; }
       if(name==='replace_policy_pack') { window.packDiffers=false; window.replaced=true; return 'policies-1.json'; }
       if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,session:sessionStorage.getItem('signedOut') && !window.loggedIn ? null : 'test'};
       if(name==='connect' && window.retry==='failed') throw 'Browser launch failed. synthetic-secret';
@@ -193,7 +198,12 @@ with sync_playwright() as pl:
     page.get_by_text("Needs a check", exact=True).wait_for()
     page.get_by_text("photo201", exact=True).wait_for()
     print("PASS session startup, overlapping Accounts reads, OAuth redaction, pending file after 200 verified items")
-    assert page.get_by_role("heading", name="Hermes").is_visible()
+    # No assistant: no chat anywhere, not even the toggle or the Console entry.
+    assert not page.locator("#open-assistant").is_visible() and not page.locator("#drawer").is_visible()
+    assert not page.locator('[data-go=console]').is_visible()
+    page.evaluate("import('/js/state.js').then(m=>m.setAssistant('hermes'))")
+    page.get_by_role("heading", name="Hermes").wait_for()
+    assert page.locator('[data-go=console]').is_visible()
     page.get_by_role("button", name="Collapse", exact=True).click()
     assert not page.locator("#drawer").is_visible()
     page.keyboard.press("Alt+j")
@@ -291,22 +301,30 @@ with sync_playwright() as pl:
     print("PASS console shares the chat, inline Deny moves nothing, Ctrl K jumps and only prefills a question")
     page.evaluate("localStorage.removeItem('assistant-mode')")
     page.evaluate("localStorage.removeItem('assistant')")
+    # F-78: a browser session is enough in the demo container too; Setup no longer reopens every launch.
     page.goto("http://localhost/index.html?demo")
+    page.wait_for_function("queue.length===1")
+    assert not page.get_by_text("Set up SwytchDrive").is_visible()
+    page.evaluate("import('/js/app.js').then(m=>m.go('setup'))")
     page.get_by_text("Set up SwytchDrive").wait_for()
-    # Signed in already: no sign-in button, no operator or workspace noise outside Advanced.
+    # Setup holds two things only: the Swytchcode account and the assistant. No device, workspace,
+    # operator or Start/Stop noise.
     assert not page.get_by_role("button", name="Sign in with browser").is_visible()
-    assert not page.get_by_text("Start operator authorization").is_visible()
-    probe = page.get_by_role("button", name="Check local port")
-    assert not probe.is_visible()
+    page.get_by_role("button", name="Not you?").wait_for()
+    for gone in ["Start operator authorization", "Device details", "Workspace operator", "Check local port", "Advanced"]:
+        assert not any(l.is_visible() for l in page.get_by_text(gone, exact=True).all()), gone
+    assert not page.locator("#workspace-name").count()
     page.get_by_role("radio", name="Hermes").check()
     page.get_by_text("Hermes found", exact=True).wait_for()
-    # Not signed in yet: one clear next step. No Start/Stop outside Advanced.
     assert not page.get_by_role("button", name="Start Hermes").is_visible()
     assert not page.get_by_role("button", name="Install Hermes").is_visible()
-    page.get_by_role("radio", name="Agentic", exact=False).check()
-    page.get_by_text("Mode saved.", exact=False).wait_for()
-    assert page.evaluate("localStorage.getItem('assistant-mode')") == "agentic"
+    assert not page.get_by_text("Advanced", exact=True).is_visible()
+    assert page.evaluate("localStorage.getItem('assistant-mode')") is None
+    assert page.get_by_role("radio", name="Agentic", exact=False).is_checked()  # default: the chat
     page.get_by_role("radio", name="Manual", exact=False).check()
+    page.get_by_text("Mode saved.", exact=False).wait_for()
+    assert page.evaluate("localStorage.getItem('assistant-mode')") == "manual"
+    page.get_by_role("radio", name="Agentic", exact=False).check()
     page.get_by_role("button", name="Sign in with ChatGPT").click()
     page.get_by_text("Signed in.", exact=True).wait_for()
     assert page.evaluate("window.loginRequested")
@@ -317,53 +335,17 @@ with sync_playwright() as pl:
     page.get_by_role("radio", name="Hermes").check()
     page.get_by_text("Using the sign-in you already made in Hermes.").wait_for()
     assert not page.get_by_role("button", name="Sign in with ChatGPT").is_visible()
-    page.get_by_text("Advanced", exact=True).first.click()
-    draft = page.get_by_label("Assistant gateway key")
-    page.get_by_role("button", name="Test connection").click()
-    page.get_by_text("Model replied", exact=False).wait_for()
-    assert page.evaluate("window.tested") == {"which":"hermes"}
-    page.get_by_role("button", name="Forget saved key").click()
-    page.get_by_role("button", name="Forget key", exact=True).click()
-    page.get_by_text("No saved gateway key.").wait_for()
-    assert page.evaluate("window.forgot") == {"which":"hermes"}
-    draft.fill("synthetic-secret")
-    probe.click()
-    page.get_by_text("Port open.", exact=False).wait_for()
-    assert page.evaluate("window.probe") == {"which":"hermes"}
-    page.evaluate("window.delayProbe=true")
-    probe.click()
     page.get_by_role("radio", name="OpenClaw").check()
-    assert draft.input_value() == ""
-    assert not page.get_by_text("Using the sign-in you already made in Hermes.").is_visible()
     page.get_by_role("button", name="Install OpenClaw").click()
     assert page.evaluate("window.installed") == {"which":"openclaw"}
     page.get_by_text("OpenClaw found", exact=True).wait_for()
-    page.evaluate("window.finishProbe(true); window.delayProbe=false")
-    page.wait_for_function("!document.querySelector('[aria-busy=true]')")
-    assert not page.get_by_text("Port open.", exact=False).count()
-    assert draft.is_visible()  # OpenClaw: its gateway key is the setup, so it is not hidden
-    page.get_by_text("Advanced", exact=True).first.click()
-    probe.click()
-    page.get_by_text("Port unavailable.", exact=False).wait_for()
+    assert page.get_by_label("Assistant gateway key").is_visible()  # OpenClaw: its gateway key is the setup
     page.get_by_role("radio", name="None").check()
-    assert not probe.is_visible()
-    # Advanced keeps the operator handoff for workspace owners only.
-    page.get_by_text("Device details and workspace operator").click()
-    page.get_by_text("Workspace operator: Google Drive app setup").click()
-    page.get_by_text("Start operator authorization").click()
-    page.get_by_text("Provider setup required", exact=False).wait_for()
-    page.evaluate("window.operatorReady=true")
-    page.get_by_text("Start operator authorization").click()
-    page.get_by_text("Complete workspace authorization", exact=False).wait_for()
-    assert not page.get_by_label("Sign-in link").count()
-    page.evaluate("window.operatorReady=false")
-    page.locator("#workspace-name").fill("my-drive")
     page.get_by_text("Use an API key instead").click()
     page.locator("#sc-key").fill("synthetic-secret")
     page.evaluate("window.attempts=0")
     page.get_by_role("button", name="Continue", exact=True).click()
     page.get_by_text("Setup could not finish", exact=False).wait_for()
-    assert page.evaluate("workspace") == "my-drive"
     assert page.evaluate("attempts") == 1 and not page.locator("#sc-key").input_value()
     assert "synthetic-secret" not in page.locator("body").inner_text()
     # Rules from another version: never overwritten silently; one explicit button backs them up.
@@ -376,30 +358,128 @@ with sync_playwright() as pl:
     page.wait_for_function("window.attempts===2")
     assert page.evaluate("window.replaced")
     page.get_by_text("Setup could not finish", exact=False).wait_for()
-    # Not signed in: browser sign-in is the one button.
-    page.evaluate("sessionStorage.setItem('signedOut','1')")
-    page.goto("http://localhost/index.html?demo")
+    # "Not you?": sign out here, then the sign-in button is the next step.
+    page.get_by_role("button", name="Not you?").click()
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    page.get_by_text("Signed out. Sign in with the account you want.").wait_for()
+    assert page.evaluate("window.loggedOut")
     login = page.get_by_role("button", name="Sign in with browser")
     login.click()
     page.get_by_text("Approve the sign-in in your browser.", exact=True).wait_for()
     assert login.is_disabled() and not page.get_by_label("Sign-in link").count()
     page.get_by_text("Signed in to Swytchcode.", exact=True).wait_for()
+    page.evaluate("sessionStorage.setItem('signedOut','1'); window.loggedIn=false")
     page.goto("http://localhost/index.html?demo")
+    page.get_by_text("Set up SwytchDrive").wait_for()
     page.evaluate("window.retry='manual'")
     page.get_by_role("button", name="Sign in with browser").click()
     page.get_by_label("Sign-in link").wait_for()
     page.get_by_label("Sign-in link").wait_for(state="detached")
-    page.evaluate("sessionStorage.removeItem('signedOut')")
-    page.goto("http://localhost/index.html?demo")
+    page.evaluate("window.retry=null")
+    page.evaluate("import('/js/app.js').then(m=>m.go('setup'))")
     page.evaluate("window.hermes.signed_in='hermes'")
-    page.get_by_role("radio", name="None").check()
     page.get_by_role("radio", name="Hermes").check()
     page.get_by_text("Using the sign-in you already made in Hermes.").wait_for()
     page.get_by_role("button", name="Continue", exact=True).click()
-    page.wait_for_function("queue.length===1")
     page.wait_for_function("window.startedHermes")
-    assert page.evaluate("window.startedHermes") == {"agentic": False}
-    print("PASS simple setup: one next step, existing Hermes sign-in reused, Hermes starts on Continue")
+    assert page.evaluate("window.startedHermes") == {"agentic": True}
+    page.get_by_role("heading", name="Console", exact=True).wait_for()
+    print("PASS simple setup: account + assistant only, Not you?, existing Hermes sign-in reused, Agentic opens the chat")
+    # The agent asks for missing setup with a small form docked right above the message box.
+    page.evaluate("""window.askReq={question:'Which move do you want to set up?',at:'t1',fields:[
+      {id:'kind',label:'Move',kind:'choice',options:['Drive to Drive','Drive to S3']},
+      {id:'region',label:'Region',kind:'choice',options:['us','eu','ap','sa','af']},
+      {id:'what',label:'Include',kind:'multi',options:['Docs','Photos']},
+      {id:'keep',label:'Keep originals in A',kind:'toggle',options:[]}]}; window.reply='Noted.'""")
+    page.get_by_label("Message the assistant").fill("set me up")
+    page.get_by_label("Message the assistant").press("Enter")
+    form = page.locator("#main .composer form.askform")
+    form.wait_for()
+    assert page.evaluate("document.querySelector('#main .composer form.askform').parentElement.nextElementSibling.tagName") == "TEXTAREA"
+    assert form.locator("input[type=radio]").count() == 2 and form.locator("select").count() == 1
+    assert form.locator("input[type=checkbox]").count() == 3
+    form.get_by_text("Drive to S3", exact=True).click()
+    form.locator("select").select_option("eu")
+    form.get_by_text("Photos", exact=True).click()
+    form.get_by_role("switch").check()
+    form.get_by_role("button", name="Send answer").click()
+    page.wait_for_function("window.askCleared===1")
+    page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Move: Drive to S3'))")
+    last = page.evaluate("window.chatArgs.history.find(m=>m[1].includes('Move: Drive to S3'))[1]")
+    assert "Region: eu" in last and "Include: Photos" in last and "Keep originals in A: Yes" in last, last
+    assert not form.count()
+    # A Google account field connects through Google's sign-in before the answer is sent.
+    page.evaluate("window.askReq={question:'Which account do files go to?',at:'t2',fields:[{id:'b',label:'Destination',kind:'google_dest',options:[]}]}; window.retry=true; window.reply='Thanks.'")
+    page.get_by_label("Message the assistant").fill("next")
+    page.get_by_label("Message the assistant").press("Enter")
+    form.wait_for()
+    form.locator("input[type=email]").fill("not-an-email")
+    form.get_by_role("button", name="Send answer").click()
+    page.get_by_text("Destination: type a valid email.").wait_for()
+    form.locator("input[type=email]").fill("b2@example.org")
+    form.get_by_role("button", name="Send answer").click()
+    page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('b2@example.org (connected)'))")
+    page.evaluate("window.retry=null")
+    # Skip clears the form and sends nothing.
+    page.evaluate("window.askReq={question:'Anything else?',at:'t3',fields:[{id:'x',label:'Note',kind:'text',options:[]}]}")
+    sent = page.evaluate("window.chatArgs.history.length")
+    page.get_by_label("Message the assistant").fill("ok")
+    page.get_by_label("Message the assistant").press("Enter")
+    form.wait_for()
+    form.get_by_role("button", name="Skip").click()
+    assert not form.count() and page.evaluate("window.chatArgs.history.length") == sent + 2
+    print("PASS agent form above the chat box: fitting controls, Google connect on submit, Skip")
+    # Manual: no chat anywhere; Console falls back to Connect.
+    page.evaluate("localStorage.setItem('assistant-mode','manual'); window.dispatchEvent(new Event('assistant-change'))")
+    page.wait_for_function("document.querySelector('[data-go=accounts]').getAttribute('aria-current')==='page'")
+    assert not page.locator("#open-assistant").is_visible() and not page.locator('[data-go=console]').is_visible()
+    page.keyboard.press("Alt+0")
+    assert not page.get_by_role("heading", name="Console", exact=True).count()
+    page.evaluate("localStorage.setItem('assistant-mode','agentic'); window.dispatchEvent(new Event('assistant-change'))")
+    print("PASS Manual hides every chat surface")
+    # Settings holds what Setup no longer shows: workspace, device details, Drive app, Start/Stop.
+    page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'connections'}))")
+    page.get_by_text("/data/swytchdrive/swy-project", exact=True).wait_for()
+    page.locator("#workspace-name").fill("my-drive")
+    page.get_by_role("button", name="Use this workspace").click()
+    page.get_by_text("Workspace changed.", exact=True).wait_for()
+    assert page.evaluate("workspace") == "my-drive"
+    page.get_by_text("Google Drive app (workspace owner only)").click()
+    page.get_by_text("Start Drive app authorization").click()
+    page.get_by_text("Provider setup required", exact=False).wait_for()
+    page.evaluate("window.operatorReady=true")
+    page.get_by_text("Start Drive app authorization").click()
+    page.get_by_text("Complete the authorization there", exact=False).wait_for()
+    page.evaluate("window.operatorReady=false")
+    page.get_by_text("Device details").click()
+    page.get_by_text("setup ready", exact=False).wait_for()
+    page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'assistant'}))")
+    page.get_by_role("radio", name="Hermes").check()
+    page.get_by_text("Advanced", exact=True).first.click()
+    page.get_by_role("button", name="Start Hermes").wait_for()
+    draft = page.get_by_label("Assistant API key")
+    page.get_by_role("button", name="Test connection").click()
+    page.get_by_text("Model replied", exact=False).wait_for()
+    assert page.evaluate("window.tested") == {"which":"hermes"}
+    page.get_by_role("button", name="Forget saved key").last.click()
+    page.get_by_role("button", name="Forget key", exact=True).click()
+    page.get_by_text("No saved gateway key.").wait_for()
+    assert page.evaluate("window.forgot") == {"which":"hermes"}
+    draft.fill("synthetic-secret")
+    probe = page.get_by_role("button", name="Check local port")
+    probe.click()
+    page.get_by_text("Port open.", exact=False).wait_for()
+    page.evaluate("window.delayProbe=true")
+    probe.click()
+    page.get_by_role("radio", name="OpenClaw").check()
+    assert draft.input_value() == ""
+    page.evaluate("window.finishProbe(true); window.delayProbe=false")
+    page.wait_for_function("!document.querySelector('[aria-busy=true]')")
+    assert not page.get_by_text("Port open.", exact=False).count()
+    print("PASS Settings: workspace change, Drive app, device details, Hermes Advanced")
+    page.evaluate("localStorage.setItem('assistant','none'); sessionStorage.removeItem('signedOut')")
+    page.goto("http://localhost/index.html")
+    page.wait_for_function("queue.length===1")
     # Gmail has no rail entry: it opens from Inventory, and only for a Google source.
     assert not page.locator('[data-go=mail]').count()
     page.evaluate("import('/js/state.js').then(m=>{window.keptSource=m.S.accounts.source; m.S.accounts.source=null})")
@@ -423,11 +503,11 @@ with sync_playwright() as pl:
     page.locator('#nav-settings').click()
     page.get_by_role("group", name="Settings section").get_by_text("Assistant", exact=True).click()
     page.get_by_text("Selection shares your request", exact=False).wait_for()
-    page.get_by_role("combobox", name="Assistant").select_option("openclaw")
-    page.get_by_role("combobox", name="Assistant").select_option("hermes")
+    page.get_by_role("radio", name="OpenClaw").check()
+    page.get_by_role("radio", name="Hermes").check()
     page.get_by_text("Hermes found", exact=True).wait_for()
     page.get_by_text("Advanced", exact=True).click()
-    probe.click()
+    page.get_by_role("button", name="Check local port").click()
     page.get_by_text("Port open.", exact=False).wait_for()
     print("PASS manual gateway check, provider change, stale results and no-key probe")
     def click(label):
