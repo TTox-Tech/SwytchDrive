@@ -4,14 +4,39 @@ For a Linux server you reach over SSH, like an Ubuntu cloud VM. No desktop neede
 
 ## One-command desktop demo
 
-From a Linux desktop terminal, run `swytchdrive-demo`. The launcher uses your SSH host alias
-(`SWYTCHDRIVE_VM`, default `swytch-vm`; define it in `~/.ssh/config`), a private per-run Unix
-socket and TigerVNC. Keep that
-terminal open. Closing the viewer closes its tunnel and leaves the VM running.
-Inside an existing Ubuntu SSH session, the same command prepares the desktop
-and displays its password. A remote shell cannot start a viewer on the client.
-For that mode, run `ssh -NT -L 127.0.0.1:15901:127.0.0.1:5901 <your-ssh-alias>` on the
-client and `vncviewer -SendClipboard=0 -SendPrimary=0 127.0.0.1::15901` in another terminal.
+`swytchdrive-demo` works from any computer that has `ssh` and a browser. It picks the path
+from where it runs:
+
+| Where you type it | What happens |
+|---|---|
+| On the VM, inside an SSH login | Starts the desktop, prints the VNC password and `http://localhost:6080/`. The link opens in a browser on the computer you typed `ssh` on, once that ssh forwards port 6080 (below). |
+| On a Linux desktop with TigerVNC installed | Opens SSH to the VM, starts the desktop there and opens TigerVNC through a private per-run socket, with the sign-in browser handoff. |
+| On any other computer (no TigerVNC, a Pi, macOS, a terminal with no desktop) | Opens SSH to the VM, forwards the first free local port from 6080 to 6089, starts the desktop and opens the browser view. Press Enter to close the tunnel. |
+
+The client uses your SSH host alias (`SWYTCHDRIVE_VM`, default `swytch-vm`; define it in
+`~/.ssh/config`). Closing the viewer or tab leaves the app running on the VM.
+
+**Browser view from a plain SSH login.** A program on the VM cannot open a window on your
+computer; only your ssh can carry the picture back. Add one line, once, on each computer you
+connect from, under the VM's `Host` entry in `~/.ssh/config`:
+
+```
+Host swytch-vm
+    LocalForward 6080 127.0.0.1:6080
+```
+
+Then `ssh swytch-vm`, `swytchdrive-demo`, open `http://localhost:6080/` and type the VNC
+password from the terminal. Without the config line, `ssh -L 6080:127.0.0.1:6080 swytch-vm`
+does the same once. If you hop through another machine (CachyOS to the Pi to the VM), the
+forward lands on the middle machine. Use `ProxyJump` in the first computer's config instead
+(with the VM's key on that computer), so the browser in front of you gets the port. A second ssh with the same line
+prints a bind warning and still works; the first one keeps the port.
+
+Copying a sign-in link in the app (**Copy sign-in link**) shows it in a bar at the top of the
+browser view with a **Copy** button, so it can be opened in that computer's browser.
+For a separate VNC viewer instead, run
+`ssh -NT -L 127.0.0.1:15901:127.0.0.1:5901 <your-ssh-alias>` on the client and
+`vncviewer -SendClipboard=0 -SendPrimary=0 127.0.0.1::15901` in another terminal.
 
 Install once from a reviewed checkout on both hosts with
 `install -Dm755 scripts/swytchdrive-demo ~/.local/bin/swytchdrive-demo`.
@@ -23,8 +48,9 @@ For browser handoff install the client helper on the Linux desktop with
 and the opener on Ubuntu with
 `install -Dm755 scripts/demo-xdg-open ~/.local/lib/swytchdrive/demo-xdg-open`.
 The client needs system Python 3 with PyGObject and a desktop OpenURI portal.
-Reinstall the launcher after script changes. The VM prefers the checkout updater
-when it supports demo mode.
+Reinstall the launcher after script changes, on both hosts. The VM prefers the checkout updater
+when it supports demo mode. A desktop container created before the browser view has no port
+6080; the next run recreates it, which asks for the existing passphrase once.
 
 - `swytchdrive-demo --check` fast-forwards the VM repo, pulls the exact main SHA
   for amd64 or arm64 and compares image IDs without restarting or revealing credentials.
@@ -229,18 +255,20 @@ docker run --rm -v swytchdrive:/data busybox cat /data/report.txt > report.txt
 ## Desktop window from the server
 
 The app runs on the server, in a rootless Podman container, and its window shows up on your
-computer (any Linux desktop, including a Raspberry Pi). Close the viewer and the app keeps running; open it again and
+computer, in a browser tab or a VNC viewer. Close it and the app keeps running; open it again and
 you're back where you were.
 
 ```
+Your computer: browser ──▶ ssh tunnel ──▶ server 127.0.0.1:6080 ──▶ container: websockify ──▶ VNC + SwytchDrive app
 Your computer: VNC viewer ──▶ ssh tunnel ──▶ server 127.0.0.1:5901 ──▶ container: VNC + SwytchDrive app
 ```
 
 | Choice | Why |
 |---|---|
 | Podman, rootless | The container runs as your user, not root. No daemon, no `docker` group. |
-| Port bound to `127.0.0.1` | Nothing is exposed to the internet. Only an SSH login reaches it. |
-| VNC password too | Other users on the server can't open your window. Made on first start, kept in the volume. |
+| Ports bound to `127.0.0.1` | Nothing is exposed to the internet. Only an SSH login reaches 5901 or 6080. |
+| VNC password too | Other users on the server can't open your window, in a viewer or a browser. Made on first start, kept in the volume. |
+| Browser view from websockify + noVNC core | Any computer with a browser can view it, with no viewer to install. websockify comes from PyPI and noVNC's core from npm, both pinned by sha256. Ubuntu's `novnc` package would bring Node.js into the image. The page is our own, two small files in `packaging/container/webvnc/`. |
 | TigerVNC, not Xpra | TigerVNC comes from Ubuntu's own archive; Xpra would need a third-party apt repo. |
 | `--read-only --cap-drop=all` | The container can't change its own files or gain privileges. Only `/data` and `/tmp` are writable. |
 
@@ -271,13 +299,21 @@ Once it's published you can instead run `podman pull ghcr.io/ttox-tech/swytchdri
 
 ```sh
 read -rsp "SwytchDrive passphrase: " SWYTCHDRIVE_PASSPHRASE && export SWYTCHDRIVE_PASSPHRASE; echo
-podman run -d --name swytchdrive-desktop -p 127.0.0.1:5901:5901 \
+podman run -d --name swytchdrive-desktop -p 127.0.0.1:5901:5901 -p 127.0.0.1:6080:6080 \
   --read-only --cap-drop=all --security-opt no-new-privileges --memory 1g \
   -v swytchdrive:/data -e SWYTCHDRIVE_PASSPHRASE swytchdrive-desktop
 podman exec swytchdrive-desktop cat /data/.vnc/password.txt   # the VNC password
 ```
 
-**On your computer (Debian or Ubuntu based):**
+**On your computer, with a browser (any OS):**
+
+```sh
+ssh -N -L 6080:127.0.0.1:6080 you@your-server     # or your ssh alias; leave it open
+```
+
+Open `http://localhost:6080/` and type the VNC password.
+
+**Or with a VNC viewer (Debian or Ubuntu based):**
 
 ```sh
 sudo apt install -y tigervnc-viewer
@@ -294,7 +330,7 @@ If the app offers manual sign-in, use the private link once in your computer's b
 | Use the CLI on the same data | `podman exec -it swytchdrive-desktop swytchdrive status` |
 | Remove | `podman rm -f swytchdrive-desktop` (the volume stays) |
 
-The VNC connection is encrypted by SSH, not by VNC, so always go through the tunnel.
+The VNC connection and the browser view are encrypted by SSH, not by VNC or HTTP, so always go through the tunnel.
 
 ## Updating and removing
 
