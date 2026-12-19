@@ -30,6 +30,7 @@ const MAX_REFS: usize = 200;
 const MAX_ROWS: usize = 200;
 const POLICY_REQUEST: &str = "policy-request.json";
 const MAX_PRESET: usize = 10;
+const ASK: &str = "agent-ask.json";
 
 /// A preset of local rules the assistant proposed. Only a person can activate it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -79,6 +80,80 @@ impl PolicyRequest {
     }
 }
 
+/// A short form the assistant shows above the chat box, to ask for setup it cannot find.
+/// The person's answer comes back as their next chat message. Secrets are never asked here:
+/// Google accounts connect through the browser, keys go in Settings.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AskRequest {
+    pub question: String,
+    pub fields: Vec<AskField>,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AskField {
+    pub id: String,
+    pub label: String,
+    /// choice (pick one), multi (pick any), toggle (yes/no), text, email, or google_source /
+    /// google_dest: an email the app connects through Google's sign-in when the person submits.
+    /// The app picks the control that fits: buttons for a few options, a list for many.
+    pub kind: String,
+    #[serde(default)]
+    pub options: Vec<String>,
+}
+
+const ASK_KINDS: [&str; 7] = ["choice", "multi", "toggle", "text", "email", "google_source", "google_dest"];
+
+fn plain(s: &str, max: usize) -> bool {
+    !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)
+}
+
+impl AskRequest {
+    fn check(&self) -> Result<()> {
+        ensure!(plain(&self.question, 200), "Ask one short question.");
+        ensure!((1..=4).contains(&self.fields.len()), "Use 1 to 4 fields.");
+        for f in &self.fields {
+            ensure!(plain(&f.id, 32) && plain(&f.label, 80), "Each field needs a short id and label.");
+            ensure!(ASK_KINDS.contains(&f.kind.as_str()), "Field kind must be one of {ASK_KINDS:?}.");
+            if f.kind == "choice" || f.kind == "multi" {
+                ensure!((2..=8).contains(&f.options.len()) && f.options.iter().all(|o| plain(o, 60)), "A choice needs 2 to 8 short options.");
+            } else {
+                ensure!(f.options.is_empty(), "Only choice and multi have options.");
+            }
+            let l = f.label.to_lowercase();
+            ensure!(!["password", "secret", "key", "token"].iter().any(|w| l.contains(w)), "Never ask for passwords or keys in chat. Point the person to Settings.");
+        }
+        Ok(())
+    }
+
+    pub fn load(dir: &Path) -> Result<Option<AskRequest>> {
+        match std::fs::read(dir.join(ASK)) {
+            Ok(b) => {
+                let req: AskRequest = serde_json::from_slice(&b)?;
+                req.check()?;
+                Ok(Some(req))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn clear(dir: &Path) -> Result<()> {
+        match std::fs::remove_file(dir.join(ASK)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
+    fn save(&self, dir: &Path) -> Result<()> {
+        self.check()?;
+        let tmp = dir.join(format!("{ASK}.tmp"));
+        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
+        std::fs::rename(tmp, dir.join(ASK))?;
+        Ok(())
+    }
+}
+
 /// A move the assistant asked for. Only a person can turn it into a running job.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MoveRequest {
@@ -120,6 +195,16 @@ impl MoveRequest {
 pub fn tools() -> Value {
     let none = json!({"type": "object", "properties": {}, "additionalProperties": false});
     json!([
+        {"name": "list_setups", "description": "Call this first. What is already set up on this device: the connected Google accounts (source A, destination B), saved Drive presets, object storage destinations a person approved, and which sources and destinations SwytchDrive supports. Read-only.", "inputSchema": none},
+        {"name": "ask_person", "description": "Show the person a short form docked above the chat box, to collect setup you could not find with list_setups (which kind of move, which accounts, which endpoint). Pick the kind that fits the data: choice (pick one of 2-8), multi (pick any of 2-8), toggle (yes/no), text, email, google_source / google_dest (an email; the app then opens Google's own sign-in for that account). Never ask for passwords or keys: keys are entered in Settings. Returns at once; the answer arrives as the person's next message. Ask one thing at a time.", "inputSchema": {"type": "object", "properties": {
+            "question": {"type": "string", "maxLength": 200},
+            "fields": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "object", "properties": {
+                "id": {"type": "string", "maxLength": 32},
+                "label": {"type": "string", "maxLength": 80},
+                "kind": {"enum": ASK_KINDS},
+                "options": {"type": "array", "items": {"type": "string", "maxLength": 60}, "maxItems": 8}},
+                "required": ["id", "label", "kind"], "additionalProperties": false}}},
+            "required": ["question", "fields"], "additionalProperties": false}},
         {"name": "status", "description": "Accounts, free space on B, the saved plan and its progress, and any move request waiting for the person. Read-only.", "inputSchema": none},
         {"name": "check_accounts", "description": "Check both Drive accounts are connected and distinct, the destination's free space and the local policy pack. Read-only.", "inputSchema": none},
         {"name": "scan_source", "description": "List every file and folder in account A (read-only) and save the scan. Returns a scan_id and the top level with refs. Can take minutes on a large Drive.", "inputSchema": none},
@@ -172,7 +257,7 @@ fn handle(line: &str, call: Call) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "swytchdrive", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "SwytchDrive moves Google Drive files from account A to B. You can inspect, scan, draft copy plans and request a move. A person must approve every move in the app. Never claim a move is approved or running unless status says so."
+            "instructions": "SwytchDrive moves files between accounts (Google Drive A to B today). Start with list_setups. Reuse what is set up; for anything missing, ask with ask_person one step at a time (options, not open questions). Then inspect, scan, draft a copy plan and request a move. A person must approve every move in the app. Never claim a move is approved or running unless status says so."
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -192,6 +277,16 @@ fn handle(line: &str, call: Call) -> Option<Value> {
 fn call(name: &str, args: &Value) -> Result<Value> {
     let ctx = Ctx::open()?;
     match name {
+        "list_setups" => list_setups(&ctx),
+        "ask_person" => {
+            let req = AskRequest {
+                question: args["question"].as_str().unwrap_or_default().trim().to_owned(),
+                fields: serde_json::from_value(args["fields"].clone()).context("Each field needs id, label and kind.")?,
+                at: crate::audit::now(),
+            };
+            req.save(&ctx.data_dir)?;
+            Ok(json!({"state": "shown_to_person", "note": "End your reply with one short line. The person's answer arrives as their next message."}))
+        }
         "status" => status(&ctx),
         "check_accounts" => Ok(serde_json::to_value(ctx.preflight(None)?)?),
         "scan_source" => scan_source(&ctx),
@@ -217,6 +312,28 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         "draft_policy_preset" => draft_policy_preset(&ctx, args),
         _ => bail!("Unknown tool"),
     }
+}
+
+fn list_setups(ctx: &Ctx) -> Result<Value> {
+    let d = ctx.drive();
+    let email = |r| d.account(r).ok().map(|a| a.email);
+    let presets = ctx.workspace()
+        .and_then(|w| crate::pairs::Book::read(&ctx.data_dir, &w).ok())
+        .map(|b| b.active().into_iter().map(|(n, s, t)| json!({"name": n, "source": s, "destination": t})).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let objects = crate::objects_gate::destinations(&ctx.objects_swy()).unwrap_or_default();
+    Ok(json!({
+        "google": {"source_a": email(Role::Source), "destination_b": email(Role::Dest)},
+        "drive_presets": presets,
+        "object_storage_destinations_approved": objects,
+        "saved_plan": Job::load(&ctx.data_dir)?.map(|j| json!({"plan_id": j.id, "from": j.source_email, "to": j.dest_email, "unfinished": j.needs_resume()})),
+        "supported": {
+            "in_app_with_you": ["Google Drive to Google Drive", "Gmail to Gmail (part of a Google source)"],
+            "command_line_preview": ["Amazon S3", "Cloudflare R2", "Oracle OCI Object Storage", "other S3-compatible storage", "local folder"],
+            "not_yet": ["Azure Blob Storage", "Google Cloud Storage (native API)"]
+        },
+        "note": "Only Google Drive and Gmail moves run from this chat today. Object storage copies are a command-line preview: say so and point to `swytchdrive objects`; keys come from environment variables, never from chat."
+    }))
 }
 
 fn list_policies(ctx: &Ctx) -> Result<Value> {
@@ -385,6 +502,21 @@ mod tests {
             "status" => Ok(json!({"ok": true})),
             _ => bail!("Unknown tool {}", args),
         }
+    }
+
+    #[test]
+    fn ask_forms_are_short_and_never_ask_for_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let field = |kind: &str, label: &str, options: &[&str]| AskField { id: "f".into(), label: label.into(), kind: kind.into(), options: options.iter().map(|o| o.to_string()).collect() };
+        let ask = |fields| AskRequest { question: "Where are your files now?".into(), fields, at: String::new() };
+        ask(vec![field("choice", "Source", &["Google Drive", "Amazon S3"])]).save(dir.path()).unwrap();
+        assert_eq!(AskRequest::load(dir.path()).unwrap().unwrap().fields[0].options.len(), 2);
+        assert!(ask(vec![field("text", "Secret access key", &[])]).save(dir.path()).is_err());
+        assert!(ask(vec![field("choice", "One", &["only"])]).save(dir.path()).is_err());
+        assert!(ask(vec![field("shell", "Run", &[])]).save(dir.path()).is_err());
+        assert!(ask(vec![field("email", "A", &["x", "y"])]).save(dir.path()).is_err());
+        AskRequest::clear(dir.path()).unwrap();
+        assert!(AskRequest::load(dir.path()).unwrap().is_none());
     }
 
     #[test]
