@@ -1,4 +1,5 @@
-use super::{ctx, e, AppState, State, R};
+use super::{blocking, ctx, e, AppState, R};
+use tauri::Manager;
 use std::collections::{HashMap, HashSet};
 use swytchdrive_core::{
     agent,
@@ -12,20 +13,26 @@ use swytchdrive_core::{
 
 #[tauri::command]
 pub async fn studio_library() -> R<Library> {
-    Library::load(&ctx()?.data_dir).map_err(|_| "Cannot unlock the local rule library.".into())
+    blocking(move || {
+        Library::load(&ctx()?.data_dir).map_err(|_| "Cannot unlock the local rule library.".into())
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn studio_validate() -> R<()> {
-    let c = ctx()?;
-    let _lease = Lease::take(&c.data_dir).map_err(e)?;
-    c.swy.validate_drive_policy(&c.methods).map_err(e)?;
-    let listed = c.swy.run(&["policy", "list", "--json"]).map_err(|_| "Cannot list local policies.")?;
-    let expected = c.methods.policies(swytchdrive_core::POLICIES);
-    if runtime_rules(&listed)? != runtime_rules(&expected)? {
-        return Err("CLI rules differ from the installed pack.".into());
-    }
-    Ok(())
+    blocking(move || {
+        let c = ctx()?;
+        let _lease = Lease::take(&c.data_dir).map_err(e)?;
+        c.swy.validate_drive_policy(&c.methods).map_err(e)?;
+        let listed = c.swy.run(&["policy", "list", "--json"]).map_err(|_| "Cannot list local policies.")?;
+        let expected = c.methods.policies(swytchdrive_core::POLICIES);
+        if runtime_rules(&listed)? != runtime_rules(&expected)? {
+            return Err("CLI rules differ from the installed pack.".into());
+        }
+        Ok(())
+    })
+    .await
 }
 
 // CLI 2.28.3 emits empty optional strings. Fixtures are checked by policy validate.
@@ -46,20 +53,23 @@ fn runtime_rules(input: &str) -> R<serde_json::Value> {
 
 #[tauri::command]
 pub async fn studio_update(rule: Rule, operation: String, revision: String) -> R<Library> {
-    let c = ctx()?;
-    let _lease = Lease::take(&c.data_dir).map_err(e)?;
-    let mut library = Library::load(&c.data_dir).map_err(e)?;
-    library.check_revision(&revision).map_err(e)?;
-    if operation != "save" {
-        if let Some(job) = Job::load(&c.data_dir).map_err(e)? {
-            if job.needs_resume() {
-                return Err("Finish the active job before changing rules.".into());
+    blocking(move || {
+        let c = ctx()?;
+        let _lease = Lease::take(&c.data_dir).map_err(e)?;
+        let mut library = Library::load(&c.data_dir).map_err(e)?;
+        library.check_revision(&revision).map_err(e)?;
+        if operation != "save" {
+            if let Some(job) = Job::load(&c.data_dir).map_err(e)? {
+                if job.needs_resume() {
+                    return Err("Finish the active job before changing rules.".into());
+                }
             }
+            c.swy.validate_drive_policy(&c.methods).map_err(e)?;
         }
-        c.swy.validate_drive_policy(&c.methods).map_err(e)?;
-    }
-    library.update(&c.data_dir, rule, &operation).map_err(e)?;
-    Ok(library)
+        library.update(&c.data_dir, rule, &operation).map_err(e)?;
+        Ok(library)
+    })
+    .await
 }
 
 pub fn scoped(
@@ -116,34 +126,38 @@ pub async fn studio_preview(
     select: Vec<String>,
     copy: bool,
     per: HashMap<String, String>,
-    state: State<'_, AppState>,
+    app: tauri::AppHandle,
 ) -> R<serde_json::Value> {
     rule.check().map_err(e)?;
     let library = studio_library().await?;
-    let inventory = state.scan.lock().unwrap();
-    let items = &inventory.items;
-    let mut plan = scoped(items, &select, copy, per, &library.active)?;
-    let eligible = |a: &Action| matches!(a, Action::Copy | Action::Transfer);
-    let candidates: HashSet<_> = plan.items.iter().filter(|i| eligible(&i.action)).map(|i| i.item.id.clone()).collect();
-    let before = candidates.len();
-    restrict(&mut plan, items, &[rule], &HashMap::new()).map_err(e)?;
-    let after = plan.count(eligible);
-    let sample: Vec<_> = plan
-        .items
-        .iter()
-        .filter(|i| candidates.contains(&i.item.id))
-        .filter_map(|i| {
-            if let Action::Skip(reason) = &i.action {
-                Some((&i.path, reason))
-            } else {
-                None
-            }
-        })
-        .take(25)
-        .collect();
-    Ok(
-        serde_json::json!({"before":before,"after":after,"held":before-after,"sample":sample,"revision":library.revision}),
-    )
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let inventory = state.scan.lock().unwrap();
+        let items = &inventory.items;
+        let mut plan = scoped(items, &select, copy, per, &library.active)?;
+        let eligible = |a: &Action| matches!(a, Action::Copy | Action::Transfer);
+        let candidates: HashSet<_> = plan.items.iter().filter(|i| eligible(&i.action)).map(|i| i.item.id.clone()).collect();
+        let before = candidates.len();
+        restrict(&mut plan, items, &[rule], &HashMap::new()).map_err(e)?;
+        let after = plan.count(eligible);
+        let sample: Vec<_> = plan
+            .items
+            .iter()
+            .filter(|i| candidates.contains(&i.item.id))
+            .filter_map(|i| {
+                if let Action::Skip(reason) = &i.action {
+                    Some((&i.path, reason))
+                } else {
+                    None
+                }
+            })
+            .take(25)
+            .collect();
+        Ok(
+            serde_json::json!({"before":before,"after":after,"held":before-after,"sample":sample,"revision":library.revision}),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -156,7 +170,7 @@ pub async fn studio_suggest(which: String, instruction: String) -> R<Rule> {
         return Err("Enter up to 2,000 characters.".into());
     }
     let prompt=format!("Return only one JSON draft with these exact fields. name and folder are strings up to 80 characters. type is Any/PDF/XLSX/JPG/DOCX/MP4. action is Any/Copy/Transfer. effect is Block/Review. No tools. Request: {instruction}");
-    let answer = super::blocking(move || {
+    let answer = blocking(move || {
         agent::chat(a.default_url(), a.model(), &key, &serde_json::json!({}), &[("user".into(), prompt)])
             .map_err(|_| "Assistant unavailable.".to_string())
     })
