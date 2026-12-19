@@ -276,19 +276,13 @@ fn tool_server() -> R<PathBuf> {
 static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static GATEWAY: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
 
-/// Run blocking setup work off the async runtime so other commands stay responsive.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(super::e)?
-}
 
 // Hermes owns PKCE and the callback. No CLI output, OAuth code or token goes to the renderer.
 // Sign-in always uses the managed profile, never the user's own ~/.hermes.
 #[tauri::command]
 pub async fn hermes_sign_in(app: tauri::AppHandle) -> R<()> {
     let dir = super::ctx()?.data_dir;
-    blocking(move || {
+    super::blocking(move || {
         let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
         let mut cmd = hermes()?;
         cmd.env("HERMES_HOME", chat_profile(&dir)?);
@@ -531,7 +525,7 @@ fn confirm(details: &str) -> R<bool> {
 pub async fn assistant_install(which: String) -> R<()> {
     let a = Agent::parse(&which).map_err(super::e)?;
     let log = super::ctx()?.data_dir.join("assistant-install.log");
-    blocking(move || install(a, &log)).await
+    super::blocking(move || install(a, &log)).await
 }
 
 fn install(a: Agent, log: &Path) -> R<()> {

@@ -156,14 +156,11 @@ pub async fn studio_suggest(which: String, instruction: String) -> R<Rule> {
         return Err("Enter up to 2,000 characters.".into());
     }
     let prompt=format!("Return only one JSON draft with these exact fields. name and folder are strings up to 80 characters. type is Any/PDF/XLSX/JPG/DOCX/MP4. action is Any/Copy/Transfer. effect is Block/Review. No tools. Request: {instruction}");
-    let answer = agent::chat(
-        a.default_url(),
-        a.model(),
-        &key,
-        &serde_json::json!({}),
-        &[("user".into(), prompt)],
-    )
-    .map_err(|_| "Assistant unavailable.")?;
+    let answer = super::blocking(move || {
+        agent::chat(a.default_url(), a.model(), &key, &serde_json::json!({}), &[("user".into(), prompt)])
+            .map_err(|_| "Assistant unavailable.".to_string())
+    })
+    .await?;
     let rule: Rule = serde_json::from_str(&answer)
         .map_err(|_| "Assistant returned an invalid rule. Use the builder.")?;
     rule.check().map_err(e)?;
