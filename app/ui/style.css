@@ -329,7 +329,7 @@ dialog.palette { width: min(620px, 94vw); margin-top: 12vh; overflow: hidden; }
 @media (max-width: 960px) { .top .jump .long, .top .jump kbd { display: none; } }
 
 /* ask_person: a small form docked right above the chat box. */
-.askform { border: 1px solid var(--a); border-radius: var(--r-lg); background: var(--g); padding: 12px 14px; display: grid; gap: 10px; }
+.askform { border: 1px solid var(--a); border-radius: var(--r-lg); background: var(--g); padding: 12px 14px; display: grid; gap: 10px; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
 .askform .q { margin: 0; font-weight: 600; }
 .askfield { display: grid; gap: 6px; }
 .askfield input:not([type=radio]):not([type=checkbox]), .askfield select { width: 100%; min-height: 40px; }
@@ -345,3 +345,6 @@ dialog.palette { width: min(620px, 94vw); margin-top: 12vh; overflow: hidden; }
 .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--t); transition: left var(--motion-row); }
 .switch input:checked { background: var(--a); border-color: var(--a); }
 .switch input:checked::after { left: 21px; background: var(--g); }
+.askgroup { display: grid; gap: 10px; }
+.askgroup .askfield { padding-left: 2px; }
+.askform details summary { cursor: pointer; color: var(--q); }

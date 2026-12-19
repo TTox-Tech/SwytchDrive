@@ -128,10 +128,10 @@ def tool(tool_name, **args):
 rpc("initialize", {"protocolVersion": "2025-06-18"})
 names = {t["name"] for t in rpc("tools/list")["tools"]}
 assert names == {"status", "check_accounts", "scan_source", "list_folder", "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset", "list_setups", "ask_person"}, names
-err, setups = tool("list_setups"); assert not err and setups["google"]["source_a"] and "supported" in setups, setups
+err, setups = tool("list_setups"); assert not err and setups["google"]["source_a"] and "supported" in setups and setups["saved_endpoints"] == [], setups
 err, msg = tool("ask_person", question="Your API key?", fields=[{"id": "k", "label": "API key", "kind": "text"}]); assert err and "Settings" in msg, msg
 err, msg = tool("ask_person", question="Which?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Only one"]}]); assert err, msg
-err, asked = tool("ask_person", question="Which move?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Drive to Drive", "Drive to S3"]}]); assert not err and asked["state"] == "shown_to_person", asked
+err, asked = tool("ask_person", question="Which move?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Drive to Drive", "Drive to S3"]}, {"id": "b", "label": "Account B", "kind": "dest_account"}]); assert not err and asked["state"] == "shown_to_person", asked
 assert json.load(open(home + "/agent-ask.json"))["fields"][0]["options"] == ["Drive to Drive", "Drive to S3"]
 err, scan = tool("scan_source"); assert not err, scan
 assert "rootA" not in json.dumps(scan) and "f1" not in json.dumps(scan), "Drive IDs must not reach the assistant"
