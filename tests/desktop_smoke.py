@@ -678,4 +678,13 @@ with sync_playwright() as pl:
     assert page.evaluate("window.fresh") == {"signOut": True}
     assert not errors, errors
     print("PASS welcome back asks once per session; keep changes nothing, start fresh signs out")
+
+    # A Drive name can carry a right-to-left override so "invoice\u202Efdp.exe" reads as a PDF.
+    shown = page.evaluate("""import('./js/ui.js').then(({el, table}) => {
+      const t = table(['Item'], [[{name: 'invoice\\u202Efdp.exe'}]]);
+      const span = el('span', {title: 'a\\u2066b'}, 'Hindi क्\\u200Dष stays');
+      return [t.querySelector('td').textContent, t.querySelector('td').title, span.title, span.textContent];
+    })""")
+    assert shown == ["invoice⟨U+202E⟩fdp.exe", "invoice⟨U+202E⟩fdp.exe", "a⟨U+2066⟩b", "Hindi क्\u200dष stays"], shown
+    print("PASS hidden and direction-changing characters in names are shown, joiners kept")
     browser.close()
