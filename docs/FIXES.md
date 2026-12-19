@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-85 | 2026-12-19 | The setup form could be used to ask for codes and passwords in other words | Red-team review |
 | F-84 | 2026-12-19 | Hidden or direction-changing characters were allowed in agent text a person approves | Red-team review |
 | F-83 | 2026-12-19 | Agent tool server stopped on one line of invalid UTF-8 | Red-team fuzzing |
 | F-81 | 2026-12-19 | Replacing a differing pack did not run setup again | Desktop smoke |
@@ -89,6 +90,15 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-85 · The setup form could be used to ask for codes and passwords in other words
+- **Trigger.** Red-team suite: a hijacked assistant asks through `ask_person` with wording the old check missed.
+- **Symptom.** Reproduced: the form refused labels containing password, secret, key or token, but accepted "Passcode", "6-digit 2FA code", "Backup codes", "PIN", "Pass phrase", spaced-out words, and any credential request placed in the question or the options. The form sits inside SwytchDrive, so a person may trust it, and answers go to the hosted model.
+- **Cause.** A substring check on the label only.
+- **Fix.** `asks_for_secret` checks the question, labels and options, with separators removed, against password, passcode, passphrase, recovery, backup, one-time, verification and security codes, card numbers, API and private keys, plus the words PIN, OTP, 2FA, MFA, TOTP, CVV and SSN. Normal setup questions still pass.
+- **Regression check.** Core test `ask_forms_refuse_credential_wording_anywhere`; red-team suite "the setup form refuses credential wording".
+- **Residual risk.** A word list can be evaded by a determined model. The real boundary stays the same: keys are entered in Settings, Google sign-in happens on Google's page, and the form shows no secret field type.
+- **Lesson.** Phishing checks belong on every string the person reads, not just one field.
 
 ### F-84 · Hidden or direction-changing characters were allowed in agent text a person approves
 - **Trigger.** Red-team suite: a preset named `Block \u202Eslif lla` was saved for approval.
