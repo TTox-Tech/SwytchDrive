@@ -37,7 +37,7 @@ impl Rule {
             !self.name.trim().is_empty()
                 && [&self.name, &self.folder]
                     .iter()
-                    .all(|s| s.chars().count() <= 80 && !s.chars().any(char::is_control)),
+                    .all(|s| s.chars().count() <= 80 && !s.chars().any(crate::hidden_char)),
             "Invalid name or path"
         );
         ensure!(
