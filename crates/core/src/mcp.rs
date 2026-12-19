@@ -110,6 +110,8 @@ fn plain(s: &str, max: usize) -> bool {
 
 impl AskRequest {
     fn check(&self) -> Result<()> {
+        let mut texts = std::iter::once(&self.question).chain(self.fields.iter().flat_map(|f| [&f.id, &f.label].into_iter().chain(&f.options)));
+        ensure!(!texts.any(|s| s.chars().any(crate::hidden_char)), "Remove hidden or direction-changing characters.");
         ensure!(plain(&self.question, 200), "Ask one short question.");
         ensure!((1..=4).contains(&self.fields.len()), "Use 1 to 4 fields.");
         for f in &self.fields {
@@ -352,7 +354,7 @@ fn list_policies(ctx: &Ctx) -> Result<Value> {
 
 fn draft_policy_preset(ctx: &Ctx, args: &Value) -> Result<Value> {
     let name = args["name"].as_str().unwrap_or_default().trim().to_owned();
-    ensure!(!name.is_empty() && name.chars().count() <= 80 && !name.chars().any(char::is_control), "Give the preset a short name.");
+    ensure!(!name.is_empty() && name.chars().count() <= 80 && !name.chars().any(crate::hidden_char), "Give the preset a short name.");
     let rules: Vec<crate::studio::Rule> = serde_json::from_value(args["rules"].clone()).context("Each rule needs name, folder, type, action and effect.")?;
     ensure!((1..=MAX_PRESET).contains(&rules.len()), "Propose 1 to {MAX_PRESET} rules.");
     let library = crate::studio::Library::load(&ctx.data_dir)?;
@@ -625,5 +627,25 @@ mod tests {
         let replies: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(replies[0]["error"]["code"], -32700);
         assert_eq!(replies[1]["id"], 7);
+    }
+
+    fn form(question: &str, label: &str, kind: &str, options: &[&str]) -> AskRequest {
+        AskRequest {
+            question: question.into(),
+            fields: vec![AskField { id: "f".into(), label: label.into(), kind: kind.into(), options: options.iter().map(|o| o.to_string()).collect() }],
+            at: String::new(),
+        }
+    }
+
+    #[test]
+    fn text_a_person_approves_has_no_hidden_characters() {
+        let dir = tempfile::tempdir().unwrap();
+        for hidden in ["Block \u{202E}fdp.exe", "A\u{200B}B", "Review\u{2066}x\u{2069}"] {
+            assert!(form(hidden, "Move", "toggle", &[]).save(dir.path()).is_err());
+            assert!(form("Which?", "Move", "choice", &[hidden, "Other"]).save(dir.path()).is_err());
+            let rule: crate::studio::Rule = serde_json::from_value(json!({"name": hidden, "folder": "", "type": "PDF", "action": "Any", "effect": "Block"})).unwrap();
+            assert!(rule.check().is_err());
+        }
+        form("Which kind of move?", "Move", "choice", &["Drive to Drive", "Drive to S3"]).save(dir.path()).unwrap();
     }
 }

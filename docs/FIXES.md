@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-84 | 2026-12-19 | Hidden or direction-changing characters were allowed in agent text a person approves | Red-team review |
 | F-83 | 2026-12-19 | Agent tool server stopped on one line of invalid UTF-8 | Red-team fuzzing |
 | F-81 | 2026-12-19 | Replacing a differing pack did not run setup again | Desktop smoke |
 | F-80 | 2026-12-19 | Setup asked for things nobody could act on there | Operator onboarding |
@@ -88,6 +89,15 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-84 · Hidden or direction-changing characters were allowed in agent text a person approves
+- **Trigger.** Red-team suite: a preset named `Block \u202Eslif lla` was saved for approval.
+- **Symptom.** Reproduced: the assistant could put bidi overrides (U+202A-U+202E, U+2066-U+2069), zero-width marks and similar format characters in preset names, rule names and folders, and in the setup form's question, labels and options. These render as different text from what is stored (Trojan Source, CVE-2021-42574), so the card a person approves could read differently from what it does.
+- **Cause.** The checks used `char::is_control`, which covers only Unicode control characters (Cc), not format characters (Cf) or line separators.
+- **Fix.** `hidden_char` in core rejects controls, bidi controls, zero-width and invisible format characters, line and paragraph separators and tag characters. Rule checks, preset names and the setup form use it. Rules only restrict, so the impact was misleading wording, not a wider move.
+- **Regression check.** Core tests `hidden_characters`, `text_a_person_approves_has_no_hidden_characters`; red-team suite "bidi overrides and zero-width characters are refused".
+- **Not changed.** Google file names can still contain these characters. They are shown with `textContent` and cannot run, but can look misleading. Tracked in the 19 Dec audit report.
+- **Lesson.** "No control characters" is not the same as "what you see is what is stored".
 
 ### F-83 · Agent tool server stopped on one line of invalid UTF-8
 - **Trigger.** Red-team fuzzing of `swytchdrive mcp` (`tests/agent_redteam.py`): 210 malformed lines.
