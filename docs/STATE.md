@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-19.
 
+## Simpler onboarding and Start fresh (F-74 to F-76)
+
+19 December 2026. Setup is two steps (Swytchcode, optional assistant) with one next step each; diagnostics, operator authorization, Start/Stop Hermes and gateway keys sit under Advanced. A new app session that finds Google accounts connected asks Keep or Start fresh (also Settings → Connections and `swytchdrive reset`). Hermes reuses the person's own ChatGPT sign-in from `~/.hermes` through the named profile `swytchdrive`. Verified with unit tests, `tests/e2e.sh` against the fake swy and the desktop smoke in Chromium. Not yet verified: real swy 2.28.5 wording for disconnecting a tenant that was never connected, and the reused sign-in with a real Hermes.
+
 ## Browser view of the VM desktop (F-73)
 
 19 December 2026. The operator's SSH-only run on the VM started the desktop (image `25dc682`) with no viewer. The browser view on port 6080 passed locally: Chromium against a real Xvnc through websockify 0.13.0 (wrong password, connect, session resize, clipboard bar) and the client tunnel against a local sshd. The desktop image with the browser view, its CI scans and a run on the VM are not yet verified.

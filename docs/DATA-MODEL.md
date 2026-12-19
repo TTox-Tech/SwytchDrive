@@ -131,8 +131,8 @@ erDiagram
 |---|---|---|
 | `scan.sdv` | Next scan overwrites it | Delete the file |
 | `job.sdv` | Next plan, if the old job is finished | Delete the file to drop a half-done job |
-| Google tokens | `disconnect` | `swytchdrive disconnect` |
-| Everything | | `swytchdrive disconnect`, then delete the data folder and the `swytchdrive` keyring entries |
+| Google tokens | `disconnect` or Start fresh | `swytchdrive reset` (Drive and Gmail, both accounts), or `swytchdrive disconnect` |
+| Everything | | `swytchdrive reset --sign-out`, then delete the data folder and the `swytchdrive` keyring entries |
 
 ## 8. If a database is ever needed
 
