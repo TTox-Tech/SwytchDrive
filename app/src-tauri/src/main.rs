@@ -253,6 +253,17 @@ async fn disconnect(account: String) -> R<()> {
     ctx()?.disconnect(role(&account)?).map_err(e)
 }
 
+/// Start fresh: disconnect both Google accounts (Drive and Gmail). With `sign_out`, also end
+/// the Swytchcode session and forget the saved key. Files in Google and local records stay.
+#[tauri::command]
+async fn start_fresh(sign_out: bool) -> R<()> {
+    let failed = ctx()?.start_fresh(sign_out).map_err(|_| "Device busy. Stop active work first.")?;
+    if !failed.is_empty() {
+        return Err(format!("Not fully reset: {}. Check access and retry.", failed.join(", ")));
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 struct Node {
     id: String,
@@ -1141,8 +1152,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
-            assistant_setup::start_hermes, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
+            assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
             mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify
