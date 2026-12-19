@@ -65,6 +65,14 @@ impl Ctx {
         Ok(serde_json::from_slice(&vault::unlock(&data)?)?)
     }
 
+    /// The Swytchcode workspace this device's project uses, if one is set.
+    pub fn workspace(&self) -> Option<String> {
+        let bytes = std::fs::read(self.swy.project.join(".swytchcode/tooling.json")).ok()?;
+        let config: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        let name = config["workspace"].as_str()?.trim();
+        (!name.is_empty()).then(|| name.to_owned())
+    }
+
     /// A Swytchcode handle for the separate object storage project.
     pub fn objects_swy(&self) -> swy::Swy {
         swy::Swy {

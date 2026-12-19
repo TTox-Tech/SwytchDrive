@@ -138,8 +138,8 @@ impl Provider {
         }
     }
 }
-const TOOLS: [&str; 11] = [
-    "status", "check_accounts", "scan_source", "list_folder", "preview_copy_all",
+const TOOLS: [&str; 13] = [
+    "list_setups", "ask_person", "status", "check_accounts", "scan_source", "list_folder", "preview_copy_all",
     "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset",
 ];
 
