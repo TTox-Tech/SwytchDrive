@@ -309,6 +309,25 @@ mod tests {
         assert!(open(&other.secret_b64(), &sealed).is_err());
     }
 
+    /// Files written before a crypto crate upgrade must still open after it. These were made
+    /// with ml-kem 0.2, chacha20poly1305 0.10, sha2 0.10, hkdf 0.12 and argon2 0.5.
+    #[test]
+    fn files_from_earlier_crate_versions_still_open() {
+        let _env = TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let secret = include_str!("testdata/vault-v1-secret.b64");
+        let sealed = B64.decode(include_str!("testdata/vault-v1-sealed.b64").trim()).unwrap();
+        assert_eq!(open(secret, &sealed).unwrap(), b"sealed before the crypto crate upgrade");
+
+        let locked = B64.decode(include_str!("testdata/vault-v1-locked.b64").trim()).unwrap();
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "fixture passphrase");
+        let opened = unlock(&locked);
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "wrong passphrase");
+        let wrong = unlock(&locked);
+        std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
+        assert_eq!(opened.unwrap(), b"locked before the crypto crate upgrade");
+        assert!(wrong.is_err());
+    }
+
     #[test]
     fn passphrase_lock_round_trip() {
         let _env = TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -335,3 +354,4 @@ mod tests {
         std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
     }
 }
+
