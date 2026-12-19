@@ -95,6 +95,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-89 · Slow swy, keychain and file calls could still stall screens
+- **Trigger.** Follow-up to F-88 after reproducing the freeze with the real app pinned to one CPU (`taskset -c 0`) and a fake gateway that answers after 40 s.
+- **Symptom.** F-88 moved model calls off the command workers. Scan, accounts, verify, preflight, Gmail and setup still ran `swy` on them, with no time limit. Four such calls at once (plus the chat's 5 s polls) can use up every worker again. `has_token`, `clear_token`, `save_agent_key`, `settings_info` and `children` were plain `fn`, which Tauri runs on the window's main thread (keychain over D-Bus, decrypting files, building a plan over the whole scan).
+- **Fix.** Every command now runs its work through `blocking()`. The only sync commands left spawn a thread or return constants. The chat shows how long it has waited and has a Stop waiting button that frees the box and drops the late reply.
+- **Regression check.** Rust test `commands_never_block_the_window` fails if a command skips `blocking()` or does work on the main thread. Desktop smoke "slow reply: other screens work, Stop waiting frees the box and drops the late reply".
+- **Lesson.** Test on the smallest machine you ship to. Four laptop cores hid this.
+
 ### F-88 · Whole app froze while the agent answered a chat
 - **Trigger.** Agentic Console on the demo VM, 19 Dec: one message to Hermes, then "Waiting for the assistant…".
 - **Symptom.** Nothing in the window responded: no screen in the rail opened, Settings and the 5-second checks for approval cards and the agent's form never came back. It stayed that way until Hermes answered or the 300 s request limit ran out.
