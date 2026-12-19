@@ -3,6 +3,7 @@ import { $, icon, el, button, quiet, n, dialog, busy } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
 import { agenticMode, chatOn } from "../gateway.js";
+import { askForm } from "../askform.js";
 
 const NAMES = { hermes: "Hermes", openclaw: "OpenClaw" };
 
@@ -30,7 +31,7 @@ const painters = new Set();
 const paintAll = () => { for (const p of [...painters]) p(); };
 function useChat(key) {
   if (C.key === key) return;
-  Object.assign(C, { key, history: [], review: null, proposal: null, proposalScan: null, original: [], request: null, limited: false, status: "", busy: false });
+  Object.assign(C, { key, history: [], ask: null, review: null, proposal: null, proposalScan: null, original: [], request: null, limited: false, status: "", busy: false });
 }
 export const chatKey = () => S.assistant + (agenticMode() ? ":agentic" : "");
 
@@ -64,11 +65,22 @@ export function mountChat(host, { roomy = false } = {}) {
   const thread = el("div", { className: "thread" + (roomy ? " roomy" : ""), role: "log", ariaLive: "polite" });
   const ask = el("textarea", { maxLength: 4000, placeholder: name ? (agentic ? "Ask Hermes, or tell it what to move…" : "Message, e.g. move only my Photos folder first") : "No assistant selected", disabled: !name, ariaLabel: "Message the assistant" });
   const status = el("p", { role: "status", className: "small quiet" });
+  // ask_person: a short form docked right above the message box. Answering sends a message.
+  const askSlot = el("div", {});
+  let askShown = null;
+  const paintAsk = () => {
+    if (askShown === C.ask) return;
+    askShown = C.ask;
+    askSlot.replaceChildren(...(C.ask ? [askForm(C.ask, { name,
+      onAnswer: async text => { await quiet("agent_ask_clear").catch(() => {}); C.ask = null; paintAll(); ask.value = text; send("chat"); },
+      onDismiss: async () => { await quiet("agent_ask_clear").catch(() => {}); C.ask = null; paintAll(); ask.focus(); } })] : []));
+  };
   const who = el("span", { className: "who" }, el("span", { className: "avatar", ariaHidden: "true" }, (name || "H")[0]), name || "Hermes");
   const say = text => el("div", { className: "msg" }, who.cloneNode(true), el("p", {}, text));
   const card = (cls, label, ...kids) => el("div", { className: `inset ${cls}` }, el("span", { className: "label" }, label), ...kids);
   const paint = () => {
     thread.replaceChildren();
+    paintAsk();
     status.textContent = C.status;
     ask.disabled = !name || C.busy;
     if (!name) {
@@ -166,7 +178,12 @@ export function mountChat(host, { roomy = false } = {}) {
     if (!agentic || !thread.isConnected) return;
     const next = await quiet("agent_request").catch(() => null);
     const policy = await quiet("policy_request").catch(() => null);
-    if (JSON.stringify(next) !== JSON.stringify(C.request) || JSON.stringify(policy) !== JSON.stringify(C.policy)) { C.request = next; C.policy = policy; paintAll(); }
+    const asked = await quiet("agent_ask").catch(() => null);
+    const changed = JSON.stringify(next) !== JSON.stringify(C.request) || JSON.stringify(policy) !== JSON.stringify(C.policy);
+    // Keep the open form (and what the person typed) unless the agent asked something new.
+    const newAsk = (asked?.at ?? null) !== (C.ask?.at ?? null);
+    if (newAsk) C.ask = asked;
+    if (changed || newAsk) { C.request = next; C.policy = policy; paintAll(); }
   };
   if (agentic) {
     const timer = setInterval(() => thread.isConnected ? (thread.offsetParent && checkRequest()) : clearInterval(timer), 5000);
@@ -240,7 +257,7 @@ export function mountChat(host, { roomy = false } = {}) {
   ask.onkeydown = ev => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); send("chat"); } };
 
   host.append(thread);
-  if (name) host.append(el("div", { className: "composer" + (roomy ? " roomy" : "") }, ask, status,
+  if (name) host.append(el("div", { className: "composer" + (roomy ? " roomy" : "") }, askSlot, ask, status,
       el("div", { className: "actions" }, button("Send", () => send("chat"), { disabled: !name }), button("Propose selection", () => send("pick"), { disabled: !name }),
         button("Clear chat", () => {
           if (ask.disabled) return;
