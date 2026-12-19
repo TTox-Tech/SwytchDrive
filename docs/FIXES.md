@@ -383,7 +383,7 @@ Detached renders could overwrite the new account state. Only apply results to a 
 
 ### F-03 · Security gate blocks the bundled swy
 - **Cause.** swy 2.28.3 is built with Go 1.27.4 and x/mod 0.36.0: 8 Go advisories.
-- **Fix.** Accepted until 2027-01-12 with a written reason (Swytchcode needs to rebuild). Runtime image takes Debian security updates. Four unmaintained notices for crates we don't compile are recorded.
+- **Fix.** Accepted until 2027-01-12 with a written reason (Swytchcode needs to rebuild). On 19 December 2026 the pin moved to 2.28.5 (Go 1.27.5): the 6 stdlib allowances were removed and only the 2 x/mod ones remain. Runtime image takes Debian security updates. Four unmaintained notices for crates we don't compile are recorded.
 
 ### F-02 · App icon disappears on light docks
 - **Fix.** Opaque square tiles and a pixel-fitted 16 px favicon.
