@@ -26,9 +26,14 @@ export function openAssistant() {
 
 // One conversation per assistant and mode, shared by the drawer and the Console screen.
 // Each mounted view registers a painter; any change repaints every view that is still attached.
-const C = { key: null };
+const C = { key: null, turn: 0 };
 const painters = new Set();
 const paintAll = () => { for (const p of [...painters]) p(); };
+// While a reply is pending, every status line shows how long it has been waiting.
+const statuses = new Set();
+const waited = () => C.busy && C.since ? ` ${Math.round((Date.now() - C.since) / 1000)} s` : "";
+const tick = () => { for (const s of [...statuses]) s.isConnected ? (s.firstChild ? s.firstChild.textContent = C.status + waited() : null) : statuses.delete(s); };
+setInterval(() => { if (C.busy) tick(); }, 1000);
 function useChat(key) {
   if (C.key === key) return;
   Object.assign(C, { key, history: [], ask: null, review: null, proposal: null, proposalScan: null, original: [], request: null, limited: false, status: "", busy: false });
@@ -64,7 +69,14 @@ export function mountChat(host, { roomy = false } = {}) {
   const agentic = S.assistant === "hermes" && agenticMode();
   const thread = el("div", { className: "thread" + (roomy ? " roomy" : ""), role: "log", ariaLive: "polite" });
   const ask = el("textarea", { maxLength: 4000, placeholder: name ? (agentic ? "Ask Hermes, or tell it what to move…" : "Message, e.g. move only my Photos folder first") : "No assistant selected", disabled: !name, ariaLabel: "Message the assistant" });
-  const status = el("p", { role: "status", className: "small quiet" });
+  const status = el("p", { role: "status", className: "small quiet row" }, el("span", {}),
+    button("Stop waiting", () => {
+      // The model may still finish its step; its late reply is dropped, and the box is free again.
+      C.turn++; C.busy = false; C.since = 0;
+      C.history.push(["assistant", "Stopped waiting. Nothing new was approved; check Move and Approvals for anything already requested."]);
+      C.status = ""; paintAll(); ask.focus();
+    }, { flat: true }));
+  statuses.add(status);
   // ask_person: a short form docked right above the message box. Answering sends a message.
   const askSlot = el("div", {});
   let askShown = null;
@@ -81,7 +93,8 @@ export function mountChat(host, { roomy = false } = {}) {
   const paint = () => {
     thread.replaceChildren();
     paintAsk();
-    status.textContent = C.status;
+    status.firstChild.textContent = C.status + waited();
+    status.lastChild.hidden = !C.busy;
     ask.disabled = !name || C.busy;
     if (!name) {
       thread.append(el("p", {}, "Ask about a move or propose a file selection."), button("Set up Hermes", () => go("settings", { tab: "assistant" })));
@@ -192,16 +205,17 @@ export function mountChat(host, { roomy = false } = {}) {
   const send = async kind => {
     const text = ask.value.trim();
     if (!text || !name || ask.disabled) return;
-    const key = C.key;
+    const key = C.key, turn = ++C.turn;
+    C.since = Date.now();
     C.review = null;
     C.proposal = null;
     C.limited = false;
     C.busy = true;
     ask.value = "";
     C.history.push(["user", text]);
-    C.status = kind === "pick" ? "Preparing a proposal…" : "Waiting for the assistant…";
+    C.status = kind === "pick" ? "Preparing a proposal…" : `Waiting for ${name}…`;
     paintAll();
-    const done = () => { C.busy = false; C.history.splice(0, Math.max(0, C.history.length - 20)); paintAll(); };
+    const done = () => { if (turn !== C.turn) return; C.busy = false; C.since = 0; C.history.splice(0, Math.max(0, C.history.length - 20)); paintAll(); };
     try {
       if (kind === "pick") {
         if (!S.scan) throw new Error("Scan account A first, so there is something to pick from.");
@@ -213,13 +227,15 @@ export function mountChat(host, { roomy = false } = {}) {
         }
         C.original = scope;
         C.proposalScan = S.scan;
-        C.proposal = await quiet("agent_pick", { which: S.assistant, ask: text, scope });
+        const picked = await quiet("agent_pick", { which: S.assistant, ask: text, scope });
+        if (turn !== C.turn) return;
+        C.proposal = picked;
         C.history.push(["assistant", C.proposal.length ? `Proposal ready: ${n(C.proposal.length)} items.` : "I couldn't match that to anything in the scan."]);
         if (!C.proposal.length) C.proposal = null;
       } else {
         const which = S.assistant;
         const reply = (await quiet("agent_chat", { which, history: C.history, agentic })).trim();
-        if (key !== C.key || which !== S.assistant) return;
+        if (key !== C.key || which !== S.assistant || turn !== C.turn) return;
         if (which === "hermes" && ["CHECK_DRIVE", "PREVIEW_COPY_ALL"].includes(reply)) {
           const preview = reply === "PREVIEW_COPY_ALL";
           if (preview && !(await confirmFullScan())) {
@@ -247,6 +263,7 @@ export function mountChat(host, { roomy = false } = {}) {
       }
       C.status = "";
     } catch (e) {
+      if (turn !== C.turn) return;
       C.history.pop();
       ask.value = text;
       C.limited = String(e).includes("usage limit");
