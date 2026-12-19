@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-77 | 2026-12-19 | Setup stuck on "Project setup failed" after an upgrade | Operator onboarding |
 | F-76 | 2026-12-19 | Hermes asked for ChatGPT again although it was signed in | Operator onboarding |
 | F-75 | 2026-12-19 | Onboarding mixed setup, diagnostics and operator tools | Operator onboarding |
 | F-74 | 2026-12-19 | A new session kept the last person's Google accounts | Operator on the VM |
@@ -82,6 +83,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-77 · Setup stuck on "Project setup failed" after an upgrade
+- **Trigger.** After PR 28, Continue showed "Project setup failed. Review the installed policy pack before retrying. No rules replaced." with Swytchcode, Hermes and ChatGPT all signed in.
+- **Cause.** F-58 by design: setup never overwrites an installed `policies.json` that differs from this build's (an older version's pack, or an edited one), and the start screen opens setup whenever the pack differs. The app offered no way forward; the message only said to review a file the person cannot see.
+- **Fix.** The error now says the pack is from another version or was edited, and offers one button: **Back up old rules and use this version's**. It copies the old file to `integrations/backups/policies-<unix time>.json`, writes this build's pack and runs setup again. CLI: `swytchdrive setup --replace-pack`, and the plain refusal names that flag. Nothing changes without that click; no pack is deleted.
+- **Regression check.** Core test `replacing_a_different_pack_keeps_a_backup`; `tests/e2e.sh` "setup --replace-pack"; desktop smoke (refusal, no replace before the click, setup retried after).
+- **Lesson.** A safety refusal needs a safe next step in the same place.
 
 ### F-76 · Hermes asked for ChatGPT again although it was signed in
 - **Trigger.** The operator's own Hermes was already signed in to ChatGPT, but onboarding still showed "Sign in with ChatGPT" next to Start and Stop Hermes.
