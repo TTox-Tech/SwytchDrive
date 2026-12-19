@@ -81,6 +81,13 @@ impl Ctx {
     }
 
     /// First-run setup of the private Swytchcode project + policy pack.
+    /// Back up an installed pack that differs from this build's and install this build's.
+    /// Only on the person's explicit choice; run `setup` afterwards.
+    pub fn replace_pack(&self) -> Result<Option<PathBuf>> {
+        let _lease = lease::Lease::take(&self.data_dir)?;
+        self.swy.replace_pack(&self.methods.policies(POLICIES))
+    }
+
     pub fn setup(&self) -> Result<()> {
         let _lease = lease::Lease::take(&self.data_dir)?;
         self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.policies(POLICIES))?;
