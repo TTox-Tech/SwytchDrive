@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use swytchdrive_core::{
     agent, drive::{AccountInfo, Item, Role}, human_bytes, job::{Job, Status}, plan::{Action, Mode, Plan}, summary, vault, Ctx,
 };
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 
 #[derive(Default)]
 struct AppState {
@@ -99,15 +99,19 @@ impl From<AccountInfo> for Account {
     }
 }
 
-#[tauri::command]
-fn has_token() -> bool {
+fn token_saved() -> bool {
     vault::secret_get("swytchcode-token").ok().flatten().is_some()
+}
+
+#[tauri::command]
+async fn has_token() -> R<bool> {
+    blocking(|| Ok(token_saved())).await
 }
 
 /// Forgets the saved key, so a browser sign-in (`swy login`) is used instead.
 #[tauri::command]
-fn clear_token() -> R<()> {
-    vault::secret_delete("swytchcode-token").map_err(e)
+async fn clear_token() -> R<()> {
+    blocking(|| vault::secret_delete("swytchcode-token").map_err(e)).await
 }
 
 /// No pending login means the device already has a session.
@@ -118,65 +122,80 @@ struct PendingLogin {
 
 #[tauri::command]
 async fn swytchcode_login() -> R<Option<PendingLogin>> {
-    let Some(link) = ctx()?.swy.login_start().map_err(e)? else { return Ok(None) };
-    // The demo relay accepts provider authorization only, not device links.
-    let manual = browser_handoff(link, manual_login() || demo_home(), swytchdrive_core::open_in_browser)?;
-    Ok(Some(PendingLogin { manual }))
+    blocking(move || {
+        let Some(link) = ctx()?.swy.login_start().map_err(e)? else { return Ok(None) };
+        // The demo relay accepts provider authorization only, not device links.
+        let manual = browser_handoff(link, manual_login() || demo_home(), swytchdrive_core::open_in_browser)?;
+        Ok(Some(PendingLogin { manual }))
+    })
+    .await
 }
 
 /// The Swytchcode account this device is signed in to with `swy login`, if any.
 #[tauri::command]
 async fn swytchcode_session() -> R<Option<String>> {
-    Ok(ctx()?.swy.session())
+    blocking(move || {
+        Ok(ctx()?.swy.session())
+    })
+    .await
 }
 
 #[tauri::command]
 async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
-    let mut c = ctx()?;
-    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work before setup.")?;
-    let pack = c.methods.policies(swytchdrive_core::POLICIES);
-    c.swy.check_existing_pack(&pack).map_err(|_| "Policy pack differs. The installed policy pack is from another SwytchDrive version or was edited. No rules replaced.".to_string())?;
-    let candidate = candidate_key(token.as_deref())?;
-    if let Some(t) = candidate {
-        c.swy.token = Some(t.into());
-    }
-    if let Some(name) = workspace_name.as_deref() {
-        validate_workspace(name)?;
-        c.swy.init_project().map_err(|_| "Project setup failed. Check the local project.")?;
-        if workspace(&c).is_some() {
-            return Err("Workspace selection failed. Recheck the current workspace.".into());
+    blocking(move || {
+        let mut c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work before setup.")?;
+        let pack = c.methods.policies(swytchdrive_core::POLICIES);
+        c.swy.check_existing_pack(&pack).map_err(|_| "Policy pack differs. The installed policy pack is from another SwytchDrive version or was edited. No rules replaced.".to_string())?;
+        let candidate = candidate_key(token.as_deref())?;
+        if let Some(t) = candidate {
+            c.swy.token = Some(t.into());
         }
-        c.swy.run(&["workspace", "use", name]).map_err(|_| "Workspace selection failed. Check the existing name and credentials.")?;
-        if workspace(&c).as_deref() != Some(name) {
-            return Err("Workspace selection failed. Recheck the local project.".into());
+        if let Some(name) = workspace_name.as_deref() {
+            validate_workspace(name)?;
+            c.swy.init_project().map_err(|_| "Project setup failed. Check the local project.")?;
+            if workspace(&c).is_some() {
+                return Err("Workspace selection failed. Recheck the current workspace.".into());
+            }
+            c.swy.run(&["workspace", "use", name]).map_err(|_| "Workspace selection failed. Check the existing name and credentials.")?;
+            if workspace(&c).as_deref() != Some(name) {
+                return Err("Workspace selection failed. Recheck the local project.".into());
+            }
         }
-    }
-    c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
-        .map_err(|_| "Project setup failed. Check access, network, provider methods and workspace rules.")?;
-    c.swy.validate_drive_policy(&c.methods).map_err(e)?;
-    if !ready(&c) {
-        return Err("Check the project workspace, methods and rule files.".into());
-    }
-    if c.swy.token.is_some() || environment_key() {
-        c.swy.run(&["auth", "status", "--tenant", Role::Source.tenant()])
-            .map_err(|_| "Tenant status failed. Check the workspace key, plan and network. No new key saved.")?;
-    }
-    if let Some(t) = candidate {
-        vault::secret_set("swytchcode-token", t).map_err(|_| "Unlock credential storage and retry.")?;
-    }
-    Ok(())
+        c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
+            .map_err(|_| "Project setup failed. Check access, network, provider methods and workspace rules.")?;
+        c.swy.validate_drive_policy(&c.methods).map_err(e)?;
+        if !ready(&c) {
+            return Err("Check the project workspace, methods and rule files.".into());
+        }
+        if c.swy.token.is_some() || environment_key() {
+            c.swy.run(&["auth", "status", "--tenant", Role::Source.tenant()])
+                .map_err(|_| "Tenant status failed. Check the workspace key, plan and network. No new key saved.")?;
+        }
+        if let Some(t) = candidate {
+            vault::secret_set("swytchcode-token", t).map_err(|_| "Unlock credential storage and retry.")?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// The form the assistant wants shown above the chat box, if any.
 #[tauri::command]
 async fn agent_ask() -> R<Option<swytchdrive_core::mcp::AskRequest>> {
-    swytchdrive_core::mcp::AskRequest::load(&ctx()?.data_dir).map_err(e)
+    blocking(move || {
+        swytchdrive_core::mcp::AskRequest::load(&ctx()?.data_dir).map_err(e)
+    })
+    .await
 }
 
 /// Saved object storage endpoints (no keys exist in them).
 #[tauri::command]
 async fn list_endpoints() -> R<Vec<swytchdrive_core::endpoints::Saved>> {
-    Ok(swytchdrive_core::endpoints::list(&ctx()?.data_dir))
+    blocking(move || {
+        Ok(swytchdrive_core::endpoints::list(&ctx()?.data_dir))
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -190,60 +209,75 @@ struct EndpointSaved {
 /// a destination is also added to the approved list (a person's action, never the agent's).
 #[tauri::command]
 async fn save_endpoint(fields: serde_json::Map<String, serde_json::Value>, role: String) -> R<EndpointSaved> {
-    let c = ctx()?;
-    let dest = match role.as_str() { "source" => false, "dest" => true, _ => return Err("Unknown account role.".into()) };
-    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
-    let saved = swytchdrive_core::endpoints::save(&c.data_dir, fields).map_err(e)?;
-    let approved = dest.then(|| {
-        let swy = c.objects_swy();
-        swytchdrive_core::objects_gate::setup(&swy).and_then(|_| swytchdrive_core::objects_gate::set_destination(&swy, &saved.name, false)).is_ok()
-    });
-    Ok(EndpointSaved { saved, approved })
+    blocking(move || {
+        let c = ctx()?;
+        let dest = match role.as_str() { "source" => false, "dest" => true, _ => return Err("Unknown account role.".into()) };
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
+        let saved = swytchdrive_core::endpoints::save(&c.data_dir, fields).map_err(e)?;
+        let approved = dest.then(|| {
+            let swy = c.objects_swy();
+            swytchdrive_core::objects_gate::setup(&swy).and_then(|_| swytchdrive_core::objects_gate::set_destination(&swy, &saved.name, false)).is_ok()
+        });
+        Ok(EndpointSaved { saved, approved })
+    })
+    .await
 }
 
 /// The person answered (or dismissed) the form. The answer goes to the assistant as a message.
 #[tauri::command]
 async fn agent_ask_clear() -> R<()> {
-    swytchdrive_core::mcp::AskRequest::clear(&ctx()?.data_dir).map_err(e)
+    blocking(move || {
+        swytchdrive_core::mcp::AskRequest::clear(&ctx()?.data_dir).map_err(e)
+    })
+    .await
 }
 
 /// "Not you?": end the Swytchcode browser session on this device. A saved key is kept;
 /// forget it separately.
 #[tauri::command]
 async fn swytchcode_logout() -> R<()> {
-    let c = ctx()?;
-    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
-    if c.swy.session().is_some() {
-        c.swy.run(&["logout"]).map_err(|_| "Could not sign out of Swytchcode. Check the CLI.")?;
-    }
-    Ok(())
+    blocking(move || {
+        let c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
+        if c.swy.session().is_some() {
+            c.swy.run(&["logout"]).map_err(|_| "Could not sign out of Swytchcode. Check the CLI.")?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// Switch this device's project to another existing Swytchcode workspace, then reinstall the
 /// methods and rules there. The policy pack is never replaced silently (see setup).
 #[tauri::command]
 async fn change_workspace(name: String) -> R<()> {
-    let name = name.trim().to_owned();
-    validate_workspace(&name)?;
-    let c = ctx()?;
-    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
-    c.swy.init_project().map_err(|_| "Project setup failed. Check the local project.")?;
-    c.swy.run(&["workspace", "use", &name]).map_err(|_| "Workspace selection failed. Check the name and your access.")?;
-    if workspace(&c).as_deref() != Some(name.as_str()) {
-        return Err("Workspace selection failed. Recheck the local project.".into());
-    }
-    let pack = c.methods.policies(swytchdrive_core::POLICIES);
-    c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
-        .map_err(|_| "Workspace changed, but setup there failed. Open Setup and press Continue.")?;
-    Ok(())
+    blocking(move || {
+        let name = name.trim().to_owned();
+        validate_workspace(&name)?;
+        let c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
+        c.swy.init_project().map_err(|_| "Project setup failed. Check the local project.")?;
+        c.swy.run(&["workspace", "use", &name]).map_err(|_| "Workspace selection failed. Check the name and your access.")?;
+        if workspace(&c).as_deref() != Some(name.as_str()) {
+            return Err("Workspace selection failed. Recheck the local project.".into());
+        }
+        let pack = c.methods.policies(swytchdrive_core::POLICIES);
+        c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
+            .map_err(|_| "Workspace changed, but setup there failed. Open Setup and press Continue.")?;
+        Ok(())
+    })
+    .await
 }
 
 /// The person chose to replace a differing pack: back it up, install this build's. Returns
 /// the backup file name, if a pack was replaced. Setup runs again afterwards.
 #[tauri::command]
 async fn replace_policy_pack() -> R<Option<String>> {
-    let backup = ctx()?.replace_pack().map_err(|_| "Could not replace the policy pack. Stop active work and retry.")?;
-    Ok(backup.and_then(|b| b.file_name().map(|n| n.to_string_lossy().into_owned())))
+    blocking(move || {
+        let backup = ctx()?.replace_pack().map_err(|_| "Could not replace the policy pack. Stop active work and retry.")?;
+        Ok(backup.and_then(|b| b.file_name().map(|n| n.to_string_lossy().into_owned())))
+    })
+    .await
 }
 
 fn candidate_key(token: Option<&str>) -> R<Option<&str>> {
@@ -274,19 +308,25 @@ fn workspace(c: &Ctx) -> Option<String> {
 
 #[tauri::command]
 async fn drive_pairs() -> R<swytchdrive_core::pairs::Book> {
-    let c = ctx()?;
-    let name = workspace(&c).ok_or("Workspace unavailable")?;
-    swytchdrive_core::pairs::Book::read(&c.data_dir, &name).map_err(|_| "Cannot open presets for this workspace.".into())
+    blocking(move || {
+        let c = ctx()?;
+        let name = workspace(&c).ok_or("Workspace unavailable")?;
+        swytchdrive_core::pairs::Book::read(&c.data_dir, &name).map_err(|_| "Cannot open presets for this workspace.".into())
+    })
+    .await
 }
 
 #[tauri::command]
 async fn save_drive_pair(workspace_name: String, revision: String, index: Option<usize>, pair: swytchdrive_core::pairs::Pair) -> R<swytchdrive_core::pairs::Book> {
-    let c = ctx()?;
-    if workspace(&c).as_deref() != Some(&workspace_name) {
-        return Err("Workspace changed.".into());
-    }
-    swytchdrive_core::pairs::Book::save(&c.data_dir, &workspace_name, &revision, index, pair)
-        .map_err(|_| "Cannot save preset. Check the fields or reopen presets when idle.".into())
+    blocking(move || {
+        let c = ctx()?;
+        if workspace(&c).as_deref() != Some(&workspace_name) {
+            return Err("Workspace changed.".into());
+        }
+        swytchdrive_core::pairs::Book::save(&c.data_dir, &workspace_name, &revision, index, pair)
+            .map_err(|_| "Cannot save preset. Check the fields or reopen presets when idle.".into())
+    })
+    .await
 }
 
 fn ready(c: &Ctx) -> bool {
@@ -297,20 +337,26 @@ fn ready(c: &Ctx) -> bool {
 
 #[tauri::command]
 async fn operator_login() -> R<Option<String>> {
-    let c = ctx()?;
-    if !ready(&c) {
-        return Err("setup_required".into());
-    }
-    browser_handoff(c.operator_link().map_err(e)?, manual_provider_login(), swytchdrive_core::open_in_browser)
+    blocking(move || {
+        let c = ctx()?;
+        if !ready(&c) {
+            return Err("setup_required".into());
+        }
+        browser_handoff(c.operator_link().map_err(e)?, manual_provider_login(), swytchdrive_core::open_in_browser)
+    })
+    .await
 }
 
 /// Drive links are single-use. Return a manual link only on a remote desktop
 /// without an opener. A successful dispatch never sends the URL to the webview.
 #[tauri::command]
 async fn connect(account: String) -> R<Option<String>> {
-    let c = ctx()?;
-    let link = c.connect_link(role(&account)?).map_err(e)?;
-    browser_handoff(link, manual_provider_login(), swytchdrive_core::open_in_browser)
+    blocking(move || {
+        let c = ctx()?;
+        let link = c.connect_link(role(&account)?).map_err(e)?;
+        browser_handoff(link, manual_provider_login(), swytchdrive_core::open_in_browser)
+    })
+    .await
 }
 
 fn browser_handoff(link: String, manual: bool, open: impl FnOnce(&str) -> anyhow::Result<()>) -> R<Option<String>> {
@@ -344,23 +390,32 @@ fn relay_present() -> bool {
 /// Polled by the UI after `connect`: succeeds once the right account is signed in.
 #[tauri::command]
 async fn confirm(account: String, email: String) -> R<Account> {
-    ctx()?.confirm(role(&account)?, &email).map(Into::into).map_err(e)
+    blocking(move || {
+        ctx()?.confirm(role(&account)?, &email).map(Into::into).map_err(e)
+    })
+    .await
 }
 
 #[tauri::command]
 async fn disconnect(account: String) -> R<()> {
-    ctx()?.disconnect(role(&account)?).map_err(e)
+    blocking(move || {
+        ctx()?.disconnect(role(&account)?).map_err(e)
+    })
+    .await
 }
 
 /// Start fresh: disconnect both Google accounts (Drive and Gmail). With `sign_out`, also end
 /// the Swytchcode session and forget the saved key. Files in Google and local records stay.
 #[tauri::command]
 async fn start_fresh(sign_out: bool) -> R<()> {
-    let failed = ctx()?.start_fresh(sign_out).map_err(|_| "Device busy. Stop active work first.")?;
-    if !failed.is_empty() {
-        return Err(format!("Not fully reset: {}. Check access and retry.", failed.join(", ")));
-    }
-    Ok(())
+    blocking(move || {
+        let failed = ctx()?.start_fresh(sign_out).map_err(|_| "Device busy. Stop active work first.")?;
+        if !failed.is_empty() {
+            return Err(format!("Not fully reset: {}. Check access and retry.", failed.join(", ")));
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -387,17 +442,21 @@ struct ScanView {
 
 /// Scan A (read-only) and return the totals and the top level.
 #[tauri::command]
-async fn scan(state: State<'_, AppState>) -> R<ScanView> {
-    let c = ctx()?;
-    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
-    let drive = c.drive();
-    let source = drive.account(Role::Source).map_err(e)?.email;
-    let items = drive.scan(Role::Source, |_| {}).map_err(e)?;
-    let view = scan_view(&items)?;
-    let inventory = Inventory { source, items };
-    inventory.verify(&drive.account(Role::Source).map_err(e)?.email)?;
-    *state.scan.lock().unwrap() = inventory;
-    Ok(view)
+async fn scan(app: tauri::AppHandle) -> R<ScanView> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+        let drive = c.drive();
+        let source = drive.account(Role::Source).map_err(e)?.email;
+        let items = drive.scan(Role::Source, |_| {}).map_err(e)?;
+        let view = scan_view(&items)?;
+        let inventory = Inventory { source, items };
+        inventory.verify(&drive.account(Role::Source).map_err(e)?.email)?;
+        *state.scan.lock().unwrap() = inventory;
+        Ok(view)
+    })
+    .await
 }
 
 fn scan_view(items: &[Item]) -> R<ScanView> {
@@ -415,9 +474,13 @@ fn scan_view(items: &[Item]) -> R<ScanView> {
 
 /// Folder contents with total sizes (a folder's size includes everything inside it).
 #[tauri::command]
-fn children(folder: Option<String>, state: State<'_, AppState>) -> R<Vec<Node>> {
-    let items = state.scan.lock().unwrap();
-    inventory_rows(&items.items, folder.as_deref())
+async fn children(folder: Option<String>, app: tauri::AppHandle) -> R<Vec<Node>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let items = state.scan.lock().unwrap();
+        inventory_rows(&items.items, folder.as_deref())
+    })
+    .await
 }
 
 fn inventory_rows(items: &[Item], folder: Option<&str>) -> R<Vec<Node>> {
@@ -475,54 +538,58 @@ struct PlanView {
 
 /// Build the plan for the ticked ids and check B's space. Saves it if it fits. Changes nothing in Drive.
 #[tauri::command]
-async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, String>>, state: State<'_, AppState>) -> R<PlanView> {
-    let c = ctx()?;
-    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
-    let inventory = state.scan.lock().unwrap().clone();
-    let items = &inventory.items;
-    if items.is_empty() {
-        return Err("scan first".into());
-    }
-    let library = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
-    let p = studio::scoped(items, &select, copy, per.unwrap_or_default(), &library.active)?;
-    if !p.items.iter().any(|i| matches!(i.action, Action::Copy | Action::Transfer)) {
-        return Err("No eligible files. Review holds, exclusions and active local rules.".into());
-    }
-    let d = c.drive();
-    let (a, b) = (d.account(Role::Source).map_err(e)?, d.account(Role::Dest).map_err(e)?);
-    inventory.verify(&a.email)?;
-    if b.email.trim().is_empty() || a.email.eq_ignore_ascii_case(&b.email) {
-        return Err("source and destination are the same account".into());
-    }
-    let fit = p.fit(&b);
-    let mut job = String::new();
-    if fit.fits {
-        if let Some(old) = Job::load(&c.data_dir).map_err(e)? {
-            if old.needs_resume() {
-                return Err("A move is half done. Finish or resume it on Move before planning a new one.".into());
-            }
+async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, String>>, app: tauri::AppHandle) -> R<PlanView> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+        let inventory = state.scan.lock().unwrap().clone();
+        let items = &inventory.items;
+        if items.is_empty() {
+            return Err("scan first".into());
         }
-        swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?.check_revision(&library.revision).map_err(e)?;
-        let mut j = Job::new(&p, &a.email, &b.email);
-        j.rule_revision = library.revision;
-        j.save(&c.data_dir).map_err(e)?;
-        job = j.id;
-    }
-    let excluded = p.count(|x| matches!(x, Action::Skip(_)));
-    Ok(PlanView {
-        job,
-        groups: summary::of_plan(&p).into_iter().map(Into::into).collect(),
-        in_scope: p.count(|x| matches!(x, Action::Transfer | Action::Copy)),
-        excluded,
-        folders: p.count(|x| *x == Action::Folder),
-        transfer: p.count(|x| *x == Action::Transfer),
-        copy: p.count(|x| *x == Action::Copy),
-        skipped: p.items.iter().filter_map(|i| if let Action::Skip(r) = &i.action { Some(format!("{}: {r}", i.path)) } else { None }).take(50).collect(),
-        needed: human_bytes(fit.needed),
-        free: fit.free.map(human_bytes),
-        margin: human_bytes(fit.margin),
-        fits: fit.fits,
+        let library = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
+        let p = studio::scoped(items, &select, copy, per.unwrap_or_default(), &library.active)?;
+        if !p.items.iter().any(|i| matches!(i.action, Action::Copy | Action::Transfer)) {
+            return Err("No eligible files. Review holds, exclusions and active local rules.".into());
+        }
+        let d = c.drive();
+        let (a, b) = (d.account(Role::Source).map_err(e)?, d.account(Role::Dest).map_err(e)?);
+        inventory.verify(&a.email)?;
+        if b.email.trim().is_empty() || a.email.eq_ignore_ascii_case(&b.email) {
+            return Err("source and destination are the same account".into());
+        }
+        let fit = p.fit(&b);
+        let mut job = String::new();
+        if fit.fits {
+            if let Some(old) = Job::load(&c.data_dir).map_err(e)? {
+                if old.needs_resume() {
+                    return Err("A move is half done. Finish or resume it on Move before planning a new one.".into());
+                }
+            }
+            swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?.check_revision(&library.revision).map_err(e)?;
+            let mut j = Job::new(&p, &a.email, &b.email);
+            j.rule_revision = library.revision;
+            j.save(&c.data_dir).map_err(e)?;
+            job = j.id;
+        }
+        let excluded = p.count(|x| matches!(x, Action::Skip(_)));
+        Ok(PlanView {
+            job,
+            groups: summary::of_plan(&p).into_iter().map(Into::into).collect(),
+            in_scope: p.count(|x| matches!(x, Action::Transfer | Action::Copy)),
+            excluded,
+            folders: p.count(|x| *x == Action::Folder),
+            transfer: p.count(|x| *x == Action::Transfer),
+            copy: p.count(|x| *x == Action::Copy),
+            skipped: p.items.iter().filter_map(|i| if let Action::Skip(r) = &i.action { Some(format!("{}: {r}", i.path)) } else { None }).take(50).collect(),
+            needed: human_bytes(fit.needed),
+            free: fit.free.map(human_bytes),
+            margin: human_bytes(fit.margin),
+            fits: fit.fits,
+        })
     })
+    .await
 }
 
 /// Ask a local agent to pick items. Returns only ids that exist in the scan.
@@ -545,21 +612,30 @@ async fn agent_pick(which: String, ask: String, scope: Vec<String>, state: State
 /// Connect only to the selected built-in loopback port. No credentials or HTTP.
 #[tauri::command]
 async fn agent_port_open(which: String) -> R<bool> {
-    let agent = agent::Agent::parse(&which).map_err(e)?;
-    Ok(agent.port_open())
+    blocking(move || {
+        let agent = agent::Agent::parse(&which).map_err(e)?;
+        Ok(agent.port_open())
+    })
+    .await
 }
 
 #[tauri::command]
 async fn agent_key_status(which: String) -> R<bool> {
-    let a = agent::Agent::parse(&which).map_err(e)?;
-    Ok(vault::secret_get(a.key_name()).map_err(e)?.is_some())
+    blocking(move || {
+        let a = agent::Agent::parse(&which).map_err(e)?;
+        Ok(vault::secret_get(a.key_name()).map_err(e)?.is_some())
+    })
+    .await
 }
 
 #[tauri::command]
 async fn forget_agent_key(which: String) -> R<()> {
-    let a = agent::Agent::parse(&which).map_err(e)?;
-    let _lease = swytchdrive_core::lease::Lease::take(&ctx()?.data_dir).map_err(e)?;
-    vault::secret_delete(a.key_name()).map_err(e)
+    blocking(move || {
+        let a = agent::Agent::parse(&which).map_err(e)?;
+        let _lease = swytchdrive_core::lease::Lease::take(&ctx()?.data_dir).map_err(e)?;
+        vault::secret_delete(a.key_name()).map_err(e)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -574,8 +650,12 @@ async fn test_agent(which: String) -> R<()> {
 
 /// Save the local assistant's API key in the keychain. The window never reads it back.
 #[tauri::command]
-fn save_agent_key(which: String, key: String) -> R<()> {
-    let a = agent::Agent::parse(&which).map_err(e)?;
+async fn save_agent_key(which: String, key: String) -> R<()> {
+    blocking(move || save_agent_key_now(&which, &key)).await
+}
+
+fn save_agent_key_now(which: &str, key: &str) -> R<()> {
+    let a = agent::Agent::parse(which).map_err(e)?;
     let k = key.trim();
     if k.is_empty() {
         return Err("Enter the assistant's API key.".into());
@@ -612,41 +692,54 @@ async fn agent_chat(which: String, history: Vec<(String, String)>, agentic: Opti
 /// The move the assistant asked for, if any. Shown as an Approve/Deny card.
 #[tauri::command]
 async fn agent_request() -> R<Option<swytchdrive_core::mcp::MoveRequest>> {
-    swytchdrive_core::mcp::MoveRequest::load(&ctx()?.data_dir).map_err(e)
+    blocking(move || {
+        swytchdrive_core::mcp::MoveRequest::load(&ctx()?.data_dir).map_err(e)
+    })
+    .await
 }
 
 /// The person's answer to the assistant's request. Approve returns the plan id to pass to
 /// `start_move`, which still asks Telegram when it is set up. Deny just removes the request.
 #[tauri::command]
 async fn agent_request_decide(approve: bool) -> R<Option<String>> {
-    let c = ctx()?;
-    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
-    if approve {
-        swytchdrive_core::mcp::MoveRequest::approve(&c.data_dir).map(Some).map_err(e)
-    } else {
-        swytchdrive_core::mcp::MoveRequest::clear(&c.data_dir).map(|_| None).map_err(e)
-    }
+    blocking(move || {
+        let c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+        if approve {
+            swytchdrive_core::mcp::MoveRequest::approve(&c.data_dir).map(Some).map_err(e)
+        } else {
+            swytchdrive_core::mcp::MoveRequest::clear(&c.data_dir).map(|_| None).map_err(e)
+        }
+    })
+    .await
 }
 
 #[tauri::command]
 async fn policy_request() -> R<Option<swytchdrive_core::mcp::PolicyRequest>> {
-    swytchdrive_core::mcp::PolicyRequest::load(&ctx()?.data_dir).map_err(e)
+    blocking(move || {
+        swytchdrive_core::mcp::PolicyRequest::load(&ctx()?.data_dir).map_err(e)
+    })
+    .await
 }
 
 /// The person's answer to a policy preset the assistant proposed. Activate turns on exactly
 /// those rules (only restrictions); Deny removes the proposal.
 #[tauri::command]
-async fn policy_request_decide(activate: bool, state: State<'_, AppState>) -> R<usize> {
-    if state.running.load(Ordering::SeqCst) {
-        return Err("Wait for the move to finish or pause it first.".into());
-    }
-    let c = ctx()?;
-    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
-    if activate {
-        swytchdrive_core::mcp::PolicyRequest::approve(&c.data_dir).map_err(e)
-    } else {
-        swytchdrive_core::mcp::PolicyRequest::clear(&c.data_dir).map(|_| 0).map_err(e)
-    }
+async fn policy_request_decide(activate: bool, app: tauri::AppHandle) -> R<usize> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        if state.running.load(Ordering::SeqCst) {
+            return Err("Wait for the move to finish or pause it first.".into());
+        }
+        let c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+        if activate {
+            swytchdrive_core::mcp::PolicyRequest::approve(&c.data_dir).map_err(e)
+        } else {
+            swytchdrive_core::mcp::PolicyRequest::clear(&c.data_dir).map(|_| 0).map_err(e)
+        }
+    })
+    .await
 }
 
 /// Start (or resume) the move in the background. Progress arrives as "progress" events.
@@ -700,10 +793,13 @@ fn stop_move(state: State<'_, AppState>) {
 /// Check B against the job. Read the outcome with `job_view`.
 #[tauri::command]
 async fn verify() -> R<()> {
-    let c = ctx()?;
-    let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
-    job.verify(&c.drive(), &c.data_dir).map_err(e)?;
-    Ok(())
+    blocking(move || {
+        let c = ctx()?;
+        let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
+        job.verify(&c.drive(), &c.data_dir).map_err(e)?;
+        Ok(())
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -788,32 +884,35 @@ fn row_matches(x: &swytchdrive_core::job::Entry, filter: &str, query: &str) -> b
 /// The saved job, one page of its items at a time. Folders are left out of the rows.
 #[tauri::command]
 async fn job_view(filter: String, query: String, offset: usize, limit: usize) -> R<Option<JobView>> {
-    let c = ctx()?;
-    let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
-    let hits: Vec<_> = job.entries.iter().filter(|x| x.action != Action::Folder && row_matches(x, &filter, &query)).collect();
-    let rows = hits
-        .iter()
-        .skip(offset)
-        .take(limit.min(500))
-        .map(|x| Row {
-            id: x.item.id.clone(),
-            path: x.path.clone(),
-            action: action_name(&x.action),
-            status: x.status,
-            note: x.note.clone(),
-            size: human_bytes(x.item.bytes),
-            checksum: x.item.md5.is_some(),
-        })
-        .collect();
-    Ok(Some(JobView {
-        groups: summary::of_job(&job).into_iter().map(Into::into).collect(),
-        progress: job.progress(),
-        matched: hits.len(),
-        rows,
-        id: job.id,
-        source: job.source_email,
-        dest: job.dest_email,
-    }))
+    blocking(move || {
+        let c = ctx()?;
+        let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
+        let hits: Vec<_> = job.entries.iter().filter(|x| x.action != Action::Folder && row_matches(x, &filter, &query)).collect();
+        let rows = hits
+            .iter()
+            .skip(offset)
+            .take(limit.min(500))
+            .map(|x| Row {
+                id: x.item.id.clone(),
+                path: x.path.clone(),
+                action: action_name(&x.action),
+                status: x.status,
+                note: x.note.clone(),
+                size: human_bytes(x.item.bytes),
+                checksum: x.item.md5.is_some(),
+            })
+            .collect();
+        Ok(Some(JobView {
+            groups: summary::of_job(&job).into_iter().map(Into::into).collect(),
+            progress: job.progress(),
+            matched: hits.len(),
+            rows,
+            id: job.id,
+            source: job.source_email,
+            dest: job.dest_email,
+        }))
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -833,7 +932,11 @@ struct Doctor {
 
 /// First run: is the Swytchcode CLI there, and is a key saved?
 #[tauri::command]
-async fn doctor() -> Doctor {
+async fn doctor() -> R<Doctor> {
+    blocking(|| Ok(doctor_now())).await
+}
+
+fn doctor_now() -> Doctor {
     let cli = swytchdrive_core::swy::Swy::locate().ok().and_then(|p| {
         let v = std::process::Command::new(&p).arg("--version").output().ok().filter(|o| o.status.success())?;
         Some(format!("{} {}", p.display(), String::from_utf8_lossy(&v.stdout).trim()))
@@ -845,7 +948,7 @@ async fn doctor() -> Doctor {
     let demo = demo_home();
     let relay = relay_present();
     let missing = context.as_ref().map(|c| c.swy.missing_methods(&c.methods.all()).len());
-    Doctor { configured, cli, token: has_token(), session, runtime, manual_login: manual_login(), demo, relay, environment: environment_key(), workspace: context.as_ref().and_then(workspace), missing }
+    Doctor { configured, cli, token: token_saved(), session, runtime, manual_login: manual_login(), demo, relay, environment: environment_key(), workspace: context.as_ref().and_then(workspace), missing }
 }
 
 #[derive(Serialize)]
@@ -859,25 +962,34 @@ struct Accounts {
 /// Fresh read-only assessment independent of the saved job.
 #[tauri::command]
 async fn assistant_copy_preview() -> R<swytchdrive_core::preflight::Report> {
-    ctx()?.preview_all_copies().map_err(|_| "Cannot preview. Check accounts, rules and active jobs.".into())
+    blocking(move || {
+        ctx()?.preview_all_copies().map_err(|_| "Cannot preview. Check accounts, rules and active jobs.".into())
+    })
+    .await
 }
 
 #[tauri::command]
 async fn drive_preflight() -> R<swytchdrive_core::preflight::Report> {
-    let c = ctx()?;
-    c.preflight(None).map_err(|_| "Drive checks incomplete. Review the local pack, write lists and both connections.".into())
+    blocking(move || {
+        let c = ctx()?;
+        c.preflight(None).map_err(|_| "Drive checks incomplete. Review the local pack, write lists and both connections.".into())
+    })
+    .await
 }
 
 #[tauri::command]
 async fn accounts() -> R<Accounts> {
-    let c = ctx()?;
-    let d = c.drive();
-    let source = d.account(Role::Source);
-    let dest = d.account(Role::Dest);
-    Ok(Accounts {
-        source_issue: source.is_err(), dest_issue: dest.is_err(),
-        source: source.ok().map(Into::into), dest: dest.ok().map(Into::into),
+    blocking(move || {
+        let c = ctx()?;
+        let d = c.drive();
+        let source = d.account(Role::Source);
+        let dest = d.account(Role::Dest);
+        Ok(Accounts {
+            source_issue: source.is_err(), dest_issue: dest.is_err(),
+            source: source.ok().map(Into::into), dest: dest.ok().map(Into::into),
+        })
     })
+    .await
 }
 
 #[derive(Serialize)]
@@ -916,9 +1028,12 @@ struct SettingsInfo {
 }
 
 #[tauri::command]
-fn settings_info() -> R<SettingsInfo> {
-    let c = ctx()?;
-    Ok(SettingsInfo { data_dir: c.data_dir.display().to_string(), project: c.swy.project.display().to_string(), telegram: swytchdrive_core::approve::Telegram::load().map_err(e)?.is_some() })
+async fn settings_info() -> R<SettingsInfo> {
+    blocking(|| {
+        let c = ctx()?;
+        Ok(SettingsInfo { data_dir: c.data_dir.display().to_string(), project: c.swy.project.display().to_string(), telegram: swytchdrive_core::approve::Telegram::load().map_err(e)?.is_some() })
+    })
+    .await
 }
 
 /// Spreadsheet apps run cells that start with these. Prefix a quote so they stay text.
@@ -936,22 +1051,25 @@ struct Export {
 /// Redacted CSV of the job's items: ids, actions and outcomes, no file names or tokens.
 #[tauri::command]
 async fn export_audit(filter: String) -> R<Export> {
-    let c = ctx()?;
-    let job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
-    let mut out = String::from("job,item_id,action,status,note\n");
-    let mut count = 0;
-    for x in job.entries.iter().filter(|x| row_matches(x, &filter, "")) {
-        let status = serde_json::to_value(x.status).map_err(e)?;
-        let row = [job.id.as_str(), x.item.id.as_str(), action_name(&x.action), status.as_str().unwrap_or(""), x.note.as_deref().unwrap_or("")];
-        out.push_str(&row.map(csv_cell).join(","));
-        out.push('\n');
-        count += 1;
-    }
-    let dir = c.data_dir.join("exports");
-    std::fs::create_dir_all(&dir).map_err(e)?;
-    let path = dir.join(format!("audit-{}.csv", job.id));
-    std::fs::write(&path, out).map_err(e)?;
-    Ok(Export { count, path: path.display().to_string() })
+    blocking(move || {
+        let c = ctx()?;
+        let job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
+        let mut out = String::from("job,item_id,action,status,note\n");
+        let mut count = 0;
+        for x in job.entries.iter().filter(|x| row_matches(x, &filter, "")) {
+            let status = serde_json::to_value(x.status).map_err(e)?;
+            let row = [job.id.as_str(), x.item.id.as_str(), action_name(&x.action), status.as_str().unwrap_or(""), x.note.as_deref().unwrap_or("")];
+            out.push_str(&row.map(csv_cell).join(","));
+            out.push('\n');
+            count += 1;
+        }
+        let dir = c.data_dir.join("exports");
+        std::fs::create_dir_all(&dir).map_err(e)?;
+        let path = dir.join(format!("audit-{}.csv", job.id));
+        std::fs::write(&path, out).map_err(e)?;
+        Ok(Export { count, path: path.display().to_string() })
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -964,29 +1082,35 @@ struct Calls {
 /// One row per Swytchcode call, newest first. `decision`: all, ALLOW, BLOCK or REQUIRES APPROVAL.
 #[tauri::command]
 async fn calls(decision: String, offset: usize, limit: usize) -> R<Calls> {
-    let c = ctx()?;
-    let all = swytchdrive_core::audit::read(&c.data_dir).map_err(e)?;
-    let total = all.len();
-    let hit: Vec<_> = all.into_iter().rev().filter(|x| decision == "all" || x.decision == decision).collect();
-    let matched = hit.len();
-    Ok(Calls { total, matched, rows: hit.into_iter().skip(offset).take(limit.min(500)).collect() })
+    blocking(move || {
+        let c = ctx()?;
+        let all = swytchdrive_core::audit::read(&c.data_dir).map_err(e)?;
+        let total = all.len();
+        let hit: Vec<_> = all.into_iter().rev().filter(|x| decision == "all" || x.decision == decision).collect();
+        let matched = hit.len();
+        Ok(Calls { total, matched, rows: hit.into_iter().skip(offset).take(limit.min(500)).collect() })
+    })
+    .await
 }
 
 /// Every call as redacted CSV or JSON Lines in the data folder's exports.
 #[tauri::command]
 async fn export_calls(format: String) -> R<Export> {
-    let c = ctx()?;
-    let events = swytchdrive_core::audit::read(&c.data_dir).map_err(e)?;
-    let (body, ext) = match format.as_str() {
-        "csv" => (swytchdrive_core::audit::to_csv(&events), "csv"),
-        "jsonl" => (swytchdrive_core::audit::to_jsonl(&events), "jsonl"),
-        _ => return Err("format must be csv or jsonl".into()),
-    };
-    let dir = c.data_dir.join("exports");
-    std::fs::create_dir_all(&dir).map_err(e)?;
-    let path = dir.join(format!("calls-{}.{ext}", swytchdrive_core::audit::now().replace(':', "")));
-    std::fs::write(&path, body).map_err(e)?;
-    Ok(Export { count: events.len(), path: path.display().to_string() })
+    blocking(move || {
+        let c = ctx()?;
+        let events = swytchdrive_core::audit::read(&c.data_dir).map_err(e)?;
+        let (body, ext) = match format.as_str() {
+            "csv" => (swytchdrive_core::audit::to_csv(&events), "csv"),
+            "jsonl" => (swytchdrive_core::audit::to_jsonl(&events), "jsonl"),
+            _ => return Err("format must be csv or jsonl".into()),
+        };
+        let dir = c.data_dir.join("exports");
+        std::fs::create_dir_all(&dir).map_err(e)?;
+        let path = dir.join(format!("calls-{}.{ext}", swytchdrive_core::audit::now().replace(':', "")));
+        std::fs::write(&path, body).map_err(e)?;
+        Ok(Export { count: events.len(), path: path.display().to_string() })
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -1005,29 +1129,36 @@ struct ReviewRow {
 /// Ownership requests waiting for B: the exact list B reviews, and its id.
 #[tauri::command]
 async fn ownership_review() -> R<Option<Review>> {
-    let c = ctx()?;
-    let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
-    let reqs = job.requests();
-    if reqs.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(Review {
-        id: Job::review_id(&reqs),
-        actor: job.dest_email.clone(),
-        source: job.source_email.clone(),
-        rows: reqs.into_iter().map(|r| ReviewRow { item: r.item, path: r.path }).collect(),
-    }))
+    blocking(move || {
+        let c = ctx()?;
+        let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
+        let reqs = job.requests();
+        if reqs.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Review {
+            id: Job::review_id(&reqs),
+            actor: job.dest_email.clone(),
+            source: job.source_email.clone(),
+            rows: reqs.into_iter().map(|r| ReviewRow { item: r.item, path: r.path }).collect(),
+        }))
+    })
+    .await
 }
 
 /// B accepts the list it reviewed. Refused if the list changed since.
 #[tauri::command]
-async fn accept_ownership(review: String, state: State<'_, AppState>) -> R<usize> {
-    if state.running.load(Ordering::SeqCst) {
-        return Err("Wait for the current run to stop.".into());
-    }
-    let c = ctx()?;
-    let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
-    job.accept(&review, &c.data_dir).map_err(e)
+async fn accept_ownership(review: String, app: tauri::AppHandle) -> R<usize> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        if state.running.load(Ordering::SeqCst) {
+            return Err("Wait for the current run to stop.".into());
+        }
+        let c = ctx()?;
+        let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
+        job.accept(&review, &c.data_dir).map_err(e)
+    })
+    .await
 }
 
 // ---- Cleanup of A (optional, off by default) ----
@@ -1044,45 +1175,58 @@ struct CleanupInfo {
 
 #[tauri::command]
 async fn cleanup_info() -> R<Option<CleanupInfo>> {
-    let c = ctx()?;
-    let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
-    Ok(Some(CleanupInfo {
-        enabled: swytchdrive_core::cleanup::enabled(&c.config_dir),
-        trashed: job.trashed.len(),
-        kept: job.kept.len(),
-        groups: job.cleanup_groups(),
-        source: job.source_email,
-        dest: job.dest_email,
-    }))
+    blocking(move || {
+        let c = ctx()?;
+        let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
+        Ok(Some(CleanupInfo {
+            enabled: swytchdrive_core::cleanup::enabled(&c.config_dir),
+            trashed: job.trashed.len(),
+            kept: job.kept.len(),
+            groups: job.cleanup_groups(),
+            source: job.source_email,
+            dest: job.dest_email,
+        }))
+    })
+    .await
 }
 
 #[tauri::command]
 async fn cleanup_enable(on: bool) -> R<()> {
-    swytchdrive_core::cleanup::set_enabled(&ctx()?.config_dir, on).map_err(e)
+    blocking(move || {
+        swytchdrive_core::cleanup::set_enabled(&ctx()?.config_dir, on).map_err(e)
+    })
+    .await
 }
 
 /// Keep a reviewed group's originals in A.
 #[tauri::command]
 async fn cleanup_keep(review: String) -> R<usize> {
-    let c = ctx()?;
-    let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
-    job.keep_group(&review, &c.data_dir).map_err(e)
+    blocking(move || {
+        let c = ctx()?;
+        let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
+        job.keep_group(&review, &c.data_dir).map_err(e)
+    })
+    .await
 }
 
 /// Trash a reviewed group's originals in A, rechecking each file first. `stop_move` pauses it.
 #[tauri::command]
-async fn cleanup_trash(review: String, state: State<'_, AppState>) -> R<swytchdrive_core::cleanup::Report> {
-    if state.running.swap(true, Ordering::SeqCst) {
-        return Err("Wait for the current run to stop.".into());
-    }
-    state.stop.store(false, Ordering::SeqCst);
-    let r = (|| {
-        let c = ctx()?;
-        let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
-        job.trash_group(&review, &c.drive(), &c.data_dir, &c.config_dir, &state.stop).map_err(e)
-    })();
-    state.running.store(false, Ordering::SeqCst);
-    r
+async fn cleanup_trash(review: String, app: tauri::AppHandle) -> R<swytchdrive_core::cleanup::Report> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        if state.running.swap(true, Ordering::SeqCst) {
+            return Err("Wait for the current run to stop.".into());
+        }
+        state.stop.store(false, Ordering::SeqCst);
+        let r = (|| {
+            let c = ctx()?;
+            let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
+            job.trash_group(&review, &c.drive(), &c.data_dir, &c.config_dir, &state.stop).map_err(e)
+        })();
+        state.running.store(false, Ordering::SeqCst);
+        r
+    })
+    .await
 }
 
 // ---- Gmail ----
@@ -1102,25 +1246,34 @@ struct Mailboxes {
 /// Which Gmail mailboxes are connected. A mailbox that can't be read shows as not connected.
 #[tauri::command]
 async fn mail_accounts() -> R<Mailboxes> {
-    let c = ctx()?;
-    let m = c.mail();
-    let get = |r| m.profile(r).ok().map(|(email, total)| Mailbox { email, total });
-    Ok(Mailboxes { source: get(Role::Source), dest: get(Role::Dest) })
+    blocking(move || {
+        let c = ctx()?;
+        let m = c.mail();
+        let get = |r| m.profile(r).ok().map(|(email, total)| Mailbox { email, total });
+        Ok(Mailboxes { source: get(Role::Source), dest: get(Role::Dest) })
+    })
+    .await
 }
 
 /// Enable Gmail and request a single browser handoff.
 #[tauri::command]
 async fn mail_connect(account: String) -> R<Option<String>> {
-    let c = ctx()?;
-    c.setup_mail().map_err(e)?;
-    let link = c.connect_mail_link(role(&account)?).map_err(e)?;
-    browser_handoff(link, manual_provider_login(), swytchdrive_core::open_in_browser)
+    blocking(move || {
+        let c = ctx()?;
+        c.setup_mail().map_err(e)?;
+        let link = c.connect_mail_link(role(&account)?).map_err(e)?;
+        browser_handoff(link, manual_provider_login(), swytchdrive_core::open_in_browser)
+    })
+    .await
 }
 
 #[tauri::command]
 async fn mail_confirm(account: String, email: String) -> R<Mailbox> {
-    let (email, total) = ctx()?.confirm_mail(role(&account)?, &email).map_err(e)?;
-    Ok(Mailbox { email, total })
+    blocking(move || {
+        let (email, total) = ctx()?.confirm_mail(role(&account)?, &email).map_err(e)?;
+        Ok(Mailbox { email, total })
+    })
+    .await
 }
 
 #[derive(Serialize, Clone)]
@@ -1147,34 +1300,41 @@ fn mail_view(j: &swytchdrive_core::mail::MailJob) -> MailView {
 
 /// List the messages in A to move (read-only) and save the plan.
 #[tauri::command]
-async fn mail_plan(query: String, state: State<'_, AppState>) -> R<MailView> {
-    use swytchdrive_core::mail::MailJob;
-    if state.running.load(Ordering::SeqCst) {
-        return Err("Wait for the current run to stop.".into());
-    }
-    let c = ctx()?;
-    let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
-    if let Some(old) = MailJob::load(&c.data_dir).map_err(e)? {
-        let p = old.progress();
-        if old.has_uncertain_import() || (p.done > 0 && p.done + p.failed < p.total) {
-            return Err("A mail move is half done. Resume it before planning a new one.".into());
+async fn mail_plan(query: String, app: tauri::AppHandle) -> R<MailView> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        use swytchdrive_core::mail::MailJob;
+        if state.running.load(Ordering::SeqCst) {
+            return Err("Wait for the current run to stop.".into());
         }
-    }
-    let m = c.mail();
-    let (a, _) = m.profile(Role::Source).map_err(e)?;
-    let (b, _) = m.profile(Role::Dest).map_err(e)?;
-    if a.eq_ignore_ascii_case(&b) {
-        return Err("Source and destination are the same mailbox.".into());
-    }
-    let job = MailJob::new(m.list(&query).map_err(e)?, &query, &a, &b);
-    job.save(&c.data_dir).map_err(e)?;
-    Ok(mail_view(&job))
+        let c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+        if let Some(old) = MailJob::load(&c.data_dir).map_err(e)? {
+            let p = old.progress();
+            if old.has_uncertain_import() || (p.done > 0 && p.done + p.failed < p.total) {
+                return Err("A mail move is half done. Resume it before planning a new one.".into());
+            }
+        }
+        let m = c.mail();
+        let (a, _) = m.profile(Role::Source).map_err(e)?;
+        let (b, _) = m.profile(Role::Dest).map_err(e)?;
+        if a.eq_ignore_ascii_case(&b) {
+            return Err("Source and destination are the same mailbox.".into());
+        }
+        let job = MailJob::new(m.list(&query).map_err(e)?, &query, &a, &b);
+        job.save(&c.data_dir).map_err(e)?;
+        Ok(mail_view(&job))
+    })
+    .await
 }
 
 #[tauri::command]
 async fn mail_status() -> R<Option<MailView>> {
-    let c = ctx()?;
-    Ok(swytchdrive_core::mail::MailJob::load(&c.data_dir).map_err(e)?.as_ref().map(mail_view))
+    blocking(move || {
+        let c = ctx()?;
+        Ok(swytchdrive_core::mail::MailJob::load(&c.data_dir).map_err(e)?.as_ref().map(mail_view))
+    })
+    .await
 }
 
 /// Run the mail move in the background. Events: mail-progress, mail-finished, mail-failed.
@@ -1207,14 +1367,18 @@ fn mail_start(plan: String, app: tauri::AppHandle, state: State<'_, AppState>) -
 }
 
 #[tauri::command]
-async fn mail_verify(state: State<'_, AppState>) -> R<MailView> {
-    if state.running.load(Ordering::SeqCst) {
-        return Err("Wait for the current run to stop.".into());
-    }
-    let c = ctx()?;
-    let mut job = swytchdrive_core::mail::MailJob::load(&c.data_dir).map_err(e)?.ok_or("no mail move yet")?;
-    job.verify(&c.mail(), &c.data_dir).map_err(e)?;
-    Ok(mail_view(&job))
+async fn mail_verify(app: tauri::AppHandle) -> R<MailView> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        if state.running.load(Ordering::SeqCst) {
+            return Err("Wait for the current run to stop.".into());
+        }
+        let c = ctx()?;
+        let mut job = swytchdrive_core::mail::MailJob::load(&c.data_dir).map_err(e)?.ok_or("no mail move yet")?;
+        job.verify(&c.mail(), &c.data_dir).map_err(e)?;
+        Ok(mail_view(&job))
+    })
+    .await
 }
 
 // Xvnc runs without a window manager. React to server geometry, never to
@@ -1279,6 +1443,28 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    /// F-89: every async command runs its work through `blocking`, so slow swy, Drive, keychain
+    /// or file work can't use up the command workers either. Sync commands run on the window's
+    /// main thread, so only instant ones may stay sync.
+    #[test]
+    fn commands_never_block_the_window() {
+        const SYNC_OK: &[&str] = &["start_move", "stop_move", "rules", "mail_start", "assistant_cli"];
+        // agent_pick takes the lease and reads the scan first (quick), then calls the model via blocking().
+        for src in [include_str!("main.rs"), include_str!("assistant_setup.rs"), include_str!("studio.rs"), include_str!("power.rs")] {
+            for (at, _) in src.match_indices("#[tauri::command]\n") {
+                let rest = &src[at..];
+                let head = rest.lines().nth(1).unwrap();
+                let name = head.split("fn ").nth(1).unwrap().split('(').next().unwrap();
+                let body = &rest[..rest.find("\n}\n").unwrap()];
+                if head.contains("async fn") {
+                    assert!(body.contains("blocking("), "{name} must run its work through blocking()");
+                } else {
+                    assert!(SYNC_OK.contains(&name), "{name} runs on the main thread; make it async with blocking()");
+                }
+            }
+        }
+    }
+
     // F-88: on a one-CPU machine a chat turn that blocked its worker froze every other command.
     // Here one task blocks a worker until a second task runs; with a single worker it never would.
     #[test]

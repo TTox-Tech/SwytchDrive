@@ -1,5 +1,5 @@
 //! Local discovery only. Never execute a program found via PATH to identify it.
-use super::{agent::Agent, demo_home, R};
+use super::{agent::Agent, blocking, demo_home, R};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -282,7 +282,7 @@ static GATEWAY: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex
 #[tauri::command]
 pub async fn hermes_sign_in(app: tauri::AppHandle) -> R<()> {
     let dir = super::ctx()?.data_dir;
-    super::blocking(move || {
+    blocking(move || {
         let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
         let mut cmd = hermes()?;
         cmd.env("HERMES_HOME", chat_profile(&dir)?);
@@ -379,64 +379,67 @@ fn device_sign_in(mut cmd: Command, app: &tauri::AppHandle) -> R<()> {
 
 #[tauri::command]
 pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
-    let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
-    let a = Agent::Hermes;
-    let dir = super::ctx()?.data_dir;
-    let mut gateway = GATEWAY.lock().unwrap();
-    if let Some(child) = gateway.as_mut() {
-        if child.try_wait().map_err(super::e)?.is_none() {
-            return Err("Hermes is already running. Test the saved connection.".into());
+    blocking(move || {
+        let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
+        let a = Agent::Hermes;
+        let dir = super::ctx()?.data_dir;
+        let mut gateway = GATEWAY.lock().unwrap();
+        if let Some(child) = gateway.as_mut() {
+            if child.try_wait().map_err(super::e)?.is_none() {
+                return Err("Hermes is already running. Test the saved connection.".into());
+            }
         }
-    }
-    if a.port_open() {
-        return Err("Gateway port already in use. Test the saved connection.".into());
-    }
-    let provider = Provider::saved();
-    let own = own_hermes();
-    if provider == Provider::ChatGpt && sign_in(&dir, own.as_deref()).is_none() {
-        return Err("Sign in with ChatGPT or save a Gemini API key first.".into());
-    }
-    let mut cmd = hermes()?;
-    let server = if agentic.unwrap_or(false) { Some(tool_server()?) } else { None };
-    let home = match provider {
-        Provider::ChatGpt => profile_home(&dir, own.as_deref()),
-        Provider::Gemini => managed(&dir),
-    };
-    cmd.env("HERMES_HOME", write_profile(&home, provider, server.as_deref())?);
-    // The Gemini key goes to the gateway process only. It is never written to the profile.
-    if provider == Provider::Gemini {
-        let k = vault::secret_get(GEMINI_KEY).map_err(super::e)?.ok_or("Gemini key missing.")?;
-        cmd.env("GEMINI_API_KEY", k);
-    }
-    // The tool server needs the same data folder and unlock settings as this app.
-    for var in ["SWYTCHDRIVE_HOME", "SWYTCHDRIVE_PASSPHRASE", "SWYTCHDRIVE_SWY"] {
-        if let Some(v) = std::env::var_os(var) {
-            cmd.env(var, v);
+        if a.port_open() {
+            return Err("Gateway port already in use. Test the saved connection.".into());
         }
-    }
-    let key = match vault::secret_get(a.key_name()).map_err(super::e)? {
-        Some(k) => k,
-        None => {
-            let mut bytes = [0u8; 32];
-            std::io::Read::read_exact(
-                &mut std::fs::File::open("/dev/urandom").map_err(super::e)?,
-                &mut bytes,
-            )
+        let provider = Provider::saved();
+        let own = own_hermes();
+        if provider == Provider::ChatGpt && sign_in(&dir, own.as_deref()).is_none() {
+            return Err("Sign in with ChatGPT or save a Gemini API key first.".into());
+        }
+        let mut cmd = hermes()?;
+        let server = if agentic.unwrap_or(false) { Some(tool_server()?) } else { None };
+        let home = match provider {
+            Provider::ChatGpt => profile_home(&dir, own.as_deref()),
+            Provider::Gemini => managed(&dir),
+        };
+        cmd.env("HERMES_HOME", write_profile(&home, provider, server.as_deref())?);
+        // The Gemini key goes to the gateway process only. It is never written to the profile.
+        if provider == Provider::Gemini {
+            let k = vault::secret_get(GEMINI_KEY).map_err(super::e)?.ok_or("Gemini key missing.")?;
+            cmd.env("GEMINI_API_KEY", k);
+        }
+        // The tool server needs the same data folder and unlock settings as this app.
+        for var in ["SWYTCHDRIVE_HOME", "SWYTCHDRIVE_PASSPHRASE", "SWYTCHDRIVE_SWY"] {
+            if let Some(v) = std::env::var_os(var) {
+                cmd.env(var, v);
+            }
+        }
+        let key = match vault::secret_get(a.key_name()).map_err(super::e)? {
+            Some(k) => k,
+            None => {
+                let mut bytes = [0u8; 32];
+                std::io::Read::read_exact(
+                    &mut std::fs::File::open("/dev/urandom").map_err(super::e)?,
+                    &mut bytes,
+                )
+                .map_err(super::e)?;
+                let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+                vault::secret_set(a.key_name(), &key).map_err(super::e)?;
+                key
+            }
+        };
+        let child = cmd
+            .env("API_SERVER_KEY", key)
+            .env("API_SERVER_HOST", "127.0.0.1")
+            .env("API_SERVER_PORT", "8642")
+            .args(["gateway", "run"])
+            .spawn()
             .map_err(super::e)?;
-            let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-            vault::secret_set(a.key_name(), &key).map_err(super::e)?;
-            key
-        }
-    };
-    let child = cmd
-        .env("API_SERVER_KEY", key)
-        .env("API_SERVER_HOST", "127.0.0.1")
-        .env("API_SERVER_PORT", "8642")
-        .args(["gateway", "run"])
-        .spawn()
-        .map_err(super::e)?;
-    *gateway = Some(child);
-    Ok(())
+        *gateway = Some(child);
+        Ok(())
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -451,14 +454,17 @@ pub struct HermesStatus {
 /// Everything onboarding needs to show one line per question. Reads files and a port only.
 #[tauri::command]
 pub async fn hermes_status() -> R<HermesStatus> {
-    let dir = super::ctx()?.data_dir;
-    let own = own_hermes();
-    Ok(HermesStatus {
-        installed: installed(Agent::Hermes),
-        signed_in: sign_in(&dir, own.as_deref()),
-        gemini: vault::secret_get(GEMINI_KEY).ok().flatten().is_some(),
-        running: Agent::Hermes.port_open(),
+    blocking(move || {
+        let dir = super::ctx()?.data_dir;
+        let own = own_hermes();
+        Ok(HermesStatus {
+            installed: installed(Agent::Hermes),
+            signed_in: sign_in(&dir, own.as_deref()),
+            gemini: vault::secret_get(GEMINI_KEY).ok().flatten().is_some(),
+            running: Agent::Hermes.port_open(),
+        })
     })
+    .await
 }
 
 /// A Gemini API key from Google AI Studio. Kept in the OS keychain, like other secrets.
@@ -468,29 +474,41 @@ fn gemini_key_ok(k: &str) -> bool {
 
 #[tauri::command]
 pub async fn save_gemini_key(key: String) -> R<()> {
-    let k = key.trim();
-    if !gemini_key_ok(k) {
-        return Err("That does not look like a Gemini API key.".into());
-    }
-    let _lease = swytchdrive_core::lease::Lease::take(&super::ctx()?.data_dir).map_err(super::e)?;
-    vault::secret_set(GEMINI_KEY, k).map_err(super::e)
+    blocking(move || {
+        let k = key.trim();
+        if !gemini_key_ok(k) {
+            return Err("That does not look like a Gemini API key.".into());
+        }
+        let _lease = swytchdrive_core::lease::Lease::take(&super::ctx()?.data_dir).map_err(super::e)?;
+        vault::secret_set(GEMINI_KEY, k).map_err(super::e)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn gemini_key_status() -> R<bool> {
-    Ok(vault::secret_get(GEMINI_KEY).map_err(super::e)?.is_some())
+    blocking(move || {
+        Ok(vault::secret_get(GEMINI_KEY).map_err(super::e)?.is_some())
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn forget_gemini_key() -> R<()> {
-    let _lease = swytchdrive_core::lease::Lease::take(&super::ctx()?.data_dir).map_err(super::e)?;
-    vault::secret_delete(GEMINI_KEY).map_err(super::e)
+    blocking(move || {
+        let _lease = swytchdrive_core::lease::Lease::take(&super::ctx()?.data_dir).map_err(super::e)?;
+        vault::secret_delete(GEMINI_KEY).map_err(super::e)
+    })
+    .await
 }
 
 /// Stop the gateway this app started. Gateways started elsewhere are left alone.
 #[tauri::command]
 pub async fn stop_hermes() -> R<bool> {
-    Ok(stop_gateway())
+    blocking(move || {
+        Ok(stop_gateway())
+    })
+    .await
 }
 
 pub fn stop_gateway() -> bool {
@@ -525,7 +543,7 @@ fn confirm(details: &str) -> R<bool> {
 pub async fn assistant_install(which: String) -> R<()> {
     let a = Agent::parse(&which).map_err(super::e)?;
     let log = super::ctx()?.data_dir.join("assistant-install.log");
-    super::blocking(move || install(a, &log)).await
+    blocking(move || install(a, &log)).await
 }
 
 fn install(a: Agent, log: &Path) -> R<()> {
