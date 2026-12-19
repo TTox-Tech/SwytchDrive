@@ -94,6 +94,7 @@ grep -q '^exec swytchdrive-desktop cat /data/.vnc/password.txt' "$TRACE"
 grep -q '^port swytchdrive-desktop 6080/tcp' "$TRACE"
 script -qec "bash $T/demo" "$T/out" </dev/null >/dev/null
 grep -q 'LocalForward 6080 127.0.0.1:6080' "$T/out"
+grep -q "Ctrl+Z is ignored here" "$T/out"
 SWYTCHDRIVE_VIEW=vnc script -qec "bash $T/demo" "$T/out" </dev/null >/dev/null
 ! grep -q 'localhost:6080' "$T/out" || exit 1
 if SWYTCHDRIVE_VIEW='browser:1;x' script -qec "bash $T/demo" /dev/null </dev/null >/dev/null; then exit 1; fi
