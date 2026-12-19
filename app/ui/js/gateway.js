@@ -2,17 +2,20 @@ import { el, button, chip, quiet, busy, dialog, listen } from "./ui.js";
 
 const endpoints = { hermes: "127.0.0.1:8642", openclaw: "127.0.0.1:18789" };
 
-// Manual: Hermes chats and previews; you pick and start. Agentic: Hermes uses SwytchDrive's
-// own tools to scan and draft a copy plan, then asks. Only your Approve starts a move.
-export const agenticMode = () => localStorage.getItem("assistant-mode") === "agentic";
+// Agentic: the chat is open and the assistant works with SwytchDrive's own tools (scan, draft a
+// plan, ask questions, ask you to approve). Manual: no chat anywhere; you use the screens.
+// Default is Agentic once an assistant is picked: that is why people pick one.
+export const agenticMode = () => localStorage.getItem("assistant-mode") !== "manual";
+/** The chat exists only with an assistant in Agentic mode. */
+export const chatOn = () => !!{ hermes: 1, openclaw: 1 }[localStorage.getItem("assistant") || "none"] && agenticMode();
 
 function modeChoice(onChange) {
-  const box = el("fieldset", { className: "field" }, el("legend", {}, "How Hermes works"));
+  const box = el("fieldset", { className: "field" }, el("legend", {}, "How you work"));
   for (const [value, label, help] of [
-    ["manual", "Manual", "Hermes answers and previews. You pick files and start the move."],
-    ["agentic", "Agentic", "Hermes scans, drafts a copy plan and asks you to approve. It can't delete."]]) {
+    ["agentic", "Agentic", "Chat. The assistant checks what is set up, asks for what is missing, scans and drafts a plan. Every move waits for your Approve."],
+    ["manual", "Manual", "No chat. You use the screens: Connect, Scan, Plan, Move, Verify."]]) {
     const input = el("input", { type: "radio", name: "assistant-mode", value, checked: agenticMode() === (value === "agentic") });
-    input.onchange = () => { localStorage.setItem("assistant-mode", value); onChange(); };
+    input.onchange = () => { localStorage.setItem("assistant-mode", value); window.dispatchEvent(new Event("assistant-change")); onChange(value); };
     box.append(el("label", { style: "display:flex;gap:10px;align-items:baseline;cursor:pointer" }, input, el("span", {}, el("strong", {}, label), " · ", help)));
   }
   return box;
@@ -21,7 +24,7 @@ function modeChoice(onChange) {
 // One assistant block for onboarding and Settings. Plain answers first (installed? signed in?),
 // one button for the next step, everything else under "Advanced". Never carries a draft secret
 // or a result across providers.
-export function gatewayCheck(key) {
+export function gatewayCheck(key, { inSetup = false } = {}) {
   let selected, revision = 0, hermes = null;
   const status = el("small", { role: "status" });
   const install = button("Install", async ev => {
@@ -146,14 +149,23 @@ export function gatewayCheck(key) {
   const advanced = el("details", {}, el("summary", {}, "Advanced"), endpoint, lifecycle,
     el("div", { className: "row" }, check, test), keyField,
     el("small", {}, "Port check sends nothing. Test sends a fixed READY prompt, which may use a paid model."));
-  const mode = modeChoice(() => { status.textContent = hermes?.running ? "Mode saved. Stop and start Hermes (Advanced) to apply it." : "Mode saved."; });
+  // A running Hermes is restarted so the mode applies at once. Manual needs no Hermes at all.
+  const mode = modeChoice(async value => {
+    if (selected !== "hermes" || !hermes?.running) { status.textContent = "Mode saved."; return; }
+    const current = revision;
+    try {
+      await quiet("stop_hermes");
+      if (value === "agentic") await startGateway(current);
+      else if (current === revision) { status.textContent = "Mode saved. Hermes stopped: Manual has no chat."; await refresh(); }
+    } catch { if (current === revision) status.textContent = "Mode saved. Restart Hermes under Advanced to apply it."; }
+  });
 
   const field = el("div", { className: "field" }, found, account, device, gemini, mode, status, advanced);
 
   const paintHermes = h => {
     hermes = h;
     found.replaceChildren(...(h.installed
-      ? [chip("ok", "Hermes found"), h.running ? chip("ok", "Running") : el("span", { className: "quiet small" }, "Starts when you continue.")]
+      ? [chip("ok", "Hermes found"), h.running ? chip("ok", "Running") : el("span", { className: "quiet small" }, !agenticMode() ? "Not needed in Manual." : inSetup ? "Starts when you continue." : "Starts when you save.")]
       : [chip("bad", "Hermes not installed"), install]));
     install.textContent = "Install Hermes";
     const items = [];
@@ -196,7 +208,7 @@ export function gatewayCheck(key) {
   return { field, refresh,
     /** Hermes only: start it when it is set up and not running. Returns without waiting. */
     ensureRunning() {
-      if (selected !== "hermes" || !hermes?.installed || hermes.running || !(hermes.gemini || hermes.signed_in)) return;
+      if (!agenticMode() || selected !== "hermes" || !hermes?.installed || hermes.running || !(hermes.gemini || hermes.signed_in)) return;
       startGateway(revision).catch(() => {});
     },
     select(value) {
@@ -210,7 +222,10 @@ export function gatewayCheck(key) {
       account.replaceChildren();
       field.hidden = !endpoints[value];
       const isHermes = value === "hermes";
-      mode.hidden = gemini.hidden = lifecycle.hidden = !isHermes;
+      mode.hidden = !endpoints[value];
+      gemini.hidden = lifecycle.hidden = !isHermes;
+      // Setup asks only which assistant and how you work. Start/Stop and checks live in Settings.
+      advanced.hidden = inSetup;
       account.hidden = device.hidden = !isHermes;
       // OpenClaw has no sign-in of its own: its gateway key is the setup, so show it up front.
       if (isHermes) advanced.append(keyField); else field.insertBefore(keyField, status);

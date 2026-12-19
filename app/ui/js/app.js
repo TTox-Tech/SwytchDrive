@@ -16,6 +16,7 @@ import mail from "./screens/mail.js";
 import consoleScreen from "./screens/console.js";
 import { openAssistant, syncAssistant } from "./screens/assistant.js";
 import { offerFreshStart } from "./fresh.js";
+import { chatOn } from "./gateway.js";
 
 const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
@@ -28,6 +29,8 @@ const PARENT = { mail: "inventory" };
 let current = null;
 
 export async function go(name, opts = {}) {
+  // Manual means no chat anywhere: Console is the chat, so it falls back to Connect.
+  if (name === "console" && !chatOn()) name = "accounts";
   const screen = SCREENS[name];
   if (!screen) return;
   current = name;
@@ -93,7 +96,9 @@ function buildChrome() {
   $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings & policies"));
   $("#session-state").append(icon("check", 15), "Local session");
   $("#rules-locked").append(icon("lock", 16), el("span", { className: "long" }, "Policy pack"));
-  window.addEventListener("assistant-change", () => current === "console" ? go("console", { focus: false }) : syncAssistant(current === "setup"));
+  const syncChat = () => { $('[data-go="console"]').hidden = !chatOn(); };
+  syncChat();
+  window.addEventListener("assistant-change", () => { syncChat(); current === "console" ? go("console", { focus: false }) : syncAssistant(current === "setup"); });
   $("#open-help").append(icon("keys"));
   document.addEventListener("click", ev => {
     const b = ev.target.closest("[data-go]");
@@ -108,8 +113,8 @@ function buildChrome() {
 // Ctrl K: jump to a screen, or hand a question to the assistant. Nothing here approves or starts a move.
 function openPalette() {
   if ($("#app").classList.contains("gate") || $("dialog[open]")) return;
-  const name = { hermes: "Hermes", openclaw: "OpenClaw" }[S.assistant];
-  const screens = [...NAV.flatMap(([, items]) => items.map(([id, label]) => [id, label])), ["settings", "Settings & policies"]];
+  const name = chatOn() ? { hermes: "Hermes", openclaw: "OpenClaw" }[S.assistant] : null;
+  const screens = [...NAV.flatMap(([, items]) => items.map(([id, label]) => [id, label])), ["settings", "Settings & policies"]].filter(([id]) => id !== "console" || chatOn());
   // Gmail only exists for a Google source.
   if (S.accounts.source) screens.push(["mail", "Gmail (Google source)"]);
   const d = el("dialog", { className: "palette", ariaLabel: "Command palette" });
@@ -153,13 +158,13 @@ function showShortcuts() {
 document.addEventListener("keydown", ev => {
   if ($("#app").classList.contains("gate")) return;
   if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === "k") { ev.preventDefault(); openPalette(); return; }
-  if (ev.key === "Escape" && !$("#drawer").hidden && !$("dialog[open]")) openAssistant();
+  if (ev.key === "Escape" && chatOn() && !$("#drawer").hidden && !$("dialog[open]")) openAssistant();
   const typing = ev.target.closest("input, textarea, select");
   if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
     const k = ev.key.toLowerCase();
     if (/^[1-9]$/.test(k)) { ev.preventDefault(); go(ORDER[Number(k) - 1]); }
     else if (k === "0") { ev.preventDefault(); go("console"); }
-    else if (k === "j") { ev.preventDefault(); openAssistant(); }
+    else if (k === "j") { ev.preventDefault(); if (chatOn()) openAssistant(); }
     else if (k === "p" && current === "move") { ev.preventDefault(); $("#pause-resume")?.click(); }
     else if (k === "r" && current === "move") { ev.preventDefault(); $("#retry-failed")?.click(); }
     return;
@@ -177,9 +182,9 @@ async function start() {
     refreshChrome();
   } catch { /* no rules or no job yet */ }
   const p = S.job?.progress;
-  // With an assistant set up, the conversation is home. A move in progress still opens on Move.
+  // Agentic: the conversation is home. Manual: Connect. A move in progress still opens on Move.
   const unfinished = !!(p && p.done < p.total);
-  await go(unfinished ? "move" : S.assistant !== "none" ? "console" : "accounts");
+  await go(unfinished ? "move" : chatOn() ? "console" : "accounts");
   welcomeBack(unfinished);
 }
 

@@ -2,7 +2,7 @@
 import { $, icon, el, button, quiet, n, dialog, busy } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
-import { agenticMode } from "../gateway.js";
+import { agenticMode, chatOn } from "../gateway.js";
 
 const NAMES = { hermes: "Hermes", openclaw: "OpenClaw" };
 
@@ -38,10 +38,12 @@ export function syncAssistant(gate, onConsole = false) {
   const d = $("#drawer");
   const toggle = $("#open-assistant");
   toggle.replaceChildren(icon("cube"), NAMES[S.assistant] || "Hermes", el("kbd", {}, "Alt J"));
-  d.hidden = gate || onConsole || collapsed;
+  // Manual (or no assistant): no chat anywhere, not even the button.
+  toggle.hidden = gate || !chatOn();
+  d.hidden = gate || onConsole || collapsed || !chatOn();
   toggle.setAttribute("aria-expanded", String(!d.hidden));
   // On Console the chat fills the page, so the drawer holds no second copy.
-  if (onConsole) { d.replaceChildren(); delete d.dataset.agent; return; }
+  if (onConsole || !chatOn()) { d.replaceChildren(); delete d.dataset.agent; return; }
   const key = chatKey();
   if (d.dataset.agent === key) return;
   d.dataset.agent = key;
