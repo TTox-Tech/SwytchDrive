@@ -35,7 +35,7 @@ Service name: `swytchdrive`.
 |---|---|---|---|
 | `swytchcode-token` | Swytchcode API token | `token` / Key screen | user |
 | `state-key` | base64, 32 random bytes | first `lock()` | never automatically (losing it makes state unreadable) |
-| `recipient-secret` | base64, X25519 secret (32) ‖ ML-KEM-768 decapsulation key | `keygen` | user |
+| `recipient-secret` | base64, X25519 secret (32) ‖ ML-KEM-768 seed (64; secrets from before 0.3 of the ml-kem crate hold the 2400-byte expanded key and still open) | `keygen` | user |
 | `agent-key-hermes` | Hermes API key | `agent-key hermes` / Pick screen | user |
 | `agent-key-openclaw` | OpenClaw gateway token | `agent-key openclaw` / Pick screen | user |
 

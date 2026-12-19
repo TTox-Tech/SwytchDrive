@@ -14,8 +14,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use chacha20poly1305::{aead::Aead, KeyInit, XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
-use ml_kem::kem::{Decapsulate, Encapsulate};
-use ml_kem::{EncodedSizeUser, KemCore, MlKem768};
+use ml_kem::{ml_kem_768, Decapsulate, Encapsulate, Kem, KeyExport, MlKem768};
 use rand_core::{OsRng, RngCore};
 use sha2::Sha256;
 use zeroize::Zeroizing;
@@ -25,6 +24,8 @@ const MAGIC_LOCAL: &[u8; 4] = b"SDV1";
 const MAGIC_SEAL: &[u8; 4] = b"SDS1";
 const EK_LEN: usize = 1184; // ML-KEM-768 encapsulation key
 const CT_LEN: usize = 1088; // ML-KEM-768 ciphertext
+const SEED_LEN: usize = 64; // ML-KEM decapsulation key as its FIPS 203 seed (d || z)
+const EXPANDED_DK_LEN: usize = 2400; // older secrets: the expanded ML-KEM-768 decapsulation key
 
 type Key = Zeroizing<[u8; 32]>;
 
@@ -205,17 +206,17 @@ pub fn unlock(data: &[u8]) -> Result<Vec<u8>> {
 /// A recipient key pair. The public part is shareable text; the secret stays in the keychain.
 pub struct Recipient {
     pub public: String,
-    secret: Zeroizing<Vec<u8>>, // x25519 secret (32) || ML-KEM decapsulation key
+    secret: Zeroizing<Vec<u8>>, // x25519 secret (32) || ML-KEM seed (64)
 }
 
 pub fn keygen() -> Recipient {
     let x_sk = x25519_dalek::StaticSecret::from(random32());
     let x_pk = x25519_dalek::PublicKey::from(&x_sk);
-    let (dk, ek) = MlKem768::generate(&mut OsRng);
+    let (dk, ek) = MlKem768::generate_keypair();
     let mut public = x_pk.as_bytes().to_vec();
-    public.extend_from_slice(&ek.as_bytes());
+    public.extend_from_slice(&ek.to_bytes());
     let mut secret = Zeroizing::new(x_sk.to_bytes().to_vec());
-    secret.extend_from_slice(&dk.as_bytes());
+    secret.extend_from_slice(&Zeroizing::new(dk.to_bytes()));
     Recipient { public: format!("sdpk1:{}", B64.encode(public)), secret }
 }
 
@@ -242,13 +243,14 @@ pub fn seal(public: &str, plain: &[u8]) -> Result<Vec<u8>> {
         bail!("public key has the wrong length");
     }
     let x_pk: [u8; 32] = raw[..32].try_into()?;
-    let ek_bytes = ml_kem::Encoded::<<MlKem768 as KemCore>::EncapsulationKey>::try_from(&raw[32..]).map_err(|_| anyhow!("bad ML-KEM key"))?;
-    let ek = <MlKem768 as KemCore>::EncapsulationKey::from_bytes(&ek_bytes);
+    let ek_bytes = ml_kem::Key::<ml_kem_768::EncapsulationKey>::try_from(&raw[32..]).map_err(|_| anyhow!("bad ML-KEM key"))?;
+    let ek = ml_kem_768::EncapsulationKey::new(&ek_bytes).map_err(|_| anyhow!("bad ML-KEM key"))?;
 
     let eph = x25519_dalek::StaticSecret::from(random32()); // used once, then dropped (zeroized)
     let eph_pk = x25519_dalek::PublicKey::from(&eph);
     let x_ss = eph.diffie_hellman(&x25519_dalek::PublicKey::from(x_pk));
-    let (ct, kem_ss) = ek.encapsulate(&mut OsRng).map_err(|_| anyhow!("ML-KEM encapsulation failed"))?;
+    let (ct, kem_ss) = ek.encapsulate();
+    let kem_ss = Zeroizing::new(kem_ss);
 
     let key = hybrid_key(x_ss.as_bytes(), &kem_ss, eph_pk.as_bytes(), &ct)?;
     let (body, nonce) = aead(&key, plain)?;
@@ -266,8 +268,7 @@ pub fn open(secret_b64: &str, data: &[u8]) -> Result<Vec<u8>> {
         bail!("not a sealed SwytchDrive file, or wrong key");
     }
     let x_sk = x25519_dalek::StaticSecret::from(<[u8; 32]>::try_from(&secret[..32])?);
-    let dk_bytes = ml_kem::Encoded::<<MlKem768 as KemCore>::DecapsulationKey>::try_from(&secret[32..]).map_err(|_| anyhow!("bad ML-KEM secret"))?;
-    let dk = <MlKem768 as KemCore>::DecapsulationKey::from_bytes(&dk_bytes);
+    let dk = ml_kem_secret(&secret[32..])?;
 
     let eph: [u8; 32] = data[4..36].try_into()?;
     let ct_bytes = &data[36..36 + CT_LEN];
@@ -275,10 +276,24 @@ pub fn open(secret_b64: &str, data: &[u8]) -> Result<Vec<u8>> {
     let body = &data[36 + CT_LEN + 24..];
 
     let x_ss = x_sk.diffie_hellman(&x25519_dalek::PublicKey::from(eph));
-    let ct = ml_kem::Ciphertext::<MlKem768>::try_from(ct_bytes).map_err(|_| anyhow!("bad ciphertext"))?;
-    let kem_ss = dk.decapsulate(&ct).map_err(|_| anyhow!("ML-KEM decapsulation failed"))?;
+    let ct = ml_kem_768::Ciphertext::try_from(ct_bytes).map_err(|_| anyhow!("bad ciphertext"))?;
+    let kem_ss = Zeroizing::new(dk.decapsulate(&ct));
     let key = hybrid_key(x_ss.as_bytes(), &kem_ss, &eph, ct_bytes)?;
     unaead(&key, nonce, body)
+}
+
+/// New secrets keep the 64-byte FIPS 203 seed. Secrets made before ml-kem 0.3 hold the expanded
+/// 2400-byte key; those still open, after the key's built-in hash check.
+fn ml_kem_secret(raw: &[u8]) -> Result<ml_kem_768::DecapsulationKey> {
+    match raw.len() {
+        SEED_LEN => Ok(ml_kem_768::DecapsulationKey::from_seed(ml_kem::Seed::try_from(raw).map_err(|_| anyhow!("bad ML-KEM secret"))?)),
+        EXPANDED_DK_LEN => {
+            let enc = ml_kem::ExpandedDecapsulationKey::<MlKem768>::try_from(raw).map_err(|_| anyhow!("bad ML-KEM secret"))?;
+            #[allow(deprecated)] // the only way to read keys saved in the older expanded form
+            ml_kem_768::DecapsulationKey::from_expanded(&enc).map_err(|_| anyhow!("bad ML-KEM secret"))
+        }
+        _ => bail!("bad ML-KEM secret"),
+    }
 }
 
 /// Tests that set SWYTCHDRIVE_* variables hold this, so they don't race each other.
@@ -308,6 +323,11 @@ mod tests {
 
         let other = keygen();
         assert!(open(&other.secret_b64(), &sealed).is_err());
+
+        // New secrets hold the 64-byte FIPS 203 seed; a truncated secret is refused.
+        let raw = B64.decode(r.secret_b64().as_str()).unwrap();
+        assert_eq!(raw.len(), 32 + SEED_LEN);
+        assert!(open(&B64.encode(&raw[..raw.len() - 1]), &sealed).is_err());
     }
 
     /// Files written before a crypto crate upgrade must still open after it. These were made
