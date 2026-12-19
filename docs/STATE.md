@@ -1,6 +1,10 @@
 # Current state
 
-Update this page when something starts or stops working. Last update: 2026-12-17.
+Update this page when something starts or stops working. Last update: 2026-12-19.
+
+## Browser view of the VM desktop (F-73)
+
+19 December 2026. The operator's SSH-only run on the VM started the desktop (image `25dc682`) with no viewer. The browser view on port 6080 passed locally: Chromium against a real Xvnc through websockify 0.13.0 (wrong password, connect, session resize, clipboard bar) and the client tunnel against a local sshd. The desktop image with the browser view, its CI scans and a run on the VM are not yet verified.
 
 ## Local review checkpoint
 
