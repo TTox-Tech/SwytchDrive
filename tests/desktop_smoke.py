@@ -64,7 +64,7 @@ with sync_playwright() as pl:
       }
       if(name==='studio_suggest') return {name:'Suggested',type:'PDF',folder:'Tax',effect:'Review',action:'Any'};
       if(name==='children') return [{id:'sub',name:'Child',files:1,restricted:0,size:'1 MB'}];
-      if(name==='agent_chat') { window.chatArgs=opts; if(window.reply==='LIMIT') throw 'usage limit: the model provider refused more requests for now'; return window.reply; }
+      if(name==='agent_chat') { window.chatArgs=opts; if(window.reply==='LIMIT') throw 'usage limit: the model provider refused more requests for now'; if(window.reply==='HANG') return new Promise(r=>window.release=r); return window.reply; }
       if(name==='agent_request') return window.request ?? null;
       if(name==='agent_request_decide') { window.decided=opts; window.request=null; return opts.approve ? 'plan1' : null; }
       if(name==='start_move') { window.started=opts; return null; }
@@ -301,6 +301,23 @@ with sync_playwright() as pl:
     page.wait_for_function("document.querySelector('#main textarea')?.value==='what is left'")
     assert page.evaluate("window.chatArgs.history.length") == sent and page.evaluate("window.started") is None
     print("PASS console shares the chat, inline Deny moves nothing, Ctrl K jumps and only prefills a question")
+    # F-89: a slow reply never locks the window. The person can leave, come back and stop waiting.
+    page.keyboard.press("Alt+0")
+    page.evaluate("window.reply='HANG'")
+    box = page.get_by_label("Message the assistant")
+    box.fill("slow question")
+    box.press("Enter")
+    page.get_by_role("button", name="Stop waiting", exact=True).wait_for()
+    assert box.is_disabled()
+    page.keyboard.press("Alt+5")
+    page.get_by_text("Needs a check", exact=True).wait_for()
+    page.keyboard.press("Alt+0")
+    page.get_by_role("button", name="Stop waiting", exact=True).click()
+    page.wait_for_function("!document.querySelector('#main textarea').disabled")
+    page.evaluate("window.release('LATE REPLY'); window.reply='Asked.'")
+    page.wait_for_timeout(300)
+    assert page.get_by_text("LATE REPLY").count() == 0
+    print("PASS slow reply: other screens work, Stop waiting frees the box and drops the late reply")
     page.evaluate("localStorage.removeItem('assistant-mode')")
     page.evaluate("localStorage.removeItem('assistant')")
     # F-78: a browser session is enough in the demo container too; Setup no longer reopens every launch.
