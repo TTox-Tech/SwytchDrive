@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-20.
 
+## Agent scans and verifies run in the background (F-100, F-101)
+
+20 December 2026. The agent's `scan_source` and `verify` start a background job and answer at once; `job_status` reports progress and the result, `cancel_job` stops it. Jobs run in their own process and are listed by `status` and `swytchdrive jobs`. Agent requests (move, policy preset, form) expire after 24 hours. CI runs the CLI end-to-end suite on one CPU and checks a 200,000-item plan against a time budget. Verified with core and app tests, `tests/e2e.sh` on one CPU and the agent red-team suite. Not yet verified: a real Hermes polling `job_status` during a large Drive scan, and the job list in the desktop window (it comes with the status panel).
+
 ## Timeouts, named busy state, queued form answers (F-97 to F-99)
 
 20 December 2026. Every Swytchcode call has a deadline (exec 120 s, adjustable with `SWYTCHDRIVE_SWY_TIMEOUT_SECS`; setup commands 60 s) and an empty stdin, so a hang or a prompt can no longer hold the writer lock. When something else holds it, the message names the work, who runs it and for how long; the agent's `status` tool returns the same text. An answer given in the agent's form while it is still replying is queued and sent when the reply ends. Verified with core tests, `tests/e2e.sh` and the desktop smoke in Chromium. Not yet verified: a real swy timeout on the VM.
