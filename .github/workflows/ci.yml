@@ -96,7 +96,14 @@ jobs:
         with: { persist-credentials: false }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { shared-key: debug, save-if: false }
-      - run: cargo install --locked s3s-fs --version 0.17.0 --features binary
+      # The pinned s3s-fs is built once from crates.io and kept in a cache keyed on its version.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.tools/s3s-fs
+          key: s3s-fs-0.17.0-${{ runner.os }}-${{ runner.arch }}
+      - run: |
+          test -x ~/.tools/s3s-fs/bin/s3s-fs || cargo install --locked s3s-fs --version 0.17.0 --features binary --root ~/.tools/s3s-fs
+          echo "$HOME/.tools/s3s-fs/bin" >> "$GITHUB_PATH"
       - run: |
           mkdir -p "$RUNNER_TEMP/s3/test-bucket"
           s3s-fs --host 127.0.0.1 --port 8014 --access-key "$SWYTCHDRIVE_TEST_S3_ACCESS_KEY_ID" --secret-key "$SWYTCHDRIVE_TEST_S3_SECRET_ACCESS_KEY" "$RUNNER_TEMP/s3" &
