@@ -1,5 +1,5 @@
 // 10. Assistant drawer. It proposes, the person applies. Replies are plain text (textContent).
-import { $, icon, el, button, quiet, n, dialog, busy } from "../ui.js";
+import { $, icon, el, button, quiet, n, plural, dialog, busy } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
 import { agenticMode, chatOn } from "../gateway.js";
@@ -36,7 +36,39 @@ const tick = () => { for (const s of [...statuses]) s.isConnected ? (s.firstChil
 setInterval(() => { if (C.busy) tick(); }, 1000);
 function useChat(key) {
   if (C.key === key) return;
-  Object.assign(C, { key, history: [], ask: null, review: null, proposal: null, proposalScan: null, original: [], request: null, limited: false, status: "", busy: false });
+  Object.assign(C, { key, chatId: null, chats: [], query: "", renaming: null, loaded: false, history: [], ask: null, review: null, proposal: null, proposalScan: null, original: [], request: null, limited: false, status: "", busy: false });
+  loadChat(null);
+}
+
+// Chats are saved per Swytchcode account by the app (F-95). The window only shows them.
+const asHistory = chat => (chat?.messages ?? []).map(m => [m.role, m.text, m.kind ?? null]);
+async function refreshChats() {
+  const query = C.query || null;
+  const list = await quiet("chat_list", { query }).catch(() => null);
+  if (list && query === (C.query || null)) C.chats = list;
+  paintAll();
+}
+/** Open a saved chat (null: the one open last). Ignored while a reply is pending. */
+export async function loadChat(id) {
+  if (C.busy) return;
+  const key = C.key;
+  const chat = await quiet("chat_open", { id }).catch(() => null);
+  if (key !== C.key || C.busy) return;
+  Object.assign(C, { chatId: chat?.id ?? null, history: asHistory(chat), loaded: true, review: null, proposal: null, limited: false, offline: false, status: "" });
+  await refreshChats();
+}
+function newChat() {
+  if (C.busy) return;
+  Object.assign(C, { chatId: null, history: [], review: null, proposal: null, limited: false, offline: false, status: "" });
+  paintAll();
+}
+/** Something the app said or did in this chat. work=true puts it on the chat's timeline. */
+function note(text, work = false) {
+  C.history.push(["assistant", text, work ? "work" : null]);
+  const key = C.key;
+  quiet("chat_note", { id: C.chatId, agent: S.assistant, text, work })
+    .then(id => { if (key === C.key) { C.chatId = id; refreshChats(); } })
+    .catch(() => { C.status = "This message was not saved. Check the data folder."; paintAll(); });
 }
 export const chatKey = () => S.assistant + (agenticMode() ? ":agentic" : "");
 
@@ -73,7 +105,7 @@ export function mountChat(host, { roomy = false } = {}) {
     button("Stop waiting", () => {
       // The model may still finish its step; its late reply is dropped, and the box is free again.
       C.turn++; C.busy = false; C.since = 0;
-      C.history.push(["assistant", "Stopped waiting. Nothing new was approved; check Move and Approvals for anything already requested."]);
+      note("Stopped waiting. Nothing new was approved; check Move and Approvals for anything already requested.");
       C.status = ""; paintAll(); ask.focus();
     }, { flat: true }));
   statuses.add(status);
@@ -110,7 +142,10 @@ export function mountChat(host, { roomy = false } = {}) {
         ["Troubleshoot", "Explain likely causes of the failed count. Separate assumptions from facts."]].map(([label, prompt]) =>
         button(label, () => { ask.value = prompt; ask.focus(); }, { flat: true })),
       button("Draft a policy", () => go("studio", { tab: "Assistant" }), { flat: true })));
-    for (const [w, text] of (C.review ? C.history.slice(0, -1) : C.history)) thread.append(w === "user" ? el("p", { className: "msg you" }, text) : say(text));
+    if (!C.loaded) thread.append(el("p", { className: "quiet small" }, "Opening your last chat…"));
+    for (const [w, text, kind] of (C.review ? C.history.slice(0, -1) : C.history)) thread.append(
+      kind === "work" ? el("p", { className: "work small" }, icon("check", 14), el("span", {}, text))
+        : w === "user" ? el("p", { className: "msg you" }, text) : say(text));
     if (C.review) {
       thread.append(card("", "SwytchDrive · Read-only result",
         el("p", {}, C.review.details),
@@ -184,9 +219,10 @@ export function mountChat(host, { roomy = false } = {}) {
 
   const decide = (btn, approve) => busy(btn, async () => {
     try {
+      const fingerprint = C.request?.fingerprint ?? "";
       const plan = await quiet("agent_request_decide", { approve });
       C.request = null;
-      C.history.push(["assistant", approve ? "Approved. Starting the move." : "Request denied. Nothing moved."]);
+      note(approve ? `Approved the move · plan ${fingerprint}. Starting it.` : "Denied the move request. Nothing moved.", true);
       paintAll();
       if (plan) { S.job = null; go("move", { start: true, plan }); }
     } catch (e) {
@@ -198,7 +234,7 @@ export function mountChat(host, { roomy = false } = {}) {
   const decidePolicy = (btn, activate) => busy(btn, async () => {
     try {
       const count = await quiet("policy_request_decide", { activate });
-      C.history.push(["assistant", activate ? `Activated ${count} ${count === 1 ? "policy" : "policies"}. They apply to the next plan.` : "Policy proposal denied. Nothing changed."]);
+      note(activate ? `Activated ${count} ${count === 1 ? "policy" : "policies"}${C.policy?.name ? ` (${C.policy.name})` : ""}. They apply to the next plan.` : "Denied the policy proposal. Nothing changed.", true);
     } catch (e) {
       C.status = String(e).includes("changed") ? "Your local rules changed after the proposal. Ask for a new one; nothing changed." : "Could not record your answer. Nothing changed.";
     }
@@ -234,7 +270,7 @@ export function mountChat(host, { roomy = false } = {}) {
     C.history.push(["user", text]);
     C.status = kind === "pick" ? "Preparing a proposal…" : `Waiting for ${name}…`;
     paintAll();
-    const done = () => { if (turn !== C.turn) return; C.busy = false; C.since = 0; C.history.splice(0, Math.max(0, C.history.length - 20)); paintAll(); };
+    const done = () => { if (turn !== C.turn) return; C.busy = false; C.since = 0; paintAll(); };
     try {
       if (kind === "pick") {
         if (!S.scan) throw new Error("Scan account A first, so there is something to pick from.");
@@ -249,16 +285,18 @@ export function mountChat(host, { roomy = false } = {}) {
         const picked = await quiet("agent_pick", { which: S.assistant, ask: text, scope });
         if (turn !== C.turn) return;
         C.proposal = picked;
-        C.history.push(["assistant", C.proposal.length ? `Proposal ready: ${n(C.proposal.length)} items.` : "I couldn't match that to anything in the scan."]);
+        note(C.proposal.length ? `Proposed a selection of ${n(C.proposal.length)} items.` : "I couldn't match that to anything in the scan.", !!C.proposal.length);
         if (!C.proposal.length) C.proposal = null;
       } else {
         const which = S.assistant;
-        const reply = (await quiet("agent_chat", { which, history: C.history, agentic })).trim();
+        const turnResult = await quiet("agent_chat", { which, chat: C.chatId, text, agentic });
         if (key !== C.key || which !== S.assistant || turn !== C.turn) return;
+        C.chatId = turnResult.chat;
+        const reply = turnResult.reply.trim();
         if (which === "hermes" && ["CHECK_DRIVE", "PREVIEW_COPY_ALL"].includes(reply)) {
           const preview = reply === "PREVIEW_COPY_ALL";
           if (preview && !(await confirmFullScan())) {
-            C.history.push(["assistant", "Full preview cancelled. No scan ran."]);
+            note("Full preview cancelled. No scan ran.");
             C.status = "";
             done();
             return;
@@ -273,11 +311,12 @@ export function mountChat(host, { roomy = false } = {}) {
               ? `All of A · ${n(p.eligible)} eligible files · ${n(p.skipped)} skipped · ${size(p.bytes)}. Capacity ${p.fits == null ? "unknown" : p.fits ? "sufficient" : "insufficient"}. This independent preview ignores manual selections. No plan saved.`
               : `A and B are distinct. Free on B · ${size(result.destination_free)}. Local policy checks passed.`;
             C.review = { details };
-            C.history.push(["assistant", details + " No Drive changes. No approval granted."]);
+            note(details + " No Drive changes. No approval granted.", true);
           } catch {
-            C.history.push(["assistant", "Read-only check incomplete. Check Connect, Security Center and active tasks. No migration started."]);
+            note("Read-only check incomplete. Check Connect, Security Center and active tasks. No migration started.");
           }
-        } else C.history.push(["assistant", reply]);
+        } else C.history.push(["assistant", reply, null]);
+        refreshChats();
         await checkRequest();
       }
       C.status = "";
@@ -297,15 +336,73 @@ export function mountChat(host, { roomy = false } = {}) {
   };
   ask.onkeydown = ev => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); send("chat"); } };
 
-  host.append(thread);
-  if (name) host.append(el("div", { className: "composer" + (roomy ? " roomy" : "") }, askSlot, ask, status,
+  // Console: saved chats sit left of the conversation, newest first, each with the work done in it.
+  const side = el("aside", { className: "chats", ariaLabel: "Saved chats" });
+  const when = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" }); };
+  const removeChat = c => {
+    const d = dialog({ title: "Remove this chat?", body: [
+      el("p", {}, el("strong", {}, c.title)),
+      el("p", { className: "quiet small" }, "Removes the conversation from this device. Plans, moves, approvals and the audit log are not changed."),
+    ], actions: [button("Remove chat", async () => {
+      d.close();
+      try { await quiet("chat_delete", { id: c.id }); if (c.id === C.chatId) newChat(); await refreshChats(); }
+      catch { C.status = "Could not remove that chat."; paintAll(); }
+    }), button("Keep", () => d.close(), { primary: true })] });
+  };
+  const search = el("input", { type: "search", placeholder: "Search chats", ariaLabel: "Search chats", autocomplete: "off", spellcheck: false, value: C.query ?? "" });
+  let searchTimer;
+  search.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { C.query = search.value.trim(); refreshChats(); }, 200); };
+  const rename = async (c, title) => {
+    C.renaming = null;
+    if (title.trim() && title.trim() !== c.title) {
+      try { await quiet("chat_rename", { id: c.id, title }); }
+      catch { C.status = "A chat title is 1 to 80 characters."; }
+    }
+    await refreshChats();
+  };
+  const row = c => {
+    const current = c.id === C.chatId;
+    if (C.renaming === c.id) {
+      const input = el("input", { type: "text", value: c.title, maxLength: 80, ariaLabel: "Chat title" });
+      input.onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); rename(c, input.value); } else if (ev.key === "Escape") { ev.preventDefault(); C.renaming = null; paintAll(); } };
+      input.onblur = () => { if (C.renaming === c.id) rename(c, input.value); };
+      queueMicrotask(() => { input.focus(); input.select(); });
+      return el("li", { className: "current renaming" }, input);
+    }
+    return el("li", { className: current ? "current" : "" },
+      el("button", { type: "button", className: "flat open", ariaCurrent: current ? "true" : null, disabled: C.busy, onclick: () => loadChat(c.id), title: c.title },
+        el("span", { className: "title" }, c.title),
+        el("small", {}, [when(c.updated), c.messages ? plural(c.messages, "message") : "", c.work ? `${c.work} done` : ""].filter(Boolean).join(" · ")),
+        c.last_work ? el("small", { className: "last" }, c.last_work) : ""),
+      el("span", { className: "rowacts" },
+        el("button", { type: "button", className: "flat", ariaLabel: `Rename chat: ${c.title}`, title: "Rename", disabled: C.busy, onclick: () => { C.renaming = c.id; paintAll(); } }, icon("edit", 14)),
+        el("button", { type: "button", className: "flat", ariaLabel: `Remove chat: ${c.title}`, title: "Remove from this device", disabled: C.busy, onclick: () => removeChat(c) }, icon("close", 14))));
+  };
+  const list = el("ul", {});
+  const empty = el("p", { className: "quiet small" });
+  side.append(
+    el("div", { className: "chatshead" }, el("span", { className: "label" }, "Chats"),
+      button("New chat", () => { newChat(); ask.focus(); }, { flat: true, ico: "edit" })),
+    el("div", { className: "chatsearch" }, search), list, empty);
+  const paintSide = () => {
+    side.querySelector(".chatshead button").disabled = C.busy;
+    // Don't repaint the list under an open rename box (it would lose what is typed).
+    if (C.renaming && list.querySelector(".renaming")) return;
+    list.replaceChildren(...C.chats.map(row));
+    empty.hidden = !!C.chats.length;
+    empty.textContent = C.query ? "No chat matches." : "Your chats are saved here, per Swytchcode account.";
+  };
+  const pane = el("div", { className: "chatpane" });
+  if (roomy) { host.classList.add("withchats"); host.append(side, pane); }
+  const target = roomy ? pane : host;
+  target.append(thread);
+  if (name) target.append(el("div", { className: "composer" + (roomy ? " roomy" : "") }, askSlot, ask, status,
       el("div", { className: "actions" }, button("Send", () => send("chat"), { disabled: !name }), button("Propose selection", () => send("pick"), { disabled: !name }),
-        button("Clear chat", () => {
-          if (ask.disabled) return;
-          C.history.length = 0; C.proposal = C.review = null; C.limited = false; ask.value = ""; C.status = ""; paintAll();
-        }, { flat: true }))));
-  const tracked = () => { if (!thread.isConnected) { painters.delete(tracked); return; } paint(); };
+        // The Console has New chat at the top of its Chats column; the side drawer keeps one here.
+        roomy ? "" : button("New chat", () => { if (ask.disabled) return; ask.value = ""; newChat(); ask.focus(); }, { flat: true }))));
+  const tracked = () => { if (!thread.isConnected) { painters.delete(tracked); return; } paint(); if (roomy) paintSide(); };
   painters.add(tracked);
   paint();
+  if (roomy) paintSide();
   return { ask };
 }
