@@ -87,7 +87,7 @@ impl Ctx {
     }
 
     fn inspect_drive(&self, folder: Option<&str>, all: bool) -> Result<Report> {
-        let _lease = Lease::take(&self.data_dir)?;
+        let _lease = Lease::take_for(&self.data_dir, "scanning the source")?;
         let config: serde_json::Value = serde_json::from_slice(&fs::read(
             self.swy.project.join(".swytchcode/tooling.json"),
         )?)?;
