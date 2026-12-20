@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-20.
 
+## Real pilot script (gate R)
+
+20 December 2026. `scripts/real-pilot.sh <folder-id>` runs one small real move end to end (copy only, at most `PILOT_MAX` items) and writes a PASS/FAIL line per step plus a diagnostics file with no names. Diagnostics now include plan counts. Verified against the fake Swytchcode in `tests/e2e.sh` on one CPU. Not yet verified: a real run on CachyOS and on the VM; that run is gate R.
+
 ## Proof: signed move report, audit chain, honest verify, diagnostics (F-106 to F-109)
 
 20 December 2026. `swytchdrive report --out report.json` (and Verify → Signed report) writes a move report without file names, signed with ML-DSA-65 and Ed25519 from a device seed in the OS keychain (or the passphrase vault on a headless box); `report --verify report.json [--signer LINE]` checks it. New audit lines are hash-chained; `log --verify` and Audit → Check integrity show breaks. Verify now needs the same file type for items without a checksum (Google Docs, Sheets, Slides) and says how many passed that way. `swytchdrive diagnostics` and Settings → Device → Export diagnostics write a support file with no personal data. Verified with core tests, `tests/e2e.sh` on one CPU and the desktop smoke in Chromium. Not yet verified: the signing seed in the passphrase vault on the VM, a real Drive verify with Google files. Not done: a redacted rotating app log.
