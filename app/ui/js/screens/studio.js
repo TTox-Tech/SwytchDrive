@@ -331,7 +331,7 @@ export const security = {
       panel("Before a migration",
         line("Account identity", "Confirm the source, destination and available space.", "Connect", "accounts"),
         line("Local rules", "Review restrictions and validate the installed pack.", "Policy Studio", "studio", { tab: "Policies" }),
-        line("Agent access", "Preference · " + S.assistant + ". Gateway and tools unverified.", "Assistant settings", "settings", { tab: "assistant" }),
+        line("Agent access", "Preference · " + S.assistant + ". Gateway and tools unverified.", "Agent settings", "settings", { tab: "agent" }),
         line("Rule impact", "Explore with synthetic files in an isolated preview.", "Sample folders", "rehearsal"),
         line("Human review", "Check pending decisions before resuming.", "Approvals", "approvals"),
         line("Activity and evidence", "Review recorded calls and item outcomes.", "Audit log", "log")));
