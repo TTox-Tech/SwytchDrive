@@ -72,13 +72,15 @@ with sync_playwright() as pl:
       if(name==='chat_list') return Object.values(db()).filter(c=>!opts.query || (c.title+' '+c.messages.map(m=>m.text).join(' ')).toLowerCase().includes(opts.query.toLowerCase())).sort((a,b)=>b.updated.localeCompare(a.updated)).map(c=>({id:c.id,title:c.title,updated:c.updated,agent:c.agent,messages:c.messages.filter(m=>!m.kind).length,work:c.messages.filter(m=>m.kind).length,last_work:(c.messages.filter(m=>m.kind).pop()||{}).text??null}));
       if(name==='chat_open') { const id = opts.id ?? sessionStorage.getItem('chat-last'); if (id) sessionStorage.setItem('chat-last', id); return db()[id] ?? null; }
       if(name==='chat_note') { const [d, c] = chatFor(opts.id); c.messages.push({role:'assistant',text:opts.text,kind:opts.work?'work':null}); keep(d, c); return c.id; }
+      if(name==='chat_stop') { window.stoppedChat = true; return null; }
       if(name==='chat_delete') { const d = db(); delete d[opts.id]; put(d); window.deletedChat = opts.id; return null; }
       if(name==='agent_chat') {
         let [d, c] = chatFor(opts.chat);
         if (!c.messages.some(m=>m.role==='user')) c.title = opts.text.slice(0, 60);
         c.messages.push({role:'user',text:opts.text}); keep(d, c);
         window.chatArgs={...opts, history:c.messages.map(m=>[m.role,m.text])};
-        const finish = reply => { [d, c] = chatFor(c.id); if (!['CHECK_DRIVE','PREVIEW_COPY_ALL'].includes(reply)) c.messages.push({role:'assistant',text:reply}); keep(d, c); return {chat:c.id, reply}; };
+        window.stoppedChat = false; window.liveChat = c.id;
+        const finish = reply => { if (window.stoppedChat) throw 'assistant stopped: you stopped this reply'; [d, c] = chatFor(c.id); if (!['CHECK_DRIVE','PREVIEW_COPY_ALL'].includes(reply)) c.messages.push({role:'assistant',text:reply}); keep(d, c); return {chat:c.id, reply}; };
         if(window.reply==='LIMIT') { c.messages.pop(); keep(d, c); throw 'usage limit: the model provider refused more requests for now'; }
         if(window.reply==='HANG') return new Promise(r=>window.release=r).then(finish);
         return finish(window.reply);
@@ -335,17 +337,30 @@ with sync_playwright() as pl:
     box = page.get_by_label("Message the assistant")
     box.fill("slow question")
     box.press("Enter")
-    page.get_by_role("button", name="Stop waiting", exact=True).wait_for()
+    page.get_by_role("button", name="Stop", exact=True).wait_for()
     assert box.is_disabled()
+    # F-96: the steps, thinking and text stream in while the reply is pending.
+    live = "(p) => window.events['chat-live'].forEach(f => f({payload: {chat: window.liveChat, ...p}}))"
+    page.evaluate(f"({live})({{kind:'tool', id:'c1', tool:'scan_source', label:'Scanning account A', status:'running'}})")
+    page.locator(".thread .live .steps li.running", has_text="Scanning account A").wait_for()
+    page.wait_for_function("document.querySelector('#main [role=status]').textContent.startsWith('Scanning account A…')")  # the status line names the running step
+    page.evaluate(f"({live})({{kind:'tool', id:'c1', tool:'scan_source', label:'Scanning account A', status:'completed'}})")
+    page.evaluate(f"({live})({{kind:'thinking', text:'A has two top folders.'}})")
+    page.evaluate(f"({live})({{kind:'text', text:'Partial <b>answer</b>'}})")
+    page.get_by_text("Partial <b>answer</b>").wait_for()  # shown as text, never as HTML
+    page.locator(".thread .live .steps li.completed").wait_for()
+    page.get_by_text("Thinking", exact=True).click()
+    page.get_by_text("A has two top folders.").wait_for()
     page.keyboard.press("Alt+5")
     page.get_by_text("Needs a check", exact=True).wait_for()
     page.keyboard.press("Alt+0")
-    page.get_by_role("button", name="Stop waiting", exact=True).click()
+    page.get_by_role("button", name="Stop", exact=True).click()
+    page.wait_for_function("window.stoppedChat")
     page.wait_for_function("!document.querySelector('#main textarea').disabled")
     page.evaluate("window.release('LATE REPLY'); window.reply='Asked.'")
     page.wait_for_timeout(300)
     assert page.get_by_text("LATE REPLY").count() == 0
-    print("PASS slow reply: other screens work, Stop waiting frees the box and drops the late reply")
+    print("PASS slow reply: other screens work, live steps, thinking and text stream in, Stop ends the reply and frees the box")
     page.evaluate("localStorage.removeItem('assistant-mode')")
     page.evaluate("localStorage.removeItem('assistant')")
     # F-78: a browser session is enough in the demo container too; Setup no longer reopens every launch.
