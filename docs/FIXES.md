@@ -115,6 +115,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-113 · Storage keys could only come from environment variables, and a key typed into the chat went straight to the agent
+- **Trigger.** Gap register v2, SE-4 (B5c).
+- **Cause.** Saved endpoints held no keys on purpose, but the only other place for them was `SWYTCHDRIVE_<NAME>_ACCESS_KEY_ID` in the environment, which a desktop user can't set. Nothing stopped a person pasting a key into the agent chat, and the agent was told to send people to Settings for keys.
+- **Fix.** Keys for a saved endpoint go to the keychain (passphrase vault when headless) as `endpoint-swytchdrive-<name>-access-key-id` and `…-secret-access-key`, and win over the environment. The agent asks with one `endpoint_keys` field in `ask_person`; the app draws two masked inputs, saves them itself and the agent only hears "saved in this computer's keychain". The account form and `swytchdrive objects keys NAME [--forget]` (stdin, two lines) use the same store. Chat text is redacted before it is shown, saved or sent: AWS key ids and secrets, PEM private keys, and common API tokens (OpenAI, GitHub, GitLab, Slack, Google) are replaced, and the chat says a key was taken out and points to the key card. `list_setups` shows only whether keys are saved.
+- **Regression check.** `endpoints::tests::keys_go_to_the_vault_and_beat_the_environment`, `redact::tests`, e2e `ask_person` endpoint_keys checks, desktop smoke key card and pasted-key blocks, red-team script.
+- **Lesson.** If the safe path needs a terminal, people take the unsafe one. Give secrets their own field and keep them out of the conversation entirely.
+
 ### F-112 · A spec could be saved but nothing built a plan from it, and the agent could only pick a list of folders
 - **Trigger.** Gap register v2, AR-2 and AR-5 (B5b).
 - **Cause.** The plan-saving steps (local rules, accounts, space, lease, half-done move, rule revision) were written out in the CLI and again in the agent tools, and neither knew about specs.
