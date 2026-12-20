@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-20.
 
+## Timeouts, named busy state, queued form answers (F-97 to F-99)
+
+20 December 2026. Every Swytchcode call has a deadline (exec 120 s, adjustable with `SWYTCHDRIVE_SWY_TIMEOUT_SECS`; setup commands 60 s) and an empty stdin, so a hang or a prompt can no longer hold the writer lock. When something else holds it, the message names the work, who runs it and for how long; the agent's `status` tool returns the same text. An answer given in the agent's form while it is still replying is queued and sent when the reply ends. Verified with core tests, `tests/e2e.sh` and the desktop smoke in Chromium. Not yet verified: a real swy timeout on the VM.
+
 ## Live agent progress and a real Stop (F-96)
 
 20 December 2026. Chat replies stream in: each tool step shows as it runs and finishes, the model's thinking shows in a collapsible block when the provider sends it, and the answer appears as it is written. Stop ends the reply and the gateway's run. A run is cut off only after 120 s with no event at all. Verified with core tests against a local stream server and the desktop smoke in Chromium. Not yet verified: a real Hermes stream on CachyOS and on the VM's pinned Hermes v0.21.5, and whether ChatGPT-backed Hermes sends thinking text (if not, the steps still show).
