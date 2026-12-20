@@ -5,6 +5,7 @@ app/src-tauri/target
 .git
 .github
 docs
+!docs/schema
 assets
 packaging/*
 !packaging/container

@@ -115,6 +115,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-115 · The container and desktop images stopped building after the spec schema arrived
+- **Trigger.** CI image and desktop jobs on the B5b branch: `couldn't read crates/core/src/../../../docs/schema/migration-spec.v1.json`.
+- **Cause.** The agent's `draft_spec` tool and a spec test compile the schema in with `include_str!`, but `.dockerignore` leaves all of `docs/` out of the image build context. `cargo test` on the runner has the whole checkout, so only the image builds failed.
+- **Fix.** `.dockerignore` lets `docs/schema` back in. The schema stays one file, read by docs, tests and the agent tool.
+- **Regression check.** CI image (amd64, arm64) and desktop jobs build.
+- **Lesson.** A file a build compiles in must be in every build's context; check `.dockerignore` when adding `include_str!`.
+
 ### F-114 · Switching between Agentic and Manual changed how a plan moves files
 - **Trigger.** Found while building B6a.
 - **Cause.** F-102 stored the Agentic/Manual view in `S.mode`, the same field the Plan screen reads for its method (copy or transfer). The view's value replaced the method's default "copy", so a plan built from the screens asked for ownership transfer unless the person picked Copy again, and resetting a selection switched the view to Agentic.
