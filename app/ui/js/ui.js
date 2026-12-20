@@ -65,6 +65,7 @@ const PATHS = {
   right: "M9 5L16 12L9 19",
   down: "M5 9L12 16L19 9",
   close: "M5 5L19 19 M19 5L5 19",
+  edit: "M4 20H8L19 9L15 5L4 16Z M13 7L17 11",
 };
 export function icon(name, size = 18) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
