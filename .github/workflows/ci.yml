@@ -5,6 +5,9 @@ on:
     tags: ['**']
   pull_request:
   merge_group:
+  # Nightly: full run on main. Also refreshes the build caches below.
+  schedule:
+    - cron: "53 1 * * *"
   workflow_dispatch:
 
 # Only supersede stale PR checks. Every other run has its own group.
@@ -13,6 +16,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: { contents: read }
+
+# Build caches (Swatinem/rust-cache) hold compiled dependencies only; our own crates are always
+# compiled fresh. Only main, tags and the nightly run save a cache, so a pull request can read
+# main's cache but never write one that main would use.
 jobs:
   # Independent checks run as separate jobs, so they start together instead of one after another.
   policies:
@@ -30,6 +37,10 @@ jobs:
         with: { persist-credentials: false }
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsecret-1-dev
       - run: node scripts/fetch-swy.mjs linux-x64
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: clippy
+          save-if: ${{ github.event_name != 'pull_request' }}
       - run: cargo clippy --locked --workspace -- -D warnings
 
   test:
@@ -39,6 +50,10 @@ jobs:
         with: { persist-credentials: false }
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsecret-1-dev
       - run: node scripts/fetch-swy.mjs linux-x64
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: debug
+          save-if: ${{ github.event_name != 'pull_request' }}
       # The objects rule pack is also checked against the pinned swy (`exec --explain`, no calls).
       - run: cargo test --locked --workspace
         env:
@@ -51,6 +66,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      # Reads the debug cache saved by `test`; saves nothing.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: debug, save-if: false }
       - run: cargo build --locked -p swytchdrive && tests/e2e.sh
       - run: python3 tests/migration_safety.py
       - run: python3 tests/agent_redteam.py
@@ -76,6 +94,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: debug, save-if: false }
       - run: cargo install --locked s3s-fs --version 0.17.0 --features binary
       - run: |
           mkdir -p "$RUNNER_TEMP/s3/test-bucket"
@@ -110,6 +130,10 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsecret-1-dev
       - run: node scripts/fetch-swy.mjs ${{ matrix.plat }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-${{ matrix.plat }}
+          save-if: ${{ github.event_name != 'pull_request' }}
       - run: cargo build --locked --release -p swytchdrive
       - run: npx --yes @tauri-apps/cli@2.13.0 build --bundles ${{ matrix.bundles }}
         working-directory: app/src-tauri
