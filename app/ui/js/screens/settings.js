@@ -171,6 +171,12 @@ export default {
         ...(d?.demo ? [item("Sign-in links", d.manual_login ? "Open each private link once in your browser." : d.relay ? "Opened through swytchdrive-demo." : "Open the private link on your desktop.")] : []),
         item("Motion", "Follows your system's reduced-motion setting."),
         item("Keyboard", el("div", { className: "shortcuts" }, ...SHORTCUTS.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])))));
+      // F-109: what support needs, and nothing personal.
+      const said = el("p", { role: "status", className: "quiet small" });
+      body.append(el("div", { className: "actions" }, button("Export diagnostics", ev => busy(ev.currentTarget, async () => {
+        try { const r = await call("export_diagnostics"); said.textContent = `Saved to ${r.path}. It holds versions, states and counts: no emails, file names or keys.`; }
+        catch { said.textContent = "Couldn't write the file. Check the data folder."; }
+      }))), said);
     }
   },
 };

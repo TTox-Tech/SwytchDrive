@@ -1091,6 +1091,49 @@ async fn calls(decision: String, offset: usize, limit: usize) -> R<Calls> {
     .await
 }
 
+#[derive(Serialize)]
+struct SignedExport {
+    path: String,
+    signer: String,
+}
+
+/// A one-page move report signed with ML-DSA-65 and Ed25519 (F-108), in exports/.
+#[tauri::command]
+async fn signed_report() -> R<SignedExport> {
+    blocking(move || {
+        let c = ctx()?;
+        let seed = swytchdrive_core::report::device_seed().map_err(e)?;
+        let signed = swytchdrive_core::report::sign(&swytchdrive_core::report::body(&c.data_dir).map_err(e)?, &seed).map_err(e)?;
+        let dir = c.data_dir.join("exports");
+        std::fs::create_dir_all(&dir).map_err(e)?;
+        let path = dir.join(format!("report-{}.json", swytchdrive_core::audit::now().replace(':', "")));
+        std::fs::write(&path, serde_json::to_vec_pretty(&signed).map_err(e)?).map_err(e)?;
+        Ok(SignedExport { path: path.display().to_string(), signer: signed.signer.line() })
+    })
+    .await
+}
+
+/// Versions, states and counts for support; nothing personal (F-109).
+#[tauri::command]
+async fn export_diagnostics() -> R<Export> {
+    blocking(move || {
+        let c = ctx()?;
+        let v = swytchdrive_core::diagnostics::collect(&c.data_dir, swytchdrive_core::diagnostics::swy_version().as_deref());
+        let dir = c.data_dir.join("exports");
+        std::fs::create_dir_all(&dir).map_err(e)?;
+        let path = dir.join(format!("diagnostics-{}.json", swytchdrive_core::audit::now().replace(':', "")));
+        std::fs::write(&path, serde_json::to_vec_pretty(&v).map_err(e)?).map_err(e)?;
+        Ok(Export { count: 1, path: path.display().to_string() })
+    })
+    .await
+}
+
+/// Walk the calls log's hash chain (F-107).
+#[tauri::command]
+async fn audit_integrity() -> R<swytchdrive_core::audit::Integrity> {
+    blocking(move || swytchdrive_core::audit::verify(&ctx()?.data_dir).map_err(|_| "Cannot read the calls log. Check the data folder.".into())).await
+}
+
 /// Every call as redacted CSV or JSON Lines in the data folder's exports.
 #[tauri::command]
 async fn export_calls(format: String) -> R<Export> {
@@ -1434,7 +1477,7 @@ fn main() {
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
             assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
-            calls, export_calls, ownership_review, accept_ownership,
+            calls, export_calls, audit_integrity, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
             mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify
         ])
