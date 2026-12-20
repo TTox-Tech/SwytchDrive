@@ -124,6 +124,25 @@ fn resolve_selection(answer: &str, refs: std::collections::HashMap<&str, String>
 /// Error text the window matches to show the usage-limit hint. Stable on purpose.
 pub const USAGE_LIMIT: &str = "usage limit: the model provider refused more requests for now";
 
+/// Error text for a gateway that isn't listening. The window offers Start for it. Stable on purpose.
+pub const OFFLINE: &str = "assistant offline: nothing answers on its local port";
+/// Error text for a reply that took too long. Stable on purpose.
+pub const TIMED_OUT: &str = "assistant timed out: no reply in time";
+/// Error text for a gateway that refused the saved key. Stable on purpose.
+pub const KEY_REFUSED: &str = "assistant key refused: the gateway did not accept the saved key";
+
+/// Turn a transport failure into one of the stable errors above, so the window can say what
+/// to do instead of one generic line.
+fn explain(e: ureq::Error) -> anyhow::Error {
+    match e {
+        ureq::Error::Status(429, _) => anyhow!("{USAGE_LIMIT}"),
+        ureq::Error::Status(401 | 403, _) => anyhow!("{KEY_REFUSED}"),
+        ureq::Error::Transport(t) if t.kind() == ureq::ErrorKind::ConnectionFailed => anyhow!("{OFFLINE}"),
+        ureq::Error::Transport(t) if t.kind() == ureq::ErrorKind::Io && t.to_string().to_ascii_lowercase().contains("timed out") => anyhow!("{TIMED_OUT}"),
+        e => anyhow!("agent request failed: {e}"),
+    }
+}
+
 /// Hermes relays a provider's 429 as an ordinary reply. Treat it as the same error.
 pub fn is_usage_limit(reply: &str) -> bool {
     let r = reply.to_ascii_lowercase();
@@ -139,10 +158,7 @@ fn request(url: &str, key: &str, body: Value, seconds: u64) -> Result<String> {
         .set("Authorization", &format!("Bearer {key}"))
         .timeout(std::time::Duration::from_secs(seconds))
         .send_json(body)
-        .map_err(|e| match e {
-            ureq::Error::Status(429, _) => anyhow!("{USAGE_LIMIT}"),
-            e => anyhow!("agent request failed: {e}"),
-        })?
+        .map_err(explain)?
         .into_json()?;
     Ok(resp["choices"][0]["message"]["content"].as_str().ok_or_else(|| anyhow!("agent sent no answer"))?.to_string())
 }
@@ -208,6 +224,14 @@ mod tests {
             assert_eq!(agent.default_url(), format!("http://{}/v1", agent.local_addr()));
         }
         assert!(Agent::parse("127.0.0.1:22").is_err());
+    }
+
+    #[test]
+    fn a_closed_gateway_port_reads_as_offline() {
+        // Bind and drop: the port is free again, so nothing answers there.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let err = request(&format!("http://127.0.0.1:{port}/v1"), "k", json!({}), 2).unwrap_err();
+        assert_eq!(err.to_string(), OFFLINE);
     }
 
     #[test]
