@@ -31,6 +31,14 @@ const MAX_ROWS: usize = 200;
 const POLICY_REQUEST: &str = "policy-request.json";
 const MAX_PRESET: usize = 10;
 const ASK: &str = "agent-ask.json";
+/// An agent's request (move, policy preset, form) is dropped after a day: an Approve card from
+/// yesterday's conversation should not sit there waiting for a tap.
+pub const REQUEST_TTL_SECS: u64 = 86_400;
+
+/// True when a request saved at `at` is too old to show. An unreadable time counts as expired.
+fn expired(at: &str) -> bool {
+    crate::audit::age_secs(at).is_none_or(|age| age > REQUEST_TTL_SECS)
+}
 
 /// A preset of local rules the assistant proposed. Only a person can activate it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -48,6 +56,10 @@ impl PolicyRequest {
         match std::fs::read(dir.join(POLICY_REQUEST)) {
             Ok(b) => {
                 let req: PolicyRequest = serde_json::from_slice(&b)?;
+                if expired(&req.at) {
+                    Self::clear(dir)?;
+                    return Ok(None);
+                }
                 ensure!((1..=MAX_PRESET).contains(&req.rules.len()), "Invalid policy request");
                 for r in &req.rules {
                     r.check()?;
@@ -157,6 +169,10 @@ impl AskRequest {
         match std::fs::read(dir.join(ASK)) {
             Ok(b) => {
                 let req: AskRequest = serde_json::from_slice(&b)?;
+                if expired(&req.at) {
+                    Self::clear(dir)?;
+                    return Ok(None);
+                }
                 req.check()?;
                 Ok(Some(req))
             }
@@ -193,7 +209,14 @@ pub struct MoveRequest {
 impl MoveRequest {
     pub fn load(dir: &Path) -> Result<Option<MoveRequest>> {
         match std::fs::read(dir.join(REQUEST)) {
-            Ok(b) => Ok(Some(serde_json::from_slice(&b)?)),
+            Ok(b) => {
+                let req: MoveRequest = serde_json::from_slice(&b)?;
+                if expired(&req.at) {
+                    Self::clear(dir)?;
+                    return Ok(None);
+                }
+                Ok(Some(req))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),
         }
@@ -539,7 +562,7 @@ mod tests {
     fn ask_forms_are_short_and_never_ask_for_secrets() {
         let dir = tempfile::tempdir().unwrap();
         let field = |kind: &str, label: &str, options: &[&str]| AskField { id: "f".into(), label: label.into(), kind: kind.into(), options: options.iter().map(|o| o.to_string()).collect() };
-        let ask = |fields| AskRequest { question: "Where are your files now?".into(), fields, at: String::new() };
+        let ask = |fields| AskRequest { question: "Where are your files now?".into(), fields, at: crate::audit::now() };
         ask(vec![field("choice", "Source", &["Google Drive", "Amazon S3"])]).save(dir.path()).unwrap();
         assert_eq!(AskRequest::load(dir.path()).unwrap().unwrap().fields[0].options.len(), 2);
         assert!(ask(vec![field("text", "Secret access key", &[])]).save(dir.path()).is_err());
@@ -590,6 +613,23 @@ mod tests {
     }
 
     #[test]
+    fn agent_requests_expire_after_a_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = crate::audit::rfc3339(1_000_000_000);
+        let field = AskField { id: "f".into(), label: "Source".into(), kind: "choice".into(), options: vec!["A".into(), "B".into()] };
+        let ask = AskRequest { question: "Which?".into(), fields: vec![field], at: old.clone() };
+        std::fs::write(dir.path().join(ASK), serde_json::to_vec(&ask).unwrap()).unwrap();
+        assert!(AskRequest::load(dir.path()).unwrap().is_none(), "a stale form is not shown");
+        assert!(!dir.path().join(ASK).exists(), "and is removed");
+        let mv = MoveRequest { job_id: "j".into(), fingerprint: "f".into(), summary: String::new(), at: old };
+        std::fs::write(dir.path().join(REQUEST), serde_json::to_vec(&mv).unwrap()).unwrap();
+        assert!(MoveRequest::load(dir.path()).unwrap().is_none());
+        std::fs::write(dir.path().join(REQUEST), serde_json::to_vec(&MoveRequest { at: crate::audit::now(), ..mv }).unwrap()).unwrap();
+        assert!(MoveRequest::load(dir.path()).unwrap().is_some(), "a fresh request stays");
+        assert!(expired("not a time"));
+    }
+
+    #[test]
     fn approval_needs_the_exact_saved_plan() {
         let _guard = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let previous = std::env::var_os("SWYTCHDRIVE_PASSPHRASE");
@@ -600,7 +640,7 @@ mod tests {
         let plan = Plan::build(&[], &[], Mode::Copy);
         let job = Job::new(&plan, "a", "b");
         job.save(&dir).unwrap();
-        let req = MoveRequest { job_id: job.id.clone(), fingerprint: crate::approve::fingerprint(&job), summary: String::new(), at: String::new() };
+        let req = MoveRequest { job_id: job.id.clone(), fingerprint: crate::approve::fingerprint(&job), summary: String::new(), at: crate::audit::now() };
         std::fs::write(dir.join(REQUEST), serde_json::to_vec(&req).unwrap()).unwrap();
         assert_eq!(MoveRequest::approve(&dir).unwrap(), job.id);
         assert!(MoveRequest::load(&dir).unwrap().is_none());
@@ -630,7 +670,7 @@ mod tests {
             {"name": "Finance review", "folder": "Finance", "type": "Any", "action": "Any", "effect": "Review"}])).unwrap();
         // "Allow" is not a rule effect, so a proposal can never loosen anything.
         assert!(serde_json::from_value::<crate::studio::Rule>(json!({"name": "x", "folder": "", "type": "Any", "action": "Any", "effect": "Allow"})).unwrap().check().is_err());
-        let req = PolicyRequest { name: "Demo".into(), lines: rules.iter().map(|r| r.describe()).collect(), rules, revision: String::new(), at: String::new() };
+        let req = PolicyRequest { name: "Demo".into(), lines: rules.iter().map(|r| r.describe()).collect(), rules, revision: String::new(), at: crate::audit::now() };
         assert_eq!(req.lines[0], "No videos: Block MP4 files anywhere (any action)");
         std::fs::write(dir.join(POLICY_REQUEST), serde_json::to_vec(&req).unwrap()).unwrap();
         assert_eq!(PolicyRequest::approve(&dir).unwrap(), 2);
@@ -661,7 +701,7 @@ mod tests {
         AskRequest {
             question: question.into(),
             fields: vec![AskField { id: "f".into(), label: label.into(), kind: kind.into(), options: options.iter().map(|o| o.to_string()).collect() }],
-            at: String::new(),
+            at: crate::audit::now(),
         }
     }
 
