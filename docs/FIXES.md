@@ -4,6 +4,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-109 | 2026-12-20 | A bug report had no safe way to say what version and state a device was in | Gap register v2 |
+| F-108 | 2026-12-20 | Nothing could prove later what a move did, or that a report was not edited | Gap register v2 |
+| F-107 | 2026-12-20 | A removed or edited audit line could not be noticed | Gap register v2 |
+| F-106 | 2026-12-20 | Verify called Google Docs, Sheets and Slides checked although they have no checksum | Gap register v2 |
 | F-93 | 2026-12-20 | Settings had no structure and the shell was cluttered with a palette button, badges and a fixed "Hermes" label | Operator review |
 | F-105 | 2026-12-20 | The streamed-reply test failed now and then with "Connection reset by peer" | CI on PR 56 |
 | F-103 | 2026-12-20 | The window polled for agent requests every 5 s, showed no agent health, and chat steps led nowhere | Gap register v2 |
@@ -114,6 +118,33 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** The view lives in `S.view`; `S.mode` is only the plan method and starts as copy.
 - **Regression check.** Desktop smoke: after load the method is copy and the view agentic, and switching to Manual leaves the method as copy.
 - **Lesson.** One name, one meaning. A field that two features share is a bug waiting for the second feature.
+### F-109 · A bug report had no safe way to say what version and state a device was in
+- **Trigger.** Gap register v2, BE-12.
+- **Cause.** People pasted screenshots or whole logs, which carry emails, file names and paths.
+- **Fix.** `swytchdrive diagnostics [--out FILE]` and Settings → Device → Export diagnostics write one JSON file: app and swy versions, OS, agent and mode, plan state and counts, background jobs, busy holder and audit integrity. No emails, paths, file names or tokens.
+- **Regression check.** `diagnostics::tests::diagnostics_carry_no_personal_data`.
+- **Lesson.** Decide what a support file holds field by field; never dump state.
+
+### F-108 · Nothing could prove later what a move did, or that a report was not edited
+- **Trigger.** Gap register v2, BE-9.
+- **Cause.** `report` printed a full JSON dump with file names and no signature, so a reader could not tell an edited copy from the original.
+- **Fix.** `swytchdrive report --out FILE` and Verify → Signed report write a `swytchdrive-move-report/1` body (counts, plan fingerprint, both emails, audit head; no file names) signed twice: ML-DSA-65 (FIPS 204) and Ed25519, from one 64-byte device seed kept in the OS keychain (or the passphrase vault when headless). `report --verify FILE [--signer LINE]` checks both signatures and, if given, the expected signer; `report --signer` prints this device's signer line. The old full dump stays as `report --full`.
+- **Regression check.** `report::tests::a_signed_report_checks_out_and_any_change_breaks_it`; e2e signs a report, verifies it, checks no file name is inside and catches an edited copy.
+- **Lesson.** Sign with a post-quantum and a classical key together until both are proven in the field.
+
+### F-107 · A removed or edited audit line could not be noticed
+- **Trigger.** Gap register v2, SEC-4 (first noted in the Dec 16 gap register).
+- **Cause.** The audit log was plain JSON lines; deleting or editing one left no trace.
+- **Fix.** Each new line carries `prev`, the SHA-256 of the line before it (`genesis` for the first), written under a file lock. `swytchdrive log --verify` and Audit → Check integrity report lines, lines from before the chain, breaks and the head hash. A torn last line from a crash is counted as unreadable, not as a break.
+- **Regression check.** `audit::tests::the_chain_shows_a_removed_or_edited_line_but_not_a_torn_one`; e2e deletes one line and expects `log --verify` to fail.
+- **Lesson.** A log that is evidence must show its own gaps.
+
+### F-106 · Verify called Google Docs, Sheets and Slides checked although they have no checksum
+- **Trigger.** Gap register v2, BE-3 (first found Dec 16, job.rs).
+- **Cause.** Google's own file types have no md5, and verify passed any copy whose size matched or was missing.
+- **Fix.** For a copy with no checksum, verify also requires the same file type on both sides, and counts such items apart (`no_checksum`). The CLI and the Verify screen say how many passed items are Google files checked by name, type and size only.
+- **Regression check.** `job::tests::copies_without_a_checksum_are_checked_for_type_and_counted_apart`; desktop smoke checks the note.
+- **Lesson.** Say how strong each check was, not only that it passed.
 
 ### F-105 · The streamed-reply test failed now and then with "Connection reset by peer"
 - **Trigger.** `agent::tests::a_streamed_turn_collects_the_reply_and_reports_each_step` failed in CI on PR 56 (passes here, 30 of 30, and 10 of 10 on one CPU).
