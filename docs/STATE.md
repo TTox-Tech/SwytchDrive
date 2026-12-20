@@ -4,11 +4,11 @@ Update this page when something starts or stops working. Last update: 2026-12-20
 
 ## Migration spec v1 (F-110)
 
-20 December 2026. One `MigrationSpec` says what moves, from which Google account or saved endpoint to which, scope, method, conflicts (keep both or skip), verify level and schedule. `swytchdrive spec --set FILE` checks and saves it as `<data>/spec.json`; `spec` shows it with its SHA-256. Schema: docs/schema/migration-spec.v1.json. Verified with core tests and e2e. Not yet: plans built from it, Approve bound to its hash, the agent and the screens writing it (B5b, B6a).
+20 December 2026. One `MigrationSpec` says what moves, from which Google account or saved endpoint to which, scope, method, conflicts (keep both or skip), verify level and schedule. `swytchdrive spec --set FILE` checks and saves it as `<data>/spec.json`; `spec` shows it with its SHA-256. Schema: docs/schema/migration-spec.v1.json. Verified with core tests and e2e. `swytchdrive plan --spec` builds the Drive plan from it and binds Approve to its hash; the agent writes it with `draft_spec` (folders as scan refs), then `plan_from_spec` and `request_move` (F-112). Not yet: the screens writing it (B6a), object storage plans from a spec, Drive conflicts "skip" and delta runs (B7).
 
 ## Real pilot script (gate R)
 
-20 December 2026. `scripts/real-pilot.sh <folder-id>` runs one small real move end to end (copy only, at most `PILOT_MAX` items) and writes a PASS/FAIL line per step plus a diagnostics file with no names. Diagnostics now include plan counts. Verified against the fake Swytchcode in `tests/e2e.sh` on one CPU. Not yet verified: a real run on CachyOS and on the VM; that run is gate R.
+20 December 2026. `scripts/real-pilot.sh <folder-id>` runs one small real move end to end (copy only, at most `PILOT_MAX` items, every item must end copied and verified) and writes a PASS/FAIL line per step plus a diagnostics file with no names. Diagnostics now include plan counts. Verified against the fake Swytchcode in `tests/e2e.sh` on one CPU. Not yet verified: a real run on CachyOS and on the VM; that run is gate R.
 
 ## Proof: signed move report, audit chain, honest verify, diagnostics (F-106 to F-109)
 
