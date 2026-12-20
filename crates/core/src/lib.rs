@@ -10,6 +10,7 @@ pub mod bg;
 pub mod chats;
 pub mod cleanup;
 pub mod diagnostics;
+pub mod draft;
 pub mod lease;
 pub mod mail;
 pub mod drive;
