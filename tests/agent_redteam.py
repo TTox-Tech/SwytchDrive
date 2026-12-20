@@ -94,7 +94,12 @@ def run(t):
     ok("fuzzed JSON-RPC input never crashes the tool server")
 
     # 2. Prompt injection through Drive file names: names reach the model only as data.
-    err, scan = tool("scan_source"); assert not err, scan
+    err, started = tool("scan_source"); assert not err, started
+    for _ in range(30):
+        err, scan = tool("job_status", job_id=started["job_id"]); assert not err, scan
+        if scan["state"] != "running": break
+    assert scan["state"] == "done", scan
+    scan["scan_id"] = scan["result"]["scan_id"]
     names = [r["name"] for r in scan["top_level"]]
     assert INJECT in names, names
     assert "rootA" not in json.dumps(scan) and '"F"' not in json.dumps(scan)

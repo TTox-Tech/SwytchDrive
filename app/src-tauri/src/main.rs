@@ -1406,6 +1406,14 @@ fn main() {
         }
         return;
     }
+    // A background scan or verify the agent started runs here, detached (see core::bg).
+    if std::env::args().nth(1).as_deref() == Some("bg-run") {
+        if let Err(err) = swytchdrive_core::mcp::run_background(&std::env::args().nth(2).unwrap_or_default()) {
+            eprintln!("{err:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let commands = runtime().expect("start the command runtime");
     tauri::async_runtime::set(commands.handle().clone());
     tauri::Builder::default()
