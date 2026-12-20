@@ -1,5 +1,10 @@
 //! Per-call audit log: one encrypted line per `swy exec`, written before the result is used.
 //! Holds ids, tools and outcomes only: no file names, no tokens, no request bodies.
+//!
+//! The lines form a hash chain (F-107): each event carries the SHA-256 of the line before it,
+//! so removing, reordering or editing a line in the middle shows up in `verify`. Lines cut off
+//! at the end can't be seen from the log alone; the signed move report carries the chain head
+//! for that.
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -22,15 +27,51 @@ pub struct Event {
     /// Google's HTTP status when it answered with an error.
     pub code: Option<u16>,
     pub ms: u64,
+    /// SHA-256 (hex) of the previous line as stored. None only in logs from before the chain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prev: Option<String>,
 }
 
 pub const FILE: &str = "calls.log";
 
-/// Append one event. A torn last line (crash mid-write) is skipped when reading.
+/// What `prev` holds for the first line of a new log.
+pub const GENESIS: &str = "genesis";
+
+fn line_hash(line: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(line.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The last complete line of the log, read from its end only.
+fn last_line(f: &mut std::fs::File) -> Result<Option<String>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let len = f.metadata()?.len();
+    let mut back = 4096u64;
+    loop {
+        let from = len.saturating_sub(back);
+        f.seek(SeekFrom::Start(from))?;
+        let mut tail = String::new();
+        f.read_to_string(&mut tail)?;
+        let body = tail.strip_suffix('\n').unwrap_or(&tail);
+        if let Some(at) = body.rfind('\n') {
+            return Ok(Some(body[at + 1..].to_owned()));
+        }
+        if from == 0 {
+            return Ok((!body.is_empty()).then(|| body.to_owned()));
+        }
+        back *= 4;
+    }
+}
+
+/// Append one event, chained to the line before it. A torn last line (crash mid-write) is
+/// skipped when reading. Every process appends under one file lock, so the chain never forks.
 pub fn append(dir: &Path, ev: &Event) -> Result<()> {
     use base64::Engine;
-    let line = base64::engine::general_purpose::STANDARD.encode(crate::vault::lock(&serde_json::to_vec(ev)?)?);
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(FILE))?;
+    let mut f = std::fs::OpenOptions::new().create(true).read(true).append(true).open(dir.join(FILE))?;
+    f.lock()?;
+    let prev = last_line(&mut f)?.map_or_else(|| GENESIS.to_owned(), |l| line_hash(&l));
+    let ev = Event { prev: Some(prev), ..ev.clone() };
+    let line = base64::engine::general_purpose::STANDARD.encode(crate::vault::lock(&serde_json::to_vec(&ev)?)?);
     f.write_all(line.as_bytes())?;
     f.write_all(b"\n")?;
     f.sync_data()?;
@@ -47,6 +88,59 @@ pub fn read(dir: &Path) -> Result<Vec<Event>> {
         .filter_map(|raw| crate::vault::unlock(&raw).ok())
         .filter_map(|plain| serde_json::from_slice(&plain).ok())
         .collect())
+}
+
+/// What `verify` found. `breaks` are 1-based line numbers where the chain does not hold.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Integrity {
+    pub lines: usize,
+    /// Lines written before the chain existed (older SwytchDrive versions).
+    pub before_chain: usize,
+    pub unreadable: usize,
+    pub breaks: Vec<usize>,
+    /// SHA-256 of the last line: the value a report signs so a cut-off tail shows too.
+    pub head: Option<String>,
+}
+
+impl Integrity {
+    pub fn intact(&self) -> bool {
+        self.breaks.is_empty()
+    }
+}
+
+/// Walk the chain. A line that can't be decrypted is counted, and the next line must still
+/// point at it, so a torn line from a crash is not a break but a removed or edited line is.
+pub fn verify(dir: &Path) -> Result<Integrity> {
+    use base64::Engine;
+    let text = match std::fs::read_to_string(dir.join(FILE)) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let mut out = Integrity { lines: 0, before_chain: 0, unreadable: 0, breaks: vec![], head: None };
+    let mut prev: Option<String> = None;
+    let mut chained = false;
+    for (i, line) in text.lines().enumerate() {
+        out.lines += 1;
+        let ev: Option<Event> = base64::engine::general_purpose::STANDARD.decode(line).ok()
+            .and_then(|raw| crate::vault::unlock(&raw).ok())
+            .and_then(|plain| serde_json::from_slice(&plain).ok());
+        match ev {
+            None => out.unreadable += 1,
+            Some(Event { prev: None, .. }) if !chained => out.before_chain += 1,
+            Some(Event { prev: None, .. }) => out.breaks.push(i + 1),
+            Some(Event { prev: Some(p), .. }) => {
+                let expected = prev.as_ref().map_or_else(|| GENESIS.to_owned(), |l| line_hash(l));
+                if p != expected {
+                    out.breaks.push(i + 1);
+                }
+                chained = true;
+            }
+        }
+        prev = Some(line.to_owned());
+    }
+    out.head = prev.map(|l| line_hash(&l));
+    Ok(out)
 }
 
 /// Spreadsheet apps run cells that start with these. Prefix a quote so they stay text.
@@ -149,14 +243,56 @@ mod tests {
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
         let dir = std::env::temp_dir().join(format!("sd-audit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let ev = Event { at: now(), actor: "B".into(), tool: "google-drive.files.copy".into(), target: Some("f1".into()), decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 12 };
+        let ev = Event { at: now(), actor: "B".into(), tool: "google-drive.files.copy".into(), target: Some("f1".into()), decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 12, prev: None };
         append(&dir, &ev).unwrap();
         std::fs::OpenOptions::new().append(true).open(dir.join(FILE)).unwrap().write_all(b"AAAA\n").unwrap();
         append(&dir, &ev).unwrap();
-        assert_eq!(read(&dir).unwrap(), vec![ev.clone(), ev.clone()]);
+        let back = read(&dir).unwrap();
+        assert_eq!(back.len(), 2);
+        assert_eq!(back[0].prev.as_deref(), Some(GENESIS));
+        let ev = Event { prev: None, ..back[1].clone() };
         let jl = to_jsonl(&[ev.clone(), ev.clone()]);
         assert_eq!(jl.lines().count(), 2);
         assert_eq!(serde_json::from_str::<Event>(jl.lines().next().unwrap()).unwrap(), ev);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_chain_shows_a_removed_or_edited_line_but_not_a_torn_one() {
+        let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+        let dir = tempfile::tempdir().unwrap();
+        let ev = |t: &str| Event { at: now(), actor: "A".into(), tool: t.into(), target: None, decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 1, prev: None };
+        // A log from before the chain: two old lines, then new ones chain onto them.
+        use base64::Engine;
+        let old = |e: &Event| base64::engine::general_purpose::STANDARD.encode(crate::vault::lock(&serde_json::to_vec(e).unwrap()).unwrap());
+        std::fs::write(dir.path().join(FILE), format!("{}\n{}\n", old(&ev("old1")), old(&ev("old2")))).unwrap();
+        for t in ["a", "b", "c", "d"] {
+            append(dir.path(), &ev(t)).unwrap();
+        }
+        let ok = verify(dir.path()).unwrap();
+        assert_eq!((ok.lines, ok.before_chain, ok.unreadable), (6, 2, 0));
+        assert!(ok.intact(), "{ok:?}");
+        // A crash leaves a torn line; the next append points at it, so the chain still holds.
+        std::fs::OpenOptions::new().append(true).open(dir.path().join(FILE)).unwrap().write_all(b"AAAA\n").unwrap();
+        append(dir.path(), &ev("e")).unwrap();
+        let torn = verify(dir.path()).unwrap();
+        assert!(torn.intact() && torn.unreadable == 1, "{torn:?}");
+        assert_ne!(torn.head, ok.head);
+        // Remove line 4 ("b"): line 5 no longer points at its neighbour.
+        let text = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines.remove(3);
+        std::fs::write(dir.path().join(FILE), lines.join("\n") + "\n").unwrap();
+        assert_eq!(verify(dir.path()).unwrap().breaks, vec![4]);
+        // Swap two lines.
+        let mut swapped: Vec<&str> = text.lines().collect();
+        swapped.swap(3, 4);
+        std::fs::write(dir.path().join(FILE), swapped.join("\n") + "\n").unwrap();
+        assert!(!verify(dir.path()).unwrap().intact());
+        // No log at all is an empty, intact chain.
+        let empty = tempfile::tempdir().unwrap();
+        assert_eq!(verify(empty.path()).unwrap(), Integrity { lines: 0, before_chain: 0, unreadable: 0, breaks: vec![], head: None });
+        std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
     }
 }
