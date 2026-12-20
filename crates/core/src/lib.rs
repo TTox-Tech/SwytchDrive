@@ -23,6 +23,7 @@ pub mod preflight;
 pub mod readiness;
 pub mod report;
 pub mod settings;
+pub mod spec;
 pub mod pairs;
 pub mod studio;
 pub mod summary;
