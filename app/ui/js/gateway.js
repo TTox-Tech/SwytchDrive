@@ -6,7 +6,7 @@ const endpoints = { hermes: "127.0.0.1:8642", openclaw: "127.0.0.1:18789" };
 // Agentic: the chat is open and the assistant works with SwytchDrive's own tools (scan, draft a
 // plan, ask questions, ask you to approve). Manual: no chat anywhere; you use the screens.
 // Default is Agentic once an assistant is picked: that is why people pick one.
-export const agenticMode = () => S.mode !== "manual";
+export const agenticMode = () => S.view !== "manual";
 /** The chat exists only with an assistant in Agentic mode. */
 export const chatOn = () => !!{ hermes: 1, openclaw: 1 }[S.assistant] && agenticMode();
 
