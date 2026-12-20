@@ -136,6 +136,16 @@ enum Cmd {
         #[arg(long)]
         mode: Option<String>,
     },
+    /// The migration spec: what moves, where, conflicts, checks and schedule (no flags: show the
+    /// saved one). Schema: docs/schema/migration-spec.v1.json
+    Spec {
+        /// Check a spec file (or - for stdin) and save it.
+        #[arg(long, value_name = "FILE")]
+        set: Option<String>,
+        /// Only check a spec file (or -); nothing is saved.
+        #[arg(long, value_name = "FILE")]
+        check: Option<String>,
+    },
     /// What state SwytchDrive is in, from local files only, as JSON.
     Ready,
     /// A support bundle with no personal data: versions, platform, readiness, jobs, audit state.
@@ -745,6 +755,29 @@ fn run(cli: Cli) -> Result<()> {
                 swytchdrive_core::settings::Settings::load(&ctx.data_dir)
             };
             println!("agent {}  mode {:?}", s.agent, s.mode);
+        }
+        Cmd::Spec { set, check } => {
+            use swytchdrive_core::spec::{self, MigrationSpec};
+            let read = |f: &str| -> Result<MigrationSpec> {
+                let text = if f == "-" { std::io::read_to_string(std::io::stdin())? } else { std::fs::read_to_string(f).with_context(|| format!("reading {f}"))? };
+                MigrationSpec::parse(&text)
+            };
+            let shown = match (set, check) {
+                (Some(_), Some(_)) => bail!("use --set or --check, not both"),
+                (Some(f), None) => {
+                    let s = read(&f)?;
+                    spec::save(&ctx.data_dir, &s)?;
+                    println!("Saved.");
+                    s
+                }
+                (None, Some(f)) => {
+                    let s = read(&f)?;
+                    println!("Valid. Nothing saved.");
+                    s
+                }
+                (None, None) => spec::load(&ctx.data_dir)?.context("No migration spec saved yet. Save one with `swytchdrive spec --set FILE`.")?,
+            };
+            println!("{}\nspec {}", shown.summary(), shown.fingerprint());
         }
         Cmd::Diagnostics { out } => {
             let v = serde_json::to_string_pretty(&swytchdrive_core::diagnostics::collect(&ctx.data_dir, swytchdrive_core::diagnostics::swy_version().as_deref()))?;
