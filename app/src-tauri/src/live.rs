@@ -40,14 +40,15 @@ pub fn watch(app: tauri::AppHandle) {
         .spawn(move || {
             let mut last_files = None;
             let mut last_health = None;
-            for round in 0u32.. {
+            let mut round = 0u32;
+            loop {
                 if let Ok(c) = ctx() {
                     let sig = readiness::signature(&c.data_dir);
                     if last_files.is_some_and(|l| l != sig) {
                         let _ = app.emit("agent-files", ());
                     }
                     last_files = Some(sig);
-                    if round % HEALTH_EVERY == 0 {
+                    if round == 0 {
                         let state: AgentState = readiness::agent_state(&Settings::load(&c.data_dir));
                         if last_health != Some(state) {
                             let _ = app.emit("agent-health", state);
@@ -55,6 +56,7 @@ pub fn watch(app: tauri::AppHandle) {
                         last_health = Some(state);
                     }
                 }
+                round = (round + 1) % HEALTH_EVERY;
                 std::thread::sleep(TICK);
             }
         })
