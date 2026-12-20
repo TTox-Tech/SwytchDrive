@@ -138,9 +138,9 @@ impl Provider {
         }
     }
 }
-const TOOLS: [&str; 15] = [
+const TOOLS: [&str; 18] = [
     "list_setups", "ask_person", "status", "check_accounts", "scan_source", "job_status", "cancel_job", "list_folder",
-    "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset",
+    "preview_copy_all", "draft_copy_plan", "get_spec", "draft_spec", "plan_from_spec", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset",
 ];
 
 /// The model the person last chose with `hermes model`, if it looks like a model name.

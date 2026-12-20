@@ -265,6 +265,12 @@ pub fn tools() -> Value {
         {"name": "list_folder", "description": "Children of one folder from the saved scan. Omit ref for the top level.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "ref": {"type": "integer", "minimum": 0}}, "required": ["scan_id"], "additionalProperties": false}},
         {"name": "preview_copy_all", "description": "Count what copying all of A to B would take after local rules, and whether it fits. Saves nothing.", "inputSchema": none},
         {"name": "draft_copy_plan", "description": "Save a copy plan for 1-200 refs from the saved scan (folders include their contents). Originals stay in A. Starts nothing.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1, "maxItems": MAX_REFS}}, "required": ["scan_id", "refs"], "additionalProperties": false}},
+        {"name": "get_spec", "description": "The saved migration spec (what moves, from where to where, conflicts, checks, schedule), its one-line summary and spec_hash. Read-only.", "inputSchema": none},
+        {"name": "draft_spec", "description": "Save the migration spec the person described. Send the whole spec (for a Drive source leave spec.scope empty and use include_refs/exclude_refs with scan_id); it replaces the saved one and is checked first (unknown fields, same source and destination, hidden characters are refused). Saving moves nothing.", "inputSchema": {"type": "object", "properties": {"spec": spec_schema(), "scan_id": {"type": "string"},
+            "include_refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": MAX_REFS, "description": "Drive source: scan refs to move (folders include their contents). Empty = everything."},
+            "exclude_refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": MAX_REFS, "description": "Drive source: scan refs to leave out."}},
+            "required": ["spec"], "additionalProperties": false}},
+        {"name": "plan_from_spec", "description": "Build and save the copy plan the saved spec describes (Google Drive to Google Drive, copy only), bound to its spec_hash. Needs a finished scan. Starts nothing; then call request_move.", "inputSchema": {"type": "object", "properties": {"spec_hash": {"type": "string", "minLength": 64, "maxLength": 64}}, "required": ["spec_hash"], "additionalProperties": false}},
         {"name": "request_move", "description": "Ask the person to approve starting or resuming the saved plan. Returns at once; the person decides in SwytchDrive. Poll status to see progress.", "inputSchema": {"type": "object", "properties": {"plan_id": {"type": "string"}}, "required": ["plan_id"], "additionalProperties": false}},
         {"name": "pause_move", "description": "Ask a running move to stop safely after the current files.", "inputSchema": none},
         {"name": "verify", "description": "Start checking the destination against the saved plan in the background. Returns a job_id at once; job_status gives verified, total and failed counts when done. Changes no Drive files.", "inputSchema": none},
@@ -356,6 +362,9 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         }
         "preview_copy_all" => Ok(serde_json::to_value(ctx.preview_all_copies()?)?),
         "draft_copy_plan" => draft(&ctx, args),
+        "get_spec" => get_spec(&ctx),
+        "draft_spec" => draft_spec(&ctx, args),
+        "plan_from_spec" => plan_from_spec(&ctx, args),
         "request_move" => request_move(&ctx, args["plan_id"].as_str().unwrap_or_default()),
         "pause_move" => {
             std::fs::write(ctx.data_dir.join(STOP_REQUEST), b"")?;
@@ -556,27 +565,86 @@ fn draft(ctx: &Ctx, args: &Value) -> Result<Value> {
         ensure!(!select.contains(&id), "Duplicate ref.");
         select.push(id);
     }
-    let mut plan = Plan::build(&items, &select, Mode::Copy);
-    let library = crate::studio::Library::load(&ctx.data_dir)?;
-    crate::studio::restrict(&mut plan, &items, &library.active, &Default::default())?;
-    ensure!(plan.items.iter().any(|x| x.action == Action::Copy), "No eligible files after local rules.");
-    let d = ctx.drive();
-    let (a, b) = (d.account(Role::Source)?, d.account(Role::Dest)?);
-    ensure!(!b.email.trim().is_empty() && !a.email.eq_ignore_ascii_case(&b.email), "Source and destination are the same account.");
-    let fit = plan.fit(&b);
-    let summary = json!({"files": plan.count(|x| *x == Action::Copy), "folders": plan.count(|x| *x == Action::Folder),
-        "skipped": plan.count(|x| matches!(x, Action::Skip(_))), "bytes": fit.needed, "destination_free_bytes": fit.free, "fits": fit.fits});
-    ensure!(fit.fits, "Not enough space in B: {summary}");
-    let _lease = Lease::take(&ctx.data_dir)?;
-    if let Some(old) = Job::load(&ctx.data_dir)? {
-        ensure!(!old.needs_resume(), "A move is half done. Ask the person to resume it first.");
-    }
-    crate::studio::Library::load(&ctx.data_dir)?.check_revision(&library.revision)?;
-    let mut job = Job::new(&plan, &a.email, &b.email);
-    job.rule_revision = library.revision;
-    job.save(&ctx.data_dir)?;
-    MoveRequest::clear(&ctx.data_dir)?;
+    let p = crate::draft::prepare(ctx, Plan::build(&items, &select, Mode::Copy), &items)?;
+    let summary = plan_summary(&p);
+    ensure!(p.fit.fits, "Not enough space in B: {summary}");
+    let job = p.save(ctx, None)?;
     Ok(json!({"plan_id": job.id, "plan": summary, "next": "Call request_move with this plan_id. Nothing has started."}))
+}
+
+fn plan_summary(p: &crate::draft::Prepared) -> Value {
+    json!({"files": p.plan.count(|x| matches!(x, Action::Copy | Action::Transfer)), "folders": p.plan.count(|x| *x == Action::Folder),
+        "skipped": p.plan.count(|x| matches!(x, Action::Skip(_))), "bytes": p.fit.needed, "destination_free_bytes": p.fit.free, "fits": p.fit.fits})
+}
+
+/// The spec's JSON Schema as the tool's input schema: one source of truth with docs/schema.
+fn spec_schema() -> Value {
+    let mut v: Value = serde_json::from_str(include_str!("../../../docs/schema/migration-spec.v1.json")).expect("the spec schema is valid JSON");
+    if let Some(o) = v.as_object_mut() {
+        o.remove("$schema");
+        o.remove("$id");
+    }
+    v
+}
+
+/// The agent writes the whole spec; SwytchDrive checks it. Saving a spec moves nothing.
+/// For a Drive source the agent names folders by scan refs, never Drive ids (they stay on
+/// this machine); the ids are filled in here.
+fn draft_spec(ctx: &Ctx, args: &Value) -> Result<Value> {
+    let mut spec: crate::spec::MigrationSpec = serde_json::from_value(args.get("spec").context("spec required")?.clone()).context("not a valid migration spec")?;
+    let refs = |key: &str| -> Result<Vec<usize>> {
+        args[key].as_array().map_or(Ok(vec![]), |a| a.iter().map(|r| r.as_u64().map(|n| n as usize).context("refs must be numbers")).collect())
+    };
+    let (inc, exc) = (refs("include_refs")?, refs("exclude_refs")?);
+    if matches!(spec.source, crate::spec::Place::GoogleDrive { .. }) {
+        ensure!(spec.scope.include.is_empty() && spec.scope.exclude.is_empty(), "For a Drive source, name folders with include_refs and exclude_refs from the scan, not in spec.scope.");
+        if !inc.is_empty() || !exc.is_empty() {
+            let items = ctx.load_scan()?;
+            check_scan(&items, args)?;
+            let ids = |rs: &[usize]| rs.iter().map(|r| items.get(*r).map(|i| i.id.clone()).context("Unknown ref.")).collect::<Result<Vec<_>>>();
+            spec.scope.include = ids(&inc)?;
+            spec.scope.exclude = ids(&exc)?;
+        }
+    } else {
+        ensure!(inc.is_empty() && exc.is_empty(), "Object storage scopes are key prefixes in spec.scope; refs are for Drive scans.");
+    }
+    spec.check()?;
+    crate::spec::save(&ctx.data_dir, &spec)?;
+    Ok(json!({"saved": true, "summary": spec.summary(), "spec_hash": spec.fingerprint(),
+        "next": "Read the summary back to the person. For Drive to Drive, call plan_from_spec with spec_hash, then request_move. Nothing has started."}))
+}
+
+/// The saved spec as the agent may see it: Drive ids become scan refs.
+fn get_spec(ctx: &Ctx) -> Result<Value> {
+    let Some(spec) = crate::spec::load(&ctx.data_dir)? else {
+        return Ok(json!({"spec": null, "note": "No spec saved. Ask the person what to move, then call draft_spec."}));
+    };
+    let mut shown = serde_json::to_value(&spec)?;
+    if matches!(spec.source, crate::spec::Place::GoogleDrive { .. }) {
+        let items = ctx.load_scan().unwrap_or_default();
+        let to_refs = |ids: &[String]| ids.iter().map(|id| items.iter().position(|i| &i.id == id).map_or(json!("not in the current scan"), |r| json!(r))).collect::<Vec<_>>();
+        shown["scope"]["include"] = json!([]);
+        shown["scope"]["exclude"] = json!([]);
+        shown["include_refs"] = json!(to_refs(&spec.scope.include));
+        shown["exclude_refs"] = json!(to_refs(&spec.scope.exclude));
+        shown["scan_id"] = json!(scan_id(&items));
+    }
+    Ok(json!({"spec": shown, "summary": spec.summary(), "spec_hash": spec.fingerprint()}))
+}
+
+fn plan_from_spec(ctx: &Ctx, args: &Value) -> Result<Value> {
+    let spec = crate::spec::load(&ctx.data_dir)?.context("No spec saved. Call draft_spec first.")?;
+    ensure!(args["spec_hash"].as_str() == Some(spec.fingerprint().as_str()), "The saved spec changed. Call get_spec and check it with the person again.");
+    // The agent copies; ownership transfer is the person's choice in SwytchDrive.
+    ensure!(spec.method == crate::spec::Method::Copy, "Ownership transfer is set up by the person in SwytchDrive. Plans from chat copy only.");
+    let (job, p) = crate::draft::from_spec(ctx, &spec)?;
+    Ok(json!({"plan_id": job.id, "plan": plan_summary(&p), "spec_hash": spec.fingerprint(), "next": "Call request_move with this plan_id. Nothing has started."}))
+}
+
+/// The spec's name, only when the saved spec is the one this plan was built from.
+fn spec_name(ctx: &Ctx, job: &Job) -> Option<String> {
+    let spec = crate::spec::load(&ctx.data_dir).ok().flatten()?;
+    (job.spec.as_deref() == Some(spec.fingerprint().as_str())).then(|| spec.name.trim().to_string())
 }
 
 fn request_move(ctx: &Ctx, plan_id: &str) -> Result<Value> {
@@ -586,7 +654,14 @@ fn request_move(ctx: &Ctx, plan_id: &str) -> Result<Value> {
     let req = MoveRequest {
         job_id: job.id.clone(),
         fingerprint: crate::approve::fingerprint(&job),
-        summary: format!("Copy {} items ({} left) from {} to {}.", p.total, p.total - p.done, job.source_email, job.dest_email),
+        summary: format!(
+            "{}Copy {} items ({} left) from {} to {}.",
+            spec_name(ctx, &job).map(|n| format!("{n}: ")).unwrap_or_default(),
+            p.total,
+            p.total - p.done,
+            job.source_email,
+            job.dest_email
+        ),
         at: crate::audit::now(),
     };
     let tmp = ctx.data_dir.join(format!("{REQUEST}.tmp"));
