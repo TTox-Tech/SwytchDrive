@@ -148,6 +148,24 @@ mod tests {
         }
     }
 
+    /// Performance budget (gap OP-2): a 200,000-item Drive must plan in seconds, even in a debug
+    /// build on one CPU (CI runs this suite pinned to one core).
+    #[test]
+    fn a_200k_item_drive_plans_within_budget() {
+        let mut items = vec![it("r", "outside", true, 0, true)];
+        for f in 0..2_000 {
+            items.push(it(&format!("d{f}"), "r", true, 0, true));
+            for n in 0..100 {
+                items.push(it(&format!("f{f}-{n}"), &format!("d{f}"), false, 1_000, true));
+            }
+        }
+        let t = std::time::Instant::now();
+        let plan = Plan::build(&items, &["r".into()], Mode::Copy);
+        let took = t.elapsed();
+        assert_eq!(plan.count(|a| *a == Action::Copy), 200_000);
+        assert!(took < std::time::Duration::from_secs(20), "planning 200k items took {took:?}");
+    }
+
     #[test]
     fn seeded_copy_plans_keep_scope_permissions_and_byte_totals() {
         let mut seed = 1316u32;
