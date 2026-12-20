@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "name": "Archive 2024 to R2, then keep in sync",
+  "source": { "kind": "endpoint", "name": "old-s3" },
+  "destination": { "kind": "endpoint", "name": "r2-archive" },
+  "scope": { "include": ["photos/2024/"], "exclude": ["photos/2024/tmp/"], "max_items": 200000 },
+  "verify": "read_back",
+  "schedule": { "kind": "delta", "every_hours": 24 }
+}

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/TTox-Tech/SwytchDrive/blob/main/docs/schema/migration-spec.v1.json",
+  "title": "SwytchDrive migration spec, version 1",
+  "description": "What moves, from where to where, how conflicts and checks work, and when it runs. Mirrors crates/core/src/spec.rs; that code is the validator and also enforces rules this schema cannot express (source differs from destination, transfer only Drive to Drive, read_back only for object storage, no hidden characters).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "name", "source", "destination"],
+  "properties": {
+    "version": { "const": 1 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "source": { "$ref": "#/$defs/place" },
+    "destination": { "$ref": "#/$defs/place" },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "include": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 1024 }, "maxItems": 200, "description": "Drive folder or file ids, or object key prefixes. Empty means everything." },
+        "exclude": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 1024 }, "maxItems": 200 },
+        "max_items": { "type": "integer", "minimum": 1 }
+      },
+      "description": "include and exclude together hold at most 200 entries."
+    },
+    "method": { "enum": ["copy", "transfer"], "default": "copy" },
+    "conflicts": { "enum": ["keep_both", "skip"], "default": "keep_both", "description": "Nothing is ever overwritten or deleted." },
+    "verify": { "enum": ["size", "checksum", "read_back"], "default": "checksum" },
+    "schedule": {
+      "default": { "kind": "once" },
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["kind"], "properties": { "kind": { "const": "once" } } },
+        { "type": "object", "additionalProperties": false, "required": ["kind", "every_hours"], "properties": { "kind": { "const": "delta" }, "every_hours": { "type": "integer", "minimum": 1, "maximum": 168 } } }
+      ]
+    }
+  },
+  "$defs": {
+    "place": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["kind", "account"], "properties": { "kind": { "const": "google_drive" }, "account": { "type": "string", "format": "email", "maxLength": 254 } } },
+        { "type": "object", "additionalProperties": false, "required": ["kind", "name"], "properties": { "kind": { "const": "endpoint" }, "name": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$", "description": "A saved endpoint: S3, R2, OCI, S3-compatible or local disk." } } }
+      ]
+    }
+  }
+}
