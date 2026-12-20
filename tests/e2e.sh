@@ -128,7 +128,7 @@ def tool(tool_name, **args):
     return r["isError"], r.get("structuredContent") or r["content"][0]["text"]
 rpc("initialize", {"protocolVersion": "2025-06-18"})
 names = {t["name"] for t in rpc("tools/list")["tools"]}
-assert names == {"status", "check_accounts", "scan_source", "list_folder", "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset", "list_setups", "ask_person", "job_status", "cancel_job"}, names
+assert names == {"status", "check_accounts", "scan_source", "list_folder", "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset", "list_setups", "ask_person", "job_status", "cancel_job", "get_spec", "draft_spec", "plan_from_spec"}, names
 err, setups = tool("list_setups"); assert not err and setups["google"]["source_a"] and "supported" in setups and setups["saved_endpoints"] == [], setups
 err, msg = tool("ask_person", question="Your API key?", fields=[{"id": "k", "label": "API key", "kind": "text"}]); assert err and "Settings" in msg, msg
 err, msg = tool("ask_person", question="Which?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Only one"]}]); assert err, msg
@@ -146,6 +146,15 @@ err, st = tool("status"); assert st["background_jobs"][0]["state"] == "done", st
 assert "rootA" not in json.dumps(scan) and "f1" not in json.dumps(scan), "Drive IDs must not reach the assistant"
 photos = [r["ref"] for r in scan["top_level"] if r["name"] == "Photos"][0]
 err, msg = tool("draft_copy_plan", scan_id="stale", refs=[photos]); assert err and "scan changed" in msg
+spec = {"version": 1, "name": "Photos from chat", "source": {"kind": "google_drive", "account": "a@example.com"}, "destination": {"kind": "google_drive", "account": "b@example.com"}}
+err, msg = tool("draft_spec", spec=dict(spec, scope={"include": ["F"]})); assert err and "include_refs" in msg, msg
+err, msg = tool("draft_spec", spec=dict(spec, delete_source=True)); assert err, msg
+err, saved = tool("draft_spec", spec=spec, scan_id=scan["scan_id"], include_refs=[photos]); assert not err and len(saved["spec_hash"]) == 64, saved
+err, got = tool("get_spec"); assert not err and got["spec"]["include_refs"] == [photos] and "F" not in json.dumps(got["spec"]["scope"]), got
+err, msg = tool("plan_from_spec", spec_hash="0" * 64); assert err and "changed" in msg, msg
+err, fromspec = tool("plan_from_spec", spec_hash=saved["spec_hash"]); assert not err and fromspec["plan"]["files"] == 2, fromspec
+err, req = tool("request_move", plan_id=fromspec["plan_id"]); assert not err
+assert json.load(open(home + "/agent-request.json"))["summary"].startswith("Photos from chat: Copy"), "the card names the spec"
 err, plan = tool("draft_copy_plan", scan_id=scan["scan_id"], refs=[photos]); assert not err, plan
 assert plan["plan"]["files"] == 2, plan
 err, req = tool("request_move", plan_id=plan["plan_id"]); assert not err and req["state"] == "waiting_for_person"
@@ -371,6 +380,7 @@ FAKE_AUTH_OFFLINE=1 $BIN reset > "$T/reset-offline.txt"; grep -q "only this devi
 [ ! -e "$SWYTCHDRIVE_HOME/agent-request.json" ]; ok "reset without a Swytchcode sign-in clears this device and the stale move request"
 # Migration spec: checked before saving, unknown fields refused, shown with its hash.
 $BIN spec --check "$ROOT/docs/schema/examples/s3-to-r2-delta.json" > "$T/spec.txt"; grep -q "^Valid. Nothing saved." "$T/spec.txt"
+rm -f "$SWYTCHDRIVE_HOME/spec.json"  # the agent's spec from the MCP block above
 if $BIN spec >/dev/null 2>&1; then echo "FAIL: a spec shown before one was saved"; exit 1; fi
 sed 's/"version": 1,/"version": 1, "delete_source": true,/' "$ROOT/docs/schema/examples/drive-to-drive.json" > "$T/bad-spec.json"
 if $BIN spec --set "$T/bad-spec.json" > "$T/bad-spec.txt" 2>&1; then echo "FAIL: unknown spec field accepted"; exit 1; fi
@@ -382,15 +392,24 @@ ok "spec: check, refuse unknown fields, save from stdin, show its hash, diagnost
 # Gate R script: the whole real path on one small folder, in a fresh home, answering y on a terminal.
 (
   export SWYTCHDRIVE_HOME=$T/pilot-home FAKE_STATE=$T/pilot-state.json
-  cp "$T/state0.json" "$FAKE_STATE"
+  python3 -I -c "import json,sys; s=json.load(open(sys.argv[1])); s['dest_list']=s['dest_list'].replace(sys.argv[3]+'/home/', sys.argv[3]+'/pilot-home/'); json.dump(s, open(sys.argv[2], 'w'))" "$T/state0.json" "$FAKE_STATE" "$T"
   $BIN setup >/dev/null && $BIN login >/dev/null 2>&1
   $BIN connect source --email a@example.com >/dev/null 2>&1 && $BIN connect dest --email b@example.com >/dev/null
   cd "$T" && printf 'y\n' | SD="$BIN" script -qec "$ROOT/scripts/real-pilot.sh G" /dev/null | tr -d '\r' > "$T/pilot.txt"
   r=$(ls -d "$T"/pilot-*/ | head -1)
-  grep -q '^PASS Move' "$r/result.txt" && grep -q '^PASS Audit chain intact' "$r/result.txt" && ! grep -q '^FAIL' "$r/result.txt" || { cat "$T/pilot.txt"; exit 1; }
+  grep -q '^PASS Move' "$r/result.txt" && grep -q '^PASS Every item copied and verified' "$r/result.txt" && grep -q '^PASS Audit chain intact' "$r/result.txt" && ! grep -q '^FAIL' "$r/result.txt" || { cat "$T/pilot.txt"; exit 1; }
   ! grep -qE 'example\.com|b\.jpg' "$r/result.txt" "$r/diagnostics.json"
   PILOT_MAX=0 SD="$BIN" "$ROOT/scripts/real-pilot.sh" G > "$T/pilot-big.txt" 2>&1 && exit 1
+  # A plan from the saved spec is bound to its hash; a spec naming another account is refused.
+  sed 's/"1AbCdEfGhIjK"/"F"/; s/"exclude": \[\]/"exclude": ["G"]/' "$ROOT/docs/schema/examples/drive-to-drive.json" > "$T/pilot-spec.json"
+  $BIN spec --set "$T/pilot-spec.json" > /dev/null
+  $BIN plan --spec > "$T/plan-spec.txt"; grep -qE "^Plan [0-9a-f]+ bound to spec [0-9a-f]{64}$" "$T/plan-spec.txt"
+  grep -q "Photos to the new account" "$T/plan-spec.txt"
+  $BIN diagnostics > "$T/pilot-diag.json"; python3 -I -c "import json,sys; p=json.load(open(sys.argv[1]))['progress']; assert p['total']==2, p" "$T/pilot-diag.json"  # Photos and a.jpg; 2024 and b.jpg excluded
+  sed 's/b@example.com/c@example.com/' "$T/pilot-spec.json" > "$T/other-spec.json"; $BIN spec --set "$T/other-spec.json" > /dev/null
+  if $BIN plan --spec > "$T/plan-other.txt" 2>&1; then echo "FAIL: spec for another account planned"; exit 1; fi
+  grep -q "the spec says c@example.com" "$T/plan-other.txt"
   grep -q '^FAIL Plan is pilot-sized' "$T/pilot-big.txt" && grep -q 'Stopped before moving anything' "$T/pilot-big.txt"
 )
-ok "real-pilot script passes end to end, shares no names, refuses a plan over its limit"
+ok "real-pilot script passes end to end, shares no names, refuses a plan over its limit; plan --spec binds the spec and excludes a folder"
 echo "all e2e tests passed"
