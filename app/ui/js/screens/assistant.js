@@ -126,7 +126,8 @@ export function mountChat(host, { roomy = false } = {}) {
           " (or switch with ", el("code", {}, "hermes model"), "). Then stop and start Hermes in Settings."),
         el("div", { className: "actions" }, button("Assistant settings", () => go("settings", { tab: "assistant" })))));
     }
-    if (C.request) {
+    // The request names the accounts of its plan. With either one signed out it can't run.
+    if (C.request && S.accounts.source && S.accounts.dest) {
       const box = card("ask", `${name} asks to move · plan ${C.request.fingerprint}`,
         el("p", { className: "lead" }, C.request.summary),
         el("small", {}, "Nothing moves until you approve. Approve covers only this exact plan; Telegram also asks if it is on. The policy pack still checks every call."),
