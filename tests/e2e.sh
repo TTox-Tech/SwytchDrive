@@ -32,6 +32,7 @@ json.dump({"connected": {}, "methods": [], "limits": {"a@example.com": 15*g, "b@
      "a3": msg("<three@x>", "rates", ["INBOX", "UNREAD"]),
      "a4": msg("<spam@x>", "win", ["SPAM"])}}}}, open(f"{t}/state.json", "w"))
 PY
+cp "$T/state.json" "$T/state0.json"
 ok() { echo "ok - $*"; }
 # Starting a move asks "Start move? [y/N]" on the terminal. Answer yes through a pseudo-terminal.
 move_yes() { printf 'y\n' | script -qec "$BIN move" /dev/null | tr -d '\r'; }
@@ -368,4 +369,18 @@ python3 -I -c "import json,sys;assert not json.load(open(sys.argv[1]))['logged_i
 echo '{"job_id":"j","fingerprint":"f","summary":"Copy 1 item","at":"now"}' > "$SWYTCHDRIVE_HOME/agent-request.json"
 FAKE_AUTH_OFFLINE=1 $BIN reset > "$T/reset-offline.txt"; grep -q "only this device was reset" "$T/reset-offline.txt"
 [ ! -e "$SWYTCHDRIVE_HOME/agent-request.json" ]; ok "reset without a Swytchcode sign-in clears this device and the stale move request"
+# Gate R script: the whole real path on one small folder, in a fresh home, answering y on a terminal.
+(
+  export SWYTCHDRIVE_HOME=$T/pilot-home FAKE_STATE=$T/pilot-state.json
+  cp "$T/state0.json" "$FAKE_STATE"
+  $BIN setup >/dev/null && $BIN login >/dev/null 2>&1
+  $BIN connect source --email a@example.com >/dev/null 2>&1 && $BIN connect dest --email b@example.com >/dev/null
+  cd "$T" && printf 'y\n' | SD="$BIN" script -qec "$ROOT/scripts/real-pilot.sh G" /dev/null | tr -d '\r' > "$T/pilot.txt"
+  r=$(ls -d "$T"/pilot-*/ | head -1)
+  grep -q '^PASS Move' "$r/result.txt" && grep -q '^PASS Audit chain intact' "$r/result.txt" && ! grep -q '^FAIL' "$r/result.txt" || { cat "$T/pilot.txt"; exit 1; }
+  ! grep -qE 'example\.com|b\.jpg' "$r/result.txt" "$r/diagnostics.json"
+  PILOT_MAX=0 SD="$BIN" "$ROOT/scripts/real-pilot.sh" G > "$T/pilot-big.txt" 2>&1 && exit 1
+  grep -q '^FAIL Plan is pilot-sized' "$T/pilot-big.txt" && grep -q 'Stopped before moving anything' "$T/pilot-big.txt"
+)
+ok "real-pilot script passes end to end, shares no names, refuses a plan over its limit"
 echo "all e2e tests passed"
