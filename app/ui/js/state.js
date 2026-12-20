@@ -12,12 +12,33 @@ export const S = {
   running: false,        // a move is running in this window
   progress: null,        // last progress event
   approvalsWaiting: 0,
-  // Local preference only. "none" means no assistant calls at all.
-  assistant: localStorage.getItem("assistant") || "none",
+  // The agent and mode live in the app's settings.json, so the app, CLI and agent tools see
+  // them too (F-102). "none" means no assistant calls at all.
+  assistant: "none",
+  mode: "agentic",       // agentic (chat) | manual (screens only)
 };
 
+// Read once before any screen draws. Older windows kept both in localStorage: bring them over
+// once. If the app can't answer, the local copy keeps the window usable.
+const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+const localAgent = localStorage.getItem("assistant"), localMode = localStorage.getItem("assistant-mode");
+let saved = await invoke("app_settings").catch(() => null);
+if (saved && !saved.stored && (localAgent || localMode))
+  saved = await invoke("save_app_settings", { agent: localAgent, mode: localMode === "manual" ? "manual" : null }).catch(() => saved);
+S.assistant = saved?.agent ?? localAgent ?? "none";
+S.mode = saved?.mode ?? (localMode === "manual" ? "manual" : "agentic");
+
+function keep(agent, mode) {
+  if (agent) localStorage.setItem("assistant", agent);
+  if (mode) localStorage.setItem("assistant-mode", mode);
+  invoke("save_app_settings", { agent, mode }).catch(() => {});
+  window.dispatchEvent(new Event("assistant-change"));
+}
 export function setAssistant(v) {
   S.assistant = v;
-  localStorage.setItem("assistant", v);
-  window.dispatchEvent(new Event("assistant-change"));
+  keep(v, null);
+}
+export function setMode(v) {
+  S.mode = v === "manual" ? "manual" : "agentic";
+  keep(null, S.mode);
 }

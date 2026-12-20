@@ -51,14 +51,44 @@ listen("chat-live", ({ payload: p }) => {
   else if (p.kind === "thinking") L.thinking += p.text;
   else if (p.kind === "status") L.note = p.text;
   else if (p.kind === "tool") {
-    L.steps.set(p.id || p.tool, { label: p.label || p.tool, status: p.status, since: L.steps.get(p.id || p.tool)?.since ?? Date.now() });
+    L.steps.set(p.id || p.tool, { label: p.label || p.tool, tool: p.tool, status: p.status, since: L.steps.get(p.id || p.tool)?.since ?? Date.now() });
     if (p.status === "running") C.status = `${p.label || p.tool}…`;
   }
   if (!liveFrame) liveFrame = requestAnimationFrame(() => { liveFrame = 0; paintAll(); });
 });
 
+// The app pushes two things (F-103): "agent-files" when the agent asks for something (a move,
+// policies, a form) or a background task changes, and "agent-health" when the agent's local
+// server comes up or goes away. No screen polls for them any more.
+const H = { state: null };
+quiet("readiness").then(r => { H.state ??= r.agent; paintAll(); }).catch(() => {});
+listen("agent-health", ({ payload }) => { H.state = payload; if (payload === "running" && C.offline) C.offline = false; paintAll(); });
+const watchers = new Set();
+listen("agent-files", () => { for (const w of [...watchers]) w(); });
+/** Start Hermes from the chat and wait up to 45 s for its port. */
+async function startAgent(name) {
+  C.status = `Starting ${name}…`; paintAll();
+  try {
+    await quiet("start_hermes", { agentic: true });
+    for (let i = 0; i < 45; i++) {
+      if (await quiet("agent_port_open", { which: S.assistant }).catch(() => false)) { C.offline = false; H.state = "running"; C.status = `${name} is running.`; paintAll(); return; }
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    C.status = `${name} did not start. Check Settings → Assistant.`;
+  } catch { C.status = `Could not start ${name}. Check Settings → Assistant.`; }
+  paintAll();
+}
+// What each agent tool did lives on one screen: a work item links there (UX-5).
+const WORK_LINKS = [[/scan_source|list_folder|job_status/, "inventory", "Open Scan"], [/draft_copy_plan|preview_copy_all/, "plan", "Open Plan"],
+  [/request_move|pause_move/, "move", "Open Move"], [/verify/, "verify", "Open Verify"], [/polic/, "studio", "Open Policies"],
+  [/check_accounts|save_endpoint|list_setups/, "accounts", "Open Connect"]];
+const workButton = tool => {
+  const [, screen, label] = (tool && WORK_LINKS.find(([re]) => re.test(tool))) || [];
+  return screen ? el("button", { type: "button", className: "flat link", onclick: () => go(screen) }, label) : "";
+};
+
 // Chats are saved per Swytchcode account by the app (F-95). The window only shows them.
-const asHistory = chat => (chat?.messages ?? []).map(m => [m.role, m.text, m.kind ?? null]);
+const asHistory = chat => (chat?.messages ?? []).map(m => [m.role, m.text, m.kind ?? null, m.tool ?? null]);
 async function refreshChats() {
   const query = C.query || null;
   const list = await quiet("chat_list", { query }).catch(() => null);
@@ -130,6 +160,17 @@ export function mountChat(host, { roomy = false } = {}) {
       C.status = ""; paintAll(); ask.focus();
     }, { flat: true }));
   statuses.add(status);
+  // Agent health (UX-3): one dot above the message box, from the app's own check.
+  const health = el("p", { className: "health small" });
+  const paintHealth = () => {
+    const st = agentic ? H.state : null;
+    health.hidden = !name || !st || st === "off";
+    if (health.hidden) return;
+    health.dataset.state = st;
+    health.replaceChildren(el("span", { className: "dot", ariaHidden: "true" }),
+      el("span", {}, st === "running" ? "Agent ready" : "Agent not running"),
+      st === "stopped" && S.assistant === "hermes" ? el("button", { type: "button", className: "flat link", onclick: ev => busy(ev.currentTarget, () => startAgent(name)) }, "Start") : "");
+  };
   // ask_person: a short form docked right above the message box. Answering sends a message.
   const askSlot = el("div", {});
   let askShown = null;
@@ -152,6 +193,7 @@ export function mountChat(host, { roomy = false } = {}) {
   const paint = () => {
     thread.replaceChildren();
     paintAsk();
+    paintHealth();
     status.firstChild.textContent = C.status + waited() + (C.queued ? ` · Your answer is queued and sends when ${name || "the agent"} finishes.` : "");
     status.lastChild.hidden = !C.busy;
     ask.disabled = !name || C.busy;
@@ -176,8 +218,9 @@ export function mountChat(host, { roomy = false } = {}) {
         button(label, () => { ask.value = prompt; ask.focus(); }, { flat: true })),
       button("Draft a policy", () => go("studio", { tab: "Assistant" }), { flat: true })));
     if (!C.loaded) thread.append(el("p", { className: "quiet small" }, "Opening your last chat…"));
-    for (const [w, text, kind] of (C.review ? C.history.slice(0, -1) : C.history)) thread.append(
-      kind === "work" ? el("p", { className: "work small" }, icon("check", 14), el("span", {}, text))
+    for (const [w, text, kind, tool] of (C.review ? C.history.slice(0, -1) : C.history)) thread.append(
+      kind === "work" ? el("p", { className: "work small" }, icon("check", 14), el("span", {}, text),
+        workButton(tool))
         : w === "user" ? el("p", { className: "msg you" }, text) : say(text));
     if (C.busy && C.live) {
       const L = C.live;
@@ -207,18 +250,7 @@ export function mountChat(host, { roomy = false } = {}) {
         el("div", { className: "actions" }, button("Agent settings", () => go("settings", { tab: "agent" })))));
     }
     if (C.offline) {
-      const start = button(`Start ${name}`, ev => busy(ev.currentTarget, async () => {
-        C.status = `Starting ${name}…`; paintAll();
-        try {
-          await quiet("start_hermes", { agentic });
-          for (let i = 0; i < 45; i++) {
-            if (await quiet("agent_port_open", { which: S.assistant }).catch(() => false)) { C.offline = false; C.status = `${name} is running. Send your message again.`; paintAll(); return; }
-            await new Promise(resolve => setTimeout(resolve, 1000));
-          }
-          C.status = `${name} did not start. Check Settings → Assistant.`;
-        } catch { C.status = `Could not start ${name}. Check Settings → Assistant.`; }
-        paintAll();
-      }), { primary: true, disabled: S.assistant !== "hermes" });
+      const start = button(`Start ${name}`, ev => busy(ev.currentTarget, () => startAgent(name)), { primary: true, disabled: S.assistant !== "hermes" });
       thread.append(card("", `${name} isn't running`,
         el("p", {}, "Nothing answers on its local port, so your message was not sent. It is back in the box."),
         el("div", { className: "actions" }, start, button("Assistant settings", () => go("settings", { tab: "assistant" }), { flat: true }))));
@@ -298,7 +330,8 @@ export function mountChat(host, { roomy = false } = {}) {
     if (changed || newAsk) { C.request = next; C.policy = policy; paintAll(); }
   };
   if (agentic) {
-    const timer = setInterval(() => thread.isConnected ? (thread.offsetParent && checkRequest()) : clearInterval(timer), 5000);
+    const watcher = () => thread.isConnected ? checkRequest() : watchers.delete(watcher);
+    watchers.add(watcher);
     checkRequest();
   }
   const send = async kind => {
@@ -443,7 +476,7 @@ export function mountChat(host, { roomy = false } = {}) {
   if (roomy) { host.classList.add("withchats"); host.append(side, pane); }
   const target = roomy ? pane : host;
   target.append(thread);
-  if (name) target.append(el("div", { className: "composer" + (roomy ? " roomy" : "") }, askSlot, ask, status,
+  if (name) target.append(el("div", { className: "composer" + (roomy ? " roomy" : "") }, health, askSlot, ask, status,
       el("div", { className: "actions" }, button("Send", () => send("chat"), { disabled: !name }), button("Propose selection", () => send("pick"), { disabled: !name }),
         // The Console has New chat at the top of its Chats column; the side drawer keeps one here.
         roomy ? "" : button("New chat", () => { if (ask.disabled) return; ask.value = ""; newChat(); ask.focus(); }, { flat: true }))));

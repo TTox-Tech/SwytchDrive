@@ -328,6 +328,10 @@ dialog { border-radius: 14px; border-color: var(--l); box-shadow: var(--lift); }
 .thread .thinking summary { cursor: pointer; font-size: 13px; }
 .thread .thinking p { white-space: pre-wrap; font-size: 14px; margin: 6px 0 0; max-height: 240px; overflow: auto; }
 .thread .work { display: flex; gap: 8px; align-items: center; color: var(--ok); margin: 0; }
+.thread .work button.link, .health button.link { padding: 0 4px; color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+.health { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; color: var(--q); }
+.health .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; }
+.health[data-state="running"] .dot { background: var(--ok); }
 @media (max-width: 960px) { .console.withchats { grid-template-columns: 1fr; } .chats { position: static; max-height: 220px; border-right: 0; border-bottom: var(--edge); } }
 .thread.roomy { padding: 24px; gap: 18px; }
 .composer.roomy { position: sticky; bottom: 0; background: var(--p); padding: 14px 18px; }
