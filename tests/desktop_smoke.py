@@ -225,7 +225,8 @@ with sync_playwright() as pl:
     assert not page.locator("#open-assistant").is_visible() and not page.locator("#drawer").is_visible()
     assert not page.locator('[data-go=console]').is_visible()
     page.evaluate("import('/js/state.js').then(m=>m.setAssistant('hermes'))")
-    page.get_by_role("heading", name="Hermes").wait_for()
+    page.get_by_role("heading", name="Agent", exact=True).wait_for()
+    assert page.locator("#drawer").get_by_text("Hermes", exact=False).count() == 1  # named once, as the provider
     assert page.locator('[data-go=console]').is_visible()
     page.get_by_role("button", name="Collapse", exact=True).click()
     assert not page.locator("#drawer").is_visible()
@@ -277,7 +278,7 @@ with sync_playwright() as pl:
     page.get_by_text("The scan changed", exact=False).wait_for()
     assert page.evaluate("import('/js/state.js').then(m=>!m.S.picked.has('stale'))")
     page.evaluate("localStorage.setItem('assistant-mode','agentic'); import('/js/screens/assistant.js').then(m=>m.syncAssistant(false))")
-    page.get_by_text("Agentic · you approve every move", exact=True).wait_for()
+    page.get_by_text("Hermes · you approve every move", exact=True).wait_for()
     ask_request = "window.request={job_id:'plan1',fingerprint:'abc123',summary:'Copy 2 files (Photos) from A to B.',at:'now'}; window.reply='I asked SwytchDrive to move them.'"
     page.evaluate(ask_request)
     page.get_by_label("Message the assistant").fill("move photos")
@@ -320,16 +321,12 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Deny", exact=True).click()
     page.get_by_text("Denied the move request. Nothing moved.", exact=True).last.wait_for()
     sent = page.evaluate("window.chatArgs.history.length")
+    # The command palette is gone: Ctrl K opens nothing and the top bar has no jump button.
     page.keyboard.press("Control+k")
-    page.get_by_label("Jump or run").fill("verif")
-    page.get_by_label("Jump or run").press("Enter")
-    page.get_by_text("Needs a check", exact=True).wait_for()
-    page.keyboard.press("Control+k")
-    page.get_by_label("Jump or run").fill("what is left")
-    page.get_by_role("option", name="Ask Hermes: what is left", exact=False).click()
-    page.wait_for_function("document.querySelector('#main textarea')?.value==='what is left'")
+    assert not page.locator("dialog[open]").count() and not page.locator("#open-jump").count()
+    assert page.locator("#open-assistant").inner_text().strip() == "Agent"
     assert page.evaluate("window.chatArgs.history.length") == sent and page.evaluate("window.started") is None
-    print("PASS console shares the chat, inline Deny moves nothing, Ctrl K jumps and only prefills a question")
+    print("PASS console shares the chat, inline Deny moves nothing, no command palette, agent-neutral panel")
     page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source=window.chatAccounts.source; m.S.accounts.dest=window.chatAccounts.dest})")
     # F-89: a slow reply never locks the window. The person can leave, come back and stop waiting.
     page.keyboard.press("Alt+0")
@@ -545,6 +542,7 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Use this workspace").click()
     page.get_by_text("Workspace changed.", exact=True).wait_for()
     assert page.evaluate("workspace") == "my-drive"
+    page.get_by_role("navigation", name="Settings categories").get_by_role("button", name="Google accounts").click()
     page.get_by_text("Google Drive app (workspace owner only)").click()
     page.get_by_text("Start Drive app authorization").click()
     page.get_by_text("Provider setup required", exact=False).wait_for()
@@ -552,8 +550,9 @@ with sync_playwright() as pl:
     page.get_by_text("Start Drive app authorization").click()
     page.get_by_text("Complete the authorization there", exact=False).wait_for()
     page.evaluate("window.operatorReady=false")
-    page.get_by_text("Device details").click()
+    page.get_by_role("navigation", name="Settings categories").get_by_role("button", name="Device").click()
     page.get_by_text("setup ready", exact=False).wait_for()
+    page.get_by_text("Show or hide the agent panel", exact=True).wait_for()
     page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'assistant'}))")
     page.get_by_role("radio", name="Hermes").check()
     page.get_by_text("Advanced", exact=True).first.click()
@@ -602,7 +601,7 @@ with sync_playwright() as pl:
     page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source=window.keptSource})")
     print("PASS device login, tenant, Gmail under a Google source and operator handoffs")
     page.locator('#nav-settings').click()
-    page.get_by_role("group", name="Settings section").get_by_text("Assistant", exact=True).click()
+    page.get_by_role("navigation", name="Settings categories").get_by_role("button", name="Agent", exact=True).click()
     page.get_by_text("Selection shares your request", exact=False).wait_for()
     page.get_by_role("radio", name="OpenClaw").check()
     page.get_by_role("radio", name="Hermes").check()
