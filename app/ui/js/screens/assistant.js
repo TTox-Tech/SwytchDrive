@@ -346,7 +346,7 @@ export function mountChat(host, { roomy = false } = {}) {
     C.live = freshLive();
     C.busy = true;
     ask.value = "";
-    C.history.push(["user", text]);
+    const mine = C.history.push(["user", text]) - 1;
     C.status = kind === "pick" ? "Preparing a proposal…" : `Waiting for ${name}…`;
     paintAll();
     const done = () => { if (turn !== C.turn) return; C.busy = false; C.since = 0; C.live = null; paintAll(); };
@@ -372,6 +372,13 @@ export function mountChat(host, { roomy = false } = {}) {
         const turnResult = await quiet("agent_chat", { which, chat: C.chatId, text, agentic });
         if (key !== C.key || which !== S.assistant || turn !== C.turn) return;
         C.chatId = turnResult.chat;
+        if (turnResult.keys_removed) {
+          // Show what was really saved and sent: the message with the key taken out (SE-4).
+          const saved = await quiet("chat_open", { id: C.chatId }).catch(() => null);
+          const sent = saved?.messages.filter(m => m.role === "user").pop()?.text;
+          if (C.history[mine]?.[0] === "user") C.history[mine][1] = sent ?? "[message with a key removed]";
+          note("Took a key out of your message before it was sent. Use the key card for keys: it saves them in this computer's keychain and the agent never sees them.", true);
+        }
         const reply = turnResult.reply.trim();
         if (which === "hermes" && ["CHECK_DRIVE", "PREVIEW_COPY_ALL"].includes(reply)) {
           const preview = reply === "PREVIEW_COPY_ALL";

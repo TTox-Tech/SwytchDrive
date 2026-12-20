@@ -3,6 +3,7 @@
 // Account fields (A or B) use the app's own picker: existing or new, type, then that provider's fields.
 import { el, button, quiet, busy } from "./ui.js";
 import { accountField } from "./accountfield.js";
+import { keyInputs } from "./keycard.js";
 
 const EMAIL = /^[^@\s]+@[^@\s]+$/;
 let seq = 0;
@@ -46,6 +47,13 @@ export function askForm(req, { name, onAnswer, onDismiss }) {
       saved.then(list => { c.account = accountField(side, list); slot.replaceChildren(c.account.view); });
       return { f, c, view: el("div", { className: "askfield" }, el("span", { className: "label", id }, f.label), slot) };
     }
+    if (f.kind === "endpoint_keys") {
+      // The app's own card: fixed wording, masked inputs, saved locally. The agent's label is
+      // shown as its question only; the answer it gets says "saved", never the keys.
+      const card = keyInputs();
+      const c = { card, endpoint: f.options[0] };
+      return { f, c, view: el("div", { className: "askfield keycard" }, el("span", { className: "label", id }, `Keys for ${f.options[0]}`), ...card.view) };
+    }
     const c = control(f, id);
     return { f, c, view: el("div", { className: "askfield" }, el("span", { className: "label", id }, f.label), c.view) };
   });
@@ -58,11 +66,17 @@ export function askForm(req, { name, onAnswer, onDismiss }) {
       }
       c.input?.removeAttribute("aria-invalid");
       if (c.required && !c.value()) { out.textContent = `${f.label}: choose one.`; return; }
+      if (c.card && (c.card.check() || !c.card.value())) { out.textContent = c.card.check() ?? "Enter the access key ID and the secret access key."; return; }
     }
     const lines = [];
     try {
       for (const { f, c } of fields) {
-        if ("account" in c) {
+        if (c.card) {
+          const v = c.card.value();
+          await quiet("save_endpoint_keys", { name: c.endpoint, keyId: v.keyId, secret: v.secret });
+          c.card.clear();
+          lines.push(`${f.label}: saved in this computer's keychain`);
+        } else if ("account" in c) {
           if (!c.account) throw new Error("Still checking what is set up. Try again in a moment.");
           lines.push(`${f.label}: ${await c.account.submit(out)}`);
         } else lines.push(`${f.label}: ${c.value()}`);

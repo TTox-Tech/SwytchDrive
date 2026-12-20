@@ -3,6 +3,7 @@
 // through Google's own sign-in; storage is saved as an endpoint file (no keys, ever).
 import { el, quiet, signInLink, connectionProblem } from "./ui.js";
 import { S } from "./state.js";
+import { keyInputs } from "./keycard.js";
 import { AWS_REGIONS, OCI_REGIONS, AWS_CLASSES, R2_CLASSES, TYPES, typeName, keyVars } from "./providers.js";
 
 const EMAIL = /^[^@\s]+@[^@\s]+$/;
@@ -35,10 +36,14 @@ function providerFields(type, side) {
   const dest = side === "dest";
   const name = text({ placeholder: "e.g. archive-eu", maxLength: 32 });
   const bucket = text({ placeholder: "bucket-name", maxLength: 63 });
-  const keys = el("small", { className: "quiet", role: "note" });
+  // Keys: the key card saves them in the keychain; environment variables still work.
+  const card = keyInputs();
+  const envNote = el("small", { className: "quiet", role: "note" });
+  const keys = el("div", { className: "askgroup" }, ...card.view, envNote);
+  keys.card = card;
   const showKeys = () => {
     const n = name.value.trim();
-    keys.textContent = NAME.test(n) ? `Keys stay out of SwytchDrive's forms: set ${keyVars(n).join(" and ")} in the environment before you start the app.` : "Keys stay out of SwytchDrive's forms: they are read from environment variables named after this account.";
+    envNote.textContent = NAME.test(n) ? `Or leave both empty and set ${keyVars(n).join(" and ")} in the environment.` : "Or leave both empty and set the key environment variables named after this account.";
   };
   name.oninput = showKeys;
   showKeys();
@@ -189,9 +194,17 @@ export function accountField(side, saved) {
       await connectGoogle(side, r.email, out);
       return `Google Drive · ${r.email} (connected)`;
     }
+    const card = r.keys ? current.view.find(v => v.card)?.card : null;
+    const bad = card?.check();
+    if (bad) throw new Error(bad);
     const res = await quiet("save_endpoint", { fields: r.fields, role: side });
     const notes = [];
-    if (r.keys) notes.push(`keys from ${res.saved.key_vars.join(" and ")}`);
+    const typed = card?.value();
+    if (typed) {
+      await quiet("save_endpoint_keys", { name: res.saved.name, keyId: typed.keyId, secret: typed.secret });
+      card.clear();
+      notes.push("keys saved in the keychain");
+    } else if (r.keys) notes.push(`keys from ${res.saved.key_vars.join(" and ")}`);
     if (res.approved === false) notes.push(`not yet an approved destination: run swytchdrive objects allow ${res.saved.path}`);
     return `${typeName(type.value)} · ${res.saved.name} (${r.summary}), saved${notes.length ? `; ${notes.join("; ")}` : ""}`;
   };
