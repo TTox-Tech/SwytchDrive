@@ -6,6 +6,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 |---|---|---|---|
 | F-93 | 2026-12-20 | Settings had no structure and the shell was cluttered with a palette button, badges and a fixed "Hermes" label | Operator review |
 | F-105 | 2026-12-20 | The streamed-reply test failed now and then with "Connection reset by peer" | CI on PR 56 |
+| F-103 | 2026-12-20 | The window polled for agent requests every 5 s, showed no agent health, and chat steps led nowhere | Gap register v2 |
+| F-102 | 2026-12-20 | Only the window knew which agent and mode were picked | Gap register v2 |
 | F-104 | 2026-12-20 | A background task's state file could be read empty while two writers saved it | CI on main |
 | F-101 | 2026-12-20 | An Approve card or agent form from days ago still waited for a tap | Gap register v2 |
 | F-100 | 2026-12-20 | The agent's Drive scan ran inside one chat request and timed it out on a big Drive | Dec 19 review |
@@ -112,6 +114,19 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** The fake gateway reads the whole request (headers and Content-Length body), answers, shuts its side and waits for the client to close. Test only; the app's code is unchanged.
 - **Regression check.** The same test, repeated; CI on this PR.
 - **Lesson.** A fake server must read everything it was sent before it closes.
+### F-103 · The window polled for agent requests every 5 s, showed no agent health, and chat steps led nowhere
+- **Trigger.** Gap register v2, AR-3, UX-3 and UX-5.
+- **Cause.** The chat asked for the move request, policy proposal and form every 5 s while open, so a form could wait up to 5 s and a hidden chat still woke up. Whether the agent was running only showed after a message failed. Work items said "Ran Scanning account A" with no way to see the result.
+- **Fix.** One app thread compares the sizes and times of the agent's request files, `bg/` and `settings.json` every 500 ms and pushes `agent-files` when they change; it tries the agent's port every 3 s and pushes `agent-health` on a change. The chat listens instead of polling and shows a dot ("Agent ready" / "Agent not running" with Start). A finished agent step is saved with its tool name (`Store::push_step`, plain identifier characters only) and the window links it to the matching screen.
+- **Regression check.** `readiness::tests` (signature moves only for watched files), `chats::tests` (tool kept and cleaned), desktop smoke: a form arrives on `agent-files`, the dot follows `agent-health`, Start starts Hermes, "Open Scan" opens Scan.
+- **Lesson.** The process that owns the files should say when they change.
+
+### F-102 · Only the window knew which agent and mode were picked
+- **Trigger.** Gap register v2, AR-6 (and the Dec 20 console review: mode in localStorage).
+- **Cause.** The agent and mode were localStorage keys. The app could not tell at launch what to start, the CLI could not show them, and clearing site data reset them.
+- **Fix.** `core::settings` keeps them in `<data>/settings.json` (0600, write-then-rename, unknown values refused on save and ignored on load). The window reads them before any screen draws and saves through `save_app_settings`; values from an older window move over once. CLI `settings` and `ready`; app commands `app_settings`, `save_app_settings`, `readiness`.
+- **Regression check.** `settings::tests`, `readiness::tests`, desktop smoke (old localStorage values migrate; the mode switch saves to the app).
+- **Lesson.** A preference that more than one process acts on belongs to the process that acts.
 
 ### F-104 · A background task's state file could be read empty while two writers saved it
 - **Trigger.** The `test` job on main after F-100 landed: `bg::tests::a_task_runs_reports_and_finishes` failed with "Unreadable job file. EOF while parsing a value".
