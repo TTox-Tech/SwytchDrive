@@ -106,6 +106,10 @@ with sync_playwright() as pl:
       if(name==='setup') { window.workspace=opts.workspaceName; window.attempts++; throw 'synthetic-secret'; }
       if(name==='swytchcode_logout') { window.loggedOut=true; window.loggedIn=false; sessionStorage.setItem('signedOut','1'); return null; }
       if(name==='change_workspace') { window.workspace=opts.name; return null; }
+      if(name==='calls') return {total:3, matched:3, rows:[{at:'2026-12-20T10:00:00Z',actor:'app',tool:'drive.files.copy',target:'item-1',decision:'ALLOW',result:'Succeeded',ms:120}]};
+      if(name==='audit_integrity') return window.chainBreaks ? {lines:3,before_chain:0,unreadable:0,breaks:[2],head:'ab'} : {lines:3,before_chain:1,unreadable:0,breaks:[],head:'ab'};
+      if(name==='signed_report') return {path:'/data/swytchdrive/exports/report-20261220.json', signer:'0123456789abcdef0123.fedcba'};
+      if(name==='export_diagnostics') return {count:12, path:'/data/swytchdrive/exports/diagnostics-20261220.json'};
       if(name==='settings_info') return {data_dir:'/data/swytchdrive',project:'/data/swytchdrive/swy-project',telegram:false};
       if(name==='list_endpoints') return window.endpoints ?? [];
       if(name==='save_endpoint') { window.savedEndpoint=opts; const n=opts.fields.name.toUpperCase(); return {saved:{name:opts.fields.name,kind:opts.fields.provider,key_vars:[`SWYTCHDRIVE_${n}_ACCESS_KEY_ID`,`SWYTCHDRIVE_${n}_SECRET_ACCESS_KEY`],path:'/data/endpoints/x.toml'},approved:true}; }
@@ -847,4 +851,21 @@ with sync_playwright() as pl:
     })""")
     assert shown == ["invoice⟨U+202E⟩fdp.exe", "invoice⟨U+202E⟩fdp.exe", "a⟨U+2066⟩b", "Hindi क्\u200dष stays"], shown
     print("PASS hidden and direction-changing characters in names are shown, joiners kept")
+
+    # F-107 to F-109: integrity check, signed report, diagnostics export.
+    page.evaluate("import('/js/app.js').then(m=>m.go('log'))")
+    page.get_by_role("button", name="Check integrity").click()
+    page.get_by_text("Intact: 3 lines", exact=False).wait_for()
+    page.get_by_text("1 older lines predate the chain", exact=False).wait_for()
+    page.evaluate("window.chainBreaks = true")
+    page.get_by_role("button", name="Check integrity").click()
+    page.get_by_text("The chain breaks at line 2", exact=False).wait_for()
+    page.evaluate("import('/js/app.js').then(m=>m.go('verify'))")
+    page.get_by_role("button", name="Signed report").click()
+    page.get_by_text("report --verify", exact=False).wait_for()
+    page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'device'}))")
+    page.get_by_role("button", name="Export diagnostics").click()
+    page.get_by_text("no emails, file names or keys", exact=False).wait_for()
+    assert not errors, errors
+    print("PASS audit chain check, signed move report and diagnostics export")
     browser.close()
