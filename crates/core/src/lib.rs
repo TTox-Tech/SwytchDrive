@@ -9,6 +9,7 @@ pub mod audit;
 pub mod bg;
 pub mod chats;
 pub mod cleanup;
+pub mod diagnostics;
 pub mod lease;
 pub mod mail;
 pub mod drive;
