@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 pub const VERSION: u32 = 1;
-const FILE: &str = "spec.json";
+pub const FILE: &str = "spec.json";
 /// Folder ids or prefixes in one spec; the same cap the agent's draft plan has.
 pub const MAX_SCOPE: usize = 200;
 
