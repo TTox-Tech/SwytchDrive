@@ -112,6 +112,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-114 · Switching between Agentic and Manual changed how a plan moves files
+- **Trigger.** Found while building B6a.
+- **Cause.** F-102 stored the Agentic/Manual view in `S.mode`, the same field the Plan screen reads for its method (copy or transfer). The view's value replaced the method's default "copy", so a plan built from the screens asked for ownership transfer unless the person picked Copy again, and resetting a selection switched the view to Agentic.
+- **Fix.** The view lives in `S.view`; `S.mode` is only the plan method and starts as copy.
+- **Regression check.** Desktop smoke: after load the method is copy and the view agentic, and switching to Manual leaves the method as copy.
+- **Lesson.** One name, one meaning. A field that two features share is a bug waiting for the second feature.
 ### F-109 · A bug report had no safe way to say what version and state a device was in
 - **Trigger.** Gap register v2, BE-12.
 - **Cause.** People pasted screenshots or whole logs, which carry emails, file names and paths.
