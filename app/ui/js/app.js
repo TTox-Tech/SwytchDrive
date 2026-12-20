@@ -16,7 +16,7 @@ import mail from "./screens/mail.js";
 import consoleScreen from "./screens/console.js";
 import { openAssistant, syncAssistant } from "./screens/assistant.js";
 import { offerFreshStart } from "./fresh.js";
-import { chatOn } from "./gateway.js";
+import { chatOn, autoStartHermes } from "./gateway.js";
 
 const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
@@ -34,6 +34,9 @@ export async function go(name, opts = {}) {
   const screen = SCREENS[name];
   if (!screen) return;
   current = name;
+  // The screen lives in the address, so a reload (F5, Ctrl+R) comes back here instead of guessing.
+  const route = `#/${name}`;
+  if (location.hash !== route) history.replaceState(null, "", route);
   syncAssistant(name === "setup", name === "console");
   $("#app").classList.toggle("gate", name === "setup");
   const lit = PARENT[name] ?? name;
@@ -174,18 +177,28 @@ document.addEventListener("keydown", ev => {
 
 async function start() {
   buildChrome();
+  // Read before anything navigates: go() rewrites the address.
+  const routed = location.hash.replace(/^#\//, "").split("/")[0];
   S.doctor = await quiet("doctor").catch(() => ({ cli: null, token: false }));
   if (!S.doctor.cli || !S.doctor.configured || !(S.doctor.token || S.doctor.environment || S.doctor.session)) return go("setup");
-  // Pick up where the last session stopped: a saved job opens on Move.
   try {
     S.job = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 });
     refreshChrome();
   } catch { /* no rules or no job yet */ }
-  const p = S.job?.progress;
-  // Agentic: the conversation is home. Manual: Connect. A move in progress still opens on Move.
-  const unfinished = !!(p && p.done < p.total);
-  await go(unfinished ? "move" : chatOn() ? "console" : "accounts");
-  welcomeBack(unfinished);
+  // A reload keeps the scan this app session already made.
+  try {
+    const scan = await quiet("scan_saved");
+    if (scan && !S.scan) { S.scan = scan; scan.top.forEach(x => S.nodes.set(x.id, x)); refreshChrome(); }
+  } catch { /* nothing scanned yet */ }
+  // Hermes is stopped when the app closes, so start it again for Agentic chat.
+  autoStartHermes();
+  // Only a copy that really began and stopped part way opens on Move. A drafted plan that
+  // nobody started is not "unfinished" (F-94). A reload returns to the screen it was on.
+  const resumable = !!S.job?.resumable;
+  const home = chatOn() ? "console" : "accounts";
+  const back = Object.hasOwn(SCREENS, routed) && routed !== "setup" && (routed !== "console" || chatOn()) ? routed : null;
+  await go(back ?? (resumable ? "move" : home));
+  welcomeBack(resumable);
 }
 
 // A new app session that finds Google accounts still connected asks once: keep them or start
