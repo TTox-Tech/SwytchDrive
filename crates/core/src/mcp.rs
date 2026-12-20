@@ -118,13 +118,13 @@ pub struct AskField {
     pub options: Vec<String>,
 }
 
-const ASK_KINDS: [&str; 7] = ["choice", "multi", "toggle", "text", "email", "source_account", "dest_account"];
+const ASK_KINDS: [&str; 8] = ["choice", "multi", "toggle", "text", "email", "source_account", "dest_account", "endpoint_keys"];
 
 fn plain(s: &str, max: usize) -> bool {
     !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)
 }
 
-const NO_SECRETS: &str = "Never ask for passwords, codes or keys in chat. Point the person to Settings.";
+const NO_SECRETS: &str = "Never ask for passwords, codes or keys in chat. For storage keys use one endpoint_keys field: the app saves them in the keychain and they never reach you.";
 
 /// The form sits inside the trusted app, so a hijacked assistant could use it to phish. Catch
 /// credential wording however it is spaced or spelled out. Answers go to the hosted model, so a
@@ -155,13 +155,17 @@ impl AskRequest {
             ensure!(ASK_KINDS.contains(&f.kind.as_str()), "Field kind must be one of {ASK_KINDS:?}.");
             if f.kind == "choice" || f.kind == "multi" {
                 ensure!((2..=8).contains(&f.options.len()) && f.options.iter().all(|o| plain(o, 60)), "A choice needs 2 to 8 short options.");
+            } else if f.kind == "endpoint_keys" {
+                // The app draws the key card itself and saves the keys in the keychain; the
+                // answer the agent gets says only that they were saved.
+                ensure!(f.options.len() == 1 && plain(&f.options[0], 32), "endpoint_keys takes one option: the saved endpoint's name.");
             } else {
                 ensure!(f.options.is_empty(), "Only choice and multi have options.");
             }
             let l = f.label.to_lowercase();
-            ensure!(!["password", "secret", "key", "token"].iter().any(|w| l.contains(w)), "Never ask for passwords or keys in chat. Point the person to Settings.");
+            ensure!(!["password", "secret", "key", "token"].iter().any(|w| l.contains(w)), "{NO_SECRETS}");
         }
-        for side in ["source_account", "dest_account"] {
+        for side in ["source_account", "dest_account", "endpoint_keys"] {
             ensure!(self.fields.iter().filter(|f| f.kind == side).count() <= 1, "Ask for each account at most once per form.");
         }
         Ok(())
@@ -347,6 +351,10 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 fields: serde_json::from_value(args["fields"].clone()).context("Each field needs id, label and kind.")?,
                 at: crate::audit::now(),
             };
+            for f in req.fields.iter().filter(|f| f.kind == "endpoint_keys") {
+                let e = crate::endpoints::list(&ctx.data_dir).into_iter().find(|e| e.name == f.options[0]).context("No saved endpoint by that name. Ask for the account first.")?;
+                ensure!(!e.key_vars.is_empty(), "That endpoint needs no keys.");
+            }
             req.save(&ctx.data_dir)?;
             Ok(json!({"state": "shown_to_person", "note": "End your reply with one short line. The person's answer arrives as their next message."}))
         }
@@ -392,14 +400,15 @@ fn list_setups(ctx: &Ctx) -> Result<Value> {
         "google": {"source_a": email(Role::Source), "destination_b": email(Role::Dest)},
         "drive_presets": presets,
         "object_storage_destinations_approved": objects,
-        "saved_endpoints": crate::endpoints::list(&ctx.data_dir).into_iter().map(|e| json!({"name": e.name, "kind": e.kind, "bucket": e.bucket, "region": e.region})).collect::<Vec<_>>(),
+        "saved_endpoints": crate::endpoints::list(&ctx.data_dir).into_iter().map(|e| json!({"name": e.name, "kind": e.kind, "bucket": e.bucket, "region": e.region,
+            "keys": if e.key_vars.is_empty() { "not needed" } else if crate::endpoints::keys_saved(&e) { "saved in the keychain" } else { "missing" }})).collect::<Vec<_>>(),
         "saved_plan": Job::load(&ctx.data_dir)?.map(|j| json!({"plan_id": j.id, "from": j.source_email, "to": j.dest_email, "unfinished": j.needs_resume()})),
         "supported": {
             "in_app_with_you": ["Google Drive to Google Drive", "Gmail to Gmail (part of a Google source)"],
             "command_line_preview": ["Amazon S3", "Cloudflare R2", "Oracle OCI Object Storage", "other S3-compatible storage", "local folder"],
             "not_yet": ["Azure Blob Storage", "Google Cloud Storage (native API)"]
         },
-        "note": "Only Google Drive and Gmail moves run from this chat today. Object storage copies are a command-line preview: say so and point to `swytchdrive objects`; keys come from environment variables, never from chat."
+        "note": "Only Google Drive and Gmail moves run from this chat today. Object storage copies are a command-line preview: say so and point to `swytchdrive objects`; never take keys in chat: ask with one endpoint_keys field and the app saves them in the keychain."
     }))
 }
 
