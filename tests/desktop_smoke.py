@@ -64,7 +64,25 @@ with sync_playwright() as pl:
       }
       if(name==='studio_suggest') return {name:'Suggested',type:'PDF',folder:'Tax',effect:'Review',action:'Any'};
       if(name==='children') return [{id:'sub',name:'Child',files:1,restricted:0,size:'1 MB'}];
-      if(name==='agent_chat') { window.chatArgs=opts; if(window.reply==='LIMIT') throw 'usage limit: the model provider refused more requests for now'; if(window.reply==='HANG') return new Promise(r=>window.release=r); return window.reply; }
+      // Saved chats, like the app's per-account store: kept in sessionStorage so a reload keeps them.
+      const db = () => JSON.parse(sessionStorage.getItem('chats') || '{}'), put = d => sessionStorage.setItem('chats', JSON.stringify(d));
+      const chatFor = id => { const d = db(); const c = d[id] ?? {id: Math.random().toString(16).slice(2, 18).padEnd(16, '0'), title: 'New chat', updated: '', agent: 'hermes', messages: []}; return [d, c]; };
+      const keep = (d, c) => { c.updated = new Date(Date.now() + Object.keys(d).length).toISOString(); d[c.id] = c; put(d); sessionStorage.setItem('chat-last', c.id); };
+      if(name==='chat_rename') { const d = db(); d[opts.id].title = opts.title.trim(); put(d); return null; }
+      if(name==='chat_list') return Object.values(db()).filter(c=>!opts.query || (c.title+' '+c.messages.map(m=>m.text).join(' ')).toLowerCase().includes(opts.query.toLowerCase())).sort((a,b)=>b.updated.localeCompare(a.updated)).map(c=>({id:c.id,title:c.title,updated:c.updated,agent:c.agent,messages:c.messages.filter(m=>!m.kind).length,work:c.messages.filter(m=>m.kind).length,last_work:(c.messages.filter(m=>m.kind).pop()||{}).text??null}));
+      if(name==='chat_open') { const id = opts.id ?? sessionStorage.getItem('chat-last'); if (id) sessionStorage.setItem('chat-last', id); return db()[id] ?? null; }
+      if(name==='chat_note') { const [d, c] = chatFor(opts.id); c.messages.push({role:'assistant',text:opts.text,kind:opts.work?'work':null}); keep(d, c); return c.id; }
+      if(name==='chat_delete') { const d = db(); delete d[opts.id]; put(d); window.deletedChat = opts.id; return null; }
+      if(name==='agent_chat') {
+        let [d, c] = chatFor(opts.chat);
+        if (!c.messages.some(m=>m.role==='user')) c.title = opts.text.slice(0, 60);
+        c.messages.push({role:'user',text:opts.text}); keep(d, c);
+        window.chatArgs={...opts, history:c.messages.map(m=>[m.role,m.text])};
+        const finish = reply => { [d, c] = chatFor(c.id); if (!['CHECK_DRIVE','PREVIEW_COPY_ALL'].includes(reply)) c.messages.push({role:'assistant',text:reply}); keep(d, c); return {chat:c.id, reply}; };
+        if(window.reply==='LIMIT') { c.messages.pop(); keep(d, c); throw 'usage limit: the model provider refused more requests for now'; }
+        if(window.reply==='HANG') return new Promise(r=>window.release=r).then(finish);
+        return finish(window.reply);
+      }
       if(name==='agent_request') return window.request ?? null;
       if(name==='agent_request_decide') { window.decided=opts; window.request=null; return opts.approve ? 'plan1' : null; }
       if(name==='start_move') { window.started=opts; return null; }
@@ -274,7 +292,7 @@ with sync_playwright() as pl:
     assert page.evaluate("window.chatArgs.agentic") is True
     assert page.evaluate("window.started") is None
     page.get_by_role("button", name="Deny", exact=True).click()
-    page.get_by_text("Request denied. Nothing moved.", exact=True).wait_for()
+    page.get_by_text("Denied the move request. Nothing moved.", exact=True).wait_for()
     assert page.evaluate("window.decided") == {"approve": False} and page.evaluate("window.started") is None
     page.evaluate(ask_request)
     page.get_by_label("Message the assistant").fill("move photos again")
@@ -298,7 +316,7 @@ with sync_playwright() as pl:
     page.locator("#main [aria-label='Move request']").get_by_text("asks to move · plan def456", exact=False).wait_for()
     assert page.evaluate("window.started") is None
     page.get_by_role("button", name="Deny", exact=True).click()
-    page.get_by_text("Request denied. Nothing moved.", exact=True).last.wait_for()
+    page.get_by_text("Denied the move request. Nothing moved.", exact=True).last.wait_for()
     sent = page.evaluate("window.chatArgs.history.length")
     page.keyboard.press("Control+k")
     page.get_by_label("Jump or run").fill("verif")
@@ -725,6 +743,44 @@ with sync_playwright() as pl:
     page.wait_for_function("location.hash==='#/move'")  # an unknown route falls back, never a blank page
     assert not errors, errors
     print("PASS a drafted plan opens on the home screen, a reload keeps the screen, only a started move opens Move")
+
+    # F-95: chats are saved, survive a reload, list on the left of the console, and reopen.
+    page.evaluate("sessionStorage.clear(); sessionStorage.setItem('fresh-asked','1'); sessionStorage.setItem('fresh-test','1'); localStorage.setItem('assistant','hermes'); localStorage.setItem('assistant-mode','agentic')")
+    page.evaluate("history.replaceState(null, '', '#/console')")
+    page.reload()
+    page.evaluate("window.reply='Both accounts are connected. Which folder first?'")
+    page.get_by_label("Message the assistant").fill("Plan the Photos move")
+    page.get_by_role("button", name="Send", exact=True).click()
+    page.get_by_text("Both accounts are connected. Which folder first?").wait_for()
+    page.reload()
+    page.get_by_text("Both accounts are connected. Which folder first?").wait_for()
+    chats = page.get_by_role("complementary", name="Saved chats")
+    chats.get_by_text("Plan the Photos move").wait_for()
+    chats.get_by_role("button", name="New chat").click()
+    assert not page.get_by_text("Both accounts are connected. Which folder first?").count()
+    page.evaluate("window.reply='Second answer.'")
+    page.get_by_label("Message the assistant").fill("Check my policies")
+    page.get_by_role("button", name="Send", exact=True).click()
+    page.get_by_text("Second answer.").wait_for()
+    assert chats.locator("li").count() == 2 and "Check my policies" in chats.locator("li").first.inner_text()
+    chats.get_by_text("Plan the Photos move").click()
+    page.get_by_text("Both accounts are connected. Which folder first?").wait_for()
+    assert not page.get_by_text("Second answer.").count()
+    chats.get_by_role("button", name="Rename chat: Check my policies").click()
+    chats.get_by_label("Chat title").fill("Policy review")
+    chats.get_by_label("Chat title").press("Enter")
+    chats.get_by_text("Policy review").wait_for()
+    chats.get_by_label("Search chats").fill("folder first")
+    page.wait_for_function("document.querySelectorAll('aside.chats li').length===1")
+    assert "Plan the Photos move" in chats.locator("li").first.inner_text()
+    chats.get_by_label("Search chats").fill("")
+    page.wait_for_function("document.querySelectorAll('aside.chats li').length===2")
+    chats.get_by_role("button", name="Remove chat: Policy review").click()
+    page.locator("dialog").get_by_role("button", name="Remove chat").click()
+    page.wait_for_function("window.deletedChat")
+    page.wait_for_function("document.querySelectorAll('aside.chats li').length===1")
+    assert not errors, errors
+    print("PASS chats are saved, survive a reload, list beside the console, reopen and remove")
 
     # A Drive name can carry a right-to-left override so "invoice\u202Efdp.exe" reads as a PDF.
     shown = page.evaluate("""import('./js/ui.js').then(({el, table}) => {
