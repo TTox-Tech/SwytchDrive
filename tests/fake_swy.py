@@ -277,7 +277,7 @@ def main():
         s["gets"] = s.get("gets", 0) + 1
         save(s)
         x = files[fid]
-        out({"data": {"id": fid, "name": x["name"], "md5Checksum": x["md5"], "ownedByMe": x["owner"] == me, "parents": x["parents"], "trashed": bool(x.get("trashed"))}})
+        out({"data": {"id": fid, "name": x["name"], "mimeType": x["mime"], "md5Checksum": x["md5"], "ownedByMe": x["owner"] == me, "parents": x["parents"], "trashed": bool(x.get("trashed"))}})
     out({"message": f"unknown tool {tool}"}, 1)
 
 

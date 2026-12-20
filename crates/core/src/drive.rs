@@ -209,7 +209,7 @@ impl<'a> Drive<'a> {
     /// Everything this job put in B, keyed by id: one listing instead of one call per file.
     pub fn job_files(&self, job: &str) -> Result<std::collections::HashMap<String, Value>> {
         let q = format!("appProperties has {{ key='{JOB_TAG}' and value='{}' }} and trashed = false", query_safe(job).map_err(|e| anyhow!("{e}"))?);
-        let found = self.list_all(Role::Dest, &q, "id,md5Checksum,ownedByMe,trashed", |_| {})?;
+        let found = self.list_all(Role::Dest, &q, "id,mimeType,md5Checksum,ownedByMe,trashed", |_| {})?;
         Ok(found.into_iter().map(|f| (s(&f, "id"), f)).collect())
     }
 
@@ -327,7 +327,7 @@ impl<'a> Drive<'a> {
         self.exec(
             &self.m.files_get,
             role,
-            Call { inputs: vec![("fileId", file.into())], params: vec![("fields", "id,name,md5Checksum,ownedByMe,parents,trashed".into())], ..Default::default() },
+            Call { inputs: vec![("fileId", file.into())], params: vec![("fields", "id,name,mimeType,md5Checksum,ownedByMe,parents,trashed".into())], ..Default::default() },
         )
     }
 }
