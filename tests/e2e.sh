@@ -130,7 +130,7 @@ rpc("initialize", {"protocolVersion": "2025-06-18"})
 names = {t["name"] for t in rpc("tools/list")["tools"]}
 assert names == {"status", "check_accounts", "scan_source", "list_folder", "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset", "list_setups", "ask_person", "job_status", "cancel_job", "get_spec", "draft_spec", "plan_from_spec"}, names
 err, setups = tool("list_setups"); assert not err and setups["google"]["source_a"] and "supported" in setups and setups["saved_endpoints"] == [], setups
-err, msg = tool("ask_person", question="Your API key?", fields=[{"id": "k", "label": "API key", "kind": "text"}]); assert err and "Settings" in msg, msg
+err, msg = tool("ask_person", question="Your API key?", fields=[{"id": "k", "label": "API key", "kind": "text"}]); assert err and "keychain" in msg, msg
 err, msg = tool("ask_person", question="Which?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Only one"]}]); assert err, msg
 err, asked = tool("ask_person", question="Which move?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Drive to Drive", "Drive to S3"]}, {"id": "b", "label": "Account B", "kind": "dest_account"}]); assert not err and asked["state"] == "shown_to_person", asked
 assert json.load(open(home + "/agent-ask.json"))["fields"][0]["options"] == ["Drive to Drive", "Drive to S3"]
@@ -146,6 +146,8 @@ err, st = tool("status"); assert st["background_jobs"][0]["state"] == "done", st
 assert "rootA" not in json.dumps(scan) and "f1" not in json.dumps(scan), "Drive IDs must not reach the assistant"
 photos = [r["ref"] for r in scan["top_level"] if r["name"] == "Photos"][0]
 err, msg = tool("draft_copy_plan", scan_id="stale", refs=[photos]); assert err and "scan changed" in msg
+err, msg = tool("ask_person", question="Keys?", fields=[{"id": "k", "label": "Secret key", "kind": "endpoint_keys", "options": ["archive"]}]); assert err, msg
+err, msg = tool("ask_person", question="Keys?", fields=[{"id": "k", "label": "Storage access", "kind": "endpoint_keys", "options": ["nope"]}]); assert err and "No saved endpoint" in msg, msg
 spec = {"version": 1, "name": "Photos from chat", "source": {"kind": "google_drive", "account": "a@example.com"}, "destination": {"kind": "google_drive", "account": "b@example.com"}}
 err, msg = tool("draft_spec", spec=dict(spec, scope={"include": ["F"]})); assert err and "include_refs" in msg, msg
 err, msg = tool("draft_spec", spec=dict(spec, delete_source=True)); assert err, msg

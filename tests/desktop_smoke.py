@@ -81,10 +81,12 @@ with sync_playwright() as pl:
       if(name==='agent_chat') {
         let [d, c] = chatFor(opts.chat);
         if (!c.messages.some(m=>m.role==='user')) c.title = opts.text.slice(0, 60);
-        c.messages.push({role:'user',text:opts.text}); keep(d, c);
+        // Like the app: a key-shaped word never reaches the saved chat or the model.
+        const sentText = opts.text.replace(/AKIA[A-Z0-9]{16}/g, '[key removed]');
+        c.messages.push({role:'user',text:sentText}); keep(d, c);
         window.chatArgs={...opts, history:c.messages.map(m=>[m.role,m.text])};
         window.stoppedChat = false; window.liveChat = c.id;
-        const finish = reply => { if (window.stoppedChat) throw 'assistant stopped: you stopped this reply'; [d, c] = chatFor(c.id); if (!['CHECK_DRIVE','PREVIEW_COPY_ALL'].includes(reply)) c.messages.push({role:'assistant',text:reply}); keep(d, c); return {chat:c.id, reply}; };
+        const finish = reply => { if (window.stoppedChat) throw 'assistant stopped: you stopped this reply'; [d, c] = chatFor(c.id); if (!['CHECK_DRIVE','PREVIEW_COPY_ALL'].includes(reply)) c.messages.push({role:'assistant',text:reply}); keep(d, c); return {chat:c.id, reply, keys_removed: sentText !== opts.text}; };
         if(window.reply==='LIMIT') { c.messages.pop(); keep(d, c); throw 'usage limit: the model provider refused more requests for now'; }
         if(window.reply==='HANG') return new Promise(r=>window.release=r).then(finish);
         return finish(window.reply);
@@ -114,6 +116,7 @@ with sync_playwright() as pl:
       if(name==='list_endpoints') return window.endpoints ?? [];
       if(name==='save_endpoint') { window.savedEndpoint=opts; const n=opts.fields.name.toUpperCase(); return {saved:{name:opts.fields.name,kind:opts.fields.provider,key_vars:[`SWYTCHDRIVE_${n}_ACCESS_KEY_ID`,`SWYTCHDRIVE_${n}_SECRET_ACCESS_KEY`],path:'/data/endpoints/x.toml'},approved:true}; }
       if(name==='agent_ask') return window.askReq ?? null;
+      if(name==='save_endpoint_keys') { window.savedKeys = opts; return null; }
       if(name==='agent_ask_clear') { window.askReq=null; window.askCleared=(window.askCleared||0)+1; return null; }
       if(name==='replace_policy_pack') { window.packDiffers=false; window.replaced=true; return 'policies-1.json'; }
       if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,session:sessionStorage.getItem('signedOut') && !window.loggedIn ? null : 'test'};
@@ -515,6 +518,26 @@ with sync_playwright() as pl:
         "ambient_credentials": False, "storage_class": "STANDARD_IA", "encryption": {"mode": "kms", "kms_key_id": "alias/archive"}}}
     line = page.evaluate("window.chatArgs.history.find(m=>m[1].includes('Amazon S3 · archive'))[1]")
     assert "bucket my-archive, eu-west-1" in line and "SWYTCHDRIVE_ARCHIVE_SECRET_ACCESS_KEY" in line, line
+    # SE-4: the key card. Masked inputs drawn by the app, saved to the keychain; the agent hears "saved".
+    page.evaluate("window.askReq={question:'Add the keys for archive?',at:'t2k',fields:[{id:'k',label:'Storage access',kind:'endpoint_keys',options:['archive']}]}")
+    page.get_by_label("Message the assistant").fill("keys")
+    page.get_by_label("Message the assistant").press("Enter")
+    form.get_by_text("Keys for archive", exact=True).wait_for()
+    assert form.get_by_label("Secret access key").get_attribute("type") == "password"
+    form.get_by_label("Access key ID").fill("AKIAEXAMPLEKEYID0001")
+    form.get_by_role("button", name="Send answer").click()
+    page.get_by_text("Enter both the access key ID and the secret access key", exact=False).wait_for()
+    form.get_by_label("Secret access key").fill("s3cr3t/EXAMPLE+value/0123456789abcdefghij")
+    form.get_by_role("button", name="Send answer").click()
+    page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Storage access: saved in this computer'))")
+    assert page.evaluate("window.savedKeys") == {"name": "archive", "keyId": "AKIAEXAMPLEKEYID0001", "secret": "s3cr3t/EXAMPLE+value/0123456789abcdefghij"}
+    assert "s3cr3t" not in page.evaluate("JSON.stringify(window.chatArgs.history)"), "the secret reached the agent"
+    # A key pasted into the message box is taken out; the person is told and the transcript shows what was sent.
+    page.get_by_label("Message the assistant").fill("my key is AKIAIOSFODNN7EXAMPLE ok")
+    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_role("log").get_by_text("Took a key out of your message", exact=False).wait_for()
+    page.get_by_text("my key is [key removed] ok", exact=True).wait_for()
+    assert page.locator("body").get_by_text("AKIAIOSFODNN7EXAMPLE", exact=False).count() == 0
     # Account A when something exists: use it, or set up new (here Google, through Google's sign-in).
     page.evaluate("window.endpoints=[{name:'archive',kind:'aws',bucket:'my-archive',region:'eu-west-1'}]; window.askReq={question:'Where are the files now?',at:'t3',fields:[{id:'a',label:'Account A',kind:'source_account',options:[]}]}; window.retry=true")
     page.get_by_label("Message the assistant").fill("and the source")
