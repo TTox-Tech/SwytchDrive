@@ -147,7 +147,7 @@ async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
     blocking(move || {
         chat::forget_owner();
         let mut c = ctx()?;
-        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work before setup.")?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         let pack = c.methods.policies(swytchdrive_core::POLICIES);
         c.swy.check_existing_pack(&pack).map_err(|_| "Policy pack differs. The installed policy pack is from another SwytchDrive version or was edited. No rules replaced.".to_string())?;
         let candidate = candidate_key(token.as_deref())?;
@@ -215,7 +215,7 @@ async fn save_endpoint(fields: serde_json::Map<String, serde_json::Value>, role:
     blocking(move || {
         let c = ctx()?;
         let dest = match role.as_str() { "source" => false, "dest" => true, _ => return Err("Unknown account role.".into()) };
-        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         let saved = swytchdrive_core::endpoints::save(&c.data_dir, fields).map_err(e)?;
         let approved = dest.then(|| {
             let swy = c.objects_swy();
@@ -242,7 +242,7 @@ async fn swytchcode_logout() -> R<()> {
     blocking(move || {
         chat::forget_owner();
         let c = ctx()?;
-        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         if c.swy.session().is_some() {
             c.swy.run(&["logout"]).map_err(|_| "Could not sign out of Swytchcode. Check the CLI.")?;
         }
@@ -259,7 +259,7 @@ async fn change_workspace(name: String) -> R<()> {
         let name = name.trim().to_owned();
         validate_workspace(&name)?;
         let c = ctx()?;
-        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         c.swy.init_project().map_err(|_| "Project setup failed. Check the local project.")?;
         c.swy.run(&["workspace", "use", &name]).map_err(|_| "Workspace selection failed. Check the name and your access.")?;
         if workspace(&c).as_deref() != Some(name.as_str()) {
@@ -415,7 +415,7 @@ async fn disconnect(account: String) -> R<()> {
 #[tauri::command]
 async fn start_fresh(sign_out: bool) -> R<Option<String>> {
     blocking(move || {
-        let done = ctx()?.start_fresh(sign_out).map_err(|_| "Device busy. Stop active work first.")?;
+        let done = ctx()?.start_fresh(sign_out).map_err(e)?;
         if !done.failed.is_empty() {
             return Err(format!("Not fully reset: {}. Check access and retry.", done.failed.join(", ")));
         }

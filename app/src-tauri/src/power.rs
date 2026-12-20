@@ -48,7 +48,7 @@ pub async fn console(input: String, app: tauri::AppHandle) -> R<String> {
         let action = parse(&input)?;
         let _busy = Reservation::take(&state.running)?;
         let c = ctx().map_err(|_| FAILED)?;
-        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| BUSY)?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|e| e.to_string())?;
         match action {
             Action::Identity => {
                 let key = if c.swy.token.is_some() {

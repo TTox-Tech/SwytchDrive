@@ -422,7 +422,7 @@ fn status(ctx: &Ctx) -> Result<Value> {
         "destination_free_bytes": b.as_ref().and_then(|x| x.free()),
         "saved_plan": job,
         "move_request_waiting_for_person": request,
-        "busy": Lease::take(&ctx.data_dir).is_err(),
+        "busy": crate::lease::holder(&ctx.data_dir),
     }))
 }
 
@@ -465,7 +465,7 @@ fn rows(items: &[Item], parent: Option<u64>) -> Result<Vec<Value>> {
 
 fn scan_source(ctx: &Ctx) -> Result<Value> {
     let items = {
-        let _lease = Lease::take(&ctx.data_dir)?;
+        let _lease = Lease::take_for(&ctx.data_dir, "scanning the source for the agent")?;
         ctx.drive().scan(Role::Source, |_| {})?
     };
     ctx.save_scan(&items)?;

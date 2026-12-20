@@ -94,19 +94,19 @@ impl Ctx {
     /// Back up an installed pack that differs from this build's and install this build's.
     /// Only on the person's explicit choice; run `setup` afterwards.
     pub fn replace_pack(&self) -> Result<Option<PathBuf>> {
-        let _lease = lease::Lease::take(&self.data_dir)?;
+        let _lease = lease::Lease::take_for(&self.data_dir, "replacing the policy pack")?;
         self.swy.replace_pack(&self.methods.policies(POLICIES))
     }
 
     pub fn setup(&self) -> Result<()> {
-        let _lease = lease::Lease::take(&self.data_dir)?;
+        let _lease = lease::Lease::take_for(&self.data_dir, "setting up the Swytchcode project")?;
         self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.policies(POLICIES))?;
         self.swy.validate_drive_policy(&self.methods)
     }
 
     /// Explicit workspace operator setup. Never substitute this for either tenant.
     pub fn operator_link(&self) -> Result<String> {
-        let _lease = lease::Lease::take(&self.data_dir)?;
+        let _lease = lease::Lease::take_for(&self.data_dir, "authorizing the Drive app")?;
         let out = self.swy.run(&["auth", "connect", &self.methods.provider, "--json"])?;
         drive_url(&out, &self.methods.provider, None)
             .ok_or_else(|| anyhow!("No usable HTTPS operator link. Check the workspace and CLI."))
@@ -115,7 +115,7 @@ impl Ctx {
     /// Start connecting a Google account. Returns the one-time link (valid 10 minutes) to open
     /// in the user's normal browser.
     pub fn connect_link(&self, role: Role) -> Result<String> {
-        let _lease = lease::Lease::take(&self.data_dir)?;
+        let _lease = lease::Lease::take_for(&self.data_dir, "connecting an account")?;
         let out = self.swy.run(&["auth", "connect", &self.methods.provider, "--tenant", role.tenant(), "--json"])?;
         drive_url(&out, &self.methods.provider, Some(role.tenant())).ok_or_else(|| anyhow!("No usable HTTPS sign-in link from Swytchcode. Check the CLI version and retry."))
     }
@@ -149,7 +149,7 @@ impl Ctx {
 
     /// Gmail is its own Swytchcode connection, even for the same Google account.
     pub fn connect_mail_link(&self, role: Role) -> Result<String> {
-        let _lease = lease::Lease::take(&self.data_dir)?;
+        let _lease = lease::Lease::take_for(&self.data_dir, "connecting Gmail")?;
         let out = self.swy.run(&["auth", "connect", &self.methods.mail.provider, "--tenant", role.tenant(), "--json"])?;
         find_url(&out).ok_or_else(|| anyhow!("No usable HTTPS sign-in link from Swytchcode. Check the CLI version and retry."))
     }
@@ -165,7 +165,7 @@ impl Ctx {
     }
 
     pub fn disconnect(&self, role: Role) -> Result<()> {
-        let _lease = lease::Lease::take(&self.data_dir)?;
+        let _lease = lease::Lease::take_for(&self.data_dir, "disconnecting an account")?;
         self.swy.run(&["auth", "disconnect", &self.methods.provider, "--tenant", role.tenant()]).map(|_| ())
     }
 
@@ -178,7 +178,7 @@ impl Ctx {
     /// with this device's sign-in, only the local copies can go: the result says so in
     /// `server_kept`, and the next connect for that account replaces the server copy.
     pub fn start_fresh(&self, sign_out: bool) -> Result<Fresh> {
-        let _lease = lease::Lease::take(&self.data_dir)?;
+        let _lease = lease::Lease::take_for(&self.data_dir, "starting fresh")?;
         let mut out = Fresh::default();
         for role in [Role::Source, Role::Dest] {
             let mut unsure = Vec::new();
