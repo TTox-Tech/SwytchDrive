@@ -115,6 +115,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-116 · The window could not write a spec, and Agentic showed nothing about what was set up or running
+- **Trigger.** Gap register v2, UX-1 and UX-2 (B6a).
+- **Cause.** Only the CLI and the agent could save a migration spec. Manual had no way to describe a move except ticking folders in Scan, and Agentic was a bare chat: the spec, the plan and the move's progress were on other screens.
+- **Fix.** Console is the home of both views, picked with an Agentic/Manual switch in the header (hidden without an assistant). Manual draws a 5-step wizard (Source, Destination, Scope, Rules, Review) that saves the spec through the same parser as the CLI and the agent; Review shows the one-line summary and hash, and Build plan calls `draft::from_spec` with the reviewed hash (a spec changed elsewhere since is refused). The Plan screen shows a spec plan as built, without the per-folder method controls. Agentic shows a status panel above the chat: spec name and hash, the plan and whether it came from this spec, and the running move with time left (one estimate, from the last 10 minutes of progress). The app's file watcher now also watches `spec.json`, so a spec the agent saves shows at once; no polling. App scans are now saved encrypted like the CLI's, so a spec plan builds from the scan the person just saw.
+- **Regression check.** `readiness::tests::the_signature_moves_when_a_watched_file_changes` (spec), desktop smoke B6a block: wizard steps, names as text, read back refused for Drive, saved spec JSON, Build plan with the hash, Plan shows "From spec", status panel and a spec saved by the agent.
+- **Lesson.** Two views of one thing should read one file. Then they can't disagree.
+
 ### F-115 · The container and desktop images stopped building after the spec schema arrived
 - **Trigger.** CI image and desktop jobs on the B5b branch: `couldn't read crates/core/src/../../../docs/schema/migration-spec.v1.json`.
 - **Cause.** The agent's `draft_spec` tool and a spec test compile the schema in with `include_str!`, but `.dockerignore` leaves all of `docs/` out of the image build context. `cargo test` on the runner has the whole checkout, so only the image builds failed.
