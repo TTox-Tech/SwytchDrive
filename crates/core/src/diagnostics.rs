@@ -33,6 +33,13 @@ pub fn collect(data: &Path, swy_version: Option<&str>) -> Value {
             json!({ "total": p.total, "done": p.done, "failed": p.failed, "waiting": p.waiting,
                     "awaiting_b": p.awaiting_b, "no_checksum": p.no_checksum })
         }),
+        // Kinds and hash only: the spec names accounts and endpoints.
+        "spec": crate::spec::load(data).ok().flatten().map(|s| json!({
+            "fingerprint": s.fingerprint(),
+            "source": kind(&s.source), "destination": kind(&s.destination),
+            "method": s.method, "conflicts": s.conflicts, "verify": s.verify, "schedule": s.schedule,
+            "scope_entries": s.scope.include.len() + s.scope.exclude.len(),
+        })),
         "waiting": { "move_request": r.move_request, "policy_request": r.policy_request, "question": r.question },
         "busy": r.busy.is_some(),
         "background": r.background.iter().map(|b| json!({"kind": b["kind"], "state": b["state"], "elapsed_s": b["elapsed_s"], "error": b["error"].is_string()})).collect::<Vec<_>>(),
@@ -43,6 +50,13 @@ pub fn collect(data: &Path, swy_version: Option<&str>) -> Value {
     })
 }
 
+fn kind(p: &crate::spec::Place) -> &'static str {
+    match p {
+        crate::spec::Place::GoogleDrive { .. } => "google_drive",
+        crate::spec::Place::Endpoint { .. } => "endpoint",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,7 +65,11 @@ mod tests {
     fn diagnostics_carry_no_personal_data() {
         let dir = tempfile::tempdir().unwrap();
         crate::settings::Settings::update(dir.path(), Some("hermes"), None).unwrap();
+        let spec = crate::spec::MigrationSpec::parse(include_str!("../../../docs/schema/examples/drive-to-drive.json")).unwrap();
+        crate::spec::save(dir.path(), &spec).unwrap();
         let v = collect(dir.path(), Some("swytchcode 2.28.5"));
+        assert_eq!(v["spec"]["source"], "google_drive");
+        assert_eq!(v["spec"]["fingerprint"], spec.fingerprint());
         assert_eq!(v["settings"]["agent"], "hermes");
         assert_eq!(v["audit_log"]["lines"], 0);
         let text = v.to_string();
