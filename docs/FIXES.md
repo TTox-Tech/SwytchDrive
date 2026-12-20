@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-92 | 2026-12-20 | Start fresh said "Not fully reset" for every connection and kept the old Hermes move card | Operator on the VM |
 | F-91 | 2026-12-20 | CI took about 15 minutes per PR, then ran again on main | Operator |
 | F-90 | 2026-12-19 | Demo viewer froze on Ctrl+Z and a LocalForward line broke the tunnel | Operator on the laptop |
 | F-88 | 2026-12-19 | Whole app froze while the agent answered a chat | Operator on the VM |
@@ -96,6 +97,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-92 · Start fresh said "Not fully reset" for every connection and kept the old Hermes move card
+- **Trigger.** Operator on the VM, 20 Dec: both accounts showed "Account unavailable" (Swytchcode answered 401), and Start fresh listed all four connections as not reset. A "TypeError: null is not an object" toast followed. Hermes still offered "Approve and start" for the old 10,973-item plan.
+- **Cause.** Three things. (1) Without a working Swytchcode sign-in, `swy auth disconnect` can't reach its server, and its "[y/N]" prompt got no answer without a terminal. Start fresh counted each of those as a failure, so it could never finish. (2) The retry code read `ev.currentTarget` after an await, when it is already null. (3) The waiting move request (`agent-request.json`) outlived the accounts it named, and the chat showed it with no account connected.
+- **Fix.** Disconnect answers swy's prompt. "Can't reach the server / not logged in / 401" removes the local copy (`--local`) and finishes with a note: Swytchcode keeps its copy until the next connect replaces it. Any other error is checked against `swy auth status`; a provider that is no longer listed counts as done. Start fresh also clears the waiting move request and the agent's open question. The dialog keeps its own button reference. The chat shows a move request only while both accounts are connected.
+- **Regression check.** e2e: `reset` with swy offline clears this device and the stale request. Unit tests cover the error and status parsing.
+- **Lesson.** A reset must finish on a broken connection; that is when people use it.
 
 ### F-91 · CI took about 15 minutes per PR, then ran again on main
 - **Trigger.** Operator question, 20 Dec: "why is CI running twice, and so long?"
