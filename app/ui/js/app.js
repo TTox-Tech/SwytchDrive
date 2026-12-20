@@ -1,6 +1,6 @@
 // SwytchDrive desktop shell: rail, top bar, keyboard, first-run gate. Screens live in their own files.
 import { $, $$, el, icon, quiet, say, dialog } from "./ui.js";
-import { S } from "./state.js";
+import { S, setMode } from "./state.js";
 import { studio, security, rehearsal } from "./screens/studio.js";
 import power from "./screens/power.js";
 import setup from "./screens/setup.js";
@@ -29,8 +29,6 @@ const PARENT = { mail: "inventory" };
 let current = null;
 
 export async function go(name, opts = {}) {
-  // Manual means no chat anywhere: Console is the chat, so it falls back to Connect.
-  if (name === "console" && !chatOn()) name = "accounts";
   const screen = SCREENS[name];
   if (!screen) return;
   current = name;
@@ -53,6 +51,18 @@ export async function go(name, opts = {}) {
   if (opts.focus !== false) main.focus({ preventScroll: true });
 }
 export const currentScreen = () => current;
+
+/** Agentic or Manual, in the header. Hidden without an assistant: then there is only Manual. */
+function syncViewSwitch() {
+  const box = $("#view-switch");
+  const hasAgent = !!{ hermes: 1, openclaw: 1 }[S.assistant];
+  box.hidden = !hasAgent;
+  box.replaceChildren(...[["agentic", "Agentic"], ["manual", "Manual"]].map(([v, label]) => {
+    const b = el("button", { type: "button", ariaPressed: String(S.view === v), title: v === "agentic" ? "Chat with the agent; every move waits for your Approve" : "No chat: the spec wizard and the screens" }, label);
+    b.onclick = () => { if (S.view !== v) setMode(v); };
+    return b;
+  }));
+}
 
 /** Rail counters and the job id in the top bar. Called after anything changes the job. */
 export function refreshChrome() {
@@ -97,7 +107,8 @@ function buildChrome() {
     }
   }
   $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings"));
-  const syncChat = () => { $('[data-go="console"]').hidden = !chatOn(); };
+  // Console is the chat in Agentic and the spec wizard in Manual; the header switch picks.
+  const syncChat = () => { syncViewSwitch(); };
   syncChat();
   window.addEventListener("assistant-change", () => { syncChat(); current === "console" ? go("console", { focus: false }) : syncAssistant(current === "setup"); });
   document.addEventListener("click", ev => {
@@ -149,8 +160,9 @@ async function start() {
   // Only a copy that really began and stopped part way opens on Move. A drafted plan that
   // nobody started is not "unfinished" (F-94). A reload returns to the screen it was on.
   const resumable = !!S.job?.resumable;
+  // Manual starts at Connect (the wizard needs connected accounts); Agentic at the chat.
   const home = chatOn() ? "console" : "accounts";
-  const back = Object.hasOwn(SCREENS, routed) && routed !== "setup" && (routed !== "console" || chatOn()) ? routed : null;
+  const back = Object.hasOwn(SCREENS, routed) && routed !== "setup" ? routed : null;
   await go(back ?? (resumable ? "move" : home));
   welcomeBack(resumable);
 }
