@@ -40,6 +40,10 @@ with sync_playwright() as pl:
       }
       if(name==='hermes_sign_in') {window.loginRequested=true; window.hermes.signed_in='app'; return null;}
       if(name==='hermes_status') return {...window.hermes};
+      // The app's settings.json, kept in sessionStorage like the chats.
+      if(name==='app_settings') return JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic","stored":false}');
+      if(name==='save_app_settings') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {agent: opts.agent ?? cur.agent, mode: opts.mode ?? cur.mode, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.savedSettings = next; return next; }
+      if(name==='readiness') return {agent: window.health ?? 'running', plan: 'none', move_request: false, policy_request: false, question: false, background: [], busy: null};
       if(name==='start_hermes') {window.startedHermes=opts; window.hermes.running=true; return null;}
       if(name==='start_fresh') {window.fresh=opts; return null;}
       if(name==='stop_hermes') {window.stopped=true; return true;}
@@ -277,7 +281,7 @@ with sync_playwright() as pl:
     page.get_by_text("Apply to plan", exact=True).click()
     page.get_by_text("The scan changed", exact=False).wait_for()
     assert page.evaluate("import('/js/state.js').then(m=>!m.S.picked.has('stale'))")
-    page.evaluate("localStorage.setItem('assistant-mode','agentic'); import('/js/screens/assistant.js').then(m=>m.syncAssistant(false))")
+    page.evaluate("import('/js/state.js').then(m=>m.setMode('agentic')).then(()=>import('/js/screens/assistant.js')).then(m=>m.syncAssistant(false))")
     page.get_by_text("Hermes · you approve every move", exact=True).wait_for()
     ask_request = "window.request={job_id:'plan1',fingerprint:'abc123',summary:'Copy 2 files (Photos) from A to B.',at:'now'}; window.reply='I asked SwytchDrive to move them.'"
     page.evaluate(ask_request)
@@ -358,8 +362,7 @@ with sync_playwright() as pl:
     page.wait_for_timeout(300)
     assert page.get_by_text("LATE REPLY").count() == 0
     print("PASS slow reply: other screens work, live steps, thinking and text stream in, Stop ends the reply and frees the box")
-    page.evaluate("localStorage.removeItem('assistant-mode')")
-    page.evaluate("localStorage.removeItem('assistant')")
+    page.evaluate("localStorage.removeItem('assistant-mode'); localStorage.removeItem('assistant'); sessionStorage.removeItem('settings')")
     # F-78: a browser session is enough in the demo container too; Setup no longer reopens every launch.
     page.goto("http://localhost/index.html?demo")
     page.wait_for_function("queue.length===1")
@@ -383,6 +386,7 @@ with sync_playwright() as pl:
     page.get_by_role("radio", name="Manual", exact=False).check()
     page.get_by_text("Mode saved.", exact=False).wait_for()
     assert page.evaluate("localStorage.getItem('assistant-mode')") == "manual"
+    assert page.evaluate("window.savedSettings.mode") == "manual", "the mode is saved in the app's settings, not only the window"
     page.get_by_role("radio", name="Agentic", exact=False).check()
     page.get_by_role("button", name="Sign in with ChatGPT").click()
     page.get_by_text("Signed in.", exact=True).wait_for()
@@ -531,7 +535,9 @@ with sync_playwright() as pl:
     page.evaluate("window.reply='HANG'; window.askReq={question:'Which folder first?',at:'t4',fields:[{id:'f',label:'Folder',kind:'text',options:[]}]}")
     page.get_by_label("Message the assistant").fill("start with one folder")
     page.get_by_label("Message the assistant").press("Enter")
-    form.wait_for(timeout=15000)
+    # F-103: the app pushes "agent-files" when the agent writes a form; nothing polls for it.
+    page.evaluate("window.events['agent-files'].forEach(f => f({payload: null}))")
+    form.wait_for()
     sent = page.evaluate("window.chatArgs.history.length")
     form.get_by_label("Folder").fill("Photos")
     form.get_by_role("button", name="Send answer").click()
@@ -542,12 +548,12 @@ with sync_playwright() as pl:
     assert not page.get_by_text("Your answer is queued", exact=False).count()
     print("PASS an answer given while the agent is busy is queued, then sent")
     # Manual: no chat anywhere; Console falls back to Connect.
-    page.evaluate("localStorage.setItem('assistant-mode','manual'); window.dispatchEvent(new Event('assistant-change'))")
+    page.evaluate("import('/js/state.js').then(m=>m.setMode('manual'))")
     page.wait_for_function("document.querySelector('[data-go=accounts]').getAttribute('aria-current')==='page'")
     assert not page.locator("#open-assistant").is_visible() and not page.locator('[data-go=console]').is_visible()
     page.keyboard.press("Alt+0")
     assert not page.get_by_role("heading", name="Console", exact=True).count()
-    page.evaluate("localStorage.setItem('assistant-mode','agentic'); window.dispatchEvent(new Event('assistant-change'))")
+    page.evaluate("import('/js/state.js').then(m=>m.setMode('agentic'))")
     print("PASS Manual hides every chat surface")
     # Settings holds what Setup no longer shows: workspace, device details, Drive app, Start/Stop.
     page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'connections'}))")
@@ -591,7 +597,7 @@ with sync_playwright() as pl:
     page.wait_for_function("!document.querySelector('[aria-busy=true]')")
     assert not page.get_by_text("Port open.", exact=False).count()
     print("PASS Settings: workspace change, Drive app, device details, Hermes Advanced")
-    page.evaluate("localStorage.setItem('assistant','none'); sessionStorage.removeItem('signedOut')")
+    page.evaluate("localStorage.setItem('assistant','none'); sessionStorage.removeItem('signedOut'); sessionStorage.removeItem('settings')")
     page.goto("http://localhost/index.html")
     page.wait_for_function("queue.length===1")
     # Gmail has no rail entry: it opens from Inventory, and only for a Google source.
@@ -809,6 +815,25 @@ with sync_playwright() as pl:
     page.wait_for_function("document.querySelectorAll('aside.chats li').length===1")
     assert not errors, errors
     print("PASS chats are saved, survive a reload, list beside the console, reopen and remove")
+    # F-102: the agent and mode the window kept in localStorage moved into the app's settings once.
+    assert page.evaluate("JSON.parse(sessionStorage.getItem('settings'))") == {"agent": "hermes", "mode": "agentic", "stored": True}
+    # F-103: one dot above the box says whether the agent answers; the app pushes changes.
+    health = page.locator("#main .composer .health")
+    health.get_by_text("Agent ready").wait_for()
+    page.evaluate("window.events['agent-health'].forEach(f => f({payload: 'stopped'}))")
+    health.get_by_text("Agent not running").wait_for()
+    window_start = health.get_by_role("button", name="Start")
+    window_start.click()
+    page.wait_for_function("window.startedHermes && window.startedHermes.agentic === true")
+    health.get_by_text("Agent ready").wait_for()
+    # A step the agent ran links to the screen that shows its result.
+    page.evaluate("""(() => { const d = JSON.parse(sessionStorage.getItem('chats')); const id = sessionStorage.getItem('chat-last');
+      d[id].messages.push({role:'assistant', text:'Ran Scanning account A', kind:'work', tool:'mcp_swytchdrive_scan_source'}); sessionStorage.setItem('chats', JSON.stringify(d)); })()""")
+    page.reload()
+    page.get_by_role("button", name="Open Scan").click()
+    page.wait_for_function("document.querySelector('[data-go=inventory]').getAttribute('aria-current')==='page'")
+    assert not errors, errors
+    print("PASS settings moved to the app, agent health dot with Start, agent steps link to their screen")
 
     # A Drive name can carry a right-to-left override so "invoice\u202Efdp.exe" reads as a PDF.
     shown = page.evaluate("""import('./js/ui.js').then(({el, table}) => {

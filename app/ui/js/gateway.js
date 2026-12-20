@@ -1,13 +1,14 @@
 import { el, button, chip, quiet, busy, dialog, listen } from "./ui.js";
+import { S, setMode } from "./state.js";
 
 const endpoints = { hermes: "127.0.0.1:8642", openclaw: "127.0.0.1:18789" };
 
 // Agentic: the chat is open and the assistant works with SwytchDrive's own tools (scan, draft a
 // plan, ask questions, ask you to approve). Manual: no chat anywhere; you use the screens.
 // Default is Agentic once an assistant is picked: that is why people pick one.
-export const agenticMode = () => localStorage.getItem("assistant-mode") !== "manual";
+export const agenticMode = () => S.mode !== "manual";
 /** The chat exists only with an assistant in Agentic mode. */
-export const chatOn = () => !!{ hermes: 1, openclaw: 1 }[localStorage.getItem("assistant") || "none"] && agenticMode();
+export const chatOn = () => !!{ hermes: 1, openclaw: 1 }[S.assistant] && agenticMode();
 
 function modeChoice(onChange) {
   const box = el("fieldset", { className: "field" }, el("legend", {}, "How you work"));
@@ -15,7 +16,7 @@ function modeChoice(onChange) {
     ["agentic", "Agentic", "Chat. The assistant checks what is set up, asks for what is missing, scans and drafts a plan. Every move waits for your Approve."],
     ["manual", "Manual", "No chat. You use the screens: Connect, Scan, Plan, Move, Verify."]]) {
     const input = el("input", { type: "radio", name: "assistant-mode", value, checked: agenticMode() === (value === "agentic") });
-    input.onchange = () => { localStorage.setItem("assistant-mode", value); window.dispatchEvent(new Event("assistant-change")); onChange(value); };
+    input.onchange = () => { setMode(value); onChange(value); };
     box.append(el("label", { style: "display:flex;gap:10px;align-items:baseline;cursor:pointer" }, input, el("span", {}, el("strong", {}, label), " · ", help)));
   }
   return box;
@@ -238,7 +239,7 @@ export function gatewayCheck(key, { inSetup = false } = {}) {
 /** App launch: the app stops the Hermes it started when it closes, so Agentic chat would find
  * nobody listening after a restart. Start it again when it is set up. Never waits, never asks. */
 export async function autoStartHermes() {
-  if (localStorage.getItem("assistant") !== "hermes" || !chatOn()) return;
+  if (S.assistant !== "hermes" || !chatOn()) return;
   try {
     const h = await quiet("hermes_status");
     if (!h.installed || h.running || !(h.gemini || h.signed_in)) return;
