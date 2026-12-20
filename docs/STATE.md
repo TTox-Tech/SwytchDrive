@@ -1,6 +1,10 @@
 # Current state
 
-Update this page when something starts or stops working. Last update: 2026-12-19.
+Update this page when something starts or stops working. Last update: 2026-12-20.
+
+## Reload and restart keep your place (F-94)
+
+20 December 2026. The screen is part of the address, so a reload returns to it. Move opens on its own only for a copy that began and stopped part way; a drafted plan no longer pulls the window there, and the Console offers "Resume on Move" instead. In Agentic mode the app starts a set-up Hermes at launch (it stops it on exit). Chat failures say which of four things happened (Hermes not running, no reply in time, key refused, usage limit), with a Start button for the first. Verified with core tests, Clippy and the desktop smoke in Chromium. Not yet verified: auto-start with a real Hermes on the VM. The scan survives a window reload but not an app restart (scan again).
 
 ## Chat-first setup (F-78 to F-81)
 
