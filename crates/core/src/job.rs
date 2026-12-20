@@ -66,6 +66,9 @@ pub struct Job {
     /// Source ids the user chose to keep in A. They are not offered for cleanup again.
     #[serde(default)]
     pub kept: Vec<String>,
+    /// Fingerprint of the migration spec this plan was built from. Approve binds to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -115,7 +118,7 @@ impl Job {
                 tries: 0,
             })
             .collect();
-        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![] }
+        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], spec: None }
     }
 
     pub fn path(dir: &Path) -> PathBuf {

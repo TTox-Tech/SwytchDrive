@@ -192,6 +192,11 @@ pub fn fingerprint(job: &crate::job::Job) -> String {
     // Bind immutable scope, excluding retry counters and progress.
     let mut h = Sha256::new();
     h.update(serde_json::to_vec(&(&job.id, &job.source_email, &job.dest_email, &job.rule_revision)).unwrap());
+    // Plans from a spec also bind the spec, so an edited spec needs a new Approve. Plans
+    // without one keep the fingerprint they always had.
+    if let Some(spec) = &job.spec {
+        h.update(spec.as_bytes());
+    }
     for entry in &job.entries {
         h.update(serde_json::to_vec(&(&entry.item, &entry.path, &entry.action)).unwrap());
     }
@@ -212,6 +217,20 @@ mod tests {
         job.source_email = "a".into();
         job.rule_revision = "next".into();
         assert_ne!(old, fingerprint(&job));
+    }
+
+    #[test]
+    fn approval_binds_the_spec_and_leaves_plans_without_one_as_they_were() {
+        let plan = crate::plan::Plan::build(&[], &[], crate::plan::Mode::Copy);
+        let mut job = crate::job::Job::new(&plan, "a", "b");
+        let without = fingerprint(&job);
+        let mut h = Sha256::new();
+        h.update(serde_json::to_vec(&(&job.id, &job.source_email, &job.dest_email, &job.rule_revision)).unwrap());
+        assert_eq!(without, h.finalize()[..8].iter().map(|b| format!("{b:02x}")).collect::<String>(), "old approvals still match");
+        job.spec = Some("1".repeat(64));
+        let one = fingerprint(&job);
+        job.spec = Some("2".repeat(64));
+        assert!(one != without && one != fingerprint(&job));
     }
 
     #[test]
