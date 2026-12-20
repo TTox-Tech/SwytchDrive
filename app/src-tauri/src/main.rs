@@ -463,6 +463,17 @@ async fn scan(app: tauri::AppHandle) -> R<ScanView> {
     .await
 }
 
+/// The scan this app session already holds, so a window reload doesn't ask for a rescan.
+#[tauri::command]
+async fn scan_saved(app: tauri::AppHandle) -> R<Option<ScanView>> {
+    blocking(move || {
+        let items = app.state::<AppState>().scan.lock().unwrap().items.clone();
+        if items.is_empty() { return Ok(None) }
+        scan_view(&items).map(Some)
+    })
+    .await
+}
+
 fn scan_view(items: &[Item]) -> R<ScanView> {
     let plan = Plan::build(items, &[], Mode::Transfer);
     let top = rows_from_plan(items, None, &plan)?;
@@ -857,6 +868,8 @@ struct JobView {
     source: String,
     dest: String,
     progress: swytchdrive_core::job::Progress,
+    /// A copy actually began and stopped part way. Only then does the app open on Move.
+    resumable: bool,
     groups: Vec<GroupView>,
     /// Rows matching the filter, before paging.
     matched: usize,
@@ -909,6 +922,7 @@ async fn job_view(filter: String, query: String, offset: usize, limit: usize) ->
         Ok(Some(JobView {
             groups: summary::of_job(&job).into_iter().map(Into::into).collect(),
             progress: job.progress(),
+            resumable: job.needs_resume(),
             matched: hits.len(),
             rows,
             id: job.id,
@@ -1429,7 +1443,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
