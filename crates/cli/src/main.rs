@@ -109,6 +109,17 @@ enum Cmd {
         #[arg(long)]
         cancel: Option<String>,
     },
+    /// Show or change the agent and mode the app uses (no flags: show them).
+    Settings {
+        /// none, hermes or openclaw.
+        #[arg(long)]
+        agent: Option<String>,
+        /// agentic (chat) or manual (screens only).
+        #[arg(long)]
+        mode: Option<String>,
+    },
+    /// What state SwytchDrive is in, from local files only, as JSON.
+    Ready,
     /// Save an agent API key (Hermes or OpenClaw) in the keychain (read from stdin).
     AgentKey { agent: String },
     /// Check that the Swytchcode methods SwytchDrive needs are installed.
@@ -704,6 +715,15 @@ fn run(cli: Cli) -> Result<()> {
                 println!("{}  {:?}  {:?}  {} seen  {} s  {}", t.id, t.kind, t.state, t.seen, t.elapsed_secs(), detail);
             }
         }
+        Cmd::Settings { agent, mode } => {
+            let s = if agent.is_some() || mode.is_some() {
+                swytchdrive_core::settings::Settings::update(&ctx.data_dir, agent.as_deref(), mode.as_deref())?
+            } else {
+                swytchdrive_core::settings::Settings::load(&ctx.data_dir)
+            };
+            println!("agent {}  mode {:?}", s.agent, s.mode);
+        }
+        Cmd::Ready => println!("{}", serde_json::to_string_pretty(&swytchdrive_core::readiness::check(&ctx.data_dir))?),
         Cmd::Status => {
             let d = ctx.drive();
             for role in [Role::Source, Role::Dest] {

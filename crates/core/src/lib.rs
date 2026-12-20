@@ -19,6 +19,8 @@ pub mod methods;
 pub mod objects_gate;
 pub mod plan;
 pub mod preflight;
+pub mod readiness;
+pub mod settings;
 pub mod pairs;
 pub mod studio;
 pub mod summary;
