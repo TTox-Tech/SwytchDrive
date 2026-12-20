@@ -37,16 +37,15 @@ Open Inventory → Try sample folders or Security Center → Sample folders. Edi
 | Setup | First run | CLI check, API key, assistant choice. Reopen from Settings. | Tab order |
 | Migration | Connect | A and B, browser sign-in, storage and reconnect | Alt+1 |
 | Migration | Scan | Read-only scope, folders, ownership, exclusions | Alt+2 |
-| Migration | Gmail (no rail entry) | Optional part of a Google source. Opens from the Scan screen's "Also in this Google account" box or Ctrl+K once A is connected; the rail keeps Scan lit. Without a Google source it shows "Connect a Google account as A first" | n/a |
+| Migration | Gmail (no rail entry) | Optional part of a Google source. Opens from the Scan screen's "Also in this Google account" box once A is connected; the rail keeps Scan lit. Without a Google source it shows "Connect a Google account as A first" | n/a |
 | Migration | Plan | Methods, order, conflicts, estimates and start | Alt+3 |
 | Migration | Move | Live items, pause, retries and provider waits | Alt+4 |
 | Migration | Verify | Per-folder evidence, mismatches and rechecks | Alt+5 |
 | Governance | Approvals | Account B acceptance during Move. Optional cleanup in A after Verify. | Alt+6 |
 | Governance | Audit log | Call and decision history, detail, redacted export | Alt+7 |
-| System | Settings & policies | Locked policy pack, keychain, local data and assistant | Alt+8 |
-| Header | Assistant | Local side drawer anchored to the current plan | Alt+J |
+| System | Settings | Categories on the left: Accounts (Swytchcode, Google), Agent & governance (Agent, Policies, Approvals), This device (Data & privacy, Device). Each category saves on its own | Alt+8 |
+| Header | Agent | Side panel for the configured agent (Hermes, OpenClaw or another). The header and panel title say "Agent"; the provider name appears once, under the panel title | Alt+J |
 | Home | Console | The assistant chat as the main page. A move request appears in the chat as a card with Approve and start, Deny and Review plan. Opens first when an assistant is set and no move is running | Alt+0 |
-| Header | Jump or ask | Ctrl+K palette: go to any screen, or put a question in the Console box. It never sends, approves or starts anything | Ctrl+K |
 | Header | Steps | Connect, Scan, Plan, Move, Verify pills, the same words as the rail. Done steps show a check, the next one is orange | n/a |
 
 First run is a gate, not a permanent sidebar destination. Keep Approvals reachable from both Move and Verify. The count represents review groups, never the number of authorizations. A dry run previews the queue without creating real ownership requests. Navigation never submits an operation.
@@ -66,9 +65,8 @@ First run is a gate, not a permanent sidebar destination. Keep Approvals reachab
 | GOVERNANCE        |                                                  | Optional AI  ||
 | Approvals      1  |                                                  | drawer       ||
 | Audit log         |                                                  +--------------+|
-| Settings & policies |------------------------------------------------------------------|
-| Local session     | Recovery hint                              Governed by Swytchcode|
-| OS keychain       |                                                                  |
+| Settings          |------------------------------------------------------------------|
+|                   | Recovery hint                              Governed by Swytchcode|
 +-------------------+------------------------------------------------------------------+
 ~~~
 
@@ -78,7 +76,7 @@ Use Hanken Grotesk for headings 32/40 at 700, section headings 20/28 at 650, pro
 
 | Role | Value | Contract |
 |---|---|---|
-| Ground / panel / divider | #161614 / #1D1D1B / #2E2D2B | Soft corners (8 px controls, 12 px panels, pill steps), 1 px lines, no gradients. Only floating layers (dialogs, palette, toasts) cast a shadow |
+| Ground / panel / divider | #161614 / #1D1D1B / #2E2D2B | Soft corners (8 px controls, 12 px panels, pill steps), 1 px lines, no gradients. Only floating layers (dialogs, toasts) cast a shadow |
 | Text / quiet | #EFECE7 / #918E89 | 15.38 / 5.55 on ground. 14.33 / 5.17 on panel |
 | Main action | #F29424 | Ground ink on orange, 7.80:1. One primary control in the active context. The C1 logo and selection stripe are identity cues. |
 | ALLOW / BLOCK | #73D6A2 / #FF8880 | Check or blocked icon plus label. At least 9.54 / 7.30 on these surfaces |
@@ -398,8 +396,17 @@ Each diagram uses the shared shell above. Brackets denote a control, asterisk de
 
 ~~~text
 +--------------------------------------------------------------------------+
-| Settings & policies                                      [Save changes]* |
-| [Connections] [Rules] [Assistant] [Local data]                           |
+| Settings                                                                 |
+| ACCOUNTS           | Swytchcode account                                  |
+|  Swytchcode account| Sign-in, API key and workspace                      |
+|  Google accounts   | Account        Signed in · {name}       [Not you?]  |
+| AGENT & GOVERNANCE | Workspace      {name} [Use this workspace]          |
+|  Agent             |                                         [Save]      |
+|  Policies          |                                                     |
+|  Approvals         |                                                     |
+| THIS DEVICE        |                                                     |
+|  Data & privacy    |                                                     |
+|  Device            |                                                     |
 | Swytchcode CLI      Connected                         [Check again]      |
 | API key             OS keychain                       [Replace key]      |
 | RULES R7 / LOCKED                    Last checked {time} [Refresh rules] |
@@ -465,7 +472,7 @@ Each diagram uses the shared shell above. Brackets denote a control, asterisk de
 
 - **Tab / Shift+Tab** traverse visible interactive elements. Include a skip link. **Enter / Space** activate focused controls. **Escape** returns from a drawer, cancels a review or clears search. Use native select, checkbox and radio behavior. No keyboard trap outside a modal.
 - **Alt+1…8** navigate. **Alt+J** opens chat. **Alt+P** pauses or resumes. **Alt+R** queues failures on Move. **Alt+V** opens the current manifest. **Alt+Enter** reviews the main action. It never approves a call. **?** shows shortcuts outside input fields. In chat use Enter to send, Shift+Enter for a newline. Preserve OS shortcuts and provide button equivalents.
-- Product keyboard equivalents for less frequent actions use **Ctrl+K** to search the active screen’s commands, arrow keys to choose and Enter to open the relevant dialog. Include export, reconnect, filter, scope and settings. No palette command may execute a destructive action. The specimens include a searchable subset with keyboard navigation.
+- No command palette (removed in F-93: it duplicated the rail and added a header button nobody needed). Less frequent actions stay on their screens. Was: **Ctrl+K** to search the active screen’s commands, arrow keys to choose and Enter to open the relevant dialog. Include export, reconnect, filter, scope and settings. No palette command may execute a destructive action. The specimens include a searchable subset with keyboard navigation.
 - Progress interpolates confirmed values for 160 ms linear. Use 120 ms ease-out for the active-row marker, 100 ms for the review border and 140 ms for verification glyph changes. Display text immediately. With reduced motion use zero durations, no scroll animation and no spinners.
 - On Linux, test WebKitGTK with Orca and keyboard only. At 200% zoom keep actions reachable, descriptions associated and columns scrollable. Validate contrast against actual surfaces. Aim for WCAG 2.2 AA. This specification is not a conformance audit.
 

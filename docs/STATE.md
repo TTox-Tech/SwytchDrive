@@ -14,6 +14,10 @@ Update this page when something starts or stops working. Last update: 2026-12-20
 
 20 December 2026. The screen is part of the address, so a reload returns to it. Move opens on its own only for a copy that began and stopped part way; a drafted plan no longer pulls the window there, and the Console offers "Resume on Move" instead. In Agentic mode the app starts a set-up Hermes at launch (it stops it on exit). Chat failures say which of four things happened (Hermes not running, no reply in time, key refused, usage limit), with a Start button for the first. Verified with core tests, Clippy and the desktop smoke in Chromium. Not yet verified: auto-start with a real Hermes on the VM. The scan survives a window reload but not an app restart (scan again).
 
+## Settings categories and a quieter shell (F-93)
+
+20 December 2026. Settings is one list of seven categories in three groups (Accounts; Agent & governance; This device), with Save inside the categories that change something. The top bar holds only the trail, step pills and the Agent toggle: the Ctrl+K palette, Policy pack link and shortcuts button are gone (shortcuts are under Settings › Device and behind "?"). The side panel and header say "Agent"; the provider name (Hermes, OpenClaw, …) is shown once under the panel title. Rail numbers and the Local session badge are removed. Chromium smoke with mocked IPC passed. Native WebKitGTK and the VM image are unverified for this change.
+
 ## Chat-first setup (F-78 to F-81)
 
 19 December 2026. Setup asks two things: the Swytchcode account (Not you?, browser sign-in or an API key) and the assistant with its mode. Agentic (default) opens the chat; Manual has no chat anywhere. Workspace, device details, Drive app authorization and Start/Stop Hermes moved to Settings. In Agentic mode Hermes gets two more MCP tools: `list_setups` (connected Google accounts, Drive presets, approved object destinations, supported sources and destinations) and `ask_person`, which shows a short form docked above the chat box. Controls follow the data: pills for 2-4 choices, a list for more, checkboxes, a switch, text and email; a Google account field connects through Google's sign-in before the answer goes back as the person's next message. Forms never ask for keys or passwords. Account A or B is drawn by the app (F-82): use existing or set up new, the account type, then that provider's standard settings; storage accounts are saved as endpoint files for `swytchdrive objects`. Copies to and from object storage still run from the command line. Verified with Rust tests, Clippy, `tests/e2e.sh` and the desktop smoke in Chromium. Not yet verified: a real Hermes calling `ask_person`, and `change_workspace` against a real Swytchcode workspace.
@@ -44,7 +48,7 @@ Local verification passed on the working tree with 67 Rust tests, locked debug b
 
 ## Migration-first navigation · 17 December
 
-Gmail is no longer a rail section. It is an optional part of a Google source: the Scan screen shows "Also in this Google account" with Open Gmail once A is connected, Ctrl+K lists it only then, and its email boxes start with the Drive A and B addresses. The rail, step pills and screen titles all use Connect, Scan, Plan, Move, Verify; Approvals and Audit log lead Governance. Gmail import itself is unchanged. Verified: Chromium smoke with mocked IPC (9 groups), `cargo test -p swytchdrive-core` (61 unit tests). Native WebKitGTK, the VM image and a real Gmail import are unverified for this change.
+Gmail is no longer a rail section. It is an optional part of a Google source: the Scan screen shows "Also in this Google account" with Open Gmail once A is connected, and its email boxes start with the Drive A and B addresses. The rail, step pills and screen titles all use Connect, Scan, Plan, Move, Verify; Approvals and Audit log lead Governance. Gmail import itself is unchanged. Verified: Chromium smoke with mocked IPC (9 groups), `cargo test -p swytchdrive-core` (61 unit tests). Native WebKitGTK, the VM image and a real Gmail import are unverified for this change.
 
 ## Real S3 settings · 17 December
 
@@ -64,7 +68,7 @@ New `swytchdrive-objects` crate and `swytchdrive objects ls|plan|copy|verify`: A
 
 ## Console UI · 16 December
 
-The desktop opens on Console when an assistant is set: the chat fills the page and a move request shows up in it with Approve and start, Deny and Review plan. The drawer and Console share one conversation. Ctrl+K jumps to a screen or puts a question in the Console box; it never sends or approves. Step pills in the top bar show Connect, Scan, Plan, Copy and Verify. Corners are soft now (8 px controls, 12 px panels) and the installed pack is called policies, as in Swytchcode. Chromium smoke with mocked IPC passed (9 groups). Native WebKitGTK and the VM image are unverified for this change.
+The desktop opens on Console when an assistant is set: the chat fills the page and a move request shows up in it with Approve and start, Deny and Review plan. The drawer and Console share one conversation. (The Ctrl+K palette added here was removed in F-93.) Step pills in the top bar show Connect, Scan, Plan, Copy and Verify. Corners are soft now (8 px controls, 12 px panels) and the installed pack is called policies, as in Swytchcode. Chromium smoke with mocked IPC passed (9 groups). Native WebKitGTK and the VM image are unverified for this change.
 
 ## Agentic mode · 16 December
 

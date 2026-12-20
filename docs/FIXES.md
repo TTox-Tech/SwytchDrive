@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-93 | 2026-12-20 | Settings had no structure and the shell was cluttered with a palette button, badges and a fixed "Hermes" label | Operator review |
 | F-92 | 2026-12-20 | Start fresh said "Not fully reset" for every connection and kept the old Hermes move card | Operator on the VM |
 | F-91 | 2026-12-20 | CI took about 15 minutes per PR, then ran again on main | Operator |
 | F-90 | 2026-12-19 | Demo viewer froze on Ctrl+Z and a LocalForward line broke the tunnel | Operator on the laptop |
@@ -118,6 +119,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** The screen is in the address (`#/plan`), and a reload returns to it; unknown routes fall back to the home screen. Start-up opens Move only when `resumable` (from `needs_resume`) is true; the Console shows "Resume on Move" for that case instead of taking over. A launch in Agentic mode starts a set-up Hermes in the background. The core names four failures (offline, timed out, key refused, usage limit) and the chat shows each with its own next step, with a Start button when nothing answers. A reload keeps the scan this app session already made.
 - **Regression check.** Desktop smoke: drafted plan opens Connect, reload stays on Plan, a started move opens Move, an unknown route never leaves a blank page. Core test: a closed gateway port reads as offline.
 - **Lesson.** Resume decisions belong to the core, which knows whether work began. A reload should never change where you are.
+### F-93 · Settings had no structure and the shell was cluttered with a palette button, badges and a fixed "Hermes" label
+- **Trigger.** Operator review, 20 Dec: settings felt unstructured, "Jump or ask · Ctrl K" did nothing useful, and the right side said "Hermes" even though the agent can be OpenClaw, ZeroClaw or another.
+- **Cause.** Settings grew as four tabs with unrelated rows (Google sign-out, workspace Drive app and device details all under Connections) and one Save at the top that did nothing on two tabs. The palette only repeated the rail. The header carried a Policy pack link, a shortcuts button and an "Alt J" key hint; the rail carried 01-07 numbers and a Local session badge. The drawer used "Hermes" as a fallback title, placeholder and avatar.
+- **Fix.** Settings is a category list (Accounts: Swytchcode account, Google accounts; Agent & governance: Agent, Policies, Approvals; This device: Data & privacy, Device) with a title, a one-line summary and Save only where something is saved. Old tab links (`connections`, `rules`, `assistant`, `local`) still open the right category. Palette, its Ctrl+K handler and CSS removed. Header: trail, step pills, Agent toggle. Shortcuts moved to Settings › Device and "?". The panel and Console say "Agent"; the provider name appears once under the panel title. Console lost its "Agentic" chip.
+- **Regression check.** `tests/desktop_smoke.py`: Ctrl+K opens nothing, no jump button, the toggle reads "Agent", the panel names the provider once, Settings categories reach the Drive app, device details and shortcuts. Full smoke passed in Chromium.
+- **Lesson.** Name the role, not the vendor. A provider name belongs where the person chose it, not on every surface.
 
 ### F-92 · Start fresh said "Not fully reset" for every connection and kept the old Hermes move card
 - **Trigger.** Operator on the VM, 20 Dec: both accounts showed "Account unavailable" (Swytchcode answered 401), and Start fresh listed all four connections as not reset. A "TypeError: null is not an object" toast followed. Hermes still offered "Approve and start" for the old 10,973-item plan.
