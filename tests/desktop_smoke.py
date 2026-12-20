@@ -114,6 +114,16 @@ with sync_playwright() as pl:
       if(name==='export_diagnostics') return {count:12, path:'/data/swytchdrive/exports/diagnostics-20261220.json'};
       if(name==='settings_info') return {data_dir:'/data/swytchdrive',project:'/data/swytchdrive/swy-project',telegram:false};
       if(name==='list_endpoints') return window.endpoints ?? [];
+      // B6a: the saved spec. The fake checks nothing; the core's parser is tested in Rust and e2e.
+      if(name==='spec_current') return window.specStore ?? null;
+      if(name==='spec_save') {
+        const sp = opts.spec, scope = sp.scope.include.length ? `${sp.scope.include.length} selected` : 'everything';
+        const place = p => p.kind==='google_drive' ? `Google Drive ${p.account}` : `endpoint ${p.name}`;
+        const v = {spec: structuredClone(sp), hash: '5eed5eed5eed' + '0'.repeat(52), planned: false, summary: `${sp.name}: ${sp.method} ${scope} from ${place(sp.source)} to ${place(sp.destination)}; conflicts keep both, verify ${sp.verify}, once`};
+        if(opts.save) { window.savedSpec = structuredClone(sp); window.specStore = v; }
+        return v;
+      }
+      if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true}; }
       if(name==='save_endpoint') { window.savedEndpoint=opts; const n=opts.fields.name.toUpperCase(); return {saved:{name:opts.fields.name,kind:opts.fields.provider,key_vars:[`SWYTCHDRIVE_${n}_ACCESS_KEY_ID`,`SWYTCHDRIVE_${n}_SECRET_ACCESS_KEY`],path:'/data/endpoints/x.toml'},approved:true}; }
       if(name==='agent_ask') return window.askReq ?? null;
       if(name==='save_endpoint_keys') { window.savedKeys = opts; return null; }
@@ -236,9 +246,9 @@ with sync_playwright() as pl:
     # F-106: Google's own formats have no checksum; Verify says what it checked for them.
     page.get_by_text("2 passed items are Google files", exact=False).wait_for()
     print("PASS session startup, overlapping Accounts reads, OAuth redaction, pending file after 200 verified items")
-    # No assistant: no chat anywhere, not even the toggle or the Console entry.
+    # No assistant: no chat anywhere, not even the toggle. Console is the spec wizard and there is no Agentic/Manual switch.
     assert not page.locator("#open-assistant").is_visible() and not page.locator("#drawer").is_visible()
-    assert not page.locator('[data-go=console]').is_visible()
+    assert page.locator('[data-go=console]').is_visible() and not page.locator("#view-switch").is_visible()
     page.evaluate("import('/js/state.js').then(m=>m.setAssistant('hermes'))")
     page.get_by_role("heading", name="Agent", exact=True).wait_for()
     assert page.locator("#drawer").get_by_text("Hermes", exact=False).count() == 1  # named once, as the provider
@@ -578,14 +588,54 @@ with sync_playwright() as pl:
     page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Folder: Photos'))")
     assert not page.get_by_text("Your answer is queued", exact=False).count()
     print("PASS an answer given while the agent is busy is queued, then sent")
-    # Manual: no chat anywhere; Console falls back to Connect.
-    page.evaluate("import('/js/state.js').then(m=>m.setMode('manual'))")
-    page.wait_for_function("document.querySelector('[data-go=accounts]').getAttribute('aria-current')==='page'")
-    assert not page.locator("#open-assistant").is_visible() and not page.locator('[data-go=console]').is_visible()
-    page.keyboard.press("Alt+0")
-    assert not page.get_by_role("heading", name="Console", exact=True).count()
-    page.evaluate("import('/js/state.js').then(m=>m.setMode('agentic'))")
-    print("PASS Manual hides every chat surface")
+    # B6a. Manual from the header switch: no chat anywhere; Console is the 5-step spec wizard.
+    page.evaluate("""import('/js/state.js').then(m=>{m.S.accounts.source={email:'a@example.org',used:0}; m.S.accounts.dest={email:'b@example.org',used:0};
+      m.S.scan={files:3,size:'3 KB',restricted:0,top:[{id:'F1',name:'Photos',folder:true,files:2,size:'2 KB'},{id:'F2',name:'Old <b>tmp</b>',folder:true,files:1,size:'1 KB'}]}})""")
+    page.locator("#view-switch").get_by_role("button", name="Manual", exact=True).click()
+    page.get_by_role("heading", name="Source", exact=True).wait_for()
+    assert page.locator("#view-switch").get_by_role("button", name="Manual").get_attribute("aria-pressed") == "true"
+    assert not page.locator("#open-assistant").is_visible() and not page.get_by_label("Message the assistant").count()
+    wiz = page.locator(".specwizard")
+    wiz.get_by_role("button", name="Next", exact=True).click()
+    page.get_by_text("Pick where the files are now.", exact=True).wait_for()
+    wiz.get_by_text("Google Drive · a@example.org", exact=True).click()
+    wiz.get_by_text("archive", exact=False).wait_for()  # saved storage is offered beside Google
+    wiz.get_by_role("button", name="Next", exact=True).click()
+    page.get_by_role("heading", name="Destination", exact=True).wait_for()
+    wiz.get_by_text("Google Drive · b@example.org", exact=True).click()
+    wiz.get_by_role("button", name="Next", exact=True).click()
+    page.get_by_role("heading", name="Scope", exact=True).wait_for()
+    wiz.get_by_text("Old <b>tmp</b>", exact=True).wait_for()  # Drive names are text, never HTML
+    wiz.get_by_label("Scope for Photos").select_option("include")
+    wiz.get_by_role("button", name="Next", exact=True).click()
+    page.get_by_role("heading", name="Rules", exact=True).wait_for()
+    assert wiz.get_by_role("radio", name="Copy").is_checked()
+    assert wiz.get_by_role("radio", name="Read back").is_disabled()  # Drive has no read-back verify
+    wiz.get_by_role("button", name="Next", exact=True).click()
+    page.get_by_role("heading", name="Review", exact=True).wait_for()
+    wiz.get_by_label("Name").fill("Photos to B")
+    wiz.get_by_role("button", name="Save spec", exact=True).click()
+    page.get_by_text("Photos to B: copy 1 selected from Google Drive a@example.org to Google Drive b@example.org", exact=False).wait_for()
+    assert page.evaluate("window.savedSpec") == {"version": 1, "name": "Photos to B", "source": {"kind": "google_drive", "account": "a@example.org"},
+        "destination": {"kind": "google_drive", "account": "b@example.org"}, "scope": {"include": ["F1"], "exclude": []}, "method": "copy",
+        "conflicts": "keep_both", "verify": "checksum", "schedule": {"kind": "once"}}
+    wiz.get_by_role("button", name="Build plan", exact=True).click()
+    page.wait_for_function("location.hash==='#/plan'")
+    page.get_by_text("From spec", exact=True).wait_for()
+    page.get_by_text("Photos to B · spec 5eed5eed5eed", exact=True).wait_for()
+    assert page.evaluate("window.planFromSpec") == {"hash": "5eed5eed5eed" + "0" * 52}
+    assert not page.get_by_role("group", name="Method").count(), "the spec sets the method"
+    # Back to Agentic: the status panel above the chat shows the same spec and its plan.
+    page.locator("#view-switch").get_by_role("button", name="Agentic", exact=True).click()
+    page.locator('[data-go=console]').click()
+    panel = page.get_by_role("region", name="Migration status")
+    panel.get_by_text("Photos to B", exact=True).wait_for()
+    panel.get_by_text("From this spec", exact=True).wait_for()
+    panel.get_by_text("No move yet", exact=True).wait_for()
+    # A spec the agent saves shows up without a reload (the app's file watcher).
+    page.evaluate("window.specStore.spec.name='Agent spec'; events['agent-files'].forEach(fn=>fn({}))")
+    panel.get_by_text("Agent spec", exact=True).wait_for()
+    print("PASS Manual hides every chat surface; the wizard writes the spec, builds its plan; Agentic's panel shows it")
     # Settings holds what Setup no longer shows: workspace, device details, Drive app, Start/Stop.
     page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'connections'}))")
     page.get_by_text("/data/swytchdrive/swy-project", exact=True).wait_for()
