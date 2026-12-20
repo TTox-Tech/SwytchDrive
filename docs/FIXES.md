@@ -98,6 +98,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-95 · Chats vanished on reload and there was no chat history
+- **Trigger.** Operator, 20 Dec: a reload wiped the Console conversation, older chats were nowhere, and the work done in a chat (checks, plans, approvals) was lost with it.
+- **Cause.** The whole conversation was one object in the window's memory (`assistant.js`). Nothing saved it, the thread was cut to the last 20 messages after every reply, and Clear chat deleted it. The backend didn't know a chat existed, while the move request it showed was a file, so a reload could show an Approve card with no conversation around it.
+- **Fix.** The app saves chats (`swytchdrive_core::chats`): one file per chat under `<data>/chats/<account>/`, encrypted with the machine key and replaced atomically. The account is the Swytchcode sign-in on this device (browser session, else the API key's workspace), hashed for the folder name, so each Swytchcode user sees only their own chats. `agent_chat` saves the question before asking the model (a reload while it thinks keeps it) and the reply after; on failure the question is taken back out. Checks, plan requests, Approve, Deny and policy activations are saved as the chat's work items. The Console has a Chats column: New chat, search (titles and message text), rename, remove, and the latest work item per chat. Swytchcode has no documented store for app data, so chats stay on this device for now.
+- **Regression check.** Core tests: saved chats reopen after a restart and aren't readable on disk; another Swytchcode account sees none of them; ids and owners can't leave the chat folder; titles and search. Desktop smoke: send, reload, list, new chat, reopen, rename, search, remove.
+- **Lesson.** Anything a person typed is data: it belongs in the core's store, not in the window.
+
 ### F-94 · A reload jumped to Move, and the chat failed after every restart
 - **Trigger.** Operator, 20 Dec: after connecting the accounts, pressing reload opened Move instead of the screen in use. After restarting the app the console answered "Request failed" to every message, and a slow Hermes showed one line for minutes.
 - **Cause.** Three things. (1) Start-up opened Move whenever a saved job had `done < total`, which every drafted plan has, including one Hermes drafted and nobody started. `Job::needs_resume()` already knew the difference, but the window never asked. The screen wasn't in the address either, so a reload always re-ran this guess. (2) The app stops the Hermes it started when it closes, but only Setup and Settings started it again. (3) Every chat failure became one generic line, so "Hermes isn't running" looked like a model problem.
