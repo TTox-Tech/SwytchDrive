@@ -21,6 +21,7 @@ SwytchDrive has no database. A move needs one job record and one scan, so it use
 | Config folder | `~/.config/swytchdrive/` | `%APPDATA%\TTox\SwytchDrive\config\` | |
 | Job | `<data>/job.sdv` | same | Yes (SDV1) |
 | Scan | `<data>/scan.sdv` | same | Yes (SDV1) |
+| Migration spec | `<data>/spec.json` (0600) | same | No (accounts and endpoint names only; schema [migration-spec.v1.json](schema/migration-spec.v1.json)) |
 | Swytchcode project | `<data>/swy-project/` | same | No (rules and lists only) |
 | Method overrides | `<config>/methods.toml` | same | No |
 | Google tokens | `~/.swytchcode/credentials.db` (owned by Swytchcode) | `%USERPROFILE%\.swytchcode\credentials.db` | Swytchcode's choice; see [THREAT-MODEL.md](THREAT-MODEL.md) |
@@ -36,6 +37,7 @@ Service name: `swytchdrive`.
 | `swytchcode-token` | Swytchcode API token | `token` / Key screen | user |
 | `state-key` | base64, 32 random bytes | first `lock()` | never automatically (losing it makes state unreadable) |
 | `recipient-secret` | base64, X25519 secret (32) ‖ ML-KEM-768 seed (64; secrets from before 0.3 of the ml-kem crate hold the 2400-byte expanded key and still open) | `keygen` | user |
+| `report-signing-seed` | base64, 64 random bytes: ML-DSA-65 seed (32) ‖ Ed25519 seed (32) for signed move reports | first `report --out` / Signed report | user |
 | `agent-key-hermes` | Hermes API key | `agent-key hermes` / Pick screen | user |
 | `agent-key-openclaw` | OpenClaw gateway token | `agent-key openclaw` / Pick screen | user |
 

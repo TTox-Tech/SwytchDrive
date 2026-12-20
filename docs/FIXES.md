@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-110 | 2026-12-20 | Each screen, the agent and the CLI described a move in their own way, so nothing could say exactly what a person approved | Gap register v2 |
 | F-109 | 2026-12-20 | A bug report had no safe way to say what version and state a device was in | Gap register v2 |
 | F-108 | 2026-12-20 | Nothing could prove later what a move did, or that a report was not edited | Gap register v2 |
 | F-107 | 2026-12-20 | A removed or edited audit line could not be noticed | Gap register v2 |
@@ -111,6 +112,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-110 · Each screen, the agent and the CLI described a move in their own way, so nothing could say exactly what a person approved
+- **Trigger.** Gap register v2, AR-2 (Critical).
+- **Cause.** Source and destination were fixed as Drive A and B, scope was a list of ids passed to `plan`, and the method, conflict and check choices lived in flags, the window and the agent's draft separately.
+- **Fix.** `core::spec::MigrationSpec` v1: source and destination (a Google account or a saved endpoint), scope (include, exclude, item cap), method (copy or Drive-to-Drive transfer), conflicts (keep both or skip; no overwrite exists), verify level and schedule (once or delta). Serde with `deny_unknown_fields` plus `check()` is the validator: same place on both sides, transfer outside Drive, read-back for Drive, hidden characters, `..` prefixes and more than 200 scope entries are refused. The SHA-256 fingerprint is taken from the typed value, so defaults and spelling don't change it. Saved as `<data>/spec.json` (0600, unique temp file, re-checked on load). `swytchdrive spec [--set FILE|-] [--check FILE|-]`; diagnostics show only kinds and the hash. JSON Schema and two examples in docs/schema, tested against the type.
+- **Regression check.** `spec::tests` (defaults, 12 refused specs, object prefixes, fingerprint stability, private file, schema names every field and the examples parse), `diagnostics::tests`, e2e spec block.
+- **Lesson.** One typed document with one hash is what approval can bind to.
+- **Next.** Plans built from the spec and Approve bound to its hash come in B5b.
 
 ### F-109 · A bug report had no safe way to say what version and state a device was in
 - **Trigger.** Gap register v2, BE-12.
