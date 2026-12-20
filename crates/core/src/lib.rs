@@ -168,43 +168,99 @@ impl Ctx {
         self.swy.run(&["auth", "disconnect", &self.methods.provider, "--tenant", role.tenant()]).map(|_| ())
     }
 
-    /// Start fresh on this device: disconnect both Google accounts (Drive and Gmail) and empty
-    /// the destination share list. With `sign_out`, also end the Swytchcode browser session and
-    /// forget the saved key. Files in Google and local records (scan, plan, journal, audit log)
-    /// are not touched. Returns the steps that failed; an account that was never connected is
-    /// not a failure.
-    pub fn start_fresh(&self, sign_out: bool) -> Result<Vec<String>> {
+    /// Start fresh on this device: disconnect both Google accounts (Drive and Gmail), empty
+    /// the destination share list and drop the assistant's waiting move request and question.
+    /// With `sign_out`, also end the Swytchcode browser session and forget the saved key.
+    /// Files in Google and local records (scan, plan, journal, audit log) are not touched.
+    ///
+    /// An account that was never connected is not a failure. When Swytchcode can't be reached
+    /// with this device's sign-in, only the local copies can go: the result says so in
+    /// `server_kept`, and the next connect for that account replaces the server copy.
+    pub fn start_fresh(&self, sign_out: bool) -> Result<Fresh> {
         let _lease = lease::Lease::take(&self.data_dir)?;
-        let mut failed = Vec::new();
+        let mut out = Fresh::default();
         for role in [Role::Source, Role::Dest] {
+            let mut unsure = Vec::new();
             for provider in [&self.methods.provider, &self.methods.mail.provider] {
-                if let Err(e) = self.swy.run(&["auth", "disconnect", provider, "--tenant", role.tenant()]) {
-                    if !not_connected(&e.to_string()) {
-                        failed.push(format!("{} {provider}", role.label()));
+                let err = match self.swy.run_confirmed(&["auth", "disconnect", provider, "--tenant", role.tenant()]) {
+                    Ok(_) => continue,
+                    Err(e) => e.to_string(),
+                };
+                if not_connected(&err) {
+                    continue;
+                }
+                if unreachable(&err) {
+                    if self.swy.run_confirmed(&["auth", "disconnect", provider, "--tenant", role.tenant(), "--local"]).is_err() {
+                        out.failed.push(format!("{} {provider} (this device)", role.label()));
+                    }
+                    out.server_kept = true;
+                    continue;
+                }
+                unsure.push(provider.as_str());
+            }
+            // swy's wording can change: a provider that is no longer listed is gone, whatever
+            // the disconnect said.
+            if !unsure.is_empty() {
+                let listed = self.swy.run(&["auth", "status", "--tenant", role.tenant()]).ok();
+                for provider in unsure {
+                    if listed.as_deref().is_none_or(|l| lists_provider(l, provider)) {
+                        out.failed.push(format!("{} {provider}", role.label()));
                     }
                 }
             }
         }
         let list = self.swy.policy_file("lists/dest_accounts.txt");
         if list.is_file() && std::fs::write(&list, "").is_err() {
-            failed.push("destination share list".into());
+            out.failed.push("destination share list".into());
+        }
+        // A waiting request names the old accounts; approving it after a fresh start would
+        // move between people who are no longer signed in.
+        if mcp::MoveRequest::clear(&self.data_dir).is_err() || mcp::AskRequest::clear(&self.data_dir).is_err() {
+            out.failed.push("assistant's waiting request".into());
         }
         if sign_out {
             if self.swy.session().is_some() && self.swy.run(&["logout"]).is_err() {
-                failed.push("Swytchcode sign-out".into());
+                out.failed.push("Swytchcode sign-out".into());
             }
             if vault::secret_delete("swytchcode-token").is_err() {
-                failed.push("saved Swytchcode key".into());
+                out.failed.push("saved Swytchcode key".into());
             }
         }
-        Ok(failed)
+        Ok(out)
     }
+}
+
+/// What `start_fresh` could not finish.
+#[derive(Debug, Default)]
+pub struct Fresh {
+    /// Steps that failed on this device or on Swytchcode.
+    pub failed: Vec<String>,
+    /// Swytchcode was out of reach (no valid sign-in or no network): local copies are gone,
+    /// its copy of the Google connections stays until the next connect replaces it.
+    pub server_kept: bool,
 }
 
 /// swy's answer when there is nothing to disconnect for that tenant.
 fn not_connected(err: &str) -> bool {
     let e = err.to_ascii_lowercase();
-    ["not connected", "no connected", "not found", "no connection"].iter().any(|s| e.contains(s))
+    ["not connected", "no connected", "not found", "no connection", "has not connected", "tenant_not_connected"].iter().any(|s| e.contains(s))
+}
+
+/// swy could not ask its server: no valid sign-in or key, no workspace, or no network.
+fn unreachable(err: &str) -> bool {
+    let e = err.to_ascii_lowercase();
+    ["cannot reach the server", "not logged in", "no workspace", "not authenticated", "unauthorized", "401", "network is unreachable", "no such host", "connection refused"]
+        .iter()
+        .any(|s| e.contains(s))
+}
+
+/// Whether `swy auth status` output still lists this provider (a whole word, so gmail does not
+/// match a longer slug).
+fn lists_provider(status: &str, provider: &str) -> bool {
+    if status.to_ascii_lowercase().contains("no connected accounts") {
+        return false;
+    }
+    status.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).any(|w| w.eq_ignore_ascii_case(provider))
 }
 
 /// Owner-only permissions on our folders (Unix). Windows profile folders are already per-user.
@@ -312,6 +368,21 @@ mod tests {
         assert!(not_connected("swy auth failed: Error: no connected account for tenant swytchdrive-dest"));
         assert!(not_connected("Account NOT FOUND"));
         assert!(!not_connected("swy auth failed: network unreachable"));
+        assert!(not_connected("No connected account for google-drive for end user \"swytchdrive-source\"."));
+        assert!(not_connected("end user \"swytchdrive-dest\" has not connected gmail yet"));
+    }
+    #[test]
+    fn fresh_start_tells_an_unreachable_server_apart() {
+        assert!(unreachable("swy auth failed: error: cannot reach the server to disconnect google-drive for end user \"swytchdrive-source\" (not logged in or no workspace found)"));
+        assert!(unreachable("HTTP 401 Unauthorized"));
+        assert!(!unreachable("swy auth failed: permission denied"));
+    }
+    #[test]
+    fn fresh_start_reads_auth_status() {
+        assert!(!lists_provider("No connected accounts. Run `swytchcode auth connect <provider>`.", "gmail"));
+        assert!(lists_provider("PROVIDER      ACCOUNT\ngoogle-drive  a@example.com", "google-drive"));
+        assert!(!lists_provider("PROVIDER      ACCOUNT\ngoogle-drive  a@example.com", "gmail"));
+        assert!(!lists_provider("google-drive-v2  a@example.com", "google-drive"));
     }
     #[test]
     #[cfg(unix)]
