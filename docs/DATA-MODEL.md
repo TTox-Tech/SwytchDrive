@@ -38,6 +38,7 @@ Service name: `swytchdrive`.
 | `state-key` | base64, 32 random bytes | first `lock()` | never automatically (losing it makes state unreadable) |
 | `recipient-secret` | base64, X25519 secret (32) ‖ ML-KEM-768 seed (64; secrets from before 0.3 of the ml-kem crate hold the 2400-byte expanded key and still open) | `keygen` | user |
 | `report-signing-seed` | base64, 64 random bytes: ML-DSA-65 seed (32) ‖ Ed25519 seed (32) for signed move reports | first `report --out` / Signed report | user |
+| `endpoint-swytchdrive-<name>-access-key-id`, `endpoint-swytchdrive-<name>-secret-access-key` | access key for a saved storage endpoint (the env variable name lowercased, `_` as `-`); beats the environment variables | account form / key card / `objects keys NAME` | `objects keys NAME --forget` / user |
 | `agent-key-hermes` | Hermes API key | `agent-key hermes` / Pick screen | user |
 | `agent-key-openclaw` | OpenClaw gateway token | `agent-key openclaw` / Pick screen | user |
 
