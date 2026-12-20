@@ -261,6 +261,14 @@ with sync_playwright() as pl:
     page.evaluate(ask_request)
     page.get_by_label("Message the assistant").fill("move photos")
     page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_text("I asked SwytchDrive to move them.", exact=True).wait_for()
+    # A request names its plan's accounts: with either one signed out the card stays hidden.
+    page.evaluate("import('/js/state.js').then(m=>{window.chatAccounts={...m.S.accounts}; m.S.accounts.source=null; m.S.accounts.dest=null})")
+    page.wait_for_timeout(1500)
+    assert page.get_by_text("asks to move · plan abc123", exact=False).count() == 0
+    page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source={email:'a@example.org',used:0}; m.S.accounts.dest={email:'b@example.org',used:0}})")
+    page.get_by_label("Message the assistant").fill("move photos")
+    page.get_by_label("Message the assistant").press("Enter")
     page.get_by_text("asks to move · plan abc123", exact=False).wait_for()
     assert page.evaluate("window.chatArgs.agentic") is True
     assert page.evaluate("window.started") is None
@@ -301,6 +309,7 @@ with sync_playwright() as pl:
     page.wait_for_function("document.querySelector('#main textarea')?.value==='what is left'")
     assert page.evaluate("window.chatArgs.history.length") == sent and page.evaluate("window.started") is None
     print("PASS console shares the chat, inline Deny moves nothing, Ctrl K jumps and only prefills a question")
+    page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source=window.chatAccounts.source; m.S.accounts.dest=window.chatAccounts.dest})")
     # F-89: a slow reply never locks the window. The person can leave, come back and stop waiting.
     page.keyboard.press("Alt+0")
     page.evaluate("window.reply='HANG'")
