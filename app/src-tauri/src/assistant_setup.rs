@@ -138,9 +138,9 @@ impl Provider {
         }
     }
 }
-const TOOLS: [&str; 13] = [
-    "list_setups", "ask_person", "status", "check_accounts", "scan_source", "list_folder", "preview_copy_all",
-    "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset",
+const TOOLS: [&str; 15] = [
+    "list_setups", "ask_person", "status", "check_accounts", "scan_source", "job_status", "cancel_job", "list_folder",
+    "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset",
 ];
 
 /// The model the person last chose with `hermes model`, if it looks like a model name.
@@ -588,6 +588,14 @@ fn install(a: Agent, log: &Path) -> R<()> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_agent_profile_allows_exactly_the_tool_server_tools() {
+        let served: std::collections::BTreeSet<String> = swytchdrive_core::mcp::tools().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect();
+        let allowed: std::collections::BTreeSet<String> = TOOLS.iter().map(|t| t.to_string()).collect();
+        assert_eq!(served, allowed, "a tool missing here is invisible to the agent");
+    }
+
     #[test]
     fn discovery_only_checks_selected_executable() {
         let root = std::env::temp_dir().join(format!("sd-cli-{}", std::process::id()));

@@ -65,7 +65,7 @@ fn busy_message(f: &mut File) -> String {
 
 /// Which SwytchDrive took the lease: the agent's tool server, the desktop app or the CLI.
 fn who() -> &'static str {
-    if std::env::args().nth(1).as_deref() == Some("mcp") {
+    if matches!(std::env::args().nth(1).as_deref(), Some("mcp" | "bg-run")) {
         return "the agent";
     }
     let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();

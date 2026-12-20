@@ -257,13 +257,15 @@ pub fn tools() -> Value {
             "required": ["question", "fields"], "additionalProperties": false}},
         {"name": "status", "description": "Accounts, free space on B, the saved plan and its progress, and any move request waiting for the person. Read-only.", "inputSchema": none},
         {"name": "check_accounts", "description": "Check both Drive accounts are connected and distinct, the destination's free space and the local policy pack. Read-only.", "inputSchema": none},
-        {"name": "scan_source", "description": "List every file and folder in account A (read-only) and save the scan. Returns a scan_id and the top level with refs. Can take minutes on a large Drive.", "inputSchema": none},
+        {"name": "scan_source", "description": "Start listing every file and folder in account A (read-only) in the background. Returns a job_id at once; call job_status with it until state is done, which then gives the scan_id and the top level with refs. A big Drive takes minutes: tell the person it is running.", "inputSchema": none},
+        {"name": "job_status", "description": "State of a background job from scan_source or verify: running (with items seen so far), done (with its result), failed (with the reason), cancelled or interrupted (start it again). Waits up to 20 s for a running job to finish before answering.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
+        {"name": "cancel_job", "description": "Stop a running scan or verify job. Safe: neither changes Drive files.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
         {"name": "list_folder", "description": "Children of one folder from the saved scan. Omit ref for the top level.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "ref": {"type": "integer", "minimum": 0}}, "required": ["scan_id"], "additionalProperties": false}},
         {"name": "preview_copy_all", "description": "Count what copying all of A to B would take after local rules, and whether it fits. Saves nothing.", "inputSchema": none},
         {"name": "draft_copy_plan", "description": "Save a copy plan for 1-200 refs from the saved scan (folders include their contents). Originals stay in A. Starts nothing.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1, "maxItems": MAX_REFS}}, "required": ["scan_id", "refs"], "additionalProperties": false}},
         {"name": "request_move", "description": "Ask the person to approve starting or resuming the saved plan. Returns at once; the person decides in SwytchDrive. Poll status to see progress.", "inputSchema": {"type": "object", "properties": {"plan_id": {"type": "string"}}, "required": ["plan_id"], "additionalProperties": false}},
         {"name": "pause_move", "description": "Ask a running move to stop safely after the current files.", "inputSchema": none},
-        {"name": "verify", "description": "Check the destination against the saved plan and report verified counts. Changes no Drive files.", "inputSchema": none},
+        {"name": "verify", "description": "Start checking the destination against the saved plan in the background. Returns a job_id at once; job_status gives verified, total and failed counts when done. Changes no Drive files.", "inputSchema": none},
         {"name": "list_policies", "description": "The active local rules, any proposal waiting for the person, and the allowed rule choices. The Swytchcode policy pack is enforced on top and cannot be changed here. Read-only.", "inputSchema": none},
         {"name": "draft_policy_preset", "description": "Propose 1-10 new local rules as one preset. Each rule only restricts: Block or Review files by folder, type and action. Saves a proposal; the person activates or denies it in SwytchDrive. Cannot retire or edit rules.", "inputSchema": {"type": "object", "properties": {
             "name": {"type": "string", "maxLength": 80},
@@ -342,7 +344,9 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         }
         "status" => status(&ctx),
         "check_accounts" => Ok(serde_json::to_value(ctx.preflight(None)?)?),
-        "scan_source" => scan_source(&ctx),
+        "scan_source" => start_background(&ctx, crate::bg::Kind::Scan),
+        "job_status" => job_status(&ctx, args["job_id"].as_str().unwrap_or_default()),
+        "cancel_job" => Ok(crate::bg::cancel(&ctx.data_dir, args["job_id"].as_str().unwrap_or_default())?.view()),
         "list_folder" => {
             let items = ctx.load_scan()?;
             check_scan(&items, args)?;
@@ -356,10 +360,8 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             Ok(json!({"pause": "requested", "note": "The move stops after the files in progress. Check status."}))
         }
         "verify" => {
-            let mut job = Job::load(&ctx.data_dir)?.context("No saved plan.")?;
-            let p = job.verify(&ctx.drive(), &ctx.data_dir)?;
-            let verified = job.entries.iter().filter(|e| e.status == crate::job::Status::Verified).count();
-            Ok(json!({"verified": verified, "total": p.total, "failed": p.failed}))
+            Job::load(&ctx.data_dir)?.context("No saved plan.")?;
+            start_background(&ctx, crate::bg::Kind::Verify)
         }
         "list_policies" => list_policies(&ctx),
         "draft_policy_preset" => draft_policy_preset(&ctx, args),
@@ -446,6 +448,7 @@ fn status(ctx: &Ctx) -> Result<Value> {
         "saved_plan": job,
         "move_request_waiting_for_person": request,
         "busy": crate::lease::holder(&ctx.data_dir),
+        "background_jobs": crate::bg::list(&ctx.data_dir).iter().take(5).map(|t| t.view()).collect::<Vec<_>>(),
     }))
 }
 
@@ -486,15 +489,58 @@ fn rows(items: &[Item], parent: Option<u64>) -> Result<Vec<Value>> {
         .collect())
 }
 
-fn scan_source(ctx: &Ctx) -> Result<Value> {
-    let items = {
-        let _lease = Lease::take_for(&ctx.data_dir, "scanning the source for the agent")?;
-        ctx.drive().scan(Role::Source, |_| {})?
-    };
-    ctx.save_scan(&items)?;
-    let files = items.iter().filter(|i| !i.is_folder()).count();
-    let owned: u64 = items.iter().filter(|i| i.owned_by_me).map(|i| i.bytes).fold(0, u64::saturating_add);
-    Ok(json!({"scan_id": scan_id(&items), "items": items.len(), "files": files, "owned_bytes": owned, "top_level": rows(&items, None)?}))
+/// Start a scan or verify in its own process and answer at once (gap AR-1: a big Drive used to
+/// time out the whole chat turn).
+fn start_background(ctx: &Ctx, kind: crate::bg::Kind) -> Result<Value> {
+    if let Some(busy) = crate::lease::holder(&ctx.data_dir) {
+        let running = crate::bg::list(&ctx.data_dir).into_iter().find(|t| t.kind == kind && t.state == crate::bg::State::Running);
+        if running.is_none() {
+            bail!("{busy}");
+        }
+    }
+    let t = crate::bg::start(&ctx.data_dir, kind, crate::bg::spawn_self)?;
+    let mut v = t.view();
+    v["note"] = json!("Started in the background. Call job_status with this job_id; it waits up to 20 s per call. Tell the person it is running.");
+    Ok(v)
+}
+
+fn job_status(ctx: &Ctx, id: &str) -> Result<Value> {
+    let t = crate::bg::wait(&ctx.data_dir, id, std::time::Duration::from_secs(20))?;
+    let mut v = t.view();
+    if t.kind == crate::bg::Kind::Scan && t.state == crate::bg::State::Done {
+        // The scan itself is saved encrypted; names go to the agent only here, as before.
+        let items = ctx.load_scan()?;
+        if v["result"]["scan_id"].as_str() == Some(scan_id(&items).as_str()) {
+            v["top_level"] = json!(rows(&items, None)?);
+        } else {
+            v["note"] = json!("A newer scan replaced this one. Call scan_source again.");
+        }
+    }
+    Ok(v)
+}
+
+/// The worker side of `bg-run <id>`: runs one background task in this process.
+pub fn run_background(id: &str) -> Result<()> {
+    let ctx = Ctx::open()?;
+    let data = ctx.data_dir.clone();
+    crate::bg::run(&data, id, |task, progress| match task.kind {
+        crate::bg::Kind::Scan => {
+            let items = {
+                let _lease = Lease::take_for(&ctx.data_dir, crate::bg::Kind::Scan.label())?;
+                ctx.drive().scan(Role::Source, |n| progress(n as u64))?
+            };
+            ctx.save_scan(&items)?;
+            let files = items.iter().filter(|i| !i.is_folder()).count();
+            let owned: u64 = items.iter().filter(|i| i.owned_by_me).map(|i| i.bytes).fold(0, u64::saturating_add);
+            Ok(json!({"scan_id": scan_id(&items), "items": items.len(), "files": files, "owned_bytes": owned}))
+        }
+        crate::bg::Kind::Verify => {
+            let mut job = Job::load(&ctx.data_dir)?.context("No saved plan.")?;
+            let p = job.verify(&ctx.drive(), &ctx.data_dir)?;
+            let verified = job.entries.iter().filter(|e| e.status == crate::job::Status::Verified).count();
+            Ok(json!({"verified": verified, "total": p.total, "failed": p.failed}))
+        }
+    })
 }
 
 fn draft(ctx: &Ctx, args: &Value) -> Result<Value> {
@@ -576,6 +622,23 @@ mod tests {
     }
 
     #[test]
+    fn agent_requests_expire_after_a_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = crate::audit::rfc3339(1_000_000_000);
+        let field = AskField { id: "f".into(), label: "Source".into(), kind: "choice".into(), options: vec!["A".into(), "B".into()] };
+        let ask = AskRequest { question: "Which?".into(), fields: vec![field], at: old.clone() };
+        std::fs::write(dir.path().join(ASK), serde_json::to_vec(&ask).unwrap()).unwrap();
+        assert!(AskRequest::load(dir.path()).unwrap().is_none(), "a stale form is not shown");
+        assert!(!dir.path().join(ASK).exists(), "and is removed");
+        let mv = MoveRequest { job_id: "j".into(), fingerprint: "f".into(), summary: String::new(), at: old };
+        std::fs::write(dir.path().join(REQUEST), serde_json::to_vec(&mv).unwrap()).unwrap();
+        assert!(MoveRequest::load(dir.path()).unwrap().is_none());
+        std::fs::write(dir.path().join(REQUEST), serde_json::to_vec(&MoveRequest { at: crate::audit::now(), ..mv }).unwrap()).unwrap();
+        assert!(MoveRequest::load(dir.path()).unwrap().is_some(), "a fresh request stays");
+        assert!(expired("not a time"));
+    }
+
+    #[test]
     fn speaks_json_rpc_and_hides_failures_in_tool_results() {
         let init = handle(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#, fake).unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
@@ -610,23 +673,6 @@ mod tests {
         assert!(rows(&items, Some(9)).is_err());
         assert!(check_scan(&items, &json!({"scan_id": "stale"})).is_err());
         assert!(check_scan(&items, &json!({"scan_id": scan_id(&items)})).is_ok());
-    }
-
-    #[test]
-    fn agent_requests_expire_after_a_day() {
-        let dir = tempfile::tempdir().unwrap();
-        let old = crate::audit::rfc3339(1_000_000_000);
-        let field = AskField { id: "f".into(), label: "Source".into(), kind: "choice".into(), options: vec!["A".into(), "B".into()] };
-        let ask = AskRequest { question: "Which?".into(), fields: vec![field], at: old.clone() };
-        std::fs::write(dir.path().join(ASK), serde_json::to_vec(&ask).unwrap()).unwrap();
-        assert!(AskRequest::load(dir.path()).unwrap().is_none(), "a stale form is not shown");
-        assert!(!dir.path().join(ASK).exists(), "and is removed");
-        let mv = MoveRequest { job_id: "j".into(), fingerprint: "f".into(), summary: String::new(), at: old };
-        std::fs::write(dir.path().join(REQUEST), serde_json::to_vec(&mv).unwrap()).unwrap();
-        assert!(MoveRequest::load(dir.path()).unwrap().is_none());
-        std::fs::write(dir.path().join(REQUEST), serde_json::to_vec(&MoveRequest { at: crate::audit::now(), ..mv }).unwrap()).unwrap();
-        assert!(MoveRequest::load(dir.path()).unwrap().is_some(), "a fresh request stays");
-        assert!(expired("not a time"));
     }
 
     #[test]

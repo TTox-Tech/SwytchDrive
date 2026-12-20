@@ -103,6 +103,12 @@ enum Cmd {
     /// Serve SwytchDrive's fixed assistant tools over MCP on stdin/stdout (Agentic mode).
     /// No start, delete or cleanup tool: a person approves every move.
     Mcp,
+    /// Background scan and verify jobs the agent started, newest first.
+    Jobs {
+        /// Stop a running job by its id.
+        #[arg(long)]
+        cancel: Option<String>,
+    },
     /// Save an agent API key (Hermes or OpenClaw) in the keychain (read from stdin).
     AgentKey { agent: String },
     /// Check that the Swytchcode methods SwytchDrive needs are installed.
@@ -233,6 +239,15 @@ fn parse_method(s: &str) -> Result<(String, ModeArg), String> {
 }
 
 fn main() {
+    // A background job started by the agent's tools runs here, detached (see core::bg).
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("bg-run") {
+        if let Err(e) = swytchdrive_core::mcp::run_background(args.get(2).map(String::as_str).unwrap_or_default()) {
+            eprintln!("error: {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Err(e) = run(Cli::parse()) {
         eprintln!("error: {e:#}");
         std::process::exit(1);
@@ -672,6 +687,21 @@ fn run(cli: Cli) -> Result<()> {
                     Err(e) if std::time::Instant::now() > deadline => bail!("timed out waiting for sign-in: {e}"),
                     Err(_) => {}
                 }
+            }
+        }
+        Cmd::Jobs { cancel } => {
+            if let Some(id) = cancel {
+                let t = swytchdrive_core::bg::cancel(&ctx.data_dir, &id)?;
+                println!("{} {:?}", t.id, t.state);
+                return Ok(());
+            }
+            let all = swytchdrive_core::bg::list(&ctx.data_dir);
+            if all.is_empty() {
+                println!("No background jobs.");
+            }
+            for t in all {
+                let detail = t.error.clone().unwrap_or_else(|| t.result.as_ref().map(|r| r.to_string()).unwrap_or_default());
+                println!("{}  {:?}  {:?}  {} seen  {} s  {}", t.id, t.kind, t.state, t.seen, t.elapsed_secs(), detail);
             }
         }
         Cmd::Status => {
