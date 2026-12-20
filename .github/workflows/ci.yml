@@ -30,9 +30,11 @@ jobs:
     outputs:
       tree: ${{ steps.tree.outputs.tree }}
       run: ${{ steps.dup.outputs.run || 'true' }}
+      builds: ${{ steps.paths.outputs.builds }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        # Two commits: a pull request's merge commit and its base, to list what the PR changes.
+        with: { persist-credentials: false, fetch-depth: 2 }
       - id: tree
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - id: dup
@@ -51,6 +53,25 @@ jobs:
             echo "::notice::Tree $TREE already passed CI on a pull request; skipping the rerun."
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
+      # Installer targets. A pull request that only touches docs, tests, scanner config or the
+      # other workflows can't change what the Windows and ARM installers contain, so it builds
+      # linux-x64 only. Anything else, and every push, nightly and manual run, builds all four.
+      - id: paths
+        run: |
+          all='[{"os":"ubuntu-22.04","plat":"linux-x64","bundles":"deb,rpm,appimage"},
+                {"os":"ubuntu-22.04-arm","plat":"linux-arm64","bundles":"deb,rpm,appimage"},
+                {"os":"windows-latest","plat":"win32-x64","bundles":"msi,nsis"},
+                {"os":"windows-11-arm","plat":"win32-arm64","bundles":"nsis"}]'
+          builds=$(jq -c . <<<"$all")
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            other=$(git diff --name-only 'HEAD^1' HEAD | grep -Ev \
+              '^(docs/|tests/|security/|LICENSE$|deny\.toml$|osv-scanner\.toml$|.*\.md$|\.github/(dependabot\.yml|workflows/(security|container)\.yml)$)' || true)
+            if [ -z "$other" ]; then
+              builds=$(jq -c '[.[] | select(.plat == "linux-x64")]' <<<"$all")
+              echo "::notice::Only docs, tests or scanner config changed: building the linux-x64 installer only."
+            fi
+          fi
+          echo "builds=$builds" >> "$GITHUB_OUTPUT"
 
   # Independent checks run as separate jobs, so they start together instead of one after another.
   policies:
@@ -171,12 +192,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Native runners per CPU. No 32-bit x86: Swytchcode ships no 32-bit CLI.
-          - { os: ubuntu-22.04, plat: linux-x64, bundles: "deb,rpm,appimage" }
-          - { os: ubuntu-22.04-arm, plat: linux-arm64, bundles: "deb,rpm,appimage" }
-          - { os: windows-latest, plat: win32-x64, bundles: "msi,nsis" }
-          - { os: windows-11-arm, plat: win32-arm64, bundles: "nsis" }
+        # Native runners per CPU, listed in plan. No 32-bit x86: Swytchcode ships no 32-bit CLI.
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
