@@ -6,6 +6,7 @@
 pub mod agent;
 pub mod approve;
 pub mod audit;
+pub mod bg;
 pub mod chats;
 pub mod cleanup;
 pub mod lease;
