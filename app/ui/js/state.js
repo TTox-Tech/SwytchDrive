@@ -15,7 +15,7 @@ export const S = {
   // The agent and mode live in the app's settings.json, so the app, CLI and agent tools see
   // them too (F-102). "none" means no assistant calls at all.
   assistant: "none",
-  mode: "agentic",       // agentic (chat) | manual (screens only)
+  view: "agentic",       // agentic (chat) | manual (screens only). Not `mode`: that is the plan method above.
 };
 
 // Read once before any screen draws. Older windows kept both in localStorage: bring them over
@@ -26,7 +26,7 @@ let saved = await invoke("app_settings").catch(() => null);
 if (saved && !saved.stored && (localAgent || localMode))
   saved = await invoke("save_app_settings", { agent: localAgent, mode: localMode === "manual" ? "manual" : null }).catch(() => saved);
 S.assistant = saved?.agent ?? localAgent ?? "none";
-S.mode = saved?.mode ?? (localMode === "manual" ? "manual" : "agentic");
+S.view = saved?.mode ?? (localMode === "manual" ? "manual" : "agentic");
 
 function keep(agent, mode) {
   if (agent) localStorage.setItem("assistant", agent);
@@ -39,6 +39,6 @@ export function setAssistant(v) {
   keep(v, null);
 }
 export function setMode(v) {
-  S.mode = v === "manual" ? "manual" : "agentic";
-  keep(null, S.mode);
+  S.view = v === "manual" ? "manual" : "agentic";
+  keep(null, S.view);
 }

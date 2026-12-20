@@ -129,6 +129,8 @@ with sync_playwright() as pl:
     """)
     page.goto("http://localhost/index.html")
     page.wait_for_function("queue.length===1")
+    # The plan method and the Agentic/Manual view are separate: switching to Manual must not turn copies into transfers.
+    assert page.evaluate("import('/js/state.js').then(m=>{const a=[m.S.mode,m.S.view]; m.setMode('manual'); const b=[m.S.mode,m.S.view]; m.setMode('agentic'); return [a,b]})") == [["copy", "agentic"], ["copy", "manual"]]
     page.locator('[data-go=accounts]').click()
     page.wait_for_function("queue.length===2")
     page.evaluate("queue[1]({source:{email:'a@example.org',used:0},dest:{email:'b@example.org',used:0}})")
