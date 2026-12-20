@@ -93,7 +93,9 @@ pub fn signature(data: &Path) -> u64 {
             m.modified().ok().hash(&mut h);
         }
     };
-    for f in crate::mcp::AGENT_FILES.iter().chain([&crate::settings::FILE]) {
+    // The spec too, so the window sees a spec the agent or the CLI saved. Not the job: it is
+    // rewritten per item during a move.
+    for f in crate::mcp::AGENT_FILES.iter().chain([&crate::settings::FILE, &crate::spec::FILE]) {
         stamp(&data.join(f));
     }
     let mut tasks: Vec<_> = std::fs::read_dir(data.join(crate::bg::DIR)).into_iter().flatten().flatten().map(|e| e.path()).collect();
@@ -131,7 +133,10 @@ mod tests {
         assert_eq!(asked, signature(dir.path()), "other files are ignored");
         std::fs::create_dir(dir.path().join(crate::bg::DIR)).unwrap();
         std::fs::write(dir.path().join(crate::bg::DIR).join("a.json"), "{}").unwrap();
-        assert_ne!(asked, signature(dir.path()));
+        let tasks = signature(dir.path());
+        assert_ne!(asked, tasks);
+        std::fs::write(dir.path().join(crate::spec::FILE), "{}").unwrap();
+        assert_ne!(tasks, signature(dir.path()), "a spec saved by the agent or the CLI shows up");
     }
 
     #[test]
