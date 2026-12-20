@@ -369,6 +369,16 @@ python3 -I -c "import json,sys;assert not json.load(open(sys.argv[1]))['logged_i
 echo '{"job_id":"j","fingerprint":"f","summary":"Copy 1 item","at":"now"}' > "$SWYTCHDRIVE_HOME/agent-request.json"
 FAKE_AUTH_OFFLINE=1 $BIN reset > "$T/reset-offline.txt"; grep -q "only this device was reset" "$T/reset-offline.txt"
 [ ! -e "$SWYTCHDRIVE_HOME/agent-request.json" ]; ok "reset without a Swytchcode sign-in clears this device and the stale move request"
+# Migration spec: checked before saving, unknown fields refused, shown with its hash.
+$BIN spec --check "$ROOT/docs/schema/examples/s3-to-r2-delta.json" > "$T/spec.txt"; grep -q "^Valid. Nothing saved." "$T/spec.txt"
+if $BIN spec >/dev/null 2>&1; then echo "FAIL: a spec shown before one was saved"; exit 1; fi
+sed 's/"version": 1,/"version": 1, "delete_source": true,/' "$ROOT/docs/schema/examples/drive-to-drive.json" > "$T/bad-spec.json"
+if $BIN spec --set "$T/bad-spec.json" > "$T/bad-spec.txt" 2>&1; then echo "FAIL: unknown spec field accepted"; exit 1; fi
+grep -q "delete_source" "$T/bad-spec.txt"; [ ! -e "$SWYTCHDRIVE_HOME/spec.json" ]
+$BIN spec --set - < "$ROOT/docs/schema/examples/drive-to-drive.json" > "$T/spec.txt"; grep -q "^Saved." "$T/spec.txt"
+$BIN spec > "$T/spec.txt"; grep -qE "^spec [0-9a-f]{64}$" "$T/spec.txt"
+$BIN diagnostics | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d['spec']['method']=='copy' and 'example.com' not in json.dumps(d)"
+ok "spec: check, refuse unknown fields, save from stdin, show its hash, diagnostics without accounts"
 # Gate R script: the whole real path on one small folder, in a fresh home, answering y on a terminal.
 (
   export SWYTCHDRIVE_HOME=$T/pilot-home FAKE_STATE=$T/pilot-state.json
