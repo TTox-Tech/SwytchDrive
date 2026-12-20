@@ -67,6 +67,46 @@ pub fn list(data_dir: &Path) -> Vec<Saved> {
     out
 }
 
+/// Keychain entry for one key variable: `SWYTCHDRIVE_BACKUP_ACCESS_KEY_ID` is kept as
+/// `endpoint-swytchdrive-backup-access-key-id`.
+fn entry(var: &str) -> String {
+    format!("endpoint-{}", var.to_ascii_lowercase().replace('_', "-"))
+}
+
+/// An endpoint key: the keychain (or passphrase vault) first, then the environment. The
+/// environment stays for CI and headless runs; the keychain is where the key card saves.
+pub fn credential(var: &str) -> Option<String> {
+    crate::vault::secret_get(&entry(var)).ok().flatten().or_else(|| std::env::var(var).ok()).filter(|v| !v.is_empty())
+}
+
+fn key_ok(v: &str, min: usize, max: usize) -> bool {
+    (min..=max).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// Save one endpoint's access key pair from the key card or `objects keys`. Values never go
+/// to the agent, the chat or a log.
+pub fn save_keys(data_dir: &Path, name: &str, key_id: &str, secret: &str) -> Result<()> {
+    let e = list(data_dir).into_iter().find(|e| e.name == name).context("No saved endpoint by that name.")?;
+    ensure!(!e.key_vars.is_empty(), "This endpoint uses no keys (local disk or this computer's AWS identity).");
+    let (key_id, secret) = (key_id.trim(), secret.trim());
+    ensure!(key_ok(key_id, 16, 128), "The access key ID should be 16-128 visible characters, no spaces.");
+    ensure!(key_ok(secret, 16, 256), "The secret access key should be 16-256 visible characters, no spaces.");
+    crate::vault::secret_set(&entry(&e.key_vars[0]), key_id)?;
+    crate::vault::secret_set(&entry(&e.key_vars[1]), secret)?;
+    Ok(())
+}
+
+pub fn keys_saved(e: &Saved) -> bool {
+    e.key_vars.len() == 2 && e.key_vars.iter().all(|v| crate::vault::secret_get(&entry(v)).ok().flatten().is_some())
+}
+
+pub fn forget_keys(e: &Saved) -> Result<()> {
+    for v in &e.key_vars {
+        crate::vault::secret_delete(&entry(v))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +130,32 @@ mod tests {
         assert!(save(d.path(), map(json!({"name": "x", "kind": "s3", "provider": "aws", "bucket": "my-archive", "region": "us-east-1", "secret_access_key": "s"}))).is_err());
         assert!(save(d.path(), map(json!({"name": "../x", "kind": "local", "root": "/tmp"}))).is_err());
         assert_eq!(list(d.path()).len(), 2);
+    }
+
+    #[test]
+    fn keys_go_to_the_vault_and_beat_the_environment() {
+        let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let old: Vec<_> = ["SWYTCHDRIVE_HOME", "SWYTCHDRIVE_PASSPHRASE"].map(|k| (k, std::env::var_os(k))).into();
+        let d = tempfile::tempdir().unwrap();
+        std::env::set_var("SWYTCHDRIVE_HOME", d.path());
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "test-pass");
+        let saved = save(d.path(), map(json!({"name": "vault-test", "kind": "s3", "provider": "aws", "bucket": "my-archive", "region": "eu-west-1"}))).unwrap();
+        assert!(!keys_saved(&saved));
+        assert!(save_keys(d.path(), "vault-test", "short", "also-short").is_err());
+        assert!(save_keys(d.path(), "vault-test", "AKIA EXAMPLE KEY ID1", "x".repeat(40).as_str()).is_err(), "spaces refused");
+        assert!(save_keys(d.path(), "missing", "AKIAEXAMPLEKEYID0001", &"x".repeat(40)).is_err());
+        std::env::set_var("SWYTCHDRIVE_VAULT_TEST_ACCESS_KEY_ID", "from-environment");
+        save_keys(d.path(), "vault-test", "AKIAEXAMPLEKEYID0001", &"s".repeat(40)).unwrap();
+        assert!(keys_saved(&saved));
+        assert_eq!(credential("SWYTCHDRIVE_VAULT_TEST_ACCESS_KEY_ID").as_deref(), Some("AKIAEXAMPLEKEYID0001"));
+        forget_keys(&saved).unwrap();
+        assert_eq!(credential("SWYTCHDRIVE_VAULT_TEST_ACCESS_KEY_ID").as_deref(), Some("from-environment"));
+        std::env::remove_var("SWYTCHDRIVE_VAULT_TEST_ACCESS_KEY_ID");
+        for (k, v) in old {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
     }
 }
