@@ -10,7 +10,7 @@ const NAMES = { hermes: "Hermes", openclaw: "OpenClaw" };
 // A model reply alone never starts a full scan. Large Drives take long and load the API quota.
 const confirmFullScan = () => new Promise(resolve => {
   const d = dialog({ title: "Scan all of A?", body: [
-    el("p", {}, "Hermes asked for a read-only preview of everything in account A. This lists every file and can take a long time on a large Drive. Nothing is copied and no plan is saved.")
+    el("p", {}, "The agent asked for a read-only preview of everything in account A. This lists every file and can take a long time on a large Drive. Nothing is copied and no plan is saved.")
   ], actions: [button("Cancel", () => d.close()), button("Scan all of A", () => { d.returnValue = "scan"; d.close(); }, { primary: true })] });
   d.returnValue = "";
   d.addEventListener("close", () => resolve(d.returnValue === "scan"), { once: true });
@@ -93,7 +93,9 @@ export const chatKey = () => S.assistant + (agenticMode() ? ":agentic" : "");
 export function syncAssistant(gate, onConsole = false) {
   const d = $("#drawer");
   const toggle = $("#open-assistant");
-  toggle.replaceChildren(icon("cube"), NAMES[S.assistant] || "Hermes", el("kbd", {}, "Alt J"));
+  toggle.replaceChildren(icon("cube"), el("span", { className: "long" }, "Agent"));
+  toggle.title = "Agent panel · Alt+J";
+  toggle.setAttribute("aria-label", "Agent panel");
   // Manual (or no assistant): no chat anywhere, not even the button.
   toggle.hidden = gate || !chatOn();
   d.hidden = gate || onConsole || collapsed || !chatOn();
@@ -107,8 +109,8 @@ export function syncAssistant(gate, onConsole = false) {
   const agentic = S.assistant === "hermes" && agenticMode();
   d.replaceChildren(
     el("div", { className: "dialoghead" },
-      el("div", {}, el("h2", { id: "drawer-title", className: "row" }, icon("cube", 22), name || "Hermes"), el("span", { className: "sub" }, agentic ? "Agentic · you approve every move" : name === "Hermes" ? "Read-only checks & previews" : name ? "Proposal only" : "Not configured")),
-      button("Collapse", openAssistant, { flat: true, ico: "right" })));
+      el("div", {}, el("h2", { id: "drawer-title", className: "row" }, icon("cube", 22), "Agent"), el("span", { className: "sub" }, !name ? "Not configured" : `${name} · ${agentic ? "you approve every move" : name === "Hermes" ? "read-only checks & previews" : "proposals only"}`)),
+      el("button", { type: "button", className: "flat", ariaLabel: "Collapse", title: "Hide the agent panel · Alt+J", onclick: openAssistant }, icon("right", 16))));
   mountChat(d);
 }
 
@@ -118,7 +120,7 @@ export function mountChat(host, { roomy = false } = {}) {
   const name = NAMES[S.assistant];
   const agentic = S.assistant === "hermes" && agenticMode();
   const thread = el("div", { className: "thread" + (roomy ? " roomy" : ""), role: "log", ariaLive: "polite" });
-  const ask = el("textarea", { maxLength: 4000, placeholder: name ? (agentic ? "Ask Hermes, or tell it what to move…" : "Message, e.g. move only my Photos folder first") : "No assistant selected", disabled: !name, ariaLabel: "Message the assistant" });
+  const ask = el("textarea", { maxLength: 4000, placeholder: name ? (agentic ? "Ask, or say what to move…" : "Message, e.g. move only my Photos folder first") : "No assistant selected", disabled: !name, ariaLabel: "Message the assistant" });
   const status = el("p", { role: "status", className: "small quiet row" }, el("span", {}),
     button("Stop", () => {
       // Closes the stream, which ends the assistant's run. A step that already ran stays done.
@@ -138,7 +140,7 @@ export function mountChat(host, { roomy = false } = {}) {
       onAnswer: async text => { await quiet("agent_ask_clear").catch(() => {}); C.ask = null; paintAll(); ask.value = text; send("chat"); },
       onDismiss: async () => { await quiet("agent_ask_clear").catch(() => {}); C.ask = null; paintAll(); ask.focus(); } })] : []));
   };
-  const who = el("span", { className: "who" }, el("span", { className: "avatar", ariaHidden: "true" }, (name || "H")[0]), name || "Hermes");
+  const who = el("span", { className: "who" }, el("span", { className: "avatar", ariaHidden: "true" }, (name || "A")[0]), name || "Agent");
   const say = text => el("div", { className: "msg" }, who.cloneNode(true), el("p", {}, text));
   const card = (cls, label, ...kids) => el("div", { className: `inset ${cls}` }, el("span", { className: "label" }, label), ...kids);
   const paint = () => {
@@ -148,7 +150,7 @@ export function mountChat(host, { roomy = false } = {}) {
     status.lastChild.hidden = !C.busy;
     ask.disabled = !name || C.busy;
     if (!name) {
-      thread.append(el("p", {}, "Ask about a move or propose a file selection."), button("Set up Hermes", () => go("settings", { tab: "assistant" })));
+      thread.append(el("p", {}, "Ask about a move or propose a file selection."), button("Set up an agent", () => go("settings", { tab: "agent" })));
       return;
     }
     if (!C.history.length && !C.proposal) thread.append(
@@ -189,8 +191,8 @@ export function mountChat(host, { roomy = false } = {}) {
       thread.append(card("", "Model usage limit",
         el("p", {}, "Your model provider refused more requests for now (HTTP 429). Your plan and files are unchanged."),
         el("p", {}, "Wait for the limit to reset, or add a second model in a terminal: ", el("code", {}, "hermes fallback add"),
-          " (or switch with ", el("code", {}, "hermes model"), "). Then stop and start Hermes in Settings."),
-        el("div", { className: "actions" }, button("Assistant settings", () => go("settings", { tab: "assistant" })))));
+          " (or switch with ", el("code", {}, "hermes model"), "). Then restart the agent in Settings."),
+        el("div", { className: "actions" }, button("Agent settings", () => go("settings", { tab: "agent" })))));
     }
     if (C.offline) {
       const start = button(`Start ${name}`, ev => busy(ev.currentTarget, async () => {
