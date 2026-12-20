@@ -234,3 +234,14 @@ export function gatewayCheck(key, { inSetup = false } = {}) {
       if (!field.hidden) refresh();
     } };
 }
+
+/** App launch: the app stops the Hermes it started when it closes, so Agentic chat would find
+ * nobody listening after a restart. Start it again when it is set up. Never waits, never asks. */
+export async function autoStartHermes() {
+  if (localStorage.getItem("assistant") !== "hermes" || !chatOn()) return;
+  try {
+    const h = await quiet("hermes_status");
+    if (!h.installed || h.running || !(h.gemini || h.signed_in)) return;
+    await quiet("start_hermes", { agentic: true });
+  } catch { /* the chat shows "Hermes isn't running" with a Start button */ }
+}
