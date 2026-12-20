@@ -168,6 +168,126 @@ fn request(url: &str, key: &str, body: Value, seconds: u64) -> Result<String> {
 /// reply is shown as plain text. `history` is the conversation so far, oldest first, as
 /// (role, text) with role "user" or "assistant"; the last entry is the new question.
 pub fn chat(url: &str, model: &str, key: &str, context: &Value, history: &[(String, String)]) -> Result<String> {
+    let body = chat_body(url, model, context, history)?;
+    let reply = complete(url, key, body)?;
+    if is_usage_limit(&reply) {
+        bail!("{USAGE_LIMIT}");
+    }
+    Ok(reply)
+}
+
+/// What the assistant is doing while it works, as it streams in.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Live {
+    /// Part of the answer.
+    Text { text: String },
+    /// Part of the model's reasoning, when the provider shares it.
+    Thinking { text: String },
+    /// A tool started ("running") or finished ("completed", "failed").
+    Tool { id: String, tool: String, label: String, status: String },
+    /// A short status line from the gateway.
+    Status { text: String },
+}
+
+/// No event for this long means the gateway stalled. Tools that report progress keep it alive.
+pub const IDLE_SECONDS: u64 = 120;
+
+/// The same turn as `chat`, streamed: text, thinking and tool steps reach `on` as they arrive.
+/// Setting `stop` ends the turn at the next event and closes the connection, which stops the
+/// gateway's run. A gateway that doesn't stream still works: its one JSON answer is the reply.
+pub fn chat_stream(url: &str, model: &str, key: &str, context: &Value, history: &[(String, String)], stop: &std::sync::atomic::AtomicBool, mut on: impl FnMut(Live)) -> Result<String> {
+    use std::io::BufRead;
+    use std::sync::atomic::Ordering;
+    let mut body = chat_body(url, model, context, history)?;
+    body["stream"] = json!(true);
+    let resp = ureq::AgentBuilder::new().redirects(0).timeout_connect(std::time::Duration::from_secs(10))
+        .timeout_read(std::time::Duration::from_secs(IDLE_SECONDS)).build()
+        .post(&format!("{}/chat/completions", url.trim_end_matches('/')))
+        .set("Authorization", &format!("Bearer {key}"))
+        .set("Accept", "text/event-stream")
+        .send_json(body)
+        .map_err(explain)?;
+    if !resp.content_type().contains("event-stream") {
+        let v: Value = resp.into_json()?;
+        let reply = v["choices"][0]["message"]["content"].as_str().ok_or_else(|| anyhow!("agent sent no answer"))?.to_string();
+        if is_usage_limit(&reply) {
+            bail!("{USAGE_LIMIT}");
+        }
+        on(Live::Text { text: reply.clone() });
+        return Ok(reply);
+    }
+    let mut reply = String::new();
+    let mut event = String::new();
+    for line in std::io::BufReader::new(resp.into_reader()).lines() {
+        if stop.load(Ordering::Relaxed) {
+            bail!("{STOPPED}");
+        }
+        let line = line.map_err(|e| if e.kind() == std::io::ErrorKind::TimedOut || e.kind() == std::io::ErrorKind::WouldBlock { anyhow!("{TIMED_OUT}") } else { anyhow!("agent stream broke: {e}") })?;
+        if line.is_empty() {
+            event.clear();
+            continue;
+        }
+        if let Some(name) = line.strip_prefix("event:") {
+            event = name.trim().to_owned();
+            continue;
+        }
+        let Some(data) = line.strip_prefix("data:").map(str::trim) else { continue };
+        if data == "[DONE]" {
+            break;
+        }
+        for live in parse_event(&event, data) {
+            if let Live::Text { text } = &live {
+                reply.push_str(text);
+            }
+            on(live);
+        }
+    }
+    if stop.load(Ordering::Relaxed) {
+        bail!("{STOPPED}");
+    }
+    if is_usage_limit(&reply) {
+        bail!("{USAGE_LIMIT}");
+    }
+    if reply.trim().is_empty() {
+        bail!("agent sent no answer");
+    }
+    Ok(reply)
+}
+
+/// Error text when the person pressed Stop. Stable on purpose.
+pub const STOPPED: &str = "assistant stopped: you stopped this reply";
+
+/// One server-sent event from an OpenAI-style gateway, with Hermes' own progress events.
+/// Anything unknown is ignored. Text is data: the window shows it with textContent.
+pub fn parse_event(event: &str, data: &str) -> Vec<Live> {
+    let Ok(v) = serde_json::from_str::<Value>(data) else { return vec![] };
+    let s = |k: &str| v[k].as_str().unwrap_or_default().chars().take(300).collect::<String>();
+    match event {
+        "hermes.tool.progress" => vec![Live::Tool { id: s("toolCallId"), tool: s("tool"), label: s("label"), status: s("status") }],
+        "hermes.status" => {
+            let text = v["message"].as_str().or(v["status"].as_str()).or(v["text"].as_str()).unwrap_or_default();
+            if text.is_empty() { vec![] } else { vec![Live::Status { text: text.chars().take(300).collect() }] }
+        }
+        "" | "message" => {
+            let delta = &v["choices"][0]["delta"];
+            let mut out = vec![];
+            for key in ["reasoning_content", "reasoning"] {
+                if let Some(t) = delta[key].as_str().filter(|t| !t.is_empty()) {
+                    out.push(Live::Thinking { text: t.into() });
+                    break;
+                }
+            }
+            if let Some(t) = delta["content"].as_str().filter(|t| !t.is_empty()) {
+                out.push(Live::Text { text: t.into() });
+            }
+            out
+        }
+        _ => vec![],
+    }
+}
+
+fn chat_body(url: &str, model: &str, context: &Value, history: &[(String, String)]) -> Result<Value> {
     if !is_local(url) {
         bail!("the agent must run on this computer (127.0.0.1); refusing {url}");
     }
@@ -196,11 +316,7 @@ pub fn chat(url: &str, model: &str, key: &str, context: &Value, history: &[(Stri
     if recent.last().map(|(r, _)| r.as_str()) != Some("user") {
         bail!("nothing to answer");
     }
-    let reply = complete(url, key, json!({ "model": model, "temperature": 0.2, "messages": messages }))?;
-    if is_usage_limit(&reply) {
-        bail!("{USAGE_LIMIT}");
-    }
-    Ok(reply)
+    Ok(json!({ "model": model, "temperature": 0.2, "messages": messages }))
 }
 
 const MAX_TURNS: usize = 20;
@@ -232,6 +348,43 @@ mod tests {
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let err = request(&format!("http://127.0.0.1:{port}/v1"), "k", json!({}), 2).unwrap_err();
         assert_eq!(err.to_string(), OFFLINE);
+    }
+
+    #[test]
+    fn stream_events_become_text_thinking_and_tool_steps() {
+        assert_eq!(parse_event("", r#"{"choices":[{"delta":{"content":"Scanning"}}]}"#), [Live::Text { text: "Scanning".into() }]);
+        assert_eq!(parse_event("", r#"{"choices":[{"delta":{"reasoning_content":"A has 2 folders"}}]}"#), [Live::Thinking { text: "A has 2 folders".into() }]);
+        assert_eq!(parse_event("hermes.tool.progress", r#"{"tool":"scan_source","label":"Scanning account A","toolCallId":"c1","status":"running"}"#),
+            [Live::Tool { id: "c1".into(), tool: "scan_source".into(), label: "Scanning account A".into(), status: "running".into() }]);
+        assert!(parse_event("", r#"{"choices":[{"delta":{"role":"assistant"}}]}"#).is_empty());
+        assert!(parse_event("approval.request", r#"{"x":1}"#).is_empty(), "the gateway can't approve anything here");
+        assert!(parse_event("", "not json").is_empty());
+    }
+
+    #[test]
+    fn a_streamed_turn_collects_the_reply_and_reports_each_step() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = s.read(&mut buf);
+            let body = concat!(
+                "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
+                "event: hermes.tool.progress\ndata: {\"tool\":\"scan_source\",\"label\":\"Scanning A\",\"toolCallId\":\"c1\",\"status\":\"running\"}\n\n",
+                "event: hermes.tool.progress\ndata: {\"tool\":\"scan_source\",\"label\":\"Scanning A\",\"toolCallId\":\"c1\",\"status\":\"completed\"}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"A has \"}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"3 files.\"}}]}\n\n",
+                "data: [DONE]\n\n");
+            write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let mut seen = vec![];
+        let reply = chat_stream(&format!("http://127.0.0.1:{port}/v1"), "m", "k", &json!({}), &[("user".into(), "hi".into())], &stop, |l| seen.push(l)).unwrap();
+        assert_eq!(reply, "A has 3 files.");
+        assert_eq!(seen.iter().filter(|l| matches!(l, Live::Tool { .. })).count(), 2);
+        assert_eq!(seen.len(), 4);
     }
 
     #[test]
