@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-20.
 
+## Live agent progress and a real Stop (F-96)
+
+20 December 2026. Chat replies stream in: each tool step shows as it runs and finishes, the model's thinking shows in a collapsible block when the provider sends it, and the answer appears as it is written. Stop ends the reply and the gateway's run. A run is cut off only after 120 s with no event at all. Verified with core tests against a local stream server and the desktop smoke in Chromium. Not yet verified: a real Hermes stream on CachyOS and on the VM's pinned Hermes v0.21.5, and whether ChatGPT-backed Hermes sends thinking text (if not, the steps still show).
+
 ## Saved chats per Swytchcode account (F-95)
 
 20 December 2026. Console chats are saved on this device, per Swytchcode account, encrypted with the machine key. The Console shows a Chats column (New chat, search, rename, remove) and each chat keeps the work done in it (checks, plan requests, approvals, policy activations). A reload or restart reopens the last chat. Verified with core tests and the desktop smoke in Chromium. Not yet verified: a real Hermes conversation saved and reopened on the VM. Chats are not synced to Swytchcode (no documented store for app data).

@@ -98,6 +98,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-96 · Hermes worked for minutes with nothing to see, and Stop didn't stop it
+- **Trigger.** Operator, 20 Dec: an agentic request took minutes and the Console showed only "Waiting for Hermes… 41 s". There was no way to see the steps or the thinking, and Stop waiting only hid the reply while Hermes kept going.
+- **Cause.** The app asked for one finished answer (`stream` off, 300 s timeout), so everything Hermes did in between stayed inside the gateway. Hermes' API server already streams `hermes.tool.progress` (tool started/finished), `reasoning_content` and `hermes.status` events (checked in the Hermes v1.0.4 source).
+- **Fix.** `agent::chat_stream` asks for a stream and reads it with the existing `ureq`: answer text, thinking and tool steps reach the window as `chat-live` events and show live in the chat (steps with a timer, a collapsible Thinking block, the answer as it is written; all as text, never HTML). The overall 300 s limit became a 120 s idle limit, so a long run that keeps reporting is never cut off. Stop sets a flag that ends the stream and closes the connection, which ends the gateway's run. Finished tool steps are saved in the chat as work items. A gateway that answers with plain JSON still works. Approval events from the gateway are ignored: approvals stay on SwytchDrive's own cards.
+- **Regression check.** Core tests: SSE events parse into text, thinking and steps; a streamed turn from a local test server collects the reply and reports each step. Desktop smoke: steps, thinking and text show live; text with markup stays text; Stop calls `chat_stop` and frees the box.
+- **Lesson.** A long agent run needs a heartbeat on screen, and Stop has to reach the thing that is running.
+
 ### F-95 · Chats vanished on reload and there was no chat history
 - **Trigger.** Operator, 20 Dec: a reload wiped the Console conversation, older chats were nowhere, and the work done in a chat (checks, plans, approvals) was lost with it.
 - **Cause.** The whole conversation was one object in the window's memory (`assistant.js`). Nothing saved it, the thread was cut to the last 20 messages after every reply, and Clear chat deleted it. The backend didn't know a chat existed, while the move request it showed was a file, so a reload could show an Approve card with no conversation around it.
