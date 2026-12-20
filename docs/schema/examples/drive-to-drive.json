@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "Photos to the new account",
+  "source": { "kind": "google_drive", "account": "a@example.com" },
+  "destination": { "kind": "google_drive", "account": "b@example.com" },
+  "scope": { "include": ["1AbCdEfGhIjK"], "exclude": [] },
+  "method": "copy",
+  "conflicts": "keep_both",
+  "verify": "checksum",
+  "schedule": { "kind": "once" }
+}
