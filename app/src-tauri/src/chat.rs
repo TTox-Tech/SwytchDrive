@@ -119,6 +119,8 @@ pub async fn chat_note(id: Option<String>, agent: String, text: String, work: bo
 pub struct Turn {
     chat: String,
     reply: String,
+    /// A key-shaped value was taken out of the message before it was saved or sent (SE-4).
+    keys_removed: bool,
 }
 
 /// One chat turn with the local assistant. The question is saved before the model is asked, so
@@ -130,6 +132,8 @@ pub async fn agent_chat(app: tauri::AppHandle, which: String, chat: Option<Strin
     blocking(move || {
         let a = agent::Agent::parse(&which).map_err(e)?;
         let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first (step 3)")?;
+        // Keys never reach the hosted model or the saved chat; the key card is the way in.
+        let (text, keys_removed) = swytchdrive_core::redact::redact(&text);
         let c = ctx()?;
         let s = store(&c)?;
         let (id, history) = {
@@ -177,7 +181,7 @@ pub async fn agent_chat(app: tauri::AppHandle, which: String, chat: Option<Strin
                     Store::push(&mut current, "assistant", &reply, None).map_err(e)?;
                     s.save(&mut current).map_err(|_| "Cannot save the chat.")?;
                 }
-                Ok(Turn { chat: id, reply })
+                Ok(Turn { chat: id, reply, keys_removed })
             }
             Err(err) => {
                 // Steps that already ran stay on record even when the reply didn't come.
