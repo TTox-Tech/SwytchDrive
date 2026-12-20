@@ -5,6 +5,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | # | Date | Area | Found by |
 |---|---|---|---|
 | F-93 | 2026-12-20 | Settings had no structure and the shell was cluttered with a palette button, badges and a fixed "Hermes" label | Operator review |
+| F-104 | 2026-12-20 | A background task's state file could be read empty while two writers saved it | CI on main |
 | F-101 | 2026-12-20 | An Approve card or agent form from days ago still waited for a tap | Gap register v2 |
 | F-100 | 2026-12-20 | The agent's Drive scan ran inside one chat request and timed it out on a big Drive | Dec 19 review |
 | F-99 | 2026-12-20 | An answer typed into the agent's form while it was still replying was never sent | Dec 19 review |
@@ -103,6 +104,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-104 · A background task's state file could be read empty while two writers saved it
+- **Trigger.** The `test` job on main after F-100 landed: `bg::tests::a_task_runs_reports_and_finishes` failed with "Unreadable job file. EOF while parsing a value".
+- **Cause.** Every save of a task wrote `<id>.tmp` and renamed it over `<id>.json`. The tool server and the worker can save the same task at the same moment; one truncated the shared temp file while the other renamed it into place, so a reader saw an empty file. It passed here by timing.
+- **Fix.** Each save writes its own temp file (`<id>.<random>.tmp`), so a rename always moves a whole file.
+- **Regression check.** `bg::tests::writers_racing_on_one_task_never_leave_an_empty_file` (4 writers, 800 saves, 400 reads); it fails with the old shared name and passes now.
+- **Lesson.** Write-then-rename is atomic only if no one else writes the same temp file.
 
 ### F-101 · An Approve card or agent form from days ago still waited for a tap
 - **Trigger.** Gap register v2, EH-3.
