@@ -1,5 +1,5 @@
 /* SwytchDrive C1. Values from assets/brand/tokens/tokens.css. Soft corners, 1 px lines, no gradients,
-   one orange action per screen. Only floating layers (dialogs, palette, toasts) cast a shadow.
+   one orange action per screen. Only floating layers (dialogs, toasts) cast a shadow.
    Status always pairs an icon with a label. */
 @font-face { font-family: "Hanken Grotesk"; font-weight: 100 900; font-display: swap; src: url(fonts/HankenGrotesk-latin.woff2) format("woff2"); }
 @font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-display: swap; src: url(fonts/IBMPlexMono-400-latin.woff2) format("woff2"); }
@@ -70,10 +70,8 @@ aside nav button, .tail button { width: 100%; padding: 0 13px; min-height: 46px;
 aside nav svg, .tail svg { color: var(--q); }
 aside nav button[aria-current=page] { background: var(--l); border-left: 3px solid var(--a); padding-left: 11px; font-weight: 650; }
 aside nav [aria-current=page] svg { color: var(--t); }
-.navnum { font: 12px var(--m); color: var(--q); margin-left: auto; }
 .count { font: 500 12px var(--m); color: var(--warn); margin-left: auto; }
 .tail { margin-top: auto; padding-top: 24px; }
-.tail .safety { border-top: var(--edge); padding: 16px 11px 5px; line-height: 24px; display: grid; gap: 4px; }
 .top { display: flex; align-items: center; min-height: 64px; padding: 0 28px 0 32px; border-bottom: var(--edge); gap: 4px; }
 .top .trail { display: flex; gap: 12px; align-items: center; margin-right: auto; min-width: 0; }
 .top button { font-size: 14px; }
@@ -192,10 +190,10 @@ dialog.wide { width: min(950px, 96vw); }
 .shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; align-items: center; }
 
 /* Narrow windows: icon rail, then a strip */
-@media (max-width: 1120px) { :root { --side: 182px; } .identity img { width: 145px; } main { padding: 20px; } .top { padding: 0 14px; } td, th { padding: 0 10px; } .approval { grid-template-columns: 216px minmax(0, 1fr); } .navnum { display: none; } }
+@media (max-width: 1120px) { :root { --side: 182px; } .identity img { width: 145px; } main { padding: 20px; } .top { padding: 0 14px; } td, th { padding: 0 10px; } .approval { grid-template-columns: 216px minmax(0, 1fr); } }
 #app.compact { --side: 72px; }
 .compact aside .identity img { width: 36px; height: 32px; object-fit: cover; object-position: left; }
-.compact aside :is(.sect, .navcap, .navnum, .safety, .count) { display: none; }
+.compact aside :is(.sect, .navcap, .count) { display: none; }
 .compact aside { padding: 0 10px; }
 .compact aside nav button, .compact .tail button { justify-content: center; padding: 0; }
 .compact aside nav button[aria-current=page] { padding-left: 0; }
@@ -347,18 +345,6 @@ dialog { border-radius: 14px; border-color: var(--l); box-shadow: var(--lift); }
 .steps [aria-current=step] .dot { background: currentColor; }
 @media (max-width: 1180px) { .steps { display: none; } }
 
-/* Ctrl K palette */
-.top .jump { border: var(--edge); background: var(--p); color: var(--q); font-weight: 500; min-height: 36px; gap: 8px; margin-right: 6px; }
-.top .jump kbd { padding: 0 6px; }
-dialog.palette { width: min(620px, 94vw); margin-top: 12vh; overflow: hidden; }
-.palette .bar { display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-bottom: var(--edge); color: var(--a); }
-.palette input { flex: 1; border: 0; background: none; font-size: 16px; min-height: 48px; padding: 0; outline: none; }
-.palette ul { list-style: none; margin: 0; padding: 6px; max-height: 50vh; overflow: auto; }
-.palette li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; padding: 6px 12px; border-radius: var(--r); cursor: pointer; }
-.palette li small { color: var(--q); font: 12px var(--m); }
-.palette li[aria-selected=true] { background: var(--l); }
-.palette .foot { border-top: var(--edge); padding: 9px 14px; font: 12px var(--m); color: var(--q); }
-@media (max-width: 960px) { .top .jump .long, .top .jump kbd { display: none; } }
 
 /* ask_person: a small form docked right above the chat box. */
 .askform { border: 1px solid var(--a); border-radius: var(--r-lg); background: var(--g); padding: 12px 14px; display: grid; gap: 10px; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
@@ -380,3 +366,24 @@ dialog.palette { width: min(620px, 94vw); margin-top: 12vh; overflow: hidden; }
 .askgroup { display: grid; gap: 10px; }
 .askgroup .askfield { padding-left: 2px; }
 .askform details summary { cursor: pointer; color: var(--q); }
+
+/* Settings: categories on the left, one category on the right. */
+.settings { display: grid; grid-template-columns: 220px minmax(0, 760px); gap: 40px; align-items: start; }
+.setnav { display: grid; gap: 2px; position: sticky; top: 16px; }
+.setnav .sect { padding: 18px 12px 6px; }
+.setnav .sect:first-child { padding-top: 0; }
+.setnav button { justify-content: flex-start; min-height: 38px; font-weight: 500; color: var(--q); border-radius: var(--r); }
+.setnav button:hover:not(:disabled) { color: var(--t); }
+.setnav button[aria-current=page] { background: var(--l); color: var(--t); font-weight: 600; }
+.setbody { display: grid; gap: 16px; min-width: 0; }
+.setbody > header { display: grid; gap: 2px; }
+dl.rows { margin: 0; padding: 0 20px; }
+dl.rows > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); align-items: start; min-height: 0; gap: 16px; padding: 14px 0; border-top: var(--edge); }
+dl.rows > div:first-child { border-top: 0; }
+dl.rows dt { color: var(--q); font-size: 14px; padding-top: 2px; }
+dl.rows dd { margin: 0; display: grid; gap: 8px; justify-items: start; font-size: 15px; }
+dl.rows dd > .row { width: 100%; }
+dl.rows dd > .row input { flex: 1; min-width: 200px; }
+.setfoot { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
+.setfoot [role=status] { margin-right: auto; }
+@media (max-width: 960px) { .settings { grid-template-columns: 1fr; gap: 20px; } .setnav { position: static; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } .setnav .sect { grid-column: 1 / -1; } dl.rows > div { grid-template-columns: 1fr; gap: 6px; } }
