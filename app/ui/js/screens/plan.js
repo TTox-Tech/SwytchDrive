@@ -12,9 +12,12 @@ function review(g) {
 
 export default {
   hint: "A dry run. Nothing changes in either account until you start the move.",
-  async render(main) {
-    const rerender = () => go("plan", { focus: false });
-    if (!S.picked.size) {
+  async render(main, opts = {}) {
+    // A plan built from the saved spec (Manual's Review step) is shown as built: the spec sets
+    // scope and method, so this screen doesn't rebuild it from Scan's ticks.
+    const spec = opts.spec && S.plan?.specHash === opts.spec.hash ? opts.spec : null;
+    const rerender = () => go("plan", { focus: false, spec });
+    if (!spec && !S.picked.size) {
       main.append(head("Plan", chip("info", "Dry run")), notice("Select at least one eligible item in Scan.", "", button("Open Scan", () => go("inventory"))));
       return;
     }
@@ -24,7 +27,7 @@ export default {
     }
     const status = el("p", { role: "status", className: "quiet" }, "Checking methods and available space. No changes are being made.");
     main.append(status);
-    try {
+    if (!spec) try {
       const candidate = await call("plan", { select: [...S.picked], copy: S.mode === "copy", per: S.per });
       if (!main.isConnected) return;
       S.plan = candidate;
@@ -35,8 +38,8 @@ export default {
     status.remove();
     const p = S.plan, a = S.accounts.source, b = S.accounts.dest;
     const start = button("Start move", () => confirmStart(p), { primary: true, disabled: !p.fits });
-    main.append(head("Plan", chip("info", "Dry run"), [el("b", {}, "A"), a?.email ?? "", "→", el("b", {}, "B"), b?.email ?? ""],
-      button("Review scope", () => go("inventory")), start));
+    main.append(head("Plan", chip("info", spec ? "From spec" : "Dry run"), [el("b", {}, "A"), a?.email ?? "", "→", el("b", {}, "B"), b?.email ?? ""],
+      spec ? button("Edit spec", () => go("console")) : button("Review scope", () => go("inventory")), start));
 
     main.append(metrics([["In scope", n(p.in_scope)], ["Planned size", p.needed], ["Free in B", p.free ?? "No limit"], ["Excluded", n(p.excluded)]]));
 
@@ -46,13 +49,14 @@ export default {
         btn.onclick = () => { S.mode = v; rerender(); };
         return btn;
       }));
+    const specLine = spec && el("span", { className: "quiet small" }, `${spec.spec.name} · spec ${spec.hash.slice(0, 12)}`);
     main.append(el("div", { className: "box" },
-      el("div", { className: "boxhead" }, el("h2", {}, "Transfer methods"), method),
-      table(["Source", "Method", "#Items", "#Size", "Review"], p.groups.map(g => [{ name: g.name }, methodPick(g, rerender), { num: n(g.items) }, { num: g.size }, review(g)]), "Plan by top folder"),
+      el("div", { className: "boxhead" }, el("h2", {}, "Transfer methods"), spec ? specLine : method),
+      table(["Source", "Method", "#Items", "#Size", "Review"], p.groups.map(g => [{ name: g.name }, spec ? g.method : methodPick(g, rerender), { num: n(g.items) }, { num: g.size }, review(g)]), "Plan by top folder"),
       el("div", { className: "boxfoot" }, el("span", { className: "quiet" }, "Estimate unavailable until a move has measured this connection."), el("span", { className: "mono" }, `Keeps ${p.margin} spare in B`))));
 
     const notes = [];
-    if (Object.keys(S.per).length) notes.push(notice("The default method applies only where Scan has no override. Check the effective file counts below before confirming."));
+    if (!spec && Object.keys(S.per).length) notes.push(notice("The default method applies only where Scan has no override. Check the effective file counts below before confirming."));
     notes.push(metrics([["Copies", n(p.copy)], ["Transfers", n(p.transfer)], ["Folders", n(p.folders)], ["Held or skipped", n(p.excluded)]]));
     if (!p.fits) notes.push(notice(`B doesn't have room for this plan (needs ${p.needed} plus ${p.margin} spare, has ${p.free}). Free space in B or pick less.`, "error", button("Review scope", () => go("inventory"))));
     if (p.transfer) notes.push(notice(`${plural(p.transfer, "ownership request")} need B. B becomes the owner, A keeps editor access. Nothing is deleted from A.`, "", button("Review policies", () => go("settings", { tab: "policies" }), { flat: true })));

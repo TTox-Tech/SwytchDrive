@@ -391,3 +391,28 @@ dl.rows dd > .row input { flex: 1; min-width: 200px; }
 .setfoot { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
 .setfoot [role=status] { margin-right: auto; }
 @media (max-width: 960px) { .settings { grid-template-columns: 1fr; gap: 20px; } .setnav { position: static; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } .setnav .sect { grid-column: 1 / -1; } dl.rows > div { grid-template-columns: 1fr; gap: 6px; } }
+
+/* Console: Agentic status panel and Manual spec wizard (B6a) */
+.viewswitch { border: var(--edge); border-radius: var(--pill); padding: 2px; margin-left: 8px; }
+.viewswitch button { border-radius: var(--pill); }
+.specstatus { max-width: 1180px; margin: 0 auto 12px; display: flex; flex-wrap: wrap; gap: 8px 28px; padding: 12px 16px; border: var(--edge); border-radius: var(--r-lg); background: var(--p); }
+.specstatus > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.specstatus .label { min-width: 0; }
+.specwizard { max-width: 880px; }
+.specsteps { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.specsteps button { color: var(--q); }
+.specsteps button[aria-current=step] { color: var(--t); background: var(--l); }
+.specsteps button:disabled { opacity: .45; }
+.specbody { display: grid; gap: 16px; padding: 18px 16px; }
+.specbody h2 { margin: 0; }
+.specplaces { display: grid; gap: 6px; }
+.specplace { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: var(--edge); border-radius: var(--r); cursor: pointer; }
+.specplace:has(input:checked) { border-color: var(--a); }
+.specplace:has(input:disabled) { opacity: .5; cursor: default; }
+.specscopes { display: grid; gap: 4px; max-height: 420px; overflow: auto; }
+.specscope { display: grid; grid-template-columns: minmax(0, 1fr) auto 150px; align-items: center; gap: 12px; padding: 6px 4px; border-bottom: var(--edge); }
+.specscope .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.specbody textarea { width: 100%; font: 400 14px/20px var(--m); }
+.specsummary { display: grid; gap: 6px; }
+.specwizard .boxfoot { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.specsummary button { justify-self: start; }
