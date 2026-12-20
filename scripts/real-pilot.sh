@@ -41,6 +41,12 @@ small_plan() {
   [ "$n" -ge 1 ] && [ "$n" -le "$max" ]
 }
 
+# `move` and `verify` exit 0 with files left to retry; the pilot needs every one done.
+all_done() {
+  "${sd[@]}" diagnostics --out "$out/diagnostics.json" >/dev/null &&
+    python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["progress"]; print("done %(done)s of %(total)s, failed %(failed)s, waiting %(waiting)s" % p); sys.exit(0 if p["total"] and p["done"] == p["total"] and not p["failed"] else 1)' "$out/diagnostics.json"
+}
+
 agent_state() {
   "${sd[@]}" ready | python3 -c 'import json,sys; r=json.load(sys.stdin); print("agent:", r["agent"]); sys.exit(0 if r["agent"] in ("running","off") else 1)'
 }
@@ -60,6 +66,7 @@ if [ "$fails" -gt 0 ]; then
 fi
 step "Move (you confirm y/N)"        "${sd[@]}" move
 step "Verify"                        "${sd[@]}" verify
+step "Every item copied and verified" all_done
 step "Signed report"                 "${sd[@]}" report --out "$out/report.json"
 step "Report checks out"             "${sd[@]}" report --verify "$out/report.json"
 step "Audit chain intact"            "${sd[@]}" log --verify
