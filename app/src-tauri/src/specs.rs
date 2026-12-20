@@ -1,0 +1,62 @@
+//! The migration spec from the window: Manual's wizard writes it, Agentic's status panel shows
+//! it, and both build the plan from the same saved file (F-110, B6a).
+
+use crate::{blocking, ctx, e, plan_view, PlanView, R};
+use serde::Serialize;
+use swytchdrive_core::spec::{self, MigrationSpec};
+
+#[derive(Serialize)]
+pub struct SpecView {
+    spec: MigrationSpec,
+    hash: String,
+    summary: String,
+    /// The current plan was built from this exact spec.
+    planned: bool,
+}
+
+fn view(s: MigrationSpec, data: &std::path::Path) -> SpecView {
+    let hash = s.fingerprint();
+    let planned = swytchdrive_core::job::Job::load(data).ok().flatten().and_then(|j| j.spec).as_deref() == Some(hash.as_str());
+    SpecView { summary: s.summary(), hash, planned, spec: s }
+}
+
+/// The saved spec, or None. A hand-edited file that no longer passes the checks is an error.
+#[tauri::command]
+pub async fn spec_current() -> R<Option<SpecView>> {
+    blocking(|| {
+        let c = ctx()?;
+        Ok(spec::load(&c.data_dir).map_err(e)?.map(|s| view(s, &c.data_dir)))
+    })
+    .await
+}
+
+/// Check a spec and, with `save`, store it. The same parser as the CLI and the agent, so
+/// unknown fields and broken rules are refused the same way everywhere.
+#[tauri::command]
+pub async fn spec_save(spec: serde_json::Value, save: bool) -> R<SpecView> {
+    blocking(move || {
+        let c = ctx()?;
+        let s = MigrationSpec::parse(&spec.to_string()).map_err(e)?;
+        if save {
+            spec::save(&c.data_dir, &s).map_err(e)?;
+        }
+        Ok(view(s, &c.data_dir))
+    })
+    .await
+}
+
+/// Build and save the Drive plan the saved spec describes. `hash` must be the spec the person
+/// reviewed: a spec changed elsewhere since (by the agent or the CLI) is refused.
+#[tauri::command]
+pub async fn plan_from_spec(hash: String) -> R<PlanView> {
+    blocking(move || {
+        let c = ctx()?;
+        let s = spec::load(&c.data_dir).map_err(e)?.ok_or("No migration spec saved yet.")?;
+        if s.fingerprint() != hash {
+            return Err("The spec changed since you reviewed it. Review it again.".into());
+        }
+        let (job, prepared) = swytchdrive_core::draft::from_spec(&c, &s).map_err(e)?;
+        Ok(plan_view(job.id, &prepared.plan, &prepared.fit))
+    })
+    .await
+}
