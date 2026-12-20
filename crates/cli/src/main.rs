@@ -75,6 +75,10 @@ enum Cmd {
         ask: Option<String>,
         #[arg(long, requires = "agent")]
         agent_url: Option<String>,
+        /// Build the plan from the saved migration spec (`swytchdrive spec`) and bind it to the
+        /// spec's hash. Takes no other plan flags.
+        #[arg(long, conflicts_with_all = ["select", "mode", "per", "agent"])]
+        spec: bool,
     },
     /// Run (or resume) the move. Ctrl-C stops safely after the current file.
     Move,
@@ -821,7 +825,14 @@ fn run(cli: Cli) -> Result<()> {
                 println!("{}  {:>9}  {}{}", i.id, human_bytes(i.bytes), i.name, if i.is_folder() { "/" } else { "" });
             }
         }
-        Cmd::Plan { select, mode, per, agent: agent_name, ask, agent_url } => {
+        Cmd::Plan { spec: true, .. } => {
+            let spec = swytchdrive_core::spec::load(&ctx.data_dir)?.context("No migration spec saved. Save one with `swytchdrive spec --set FILE`.")?;
+            let (job, p) = swytchdrive_core::draft::from_spec(&ctx, &spec)?;
+            print_plan(&p.plan, &p.source, &p.dest, &p.fit);
+            println!("From spec {}\nPlan {} bound to spec {}", spec.summary(), job.id, spec.fingerprint());
+            println!("No account data changed. To start, run swytchdrive move.");
+        }
+        Cmd::Plan { select, mode, per, agent: agent_name, ask, agent_url, .. } => {
             let items = load_scan(&ctx)?;
             let mut select = select;
             if let Some(name) = agent_name {
@@ -837,32 +848,10 @@ fn run(cli: Cli) -> Result<()> {
             }
             let mode: Mode = mode.into();
             let per = per.into_iter().map(|(id, m)| (id, m.into())).collect();
-            let mut plan = Plan::build_with(&items, &select, mode, &per);
-            let library = swytchdrive_core::studio::Library::load(&ctx.data_dir)?;
-            swytchdrive_core::studio::restrict(&mut plan, &items, &library.active, &Default::default())?;
-            if !library.active.is_empty() && !plan.items.iter().any(|x| matches!(x.action, swytchdrive_core::plan::Action::Copy | swytchdrive_core::plan::Action::Transfer)) {
-                bail!("No eligible files after local rules. Review the scope.");
-            }
-            let d = ctx.drive();
-            let (a, b) = (d.account(Role::Source)?, d.account(Role::Dest)?);
-            if a.email == b.email {
-                bail!("source and destination are the same account");
-            }
-            let fit = plan.fit(&b);
-            print_plan(&plan, &a, &b, &fit);
-            if !fit.fits {
-                bail!("not enough space in {}. Free up space or upgrade its Google storage plan, then plan again", b.email);
-            }
-            let _lease = swytchdrive_core::lease::Lease::take(&ctx.data_dir)?;
-            if let Some(old) = Job::load(&ctx.data_dir)? {
-                if old.needs_resume() {
-                    bail!("a move is half done. Review and resume the existing job first.");
-                }
-            }
-            swytchdrive_core::studio::Library::load(&ctx.data_dir)?.check_revision(&library.revision)?;
-            let mut job = Job::new(&plan, &a.email, &b.email);
-            job.rule_revision = library.revision;
-            job.save(&ctx.data_dir)?;
+            let plan = Plan::build_with(&items, &select, mode, &per);
+            let p = swytchdrive_core::draft::prepare(&ctx, plan, &items)?;
+            print_plan(&p.plan, &p.source, &p.dest, &p.fit);
+            p.save(&ctx, None)?;
             println!("No account data changed. To start, run swytchdrive move.");
         }
         Cmd::Move => {
