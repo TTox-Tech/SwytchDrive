@@ -27,6 +27,9 @@ pub struct Message {
     /// request, an approval, a denial, a policy activation. Those make up the chat's timeline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// For a work item the agent did: the tool it ran, so the window can link to that screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -134,7 +137,17 @@ impl Store {
                 one_line
             };
         }
-        chat.messages.push(Message { role: role.into(), text, at: crate::audit::now(), kind: kind.map(str::to_owned) });
+        chat.messages.push(Message { role: role.into(), text, at: crate::audit::now(), kind: kind.map(str::to_owned), tool: None });
+        Ok(())
+    }
+
+    /// A step the agent ran, on the chat's timeline. The tool name is kept to a plain identifier.
+    pub fn push_step(chat: &mut Chat, label: &str, tool: &str) -> Result<()> {
+        Self::push(chat, "assistant", &format!("Ran {label}"), Some("work"))?;
+        let tool: String = tool.chars().filter(|c| c.is_ascii_alphanumeric() || "_.-".contains(*c)).take(80).collect();
+        if let Some(m) = chat.messages.last_mut() {
+            m.tool = (!tool.is_empty()).then_some(tool);
+        }
         Ok(())
     }
 
@@ -215,6 +228,8 @@ mod tests {
         let mut chat = Store::new_chat("hermes");
         Store::push(&mut chat, "user", "Move my   Photos folder\nfirst please", None).unwrap();
         Store::push(&mut chat, "assistant", "Scanning A.", None).unwrap();
+        Store::push_step(&mut chat, "Scanning account A", "mcp_swytchdrive_scan_source<script>").unwrap();
+        assert_eq!(chat.messages.last().unwrap().tool.as_deref(), Some("mcp_swytchdrive_scan_sourcescript"), "tool names stay plain identifiers");
         Store::push(&mut chat, "assistant", "Move request approved · plan ab12", Some("work")).unwrap();
         s.save(&mut chat).unwrap();
         let again = Store::open(&dir, &owner_key(Some("A@Example.org"), None)).unwrap();
@@ -223,7 +238,7 @@ mod tests {
         assert_eq!(back.title, "Move my Photos folder first please");
         assert_eq!(again.last().as_deref(), Some(chat.id.as_str()));
         let row = &again.list(None).unwrap()[0];
-        assert_eq!((row.messages, row.work, row.last_work.as_deref()), (2, 1, Some("Move request approved · plan ab12")));
+        assert_eq!((row.messages, row.work, row.last_work.as_deref()), (2, 2, Some("Move request approved · plan ab12")));
         assert_eq!(again.list(Some("PHOTOS")).unwrap().len(), 1);
         assert_eq!(again.list(Some("scanning a")).unwrap().len(), 1, "message text is searched too");
         assert!(again.list(Some("tax")).unwrap().is_empty());
