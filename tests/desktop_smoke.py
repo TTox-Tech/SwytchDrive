@@ -95,6 +95,7 @@ with sync_playwright() as pl:
       if(name==='accounts' && sessionStorage.getItem('fresh-test')) return window.fresh ? {source:null,dest:null} : {source:{email:'old@example.org',used:0},dest:{email:'older@example.org',used:0}};
       if(name==='accounts' && window.navigationPass) return {source:null,dest:null};
       if(name==='accounts') return new Promise(resolve=>queue.push(resolve));
+      if(name==='job_view' && sessionStorage.getItem('job-test')) return JSON.parse(sessionStorage.getItem('job-test'));
       if(name==='job_view' && opts.filter==='unchecked') return {
         id:'review',dest:'b@example.org',matched:1,progress:{done:201,total:201,waiting:0},
         groups:[{name:'Photos',items:201,verified:200,copy:201,transfer:0,failed:0,waiting:0,skipped:0,unhashed:0}],
@@ -704,6 +705,26 @@ with sync_playwright() as pl:
     assert page.evaluate("window.fresh") == {"signOut": True}
     assert not errors, errors
     print("PASS welcome back asks once per session; keep changes nothing, start fresh signs out")
+
+    # F-94: a drafted plan nobody started must not pull the window to Move, and a reload stays put.
+    draft = '{"id":"d1","source":"a@example.org","dest":"b@example.org","progress":{"done":0,"total":5,"failed":0,"waiting":0},"resumable":false,"groups":[],"matched":0,"rows":[]}'
+    page.evaluate(f"sessionStorage.clear(); sessionStorage.setItem('fresh-asked','1'); sessionStorage.setItem('fresh-test','1'); sessionStorage.setItem('job-test', {draft!r}); localStorage.setItem('assistant','none')")
+    page.goto("http://localhost/index.html")
+    page.locator("#main .accounts").wait_for()
+    assert page.evaluate("location.hash") == "#/accounts"
+    page.locator("[data-go=plan]").click()
+    page.wait_for_function("location.hash==='#/plan'")
+    page.reload()
+    page.locator("#main h1").first.wait_for()
+    assert page.locator("[data-go=plan]").get_attribute("aria-current") == "page"
+    page.evaluate("sessionStorage.setItem('job-test', sessionStorage.getItem('job-test').replace('\"resumable\":false','\"resumable\":true'))")
+    page.goto("http://localhost/index.html")
+    page.wait_for_function("location.hash==='#/move'")
+    page.evaluate("history.replaceState(null, '', '#/toString')")
+    page.reload()
+    page.wait_for_function("location.hash==='#/move'")  # an unknown route falls back, never a blank page
+    assert not errors, errors
+    print("PASS a drafted plan opens on the home screen, a reload keeps the screen, only a started move opens Move")
 
     # A Drive name can carry a right-to-left override so "invoice\u202Efdp.exe" reads as a PDF.
     shown = page.evaluate("""import('./js/ui.js').then(({el, table}) => {
