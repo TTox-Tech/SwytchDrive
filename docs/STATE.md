@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-20.
 
+## Proof: signed move report, audit chain, honest verify, diagnostics (F-106 to F-109)
+
+20 December 2026. `swytchdrive report --out report.json` (and Verify → Signed report) writes a move report without file names, signed with ML-DSA-65 and Ed25519 from a device seed in the OS keychain (or the passphrase vault on a headless box); `report --verify report.json [--signer LINE]` checks it. New audit lines are hash-chained; `log --verify` and Audit → Check integrity show breaks. Verify now needs the same file type for items without a checksum (Google Docs, Sheets, Slides) and says how many passed that way. `swytchdrive diagnostics` and Settings → Device → Export diagnostics write a support file with no personal data. Verified with core tests, `tests/e2e.sh` on one CPU and the desktop smoke in Chromium. Not yet verified: the signing seed in the passphrase vault on the VM, a real Drive verify with Google files. Not done: a redacted rotating app log.
+
 ## Settings in the app, pushed agent events, agent health, links from the chat (F-102, F-103)
 
 20 December 2026. The agent and mode live in `<data>/settings.json` (0600) instead of the window's localStorage; an older window's values are brought over once. `swytchdrive settings [--agent X] [--mode agentic|manual]` shows or changes them, and `swytchdrive ready` prints one local readiness report (agent state, plan state, waiting requests, background jobs, busy holder) that the app also serves as `readiness`. The app watches the agent's request files and background jobs and pushes `agent-files` to the window; the 5 s poll is gone. It also tries the agent's port every 3 s and pushes `agent-health`, shown as one dot above the message box with Start when Hermes is down. Agent steps saved in a chat keep the tool name and link to their screen (Scan, Plan, Move, Verify, Policies, Connect). Verified with core and app tests, `tests/e2e.sh` on one CPU and the desktop smoke in Chromium. Not yet verified: the watcher in the real WebKitGTK window and on the VM, and real Hermes tool names in the links.
