@@ -88,7 +88,9 @@ impl Task {
     fn save(&self, data: &Path) -> Result<()> {
         std::fs::create_dir_all(dir(data))?;
         let p = path(data, &self.id)?;
-        let tmp = p.with_extension("tmp");
+        // Each writer gets its own temp file. With one shared name, the worker and the tool server
+        // could truncate it under each other and rename an empty file into place (F-104).
+        let tmp = p.with_file_name(format!("{}.{}.tmp", self.id, new_id()));
         let mut o = std::fs::OpenOptions::new();
         o.write(true).create(true).truncate(true);
         #[cfg(unix)]
@@ -330,6 +332,24 @@ mod tests {
         assert_eq!(done.seen, 42);
         assert_eq!(done.result.unwrap()["files"], 40);
         assert_eq!(list(&data).len(), 1);
+    }
+
+    #[test]
+    fn writers_racing_on_one_task_never_leave_an_empty_file() {
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().to_owned();
+        let t = start(&data, Kind::Scan, |_| Ok(std::process::id())).unwrap();
+        let writers: Vec<_> = (0..4).map(|_| {
+            let (data, t) = (data.clone(), t.clone());
+            std::thread::spawn(move || for _ in 0..200 { t.save(&data).unwrap(); })
+        }).collect();
+        for _ in 0..400 {
+            Task::load(&data, &t.id).expect("a reader always sees a whole file");
+        }
+        for w in writers {
+            w.join().unwrap();
+        }
+        assert_eq!(std::fs::read_dir(dir(&data)).unwrap().count(), 1, "no temp files left behind");
     }
 
     #[test]
