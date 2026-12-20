@@ -93,9 +93,27 @@ enum Cmd {
         /// Write every call to this file as redacted JSON Lines instead.
         #[arg(long, conflicts_with = "csv")]
         jsonl: Option<String>,
+        /// Check the log's hash chain instead: fails if a line was removed, moved or edited.
+        #[arg(long, conflicts_with_all = ["csv", "jsonl"])]
+        verify: bool,
     },
-    /// Write the job report. With --seal-to it's encrypted with post-quantum hybrid crypto.
-    Report { #[arg(long)] out: String, #[arg(long)] seal_to: Option<String> },
+    /// Write a one-page move report signed with ML-DSA-65 and Ed25519 (counts, plan fingerprint,
+    /// audit chain head; no file names). --full writes the whole plan instead (it has names), and
+    /// --seal-to encrypts that for one recipient. --verify checks a signed report.
+    Report {
+        #[arg(long, required_unless_present_any = ["verify", "signer"])]
+        out: Option<String>,
+        #[arg(long, requires = "out")]
+        full: bool,
+        #[arg(long, requires = "full")]
+        seal_to: Option<String>,
+        /// Check this signed report instead of writing one.
+        #[arg(long, conflicts_with_all = ["out", "full"])]
+        verify: Option<String>,
+        /// With --verify: the signer line it must come from. Alone: print this device's signer line.
+        #[arg(long)]
+        signer: Option<Option<String>>,
+    },
     /// Make a post-quantum key pair for receiving sealed reports.
     Keygen,
     /// Decrypt a sealed report with the key from `keygen`.
@@ -120,6 +138,11 @@ enum Cmd {
     },
     /// What state SwytchDrive is in, from local files only, as JSON.
     Ready,
+    /// A support bundle with no personal data: versions, platform, readiness, jobs, audit state.
+    Diagnostics {
+        #[arg(long)]
+        out: Option<String>,
+    },
     /// Save an agent API key (Hermes or OpenClaw) in the keychain (read from stdin).
     AgentKey { agent: String },
     /// Check that the Swytchcode methods SwytchDrive needs are installed.
@@ -723,6 +746,16 @@ fn run(cli: Cli) -> Result<()> {
             };
             println!("agent {}  mode {:?}", s.agent, s.mode);
         }
+        Cmd::Diagnostics { out } => {
+            let v = serde_json::to_string_pretty(&swytchdrive_core::diagnostics::collect(&ctx.data_dir, swytchdrive_core::diagnostics::swy_version().as_deref()))?;
+            match out {
+                Some(path) => {
+                    std::fs::write(&path, v)?;
+                    println!("Wrote {path}. It holds no emails, file names or keys.");
+                }
+                None => println!("{v}"),
+            }
+        }
         Cmd::Ready => println!("{}", serde_json::to_string_pretty(&swytchdrive_core::readiness::check(&ctx.data_dir))?),
         Cmd::Status => {
             let d = ctx.drive();
@@ -865,7 +898,15 @@ fn run(cli: Cli) -> Result<()> {
                 }
             }
         }
-        Cmd::Log { last, csv, jsonl } => {
+        Cmd::Log { verify: true, .. } => {
+            let i = swytchdrive_core::audit::verify(&ctx.data_dir)?;
+            println!("{} lines · {} from before the chain · {} unreadable (torn by a crash) · head {}", i.lines, i.before_chain, i.unreadable, i.head.as_deref().unwrap_or("none"));
+            if !i.intact() {
+                bail!("the chain breaks at line {}: a line was removed, moved or edited", i.breaks.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "));
+            }
+            println!("Chain intact.");
+        }
+        Cmd::Log { last, csv, jsonl, .. } => {
             let events = swytchdrive_core::audit::read(&ctx.data_dir)?;
             if let Some(path) = jsonl {
                 std::fs::write(&path, swytchdrive_core::audit::to_jsonl(&events))?;
@@ -893,9 +934,22 @@ fn run(cli: Cli) -> Result<()> {
             let mut job = Job::load(&ctx.data_dir)?.context("no job")?;
             job.verify(&ctx.drive(), &ctx.data_dir)?;
             let checked = job.entries.iter().filter(|e| e.status == swytchdrive_core::job::Status::Verified).count();
-            println!("{checked} of {} items verified in {}.", job.progress().total, job.dest_email);
+            let p = job.progress();
+            println!("{checked} of {} items verified in {}.", p.total, job.dest_email);
+            if p.no_checksum > 0 {
+                println!("{} of them are Google Docs, Sheets or other files Drive keeps no checksum for: B has them, same type, owned by B; their content was not compared.", p.no_checksum);
+            }
         }
-        Cmd::Report { out, seal_to } => {
+        Cmd::Report { verify: Some(file), signer, .. } => {
+            let signed: swytchdrive_core::report::Signed = serde_json::from_slice(&std::fs::read(&file)?).context("not a signed report")?;
+            let body = swytchdrive_core::report::verify(&signed, signer.flatten().as_deref())?;
+            println!("Signatures OK (ML-DSA-65 and Ed25519). Signer {}", signed.signer.line());
+            println!("{}", serde_json::to_string_pretty(&body)?);
+        }
+        Cmd::Report { out: None, signer: Some(_), .. } => {
+            println!("{}", swytchdrive_core::report::signer(&*swytchdrive_core::report::device_seed()?).line());
+        }
+        Cmd::Report { out: Some(out), full: true, seal_to, .. } => {
             let job = Job::load(&ctx.data_dir)?.context("no job")?;
             let json = serde_json::to_vec_pretty(&job)?;
             let data = match seal_to {
@@ -903,8 +957,14 @@ fn run(cli: Cli) -> Result<()> {
                 None => json,
             };
             std::fs::write(&out, data)?;
-            println!("Wrote {out}");
+            println!("Wrote {out} (the whole plan, with file names)");
         }
+        Cmd::Report { out: Some(out), .. } => {
+            let signed = swytchdrive_core::report::sign(&swytchdrive_core::report::body(&ctx.data_dir)?, &*swytchdrive_core::report::device_seed()?)?;
+            std::fs::write(&out, serde_json::to_vec_pretty(&signed)?)?;
+            println!("Wrote {out}, signed by {}", signed.signer.line());
+        }
+        Cmd::Report { .. } => bail!("give --out, --verify or --signer"),
         Cmd::Keygen => {
             let r = vault::keygen();
             vault::secret_set("recipient-secret", &r.secret_b64())?;
