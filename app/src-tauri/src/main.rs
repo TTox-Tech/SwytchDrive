@@ -404,16 +404,20 @@ async fn disconnect(account: String) -> R<()> {
     .await
 }
 
-/// Start fresh: disconnect both Google accounts (Drive and Gmail). With `sign_out`, also end
-/// the Swytchcode session and forget the saved key. Files in Google and local records stay.
+/// Start fresh: disconnect both Google accounts (Drive and Gmail) and drop the assistant's
+/// waiting move request. With `sign_out`, also end the Swytchcode session and forget the saved
+/// key. Files in Google and local records stay. Returns a note when only this device could be
+/// reset because Swytchcode was out of reach.
 #[tauri::command]
-async fn start_fresh(sign_out: bool) -> R<()> {
+async fn start_fresh(sign_out: bool) -> R<Option<String>> {
     blocking(move || {
-        let failed = ctx()?.start_fresh(sign_out).map_err(|_| "Device busy. Stop active work first.")?;
-        if !failed.is_empty() {
-            return Err(format!("Not fully reset: {}. Check access and retry.", failed.join(", ")));
+        let done = ctx()?.start_fresh(sign_out).map_err(|_| "Device busy. Stop active work first.")?;
+        if !done.failed.is_empty() {
+            return Err(format!("Not fully reset: {}. Check access and retry.", done.failed.join(", ")));
         }
-        Ok(())
+        Ok(done.server_kept.then(|| {
+            "Signed out on this device. Swytchcode could not be reached with this sign-in, so it still holds the old Google connections until you connect again, which replaces them.".to_owned()
+        }))
     })
     .await
 }

@@ -907,9 +907,12 @@ fn run(cli: Cli) -> Result<()> {
             }
         }
         Cmd::Reset { sign_out } => {
-            let failed = ctx.start_fresh(sign_out)?;
-            if !failed.is_empty() {
-                bail!("not fully reset; check access and retry: {}", failed.join(", "));
+            let done = ctx.start_fresh(sign_out)?;
+            if !done.failed.is_empty() {
+                bail!("not fully reset; check access and retry: {}", done.failed.join(", "));
+            }
+            if done.server_kept {
+                println!("Swytchcode could not be reached with this sign-in: only this device was reset. Connecting again replaces the old connections.");
             }
             println!("Both Google accounts disconnected{}. Files in Google were not touched.",
                 if sign_out { ", signed out of Swytchcode" } else { "" });
