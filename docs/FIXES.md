@@ -108,6 +108,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-114 · Switching between Agentic and Manual changed how a plan moves files
+- **Trigger.** Found while building B6a.
+- **Cause.** F-102 stored the Agentic/Manual view in `S.mode`, the same field the Plan screen reads for its method (copy or transfer). The view's value replaced the method's default "copy", so a plan built from the screens asked for ownership transfer unless the person picked Copy again, and resetting a selection switched the view to Agentic.
+- **Fix.** The view lives in `S.view`; `S.mode` is only the plan method and starts as copy.
+- **Regression check.** Desktop smoke: after load the method is copy and the view agentic, and switching to Manual leaves the method as copy.
+- **Lesson.** One name, one meaning. A field that two features share is a bug waiting for the second feature.
+
 ### F-105 · The streamed-reply test failed now and then with "Connection reset by peer"
 - **Trigger.** `agent::tests::a_streamed_turn_collects_the_reply_and_reports_each_step` failed in CI on PR 56 (passes here, 30 of 30, and 10 of 10 on one CPU).
 - **Cause.** The test's fake gateway did one `read`, wrote its answer and dropped the socket. When the request arrived in more than one piece, unread bytes were left, and closing a socket with unread data sends a reset; the client could see it before the answer.
