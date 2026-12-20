@@ -27,6 +27,12 @@ pub fn collect(data: &Path, swy_version: Option<&str>) -> Value {
         "settings": { "agent": r.settings.agent, "mode": r.settings.mode },
         "agent": r.agent,
         "plan": r.plan,
+        // Counts only: Progress.current is a file name and stays out.
+        "progress": crate::job::Job::load(data).ok().flatten().map(|j| {
+            let p = j.progress();
+            json!({ "total": p.total, "done": p.done, "failed": p.failed, "waiting": p.waiting,
+                    "awaiting_b": p.awaiting_b, "no_checksum": p.no_checksum })
+        }),
         "waiting": { "move_request": r.move_request, "policy_request": r.policy_request, "question": r.question },
         "busy": r.busy.is_some(),
         "background": r.background.iter().map(|b| json!({"kind": b["kind"], "state": b["state"], "elapsed_s": b["elapsed_s"], "error": b["error"].is_string()})).collect::<Vec<_>>(),
