@@ -155,11 +155,11 @@ pub async fn agent_chat(app: tauri::AppHandle, which: String, chat: Option<Strin
         // Text, thinking and tool steps reach the window as they happen ("chat-live"). Finished
         // tool steps are saved in the chat as work items.
         STOP.store(false, Ordering::Relaxed);
-        let mut steps: Vec<String> = vec![];
+        let mut steps: Vec<(String, String)> = vec![];
         let answer = agent::chat_stream(a.default_url(), a.model(), &key, &context, &history, &STOP, |live| {
             if let agent::Live::Tool { label, tool, status, .. } = &live {
                 if status == "completed" {
-                    steps.push(if label.is_empty() { tool.clone() } else { label.clone() });
+                    steps.push((if label.is_empty() { tool.clone() } else { label.clone() }, tool.clone()));
                 }
             }
             let _ = app.emit("chat-live", Progress { chat: id.clone(), live });
@@ -169,8 +169,8 @@ pub async fn agent_chat(app: tauri::AppHandle, which: String, chat: Option<Strin
         let mut current = s.load(&id).map_err(|_| "That chat is gone. Start a new one.")?;
         match answer {
             Ok(reply) => {
-                for step in &steps {
-                    Store::push(&mut current, "assistant", &format!("Ran {step}"), Some("work")).map_err(e)?;
+                for (label, tool) in &steps {
+                    Store::push_step(&mut current, label, tool).map_err(e)?;
                 }
                 // The window may turn a bare action word into a check; it records that itself.
                 if !matches!(reply.trim(), "CHECK_DRIVE" | "PREVIEW_COPY_ALL") {
@@ -181,8 +181,8 @@ pub async fn agent_chat(app: tauri::AppHandle, which: String, chat: Option<Strin
             }
             Err(err) => {
                 // Steps that already ran stay on record even when the reply didn't come.
-                for step in &steps {
-                    Store::push(&mut current, "assistant", &format!("Ran {step}"), Some("work")).map_err(e)?;
+                for (label, tool) in &steps {
+                    Store::push_step(&mut current, label, tool).map_err(e)?;
                 }
                 if let Some(at) = current.messages.iter().rposition(|m| m.role == "user" && m.kind.is_none() && m.text == text.trim()) {
                     current.messages.remove(at);
