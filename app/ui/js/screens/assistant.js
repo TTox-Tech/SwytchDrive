@@ -1,5 +1,5 @@
 // 10. Assistant drawer. It proposes, the person applies. Replies are plain text (textContent).
-import { $, icon, el, button, quiet, n, plural, dialog, busy } from "../ui.js";
+import { $, icon, el, button, quiet, n, plural, dialog, busy, listen } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
 import { agenticMode, chatOn } from "../gateway.js";
@@ -33,12 +33,29 @@ const paintAll = () => { for (const p of [...painters]) p(); };
 const statuses = new Set();
 const waited = () => C.busy && C.since ? ` ${Math.round((Date.now() - C.since) / 1000)} s` : "";
 const tick = () => { for (const s of [...statuses]) s.isConnected ? (s.firstChild ? s.firstChild.textContent = C.status + waited() : null) : statuses.delete(s); };
-setInterval(() => { if (C.busy) tick(); }, 1000);
+setInterval(() => { if (!C.busy) return; tick(); if ([...(C.live?.steps.values() ?? [])].some(st => st.status === "running")) paintAll(); }, 1000);
 function useChat(key) {
   if (C.key === key) return;
   Object.assign(C, { key, chatId: null, chats: [], query: "", renaming: null, loaded: false, history: [], ask: null, review: null, proposal: null, proposalScan: null, original: [], request: null, limited: false, status: "", busy: false });
   loadChat(null);
 }
+
+// While a reply streams in, the app sends what the assistant is doing: answer text, thinking
+// (when the provider shares it) and each tool step. Shown live, then replaced by the saved reply.
+const freshLive = () => ({ text: "", thinking: "", steps: new Map(), note: "", open: false });
+let liveFrame = 0;
+listen("chat-live", ({ payload: p }) => {
+  if (!C.busy || !C.live || (C.chatId && p.chat !== C.chatId)) return;
+  const L = C.live;
+  if (p.kind === "text") L.text += p.text;
+  else if (p.kind === "thinking") L.thinking += p.text;
+  else if (p.kind === "status") L.note = p.text;
+  else if (p.kind === "tool") {
+    L.steps.set(p.id || p.tool, { label: p.label || p.tool, status: p.status, since: L.steps.get(p.id || p.tool)?.since ?? Date.now() });
+    if (p.status === "running") C.status = `${p.label || p.tool}…`;
+  }
+  if (!liveFrame) liveFrame = requestAnimationFrame(() => { liveFrame = 0; paintAll(); });
+});
 
 // Chats are saved per Swytchcode account by the app (F-95). The window only shows them.
 const asHistory = chat => (chat?.messages ?? []).map(m => [m.role, m.text, m.kind ?? null]);
@@ -66,7 +83,8 @@ function newChat() {
 function note(text, work = false) {
   C.history.push(["assistant", text, work ? "work" : null]);
   const key = C.key;
-  quiet("chat_note", { id: C.chatId, agent: S.assistant, text, work })
+  // Notes are saved in order, and a new chat gets its id before the next message is sent.
+  C.saving = (C.saving ?? Promise.resolve()).then(() => quiet("chat_note", { id: C.chatId, agent: S.assistant, text, work }))
     .then(id => { if (key === C.key) { C.chatId = id; refreshChats(); } })
     .catch(() => { C.status = "This message was not saved. Check the data folder."; paintAll(); });
 }
@@ -102,10 +120,11 @@ export function mountChat(host, { roomy = false } = {}) {
   const thread = el("div", { className: "thread" + (roomy ? " roomy" : ""), role: "log", ariaLive: "polite" });
   const ask = el("textarea", { maxLength: 4000, placeholder: name ? (agentic ? "Ask Hermes, or tell it what to move…" : "Message, e.g. move only my Photos folder first") : "No assistant selected", disabled: !name, ariaLabel: "Message the assistant" });
   const status = el("p", { role: "status", className: "small quiet row" }, el("span", {}),
-    button("Stop waiting", () => {
-      // The model may still finish its step; its late reply is dropped, and the box is free again.
-      C.turn++; C.busy = false; C.since = 0;
-      note("Stopped waiting. Nothing new was approved; check Move and Approvals for anything already requested.");
+    button("Stop", () => {
+      // Closes the stream, which ends the assistant's run. A step that already ran stays done.
+      quiet("chat_stop").catch(() => {});
+      C.turn++; C.busy = false; C.since = 0; C.live = null;
+      note("Stopped. Nothing new was approved; check Move and Approvals for anything already requested.");
       C.status = ""; paintAll(); ask.focus();
     }, { flat: true }));
   statuses.add(status);
@@ -146,6 +165,18 @@ export function mountChat(host, { roomy = false } = {}) {
     for (const [w, text, kind] of (C.review ? C.history.slice(0, -1) : C.history)) thread.append(
       kind === "work" ? el("p", { className: "work small" }, icon("check", 14), el("span", {}, text))
         : w === "user" ? el("p", { className: "msg you" }, text) : say(text));
+    if (C.busy && C.live) {
+      const L = C.live;
+      const steps = [...L.steps.values()];
+      const thinking = L.thinking ? el("details", { className: "thinking", open: L.open, ontoggle: ev => { L.open = ev.currentTarget.open; } },
+        el("summary", {}, "Thinking"), el("p", {}, L.thinking)) : "";
+      thread.append(el("div", { className: "msg live", ariaBusy: "true" }, who.cloneNode(true),
+        steps.length ? el("ul", { className: "steps" }, ...steps.map(st => el("li", { className: st.status },
+          st.status === "running" ? el("span", { className: "spin", ariaHidden: "true" }) : icon(st.status === "failed" ? "block" : "check", 14),
+          el("span", {}, st.label), st.status === "running" ? el("small", {}, ` ${Math.round((Date.now() - st.since) / 1000)} s`) : ""))) : "",
+        thinking,
+        L.text ? el("p", {}, L.text) : !steps.length && !L.thinking ? el("p", { className: "quiet" }, L.note || `${name} is working on it…`) : ""));
+    }
     if (C.review) {
       thread.append(card("", "SwytchDrive · Read-only result",
         el("p", {}, C.review.details),
@@ -265,12 +296,13 @@ export function mountChat(host, { roomy = false } = {}) {
     C.proposal = null;
     C.limited = false;
     C.offline = false;
+    C.live = freshLive();
     C.busy = true;
     ask.value = "";
     C.history.push(["user", text]);
     C.status = kind === "pick" ? "Preparing a proposal…" : `Waiting for ${name}…`;
     paintAll();
-    const done = () => { if (turn !== C.turn) return; C.busy = false; C.since = 0; paintAll(); };
+    const done = () => { if (turn !== C.turn) return; C.busy = false; C.since = 0; C.live = null; paintAll(); };
     try {
       if (kind === "pick") {
         if (!S.scan) throw new Error("Scan account A first, so there is something to pick from.");
@@ -289,6 +321,7 @@ export function mountChat(host, { roomy = false } = {}) {
         if (!C.proposal.length) C.proposal = null;
       } else {
         const which = S.assistant;
+        await C.saving;
         const turnResult = await quiet("agent_chat", { which, chat: C.chatId, text, agentic });
         if (key !== C.key || which !== S.assistant || turn !== C.turn) return;
         C.chatId = turnResult.chat;
