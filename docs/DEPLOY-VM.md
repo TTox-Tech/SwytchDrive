@@ -252,6 +252,17 @@ Leave tmux running with `Ctrl-b` then `d`. Copy the report to your PC with:
 docker run --rm -v swytchdrive:/data busybox cat /data/report.json > report.json
 ```
 
+## Real pilot before a big move
+
+Before moving everything, run one small real move end to end. Pick a folder with a few files (`swytchdrive ls` shows its id), then:
+
+```sh
+scripts/real-pilot.sh <folder-id>                                              # laptop
+SD="podman exec -it swytchdrive-desktop swytchdrive" scripts/real-pilot.sh <folder-id>   # VM
+```
+
+It runs methods, status, preflight, agent check, scan, a copy-only plan of that folder (refused over `PILOT_MAX`, default 10 items), the move (you still answer y/N), verify, a signed report, the report check and the audit chain check, with one PASS or FAIL line each. It stops before the move if anything earlier failed. Results go to `./pilot-<time>/`: `result.txt` and `diagnostics.json` hold no emails or file names and are safe to share; `report.json` is the signed move report.
+
 ## Desktop window from the server
 
 The app runs on the server, in a rootless Podman container, and its window shows up on your
