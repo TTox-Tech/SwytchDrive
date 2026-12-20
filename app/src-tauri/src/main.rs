@@ -5,6 +5,7 @@
 mod power;
 mod studio;
 mod assistant_setup;
+mod chat;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -135,6 +136,7 @@ async fn swytchcode_login() -> R<Option<PendingLogin>> {
 #[tauri::command]
 async fn swytchcode_session() -> R<Option<String>> {
     blocking(move || {
+        chat::forget_owner();
         Ok(ctx()?.swy.session())
     })
     .await
@@ -143,6 +145,7 @@ async fn swytchcode_session() -> R<Option<String>> {
 #[tauri::command]
 async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
     blocking(move || {
+        chat::forget_owner();
         let mut c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work before setup.")?;
         let pack = c.methods.policies(swytchdrive_core::POLICIES);
@@ -237,6 +240,7 @@ async fn agent_ask_clear() -> R<()> {
 #[tauri::command]
 async fn swytchcode_logout() -> R<()> {
     blocking(move || {
+        chat::forget_owner();
         let c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(|_| "Device busy. Stop active work first.")?;
         if c.swy.session().is_some() {
@@ -299,7 +303,7 @@ fn validate_workspace(name: &str) -> R<()> {
     Ok(())
 }
 
-fn workspace(c: &Ctx) -> Option<String> {
+pub(crate) fn workspace(c: &Ctx) -> Option<String> {
     let bytes = std::fs::read(c.swy.project.join(".swytchcode/tooling.json")).ok()?;
     let config: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     let name = config["workspace"].as_str()?.trim();
@@ -677,31 +681,6 @@ fn save_agent_key_now(which: &str, key: &str) -> R<()> {
     }
     let _lease = swytchdrive_core::lease::Lease::take(&ctx()?.data_dir).map_err(e)?;
     vault::secret_set(a.key_name(), k).map_err(e)
-}
-
-/// One chat turn with the local assistant. It sees the job's counts and error notes only.
-#[tauri::command]
-async fn agent_chat(which: String, history: Vec<(String, String)>, agentic: Option<bool>) -> R<String> {
-    // An agentic turn runs Hermes tools and can take minutes (F-88).
-    blocking(move || {
-        let a = agent::Agent::parse(&which).map_err(e)?;
-        let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first (step 3)")?;
-        let c = ctx()?;
-        let job = Job::load(&c.data_dir).map_err(e)?;
-        let rules = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
-        let context = serde_json::json!({
-            "drive_review": a == agent::Agent::Hermes,
-            "agentic": a == agent::Agent::Hermes && agentic == Some(true),
-            "active_local_rules": rules.active.len(),
-            "plan": job.map(|j| {
-                let p = j.progress();
-                serde_json::json!({"total_items_including_folders":p.total,"done":p.done,"failed":p.failed,"waiting":p.waiting,
-                    "rules_current": j.rule_revision == rules.revision})
-            })
-        });
-        agent::chat(a.default_url(), a.model(), &key, &context, &history).map_err(e)
-    })
-    .await
 }
 
 /// The move the assistant asked for, if any. Shown as an Approve/Deny card.
@@ -1443,7 +1422,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, agent_chat, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
@@ -1468,7 +1447,7 @@ mod tests {
     fn commands_never_block_the_window() {
         const SYNC_OK: &[&str] = &["start_move", "stop_move", "rules", "mail_start", "assistant_cli"];
         // agent_pick takes the lease and reads the scan first (quick), then calls the model via blocking().
-        for src in [include_str!("main.rs"), include_str!("assistant_setup.rs"), include_str!("studio.rs"), include_str!("power.rs")] {
+        for src in [include_str!("main.rs"), include_str!("chat.rs"), include_str!("assistant_setup.rs"), include_str!("studio.rs"), include_str!("power.rs")] {
             for (at, _) in src.match_indices("#[tauri::command]\n") {
                 let rest = &src[at..];
                 let head = rest.lines().nth(1).unwrap();
