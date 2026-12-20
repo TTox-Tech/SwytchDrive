@@ -7,6 +7,7 @@ mod studio;
 mod assistant_setup;
 mod chat;
 mod live;
+mod specs;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -488,6 +489,8 @@ async fn scan(app: tauri::AppHandle) -> R<ScanView> {
         let source = drive.account(Role::Source).map_err(e)?.email;
         let items = drive.scan(Role::Source, |_| {}).map_err(e)?;
         let view = scan_view(&items)?;
+        // Saved encrypted too, so a spec, the CLI and the agent build from the same scan.
+        c.save_scan(&items).map_err(e)?;
         let inventory = Inventory { source, items };
         inventory.verify(&drive.account(Role::Source).map_err(e)?.email)?;
         *state.scan.lock().unwrap() = inventory;
@@ -584,6 +587,24 @@ struct PlanView {
     fits: bool,
 }
 
+/// What the Plan screen shows for a built plan. `job` is empty when it was not saved.
+fn plan_view(job: String, p: &Plan, fit: &swytchdrive_core::plan::Fit) -> PlanView {
+    PlanView {
+        job,
+        groups: summary::of_plan(p).into_iter().map(Into::into).collect(),
+        in_scope: p.count(|x| matches!(x, Action::Transfer | Action::Copy)),
+        excluded: p.count(|x| matches!(x, Action::Skip(_))),
+        folders: p.count(|x| *x == Action::Folder),
+        transfer: p.count(|x| *x == Action::Transfer),
+        copy: p.count(|x| *x == Action::Copy),
+        skipped: p.items.iter().filter_map(|i| if let Action::Skip(r) = &i.action { Some(format!("{}: {r}", i.path)) } else { None }).take(50).collect(),
+        needed: human_bytes(fit.needed),
+        free: fit.free.map(human_bytes),
+        margin: human_bytes(fit.margin),
+        fits: fit.fits,
+    }
+}
+
 /// Build the plan for the ticked ids and check B's space. Saves it if it fits. Changes nothing in Drive.
 #[tauri::command]
 async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, String>>, app: tauri::AppHandle) -> R<PlanView> {
@@ -621,21 +642,7 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
             j.save(&c.data_dir).map_err(e)?;
             job = j.id;
         }
-        let excluded = p.count(|x| matches!(x, Action::Skip(_)));
-        Ok(PlanView {
-            job,
-            groups: summary::of_plan(&p).into_iter().map(Into::into).collect(),
-            in_scope: p.count(|x| matches!(x, Action::Transfer | Action::Copy)),
-            excluded,
-            folders: p.count(|x| *x == Action::Folder),
-            transfer: p.count(|x| *x == Action::Transfer),
-            copy: p.count(|x| *x == Action::Copy),
-            skipped: p.items.iter().filter_map(|i| if let Action::Skip(r) = &i.action { Some(format!("{}: {r}", i.path)) } else { None }).take(50).collect(),
-            needed: human_bytes(fit.needed),
-            free: fit.free.map(human_bytes),
-            margin: human_bytes(fit.margin),
-            fits: fit.fits,
-        })
+        Ok(plan_view(job, &p, &fit))
     })
     .await
 }
@@ -1503,7 +1510,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, specs::spec_current, specs::spec_save, specs::plan_from_spec,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, audit_integrity, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
