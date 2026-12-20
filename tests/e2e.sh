@@ -338,4 +338,9 @@ python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]));assert s['connecte
 $BIN reset > /dev/null; ok "reset disconnects both accounts and is safe to repeat"
 $BIN reset --sign-out | grep -q "signed out of Swytchcode"
 python3 -I -c "import json,sys;assert not json.load(open(sys.argv[1]))['logged_in']" "$FAKE_STATE"; ok "reset --sign-out ends the Swytchcode session"
+# Swytchcode out of reach: the local copies go, the waiting move request goes, and the reset
+# still finishes with a note instead of listing every connection as failed.
+echo '{"job_id":"j","fingerprint":"f","summary":"Copy 1 item","at":"now"}' > "$SWYTCHDRIVE_HOME/agent-request.json"
+FAKE_AUTH_OFFLINE=1 $BIN reset > "$T/reset-offline.txt"; grep -q "only this device was reset" "$T/reset-offline.txt"
+[ ! -e "$SWYTCHDRIVE_HOME/agent-request.json" ]; ok "reset without a Swytchcode sign-in clears this device and the stale move request"
 echo "all e2e tests passed"
