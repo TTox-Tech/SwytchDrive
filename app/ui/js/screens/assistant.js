@@ -126,6 +126,23 @@ export function mountChat(host, { roomy = false } = {}) {
           " (or switch with ", el("code", {}, "hermes model"), "). Then stop and start Hermes in Settings."),
         el("div", { className: "actions" }, button("Assistant settings", () => go("settings", { tab: "assistant" })))));
     }
+    if (C.offline) {
+      const start = button(`Start ${name}`, ev => busy(ev.currentTarget, async () => {
+        C.status = `Starting ${name}…`; paintAll();
+        try {
+          await quiet("start_hermes", { agentic });
+          for (let i = 0; i < 45; i++) {
+            if (await quiet("agent_port_open", { which: S.assistant }).catch(() => false)) { C.offline = false; C.status = `${name} is running. Send your message again.`; paintAll(); return; }
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+          C.status = `${name} did not start. Check Settings → Assistant.`;
+        } catch { C.status = `Could not start ${name}. Check Settings → Assistant.`; }
+        paintAll();
+      }), { primary: true, disabled: S.assistant !== "hermes" });
+      thread.append(card("", `${name} isn't running`,
+        el("p", {}, "Nothing answers on its local port, so your message was not sent. It is back in the box."),
+        el("div", { className: "actions" }, start, button("Assistant settings", () => go("settings", { tab: "assistant" }), { flat: true }))));
+    }
     // The request names the accounts of its plan. With either one signed out it can't run.
     if (C.request && S.accounts.source && S.accounts.dest) {
       const box = card("ask", `${name} asks to move · plan ${C.request.fingerprint}`,
@@ -211,6 +228,7 @@ export function mountChat(host, { roomy = false } = {}) {
     C.review = null;
     C.proposal = null;
     C.limited = false;
+    C.offline = false;
     C.busy = true;
     ask.value = "";
     C.history.push(["user", text]);
@@ -267,8 +285,13 @@ export function mountChat(host, { roomy = false } = {}) {
       if (turn !== C.turn) return;
       C.history.pop();
       ask.value = text;
-      C.limited = String(e).includes("usage limit");
-      C.status = C.limited ? "" : !S.scan && kind === "pick" ? "Scan account A first." : "Request failed. Check the local gateway, model and API key. Your plan is unchanged.";
+      const why = String(e);
+      C.limited = why.includes("usage limit");
+      C.offline = why.includes("assistant offline");
+      C.status = C.limited || C.offline ? "" : !S.scan && kind === "pick" ? "Scan account A first."
+        : why.includes("assistant timed out") ? `${name} sent no reply in time. It may still be working: check Plan, Move and Approvals before asking again.`
+        : why.includes("key refused") || why.includes("API key first") ? `${name} did not accept the saved gateway key. Fix it in Settings → Assistant. Nothing changed.`
+        : "Request failed. Check the local gateway, model and API key. Your plan is unchanged.";
     }
     done();
   };
