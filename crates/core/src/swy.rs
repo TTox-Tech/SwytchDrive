@@ -200,6 +200,30 @@ impl Swy {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
+    /// Like `run`, for a command that asks "[y/N]" before it changes something (auth
+    /// disconnect). Answers yes on stdin: without a terminal swy would read no answer and stop.
+    pub fn run_confirmed(&self, args: &[&str]) -> Result<String> {
+        use std::io::Write;
+        use std::process::Stdio;
+        let mut child = self
+            .command()
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("running {}", self.bin.display()))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            // A command that asks nothing closes stdin early; that is not an error.
+            let _ = stdin.write_all(b"y\n");
+        }
+        let out = child.wait_with_output().with_context(|| format!("running {}", self.bin.display()))?;
+        if !out.status.success() {
+            return Err(anyhow!("swy {} failed: {}", args.first().unwrap_or(&""), said(&out.stdout, &out.stderr)));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
     /// Execute one canonical method for one tenant (source or destination account).
     pub fn exec(&self, tool: &str, tenant: &str, call: &Call) -> std::result::Result<Value, SwyError> {
         let started = std::time::Instant::now();
