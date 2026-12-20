@@ -527,6 +527,20 @@ with sync_playwright() as pl:
     form.get_by_role("button", name="Skip").click()
     assert not form.count() and page.evaluate("window.chatArgs.history.length") == sent + 2
     print("PASS agent form above the chat box: no silent defaults, account type then provider fields, existing or new, Skip")
+    # The form can arrive while the agent is still replying: the answer waits and is sent after.
+    page.evaluate("window.reply='HANG'; window.askReq={question:'Which folder first?',at:'t4',fields:[{id:'f',label:'Folder',kind:'text',options:[]}]}")
+    page.get_by_label("Message the assistant").fill("start with one folder")
+    page.get_by_label("Message the assistant").press("Enter")
+    form.wait_for(timeout=15000)
+    sent = page.evaluate("window.chatArgs.history.length")
+    form.get_by_label("Folder").fill("Photos")
+    form.get_by_role("button", name="Send answer").click()
+    page.get_by_text("Your answer is queued and sends when", exact=False).first.wait_for()
+    assert page.evaluate("window.chatArgs.history.length") == sent, "nothing is sent while the agent is busy"
+    page.evaluate("window.reply='Got it.'; window.release('Got it.')")
+    page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Folder: Photos'))")
+    assert not page.get_by_text("Your answer is queued", exact=False).count()
+    print("PASS an answer given while the agent is busy is queued, then sent")
     # Manual: no chat anywhere; Console falls back to Connect.
     page.evaluate("localStorage.setItem('assistant-mode','manual'); window.dispatchEvent(new Event('assistant-change'))")
     page.wait_for_function("document.querySelector('[data-go=accounts]').getAttribute('aria-current')==='page'")

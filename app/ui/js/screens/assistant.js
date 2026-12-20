@@ -36,7 +36,7 @@ const tick = () => { for (const s of [...statuses]) s.isConnected ? (s.firstChil
 setInterval(() => { if (!C.busy) return; tick(); if ([...(C.live?.steps.values() ?? [])].some(st => st.status === "running")) paintAll(); }, 1000);
 function useChat(key) {
   if (C.key === key) return;
-  Object.assign(C, { key, chatId: null, chats: [], query: "", renaming: null, loaded: false, history: [], ask: null, review: null, proposal: null, proposalScan: null, original: [], request: null, limited: false, status: "", busy: false });
+  Object.assign(C, { key, chatId: null, chats: [], query: "", renaming: null, loaded: false, history: [], ask: null, queued: null, review: null, proposal: null, proposalScan: null, original: [], request: null, limited: false, status: "", busy: false });
   loadChat(null);
 }
 
@@ -137,7 +137,13 @@ export function mountChat(host, { roomy = false } = {}) {
     if (askShown === C.ask) return;
     askShown = C.ask;
     askSlot.replaceChildren(...(C.ask ? [askForm(C.ask, { name,
-      onAnswer: async text => { await quiet("agent_ask_clear").catch(() => {}); C.ask = null; paintAll(); ask.value = text; send("chat"); },
+      onAnswer: async text => {
+        await quiet("agent_ask_clear").catch(() => {});
+        C.ask = null;
+        // The agent may still be finishing its turn: keep the answer and send it when it ends.
+        if (C.busy) C.queued = text; else { ask.value = text; send("chat"); }
+        paintAll();
+      },
       onDismiss: async () => { await quiet("agent_ask_clear").catch(() => {}); C.ask = null; paintAll(); ask.focus(); } })] : []));
   };
   const who = el("span", { className: "who" }, el("span", { className: "avatar", ariaHidden: "true" }, (name || "A")[0]), name || "Agent");
@@ -146,9 +152,15 @@ export function mountChat(host, { roomy = false } = {}) {
   const paint = () => {
     thread.replaceChildren();
     paintAsk();
-    status.firstChild.textContent = C.status + waited();
+    status.firstChild.textContent = C.status + waited() + (C.queued ? ` · Your answer is queued and sends when ${name || "the agent"} finishes.` : "");
     status.lastChild.hidden = !C.busy;
     ask.disabled = !name || C.busy;
+    if (!C.busy && C.queued && name) {
+      const text = C.queued;
+      C.queued = null;
+      ask.value = text;
+      queueMicrotask(() => send("chat"));
+    }
     if (!name) {
       thread.append(el("p", {}, "Ask about a move or propose a file selection."), button("Set up an agent", () => go("settings", { tab: "agent" })));
       return;
