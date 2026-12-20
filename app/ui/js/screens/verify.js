@@ -39,9 +39,17 @@ export default {
       go("verify", { focus: false });
     }), { primary: true, disabled: S.running });
     const status = el("p", { role: "status", className: "quiet" });
-    main.append(head("Verify", passed && !v.matched && !failed && v.progress.done === v.progress.total ? chip("ok", "Checked") : chip("pending", "Needs a check"), [el("b", {}, "B"), v.dest],
+    main.append(head("Verify", passed && !v.matched && !failed && v.progress.done === v.progress.total ? chip("ok", v.progress.no_checksum ? "Checked · some without checksum" : "Checked") : chip("pending", "Needs a check"), [el("b", {}, "B"), v.dest],
+      button("Signed report", ev => busy(ev.currentTarget, async () => {
+        // F-108: counts, plan fingerprint and audit chain head, signed with ML-DSA-65 and Ed25519.
+        try { const r = await call("signed_report"); status.textContent = `Saved ${r.path}. Signed by ${r.signer.slice(0, 16)}…; anyone can check it with swytchdrive report --verify.`; }
+        catch { status.textContent = "Couldn't sign the report. Check the keychain and the data folder."; }
+      })),
       button("Export report", () => go("log")), run), status);
     main.append(metrics([["Passed", n(passed)], ["Not passed yet", n(v.matched)], ["Failed", n(failed)], ["Held", n(v.progress.waiting)]]));
+    // Drive keeps no checksum for its own formats (Docs, Sheets, Slides…). Say what was checked.
+    if (v.progress.no_checksum) main.append(el("p", { className: "quiet small" },
+      `${n(v.progress.no_checksum)} passed ${v.progress.no_checksum === 1 ? "item is a Google file" : "items are Google files"} (Docs, Sheets, Slides…) that Drive keeps no checksum for. For ${v.progress.no_checksum === 1 ? "it" : "them"}, Verify confirms B has the copy, of the same type, owned by B. The content itself was not compared.`));
     main.append(el("div", { className: "box" },
       el("div", { className: "boxhead" }, el("h2", {}, "By folder")),
       table(["Folder or file", "#Items", "#Verified", "Evidence", "Outcome"], v.groups.map(g => [{ name: g.name }, { num: n(g.items - g.skipped) }, { num: n(g.verified) }, evidence(g), outcome(g)]), "Verification by folder")));
