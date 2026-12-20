@@ -98,6 +98,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-94 · A reload jumped to Move, and the chat failed after every restart
+- **Trigger.** Operator, 20 Dec: after connecting the accounts, pressing reload opened Move instead of the screen in use. After restarting the app the console answered "Request failed" to every message, and a slow Hermes showed one line for minutes.
+- **Cause.** Three things. (1) Start-up opened Move whenever a saved job had `done < total`, which every drafted plan has, including one Hermes drafted and nobody started. `Job::needs_resume()` already knew the difference, but the window never asked. The screen wasn't in the address either, so a reload always re-ran this guess. (2) The app stops the Hermes it started when it closes, but only Setup and Settings started it again. (3) Every chat failure became one generic line, so "Hermes isn't running" looked like a model problem.
+- **Fix.** The screen is in the address (`#/plan`), and a reload returns to it; unknown routes fall back to the home screen. Start-up opens Move only when `resumable` (from `needs_resume`) is true; the Console shows "Resume on Move" for that case instead of taking over. A launch in Agentic mode starts a set-up Hermes in the background. The core names four failures (offline, timed out, key refused, usage limit) and the chat shows each with its own next step, with a Start button when nothing answers. A reload keeps the scan this app session already made.
+- **Regression check.** Desktop smoke: drafted plan opens Connect, reload stays on Plan, a started move opens Move, an unknown route never leaves a blank page. Core test: a closed gateway port reads as offline.
+- **Lesson.** Resume decisions belong to the core, which knows whether work began. A reload should never change where you are.
+
 ### F-92 · Start fresh said "Not fully reset" for every connection and kept the old Hermes move card
 - **Trigger.** Operator on the VM, 20 Dec: both accounts showed "Account unavailable" (Swytchcode answered 401), and Start fresh listed all four connections as not reset. A "TypeError: null is not an object" toast followed. Hermes still offered "Approve and start" for the old 10,973-item plan.
 - **Cause.** Three things. (1) Without a working Swytchcode sign-in, `swy auth disconnect` can't reach its server, and its "[y/N]" prompt got no answer without a terminal. Start fresh counted each of those as a failure, so it could never finish. (2) The retry code read `ev.currentTarget` after an await, when it is already null. (3) The waiting move request (`agent-request.json`) outlived the accounts it named, and the chat showed it with no account connected.
