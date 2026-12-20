@@ -22,6 +22,7 @@ pub mod objects_gate;
 pub mod plan;
 pub mod preflight;
 pub mod readiness;
+pub mod redact;
 pub mod report;
 pub mod settings;
 pub mod spec;
