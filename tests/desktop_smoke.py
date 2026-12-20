@@ -121,7 +121,7 @@ with sync_playwright() as pl:
       if(name==='accounts') return new Promise(resolve=>queue.push(resolve));
       if(name==='job_view' && sessionStorage.getItem('job-test')) return JSON.parse(sessionStorage.getItem('job-test'));
       if(name==='job_view' && opts.filter==='unchecked') return {
-        id:'review',dest:'b@example.org',matched:1,progress:{done:201,total:201,waiting:0},
+        id:'review',dest:'b@example.org',matched:1,progress:{done:201,total:201,waiting:0,no_checksum:2},
         groups:[{name:'Photos',items:201,verified:200,copy:201,transfer:0,failed:0,waiting:0,skipped:0,unhashed:0}],
         rows:[{status:'placed',path:'photo201',size:'10 KB'}]};
       return null;
@@ -224,6 +224,8 @@ with sync_playwright() as pl:
     page.locator('[data-go=verify]').click()
     page.get_by_text("Needs a check", exact=True).wait_for()
     page.get_by_text("photo201", exact=True).wait_for()
+    # F-106: Google's own formats have no checksum; Verify says what it checked for them.
+    page.get_by_text("2 passed items are Google files", exact=False).wait_for()
     print("PASS session startup, overlapping Accounts reads, OAuth redaction, pending file after 200 verified items")
     # No assistant: no chat anywhere, not even the toggle or the Console entry.
     assert not page.locator("#open-assistant").is_visible() and not page.locator("#drawer").is_visible()

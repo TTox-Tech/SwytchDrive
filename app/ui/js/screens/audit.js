@@ -60,7 +60,20 @@ async function renderCalls(main, tabs, rerender) {
       out.textContent = `Saved ${n(r.count)} redacted calls to ${r.path}`;
     } catch { out.textContent = "Couldn't write the export. Check the local data folder in Settings."; }
   }), { primary: fmt === "csv", disabled: !v?.total });
-  main.append(head("Audit log", v ? el("span", { className: "mono tag" }, `${n(v.total)} calls`) : null, null, exp("jsonl"), exp("csv")), tabs, out);
+  // F-107: each line carries the hash of the one before, so a removed or edited line shows.
+  const check = button("Check integrity", async ev => busy(ev.currentTarget, async () => {
+    out.textContent = "Checking the chain…";
+    try {
+      const i = await call("audit_integrity");
+      const old = i.before_chain ? ` ${n(i.before_chain)} older lines predate the chain.` : "";
+      const torn = i.unreadable ? ` ${n(i.unreadable)} unreadable (cut off by a crash).` : "";
+      out.textContent = i.breaks.length
+        ? `The chain breaks at line ${i.breaks.slice(0, 5).map(n).join(", ")}${i.breaks.length > 5 ? "…" : ""}: a line was removed, moved or edited.${old}${torn}`
+        : `Intact: ${n(i.lines)} lines, none removed, moved or edited.${old}${torn}`;
+      out.dataset.state = i.breaks.length ? "bad" : "ok";
+    } catch (e) { out.textContent = String(e); }
+  }), { disabled: !v?.total });
+  main.append(head("Audit log", v ? el("span", { className: "mono tag" }, `${n(v.total)} calls`) : null, null, check, exp("jsonl"), exp("csv")), tabs, out);
   if (!v?.total) { main.append(notice("No calls recorded yet. Every Swytchcode call is logged here, with its policy decision.", "")); return; }
   const pick = el("select", { ariaLabel: "Decision" }, ...[["all", "All decisions"], ["ALLOW", "Allowed"], ["BLOCK", "Blocked"], ["REQUIRES APPROVAL", "Requires approval"], ["UNAVAILABLE", "Unavailable"]].map(([val, label]) => el("option", { value: val, selected: dec === val }, label)));
   pick.onchange = () => { dec = pick.value; coff = 0; rerender(); };
