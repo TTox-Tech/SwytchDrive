@@ -4,6 +4,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-112 | 2026-12-20 | A spec could be saved but nothing built a plan from it, and the agent could only pick a list of folders | Gap register v2 |
+| F-111 | 2026-12-20 | The pilot script passed a move that left a file failed | e2e on PR 61 |
 | F-110 | 2026-12-20 | Each screen, the agent and the CLI described a move in their own way, so nothing could say exactly what a person approved | Gap register v2 |
 | F-109 | 2026-12-20 | A bug report had no safe way to say what version and state a device was in | Gap register v2 |
 | F-108 | 2026-12-20 | Nothing could prove later what a move did, or that a report was not edited | Gap register v2 |
@@ -119,6 +121,20 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** The view lives in `S.view`; `S.mode` is only the plan method and starts as copy.
 - **Regression check.** Desktop smoke: after load the method is copy and the view agentic, and switching to Manual leaves the method as copy.
 - **Lesson.** One name, one meaning. A field that two features share is a bug waiting for the second feature.
+### F-112 · A spec could be saved but nothing built a plan from it, and the agent could only pick a list of folders
+- **Trigger.** Gap register v2, AR-2 and AR-5 (B5b).
+- **Cause.** The plan-saving steps (local rules, accounts, space, lease, half-done move, rule revision) were written out in the CLI and again in the agent tools, and neither knew about specs.
+- **Fix.** `core::draft` holds those steps once (`prepare`, `Prepared::save`, `exclude`), used by `swytchdrive plan`, the agent's `draft_copy_plan` and the new `draft::from_spec`. `swytchdrive plan --spec` builds the Drive plan the saved spec describes: scope ids must be in the scan, excluded folders and everything in them are skipped, `max_items` is a hard cap, and the connected accounts must be the spec's. The job records the spec fingerprint and Approve's fingerprint includes it (plans without a spec keep the old fingerprint). Agent tools `get_spec`, `draft_spec`, `plan_from_spec`: the agent names Drive folders by scan refs and sees refs back, so Drive ids still never leave the machine; `plan_from_spec` needs the current spec hash and copies only (ownership transfer stays the person's choice); the Approve card starts with the spec's name. Not built yet, and refused with that message: Drive conflicts "skip" and delta schedules (B7), object storage plans from a spec (use `swytchdrive objects plan`).
+- **Regression check.** `draft::tests` (exclusion subtree, refused parts), `approve::tests::approval_binds_the_spec_and_leaves_plans_without_one_as_they_were`, e2e MCP block (ids refused in scope, unknown field, refs round trip, stale hash, card names the spec) and pilot block (`plan --spec` bound, folder excluded, wrong account refused), red-team script.
+- **Lesson.** Write a sequence of safety checks once; a second copy drifts.
+
+### F-111 · The pilot script passed a move that left a file failed
+- **Trigger.** Building B5b: the e2e pilot pointed the fake Swytchcode at the wrong list folder, one file failed, and the pilot still printed PASS for Move and Verify.
+- **Cause.** `swytchdrive move` and `verify` exit 0 when files are left to retry ("run move again"), which is right for a person at a terminal but not for a pass/fail check.
+- **Fix.** The pilot adds "Every item copied and verified": done must equal total with nothing failed, read from diagnostics counts. The e2e pilot uses its own list folder.
+- **Regression check.** e2e pilot block requires that step to pass.
+- **Lesson.** A check script must test the outcome, not the exit code of a command built for retries.
+
 ### F-110 · Each screen, the agent and the CLI described a move in their own way, so nothing could say exactly what a person approved
 - **Trigger.** Gap register v2, AR-2 (Critical).
 - **Cause.** Source and destination were fixed as Drive A and B, scope was a list of ids passed to `plan`, and the method, conflict and check choices lived in flags, the window and the agent's draft separately.
