@@ -194,6 +194,9 @@ enum Cmd {
 enum ObjCmd {
     /// Install the Swytchcode provider and rule pack that check every copy batch. Run once.
     Setup,
+    /// Save a saved endpoint's access key pair in the OS keychain (read from stdin, one per
+    /// line), or --forget it. Keys there are used before environment variables.
+    Keys { name: String, #[arg(long)] forget: bool },
     /// Put a destination endpoint on the approved list (or take it off with --remove).
     /// Copies to any other destination are blocked by Swytchcode policy.
     Allow { endpoint: std::path::PathBuf, #[arg(long)] remove: bool },
@@ -304,7 +307,8 @@ fn main() {
 
 fn objects(c: ObjCmd) -> Result<()> {
     use swytchdrive_objects::{plan::Plan, run, Endpoint, Store};
-    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    // Keychain first (the key card and `objects keys` save there), then the environment.
+    let env = swytchdrive_core::endpoints::credential;
     let open = |p: &std::path::Path| -> Result<(Endpoint, Store)> {
         let e = Endpoint::load(p)?;
         let s = Store::open(&e, env)?;
@@ -312,6 +316,19 @@ fn objects(c: ObjCmd) -> Result<()> {
     };
     let stores = |plan: &Plan| -> Result<(Store, Store)> { Ok((Store::open(plan.source(), env)?, Store::open(plan.dest(), env)?)) };
     match c {
+        ObjCmd::Keys { name, forget } => {
+            let data = Ctx::open()?.data_dir;
+            if forget {
+                let saved = swytchdrive_core::endpoints::list(&data).into_iter().find(|x| x.name == name).context("No saved endpoint by that name.")?;
+                swytchdrive_core::endpoints::forget_keys(&saved)?;
+                println!("Keys for {name} removed from the keychain.");
+            } else {
+                let id = read_stdin_secret("Access key ID: ")?;
+                let secret = read_stdin_secret("Secret access key: ")?;
+                swytchdrive_core::endpoints::save_keys(&data, &name, &id, &secret)?;
+                println!("Keys for {name} saved in the keychain.");
+            }
+        }
         ObjCmd::Setup => {
             let swy = Ctx::open()?.objects_swy();
             objects_gate::setup(&swy)?;
