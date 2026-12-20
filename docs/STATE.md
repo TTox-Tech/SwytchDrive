@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-20.
 
+## Settings in the app, pushed agent events, agent health, links from the chat (F-102, F-103)
+
+20 December 2026. The agent and mode live in `<data>/settings.json` (0600) instead of the window's localStorage; an older window's values are brought over once. `swytchdrive settings [--agent X] [--mode agentic|manual]` shows or changes them, and `swytchdrive ready` prints one local readiness report (agent state, plan state, waiting requests, background jobs, busy holder) that the app also serves as `readiness`. The app watches the agent's request files and background jobs and pushes `agent-files` to the window; the 5 s poll is gone. It also tries the agent's port every 3 s and pushes `agent-health`, shown as one dot above the message box with Start when Hermes is down. Agent steps saved in a chat keep the tool name and link to their screen (Scan, Plan, Move, Verify, Policies, Connect). Verified with core and app tests, `tests/e2e.sh` on one CPU and the desktop smoke in Chromium. Not yet verified: the watcher in the real WebKitGTK window and on the VM, and real Hermes tool names in the links.
+
 ## Agent scans and verifies run in the background (F-100, F-101)
 
 20 December 2026. The agent's `scan_source` and `verify` start a background job and answer at once; `job_status` reports progress and the result, `cancel_job` stops it. Jobs run in their own process and are listed by `status` and `swytchdrive jobs`. Agent requests (move, policy preset, form) expire after 24 hours. CI runs the CLI end-to-end suite on one CPU and checks a 200,000-item plan against a time budget. Verified with core and app tests, `tests/e2e.sh` on one CPU and the agent red-team suite. Not yet verified: a real Hermes polling `job_status` during a large Drive scan, and the job list in the desktop window (it comes with the status panel).
