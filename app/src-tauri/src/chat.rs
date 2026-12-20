@@ -2,7 +2,9 @@
 // a restart never loses a conversation, and the work done in each chat stays with it.
 use super::{blocking, ctx, e, workspace, R};
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use tauri::Emitter;
 use std::time::{Duration, Instant};
 use swytchdrive_core::{agent, chats::{Chat, Store, Summary}, job::Job, vault, Ctx};
 
@@ -11,6 +13,26 @@ use swytchdrive_core::{agent, chats::{Chat, Store, Summary}, job::Job, vault, Ct
 static OWNER: Mutex<Option<(Instant, String)>> = Mutex::new(None);
 // One chat file is read and replaced at a time, so a note saved during a long reply survives.
 static WRITE: Mutex<()> = Mutex::new(());
+
+// Set by Stop. The streaming turn checks it between events and closes the connection.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// Stop the reply that is streaming now. The gateway ends its run when the connection closes.
+#[tauri::command]
+pub async fn chat_stop() -> R<()> {
+    blocking(|| {
+        STOP.store(true, Ordering::Relaxed);
+        Ok(())
+    })
+    .await
+}
+
+#[derive(Serialize, Clone)]
+struct Progress {
+    chat: String,
+    #[serde(flatten)]
+    live: agent::Live,
+}
 
 pub fn forget_owner() {
     *OWNER.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -103,7 +125,7 @@ pub struct Turn {
 /// a reload while it thinks keeps it; on failure it is taken back out and the box gets it again.
 /// The model sees the chat so far and the job's counts, never file contents or account emails.
 #[tauri::command]
-pub async fn agent_chat(which: String, chat: Option<String>, text: String, agentic: Option<bool>) -> R<Turn> {
+pub async fn agent_chat(app: tauri::AppHandle, which: String, chat: Option<String>, text: String, agentic: Option<bool>) -> R<Turn> {
     // An agentic turn runs Hermes tools and can take minutes (F-88).
     blocking(move || {
         let a = agent::Agent::parse(&which).map_err(e)?;
@@ -130,12 +152,26 @@ pub async fn agent_chat(which: String, chat: Option<String>, text: String, agent
                     "rules_current": j.rule_revision == rules.revision})
             })
         });
-        let answer = agent::chat(a.default_url(), a.model(), &key, &context, &history);
+        // Text, thinking and tool steps reach the window as they happen ("chat-live"). Finished
+        // tool steps are saved in the chat as work items.
+        STOP.store(false, Ordering::Relaxed);
+        let mut steps: Vec<String> = vec![];
+        let answer = agent::chat_stream(a.default_url(), a.model(), &key, &context, &history, &STOP, |live| {
+            if let agent::Live::Tool { label, tool, status, .. } = &live {
+                if status == "completed" {
+                    steps.push(if label.is_empty() { tool.clone() } else { label.clone() });
+                }
+            }
+            let _ = app.emit("chat-live", Progress { chat: id.clone(), live });
+        });
         // Read the file again: notes may have been added while the model worked.
         let _w = WRITE.lock().unwrap_or_else(|p| p.into_inner());
         let mut current = s.load(&id).map_err(|_| "That chat is gone. Start a new one.")?;
         match answer {
             Ok(reply) => {
+                for step in &steps {
+                    Store::push(&mut current, "assistant", &format!("Ran {step}"), Some("work")).map_err(e)?;
+                }
                 // The window may turn a bare action word into a check; it records that itself.
                 if !matches!(reply.trim(), "CHECK_DRIVE" | "PREVIEW_COPY_ALL") {
                     Store::push(&mut current, "assistant", &reply, None).map_err(e)?;
@@ -144,6 +180,10 @@ pub async fn agent_chat(which: String, chat: Option<String>, text: String, agent
                 Ok(Turn { chat: id, reply })
             }
             Err(err) => {
+                // Steps that already ran stay on record even when the reply didn't come.
+                for step in &steps {
+                    Store::push(&mut current, "assistant", &format!("Ran {step}"), Some("work")).map_err(e)?;
+                }
                 if let Some(at) = current.messages.iter().rposition(|m| m.role == "user" && m.kind.is_none() && m.text == text.trim()) {
                     current.messages.remove(at);
                 }
