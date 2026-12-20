@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-20.
 
+## Storage keys in the keychain (F-113)
+
+20 December 2026. Keys for a saved storage endpoint are typed into a masked key card (account form, or the agent's `endpoint_keys` ask) or piped to `swytchdrive objects keys NAME`, and saved in the keychain; the agent never sees them. Key-like text in the chat is removed before it is shown, saved or sent. Verified with core tests, e2e and the browser suite with mocked IPC. Not yet verified: a real S3 copy using keychain keys, and the native keychain on the VM (headless uses the passphrase vault).
+
 ## Migration spec v1 (F-110)
 
 20 December 2026. One `MigrationSpec` says what moves, from which Google account or saved endpoint to which, scope, method, conflicts (keep both or skip), verify level and schedule. `swytchdrive spec --set FILE` checks and saves it as `<data>/spec.json`; `spec` shows it with its SHA-256. Schema: docs/schema/migration-spec.v1.json. Verified with core tests and e2e. `swytchdrive plan --spec` builds the Drive plan from it and binds Approve to its hash; the agent writes it with `draft_spec` (folders as scan refs), then `plan_from_spec` and `request_move` (F-112). Not yet: the screens writing it (B6a), object storage plans from a spec, Drive conflicts "skip" and delta runs (B7).
