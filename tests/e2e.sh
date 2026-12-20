@@ -270,6 +270,23 @@ grep -q "3 failed" "$T/blocked.txt"; ok "policy block is shown and nothing moves
 $BIN log > "$T/log.txt"; grep -q "BLOCK  *Blocked or withheld" "$T/log.txt"; grep -q "ALLOW  *Succeeded" "$T/log.txt"
 $BIN log --csv "$T/log.csv" >/dev/null; ! grep -q "a.jpg" "$T/log.csv"; ok "audit log records every call, the export has no file names"
 $BIN log --jsonl "$T/log.jsonl" >/dev/null; python3 -I -c "import json,sys;[json.loads(l)['decision'] for l in open(sys.argv[1])]" "$T/log.jsonl"; ! grep -q "a.jpg" "$T/log.jsonl"; ok "JSONL export parses and has no file names"
+$BIN log --verify > "$T/chain.out"; grep -q "Chain intact." "$T/chain.out"
+cp "$SWYTCHDRIVE_HOME/calls.log" "$T/calls.bak"; sed -i 2d "$SWYTCHDRIVE_HOME/calls.log"
+if $BIN log --verify >/dev/null 2>&1; then echo "FAIL: a removed audit line went unnoticed"; exit 1; fi
+cp "$T/calls.bak" "$SWYTCHDRIVE_HOME/calls.log"; ok "the audit log is a hash chain: a removed line is caught"
+$BIN report --out "$T/report.json" >/dev/null
+$BIN report --verify "$T/report.json" > "$T/report.out"; grep -q "Signatures OK" "$T/report.out"
+$BIN report --verify "$T/report.json" --signer "$($BIN report --signer)" >/dev/null
+! grep -q "a.jpg" "$T/report.json"
+python3 -I - "$T/report.json" "$T/forged.json" <<'FORGE'
+import json, sys
+r = json.load(open(sys.argv[1])); b = json.loads(r["body"])
+assert b["audit_log"]["intact"] and b["audit_log"]["head_sha256"]
+b["items"]["failed"] = 0; b["items"]["verified"] += 1; r["body"] = json.dumps(b)
+json.dump(r, open(sys.argv[2], "w"))
+FORGE
+if $BIN report --verify "$T/forged.json" >/dev/null 2>&1; then echo "FAIL: an edited report passed"; exit 1; fi
+ok "the move report is signed (ML-DSA-65 + Ed25519), has no file names, and an edit is caught"
 
 # Outside a run the plan's list is closed, so a write to any file is blocked.
 [ ! -s "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/job_files.txt" ]; ok "no job, no writes: list is empty after a run"

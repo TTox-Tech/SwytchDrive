@@ -243,13 +243,13 @@ sd ls                         # top-level folders and their ids
 sd plan                       # everything; or: sd plan --select <id> --select <id>
 sd move                       # Ctrl-C stops safely after the current file; run again to resume
 sd verify
-sd report --out /data/report.txt
+sd report --out /data/report.json   # signed, no file names; check with: sd report --verify /data/report.json
 ```
 
 Leave tmux running with `Ctrl-b` then `d`. Copy the report to your PC with:
 
 ```sh
-docker run --rm -v swytchdrive:/data busybox cat /data/report.txt > report.txt
+docker run --rm -v swytchdrive:/data busybox cat /data/report.json > report.json
 ```
 
 ## Desktop window from the server
