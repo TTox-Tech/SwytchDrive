@@ -4,7 +4,59 @@
 use anyhow::{anyhow, Context, Result};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
+
+/// Longest one `swy exec` may take before we stop waiting. One Google page or one copy can be
+/// slow, but a call that hangs (network, an auth prompt) must not hold the writer lease forever.
+/// Override with SWYTCHDRIVE_SWY_TIMEOUT_SECS (10 to 3600).
+pub const EXEC_TIMEOUT: Duration = Duration::from_secs(120);
+/// Setup-type commands (auth, get, add method, policy validate).
+pub const RUN_TIMEOUT: Duration = Duration::from_secs(60);
+
+fn exec_timeout() -> Duration {
+    std::env::var("SWYTCHDRIVE_SWY_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|s| Duration::from_secs(s.clamp(10, 3600)))
+        .unwrap_or(EXEC_TIMEOUT)
+}
+
+/// Run a command with a deadline. On timeout the process is killed and reaped, and the error
+/// kind is `TimedOut`. `input` is written to stdin (then closed); otherwise stdin is empty, so
+/// a prompt fails fast instead of waiting for a terminal that isn't there.
+pub fn output_within(mut c: Command, limit: Duration, input: Option<&[u8]>) -> std::io::Result<Output> {
+    use std::io::{Read, Write};
+    c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = c.spawn()?;
+    if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
+        // A command that asks nothing closes stdin early; that is not an error.
+        let _ = stdin.write_all(bytes);
+    }
+    let drain = |mut r: Box<dyn Read + Send>| std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = r.read_to_end(&mut buf);
+        buf
+    });
+    let out = drain(Box::new(child.stdout.take().expect("piped")));
+    let err = drain(Box::new(child.stderr.take().expect("piped")));
+    let deadline = std::time::Instant::now() + limit;
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break st;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("Swytchcode did not answer within {} s and was stopped", limit.as_secs()),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    Ok(Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
+}
 
 /// Why a call did not run. Policy outcomes are first-class: the UI shows them as-is.
 #[derive(Debug)]
@@ -125,7 +177,9 @@ impl Swy {
 
     /// Who swy is signed in as with its own browser login (not the API key), if anyone.
     pub fn session(&self) -> Option<String> {
-        let out = Command::new(&self.bin).arg("whoami").env("SWYTCHCODE_NO_TELEMETRY", "1").env_remove("SWYTCHCODE_TOKEN").output().ok()?;
+        let mut c = Command::new(&self.bin);
+        c.arg("whoami").env("SWYTCHCODE_NO_TELEMETRY", "1").env_remove("SWYTCHCODE_TOKEN");
+        let out = output_within(c, Duration::from_secs(20), None).ok()?;
         if !out.status.success() {
             return None;
         }
@@ -137,7 +191,6 @@ impl Swy {
     /// waiting in the background until the browser step is done; poll `session`.
     pub fn login_start(&self) -> Result<Option<String>> {
         use std::io::{Read, Write};
-        use std::process::Stdio;
         let mut child = Command::new(&self.bin)
             .arg("login")
             .env("SWYTCHCODE_NO_TELEMETRY", "1")
@@ -190,7 +243,9 @@ impl Swy {
 
     /// Run a non-exec swy command (auth, init, policy...) and return stdout.
     pub fn run(&self, args: &[&str]) -> Result<String> {
-        let out = self.command().args(args).output().with_context(|| format!("running {}", self.bin.display()))?;
+        let mut c = self.command();
+        c.args(args);
+        let out = output_within(c, RUN_TIMEOUT, None).with_context(|| format!("running swy {}", args.first().unwrap_or(&"")))?;
         if !out.status.success() {
             if args.starts_with(&["auth", "connect"]) {
                 return Err(anyhow!("{}", connection_failure(&said(&out.stdout, &out.stderr))));
@@ -203,21 +258,9 @@ impl Swy {
     /// Like `run`, for a command that asks "[y/N]" before it changes something (auth
     /// disconnect). Answers yes on stdin: without a terminal swy would read no answer and stop.
     pub fn run_confirmed(&self, args: &[&str]) -> Result<String> {
-        use std::io::Write;
-        use std::process::Stdio;
-        let mut child = self
-            .command()
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .with_context(|| format!("running {}", self.bin.display()))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            // A command that asks nothing closes stdin early; that is not an error.
-            let _ = stdin.write_all(b"y\n");
-        }
-        let out = child.wait_with_output().with_context(|| format!("running {}", self.bin.display()))?;
+        let mut c = self.command();
+        c.args(args);
+        let out = output_within(c, RUN_TIMEOUT, Some(b"y\n")).with_context(|| format!("running swy {}", args.first().unwrap_or(&"")))?;
         if !out.status.success() {
             return Err(anyhow!("swy {} failed: {}", args.first().unwrap_or(&""), said(&out.stdout, &out.stderr)));
         }
@@ -277,7 +320,12 @@ impl Swy {
                 c.arg("--body").arg(text);
             }
         }
-        let out = c.output().map_err(|e| SwyError::Other(anyhow!("cannot start swy: {e}")))?;
+        // A timed-out write may or may not have reached Google: it is reported as unknown
+        // ("Outcome unknown" in the audit log), and the job's retry looks for it first.
+        let out = output_within(c, exec_timeout(), None).map_err(|e| match e.kind() {
+            std::io::ErrorKind::TimedOut => SwyError::Other(anyhow!("swy exec {tool}: {e}")),
+            _ => SwyError::Other(anyhow!("cannot start swy: {e}")),
+        })?;
         drop(body_file);
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -386,7 +434,9 @@ impl Swy {
         }
         let config: Value = serde_json::from_slice(&std::fs::read(self.project.join(".swytchcode/tooling.json"))?)?;
         check_drive_schema(&config, methods)?;
-        let out = self.command().args(["policy", "validate"]).output()?;
+        let mut c = self.command();
+        c.args(["policy", "validate"]);
+        let out = output_within(c, RUN_TIMEOUT, None)?;
         let warnings = [out.stdout, out.stderr].iter().any(|buf| String::from_utf8_lossy(buf).contains("is not an input of the target"));
         if !out.status.success() || warnings {
             return Err(anyhow!("Local policy validation failed. Check swy policy validate before continuing."));
@@ -403,7 +453,9 @@ impl Swy {
         // swy can report a missing id on stdout and still exit 0: check tooling.json itself.
         let mut first_reason = None;
         for id in methods {
-            let r = self.command().args(["add", "method", id]).output();
+            let mut c = self.command();
+            c.args(["add", "method", id]);
+            let r = output_within(c, RUN_TIMEOUT, None);
             if first_reason.is_none() {
                 if let Ok(o) = &r {
                     let text = said(&o.stdout, &o.stderr);
@@ -564,6 +616,32 @@ fn first_message(stdout: &str, stderr: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_command_is_stopped_at_the_deadline() {
+        let mut c = Command::new("sh");
+        c.args(["-c", "sleep 30"]);
+        let t = std::time::Instant::now();
+        let e = output_within(c, Duration::from_millis(300), None).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
+        assert!(t.elapsed() < Duration::from_secs(5), "must not wait for the child: {:?}", t.elapsed());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_within_keeps_output_and_feeds_stdin() {
+        let mut c = Command::new("sh");
+        c.args(["-c", "read a; echo got:$a; echo warn >&2; exit 3"]);
+        let o = output_within(c, Duration::from_secs(10), Some(b"y\n")).unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stdout), "got:y\n");
+        assert_eq!(String::from_utf8_lossy(&o.stderr), "warn\n");
+        assert_eq!(o.status.code(), Some(3));
+        let mut c = Command::new("sh");
+        c.args(["-c", "read a || echo no-terminal"]);
+        let o = output_within(c, Duration::from_secs(10), None).unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stdout), "no-terminal\n", "a prompt must not wait for input");
+    }
 
     #[test]
     fn method_ids_must_be_enabled_in_tools() {
