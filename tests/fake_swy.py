@@ -97,6 +97,10 @@ def main():
                  "provider_slug": argv[2], "tenant_id": t})
         out({"authorization_url": f"https://fake.test/connect/{t}"})
     if argv[:2] == ["auth", "disconnect"]:
+        # Real swy with no valid sign-in: only --local works.
+        if os.getenv("FAKE_AUTH_OFFLINE") and "--local" not in argv:
+            print(f'error: cannot reach the server to disconnect {argv[2]} for end user "{flags(argv)["tenant"]}" (not logged in or no workspace found) - run `swytchcode login`, or pass --local to remove only the local copy', file=sys.stderr)
+            sys.exit(1)
         s["connected"].pop(flags(argv)["tenant"], None)
         save(s)
         out({"ok": True})
