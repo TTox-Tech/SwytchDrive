@@ -368,8 +368,23 @@ mod tests {
         let port = server.local_addr().unwrap().port();
         std::thread::spawn(move || {
             let (mut s, _) = server.accept().unwrap();
+            // Read the whole request first. Closing with unread bytes makes the kernel send a
+            // reset, which the client can see before the answer (F-105).
+            let mut req = vec![];
             let mut buf = [0u8; 8192];
-            let _ = s.read(&mut buf);
+            loop {
+                let n = s.read(&mut buf).unwrap();
+                req.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&req);
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let len = text.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0))).unwrap_or(0);
+                    if req.len() >= end + 4 + len || n == 0 {
+                        break;
+                    }
+                } else if n == 0 {
+                    break;
+                }
+            }
             let body = concat!(
                 "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
                 "event: hermes.tool.progress\ndata: {\"tool\":\"scan_source\",\"label\":\"Scanning A\",\"toolCallId\":\"c1\",\"status\":\"running\"}\n\n",
@@ -378,6 +393,9 @@ mod tests {
                 "data: {\"choices\":[{\"delta\":{\"content\":\"3 files.\"}}]}\n\n",
                 "data: [DONE]\n\n");
             write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            // Let the client close first.
+            let _ = s.shutdown(std::net::Shutdown::Write);
+            let _ = s.read(&mut buf);
         });
         let stop = std::sync::atomic::AtomicBool::new(false);
         let mut seen = vec![];

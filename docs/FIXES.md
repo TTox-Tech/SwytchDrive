@@ -5,6 +5,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | # | Date | Area | Found by |
 |---|---|---|---|
 | F-93 | 2026-12-20 | Settings had no structure and the shell was cluttered with a palette button, badges and a fixed "Hermes" label | Operator review |
+| F-105 | 2026-12-20 | The streamed-reply test failed now and then with "Connection reset by peer" | CI on PR 56 |
 | F-104 | 2026-12-20 | A background task's state file could be read empty while two writers saved it | CI on main |
 | F-101 | 2026-12-20 | An Approve card or agent form from days ago still waited for a tap | Gap register v2 |
 | F-100 | 2026-12-20 | The agent's Drive scan ran inside one chat request and timed it out on a big Drive | Dec 19 review |
@@ -104,6 +105,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-105 · The streamed-reply test failed now and then with "Connection reset by peer"
+- **Trigger.** `agent::tests::a_streamed_turn_collects_the_reply_and_reports_each_step` failed in CI on PR 56 (passes here, 30 of 30, and 10 of 10 on one CPU).
+- **Cause.** The test's fake gateway did one `read`, wrote its answer and dropped the socket. When the request arrived in more than one piece, unread bytes were left, and closing a socket with unread data sends a reset; the client could see it before the answer.
+- **Fix.** The fake gateway reads the whole request (headers and Content-Length body), answers, shuts its side and waits for the client to close. Test only; the app's code is unchanged.
+- **Regression check.** The same test, repeated; CI on this PR.
+- **Lesson.** A fake server must read everything it was sent before it closes.
 
 ### F-104 · A background task's state file could be read empty while two writers saved it
 - **Trigger.** The `test` job on main after F-100 landed: `bg::tests::a_task_runs_reports_and_finishes` failed with "Unreadable job file. EOF while parsing a value".
