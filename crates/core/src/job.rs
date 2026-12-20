@@ -219,7 +219,7 @@ impl Job {
 
     /// B accepts the reviewed list. Refused if the list changed since `review_id` was shown.
     pub fn accept(&mut self, review_id: &str, dir: &Path) -> Result<usize> {
-        let _lease = crate::lease::Lease::take(dir)?;
+        let _lease = crate::lease::Lease::take_for(dir, "accepting ownership in B")?;
         let reqs = self.requests();
         if reqs.is_empty() {
             anyhow::bail!("No requests need your decision.");
@@ -256,7 +256,7 @@ impl Job {
     /// Run (or resume) the move. Stops cleanly when `stop` is set. Safe to call again.
     /// The plan's file ids are open for writing only while this runs.
     pub fn run(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, on_progress: impl FnMut(&Progress) + Send) -> Result<()> {
-        let _lease = crate::lease::Lease::take(dir)?;
+        let _lease = crate::lease::Lease::take_for(dir, "copying files")?;
         let saved = Self::load(dir)?.ok_or_else(|| anyhow!("No saved Drive plan"))?;
         if saved.id != self.id {
             return Err(anyhow!("Drive plan changed. Review the current plan first."));
@@ -415,7 +415,7 @@ impl Job {
     /// Compare B against the manifest: ownership for transfers, checksum for copies.
     /// One listing of everything the job tagged in B; a per-file read only for what it misses.
     pub fn verify(&mut self, d: &Drive, dir: &Path) -> Result<Progress> {
-        let _lease = crate::lease::Lease::take(dir)?;
+        let _lease = crate::lease::Lease::take_for(dir, "verifying the copy")?;
         // Callers load the job before this lease. A move may have saved progress in between, so
         // work on the saved copy; never write back a stale one or one for a different plan.
         let saved = Job::load(dir)?.context("No saved plan.")?;

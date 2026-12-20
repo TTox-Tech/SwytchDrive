@@ -324,7 +324,7 @@ impl MailJob {
 
     /// Import everything not yet in B. Stops cleanly when `stop` is set; safe to run again.
     pub fn run(&mut self, mail: &Mail, dir: &Path, stop: &AtomicBool, mut on_progress: impl FnMut(&MailProgress)) -> Result<()> {
-        let _lease = crate::lease::Lease::take(dir)?;
+        let _lease = crate::lease::Lease::take_for(dir, "importing mail")?;
         if let Some(saved) = Self::load(dir)? {
             if saved.id != self.id {
                 bail!("Mail plan changed. Review the current plan before importing.");
@@ -403,7 +403,7 @@ impl MailJob {
 
     /// Check each imported message still exists in B.
     pub fn verify(&mut self, mail: &Mail, dir: &Path) -> Result<MailProgress> {
-        let _lease = crate::lease::Lease::take(dir)?;
+        let _lease = crate::lease::Lease::take_for(dir, "verifying imported mail")?;
         self.validate_accounts(mail)?;
         for e in self.entries.iter_mut().filter(|e| e.status == MailStatus::Imported) {
             let Some(id) = e.dest_id.clone() else { continue };

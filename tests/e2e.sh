@@ -42,7 +42,7 @@ mkdir -p "$SWYTCHDRIVE_HOME"
 (
   flock -n 9
   if "$BIN" setup >"$T/busy" 2>&1; then exit 1; fi
-  grep -q 'another SwytchDrive' "$T/busy"
+  grep -q 'SwytchDrive is busy' "$T/busy"
   test ! -e "$SWYTCHDRIVE_HOME/swy-project"
 ) 9>"$SWYTCHDRIVE_HOME/writer.lock"
 ok "second process refuses setup before creating a project"

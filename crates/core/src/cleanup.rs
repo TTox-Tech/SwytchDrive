@@ -121,7 +121,7 @@ impl Job {
 
     /// Keep the originals of a reviewed group. They are not offered again.
     pub fn keep_group(&mut self, review: &str, dir: &Path) -> Result<usize> {
-        let _lease = crate::lease::Lease::take(dir)?;
+        let _lease = crate::lease::Lease::take_for(dir, "moving verified originals to Trash")?;
         let g = self.reviewed(review)?;
         self.kept.extend(g.files.iter().map(|f| f.source.clone()));
         self.save(dir)?;
@@ -133,7 +133,7 @@ impl Job {
         if !enabled(config_dir) {
             bail!("Cleanup is off. Turn it on in Settings (or `swytchdrive cleanup on`) first.");
         }
-        let _lease = crate::lease::Lease::take(dir)?;
+        let _lease = crate::lease::Lease::take_for(dir, "moving verified originals to Trash")?;
         d.swy.validate_drive_policy(d.m)?;
         self.validate_accounts(d)?;
         let g = self.reviewed(review)?;
