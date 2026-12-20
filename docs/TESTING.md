@@ -193,7 +193,9 @@ The Linux E2E script uses `flock` to hold writer.lock across CLI setup. Check re
 
 ## 8. CI matrix
 
-Full CI runs on PRs, merge groups, main, all tags and manual dispatch. Open a draft PR for continuous feedback on a branch. Security still runs on every push. A newer PR run supersedes its older CI run only. Tests, browser and packaging run independently. An uploaded package can exist after test failure. Require all checks before use.
+Full CI runs on PRs, merge groups, main, all tags, nightly and manual dispatch. Open a draft PR for continuous feedback on a branch. Security and container still run on every push. A newer PR run cancels its older ci, security and container runs. Tests, browser and packaging run independently. An uploaded package can exist after test failure. Require all checks before use.
+
+Speed-ups (F-91), none of which drops a check: compiled Rust dependencies and pinned scanner tools come from the Actions cache, which only main, tags and nightly write. A main push whose tree a same-repo PR already passed skips ci (re-signing changes commit ids, not content); tags, nightly and manual runs never skip. A PR that only changes docs, tests, scanner config or the security/container workflows builds the linux-x64 installer only. PR container builds reuse cached Docker layers; anything published is built with no cache.
 
 Run the browser test with Python Playwright 1.66.0 and Chrome or Chromium. Seed 1316 shuffles six screens four times, toggles the rail and varies viewport width. The test checks navigation state, visible headings and uncaught errors. It serves local UI files and substitutes Tauri IPC. It cannot establish native maximize performance or Google acceptance.
 

@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-91 | 2026-12-20 | CI took about 15 minutes per PR, then ran again on main | Operator |
 | F-90 | 2026-12-19 | Demo viewer froze on Ctrl+Z and a LocalForward line broke the tunnel | Operator on the laptop |
 | F-88 | 2026-12-19 | Whole app froze while the agent answered a chat | Operator on the VM |
 | F-87 | 2026-12-19 | Drive names could hide or reverse text in the app | Audit review |
@@ -95,6 +96,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-91 · CI took about 15 minutes per PR, then ran again on main
+- **Trigger.** Operator question, 20 Dec: "why is CI running twice, and so long?"
+- **Symptom.** A PR took about 15 minutes, then the same code ran the full suite again (about 13 minutes) after it reached main. That is about 480 workflow runs in a week.
+- **Cause.** Nothing was cached: every cargo job, and the four installer builds, compiled all dependencies from scratch. cargo-deny, s3s-fs, osv-scanner and govulncheck were compiled on every run. Re-signing commits for main gives them new ids, so GitHub saw new code. Windows and ARM installers (9-12 min) were built even for docs-only PRs. Security and container never cancelled stale PR runs.
+- **Fix.** Rust dependency cache (Swatinem/rust-cache) and per-version tool caches, written only by main, tags and a new nightly run. The `plan` job skips a main push whose git tree a same-repo PR already passed (marker artifact `ci-passed-<tree>`; fork markers are ignored). Docs/tests/scanner-config PRs build only the linux-x64 installer. PR container builds read a Docker layer cache; published images are built with no cache. Stale PR runs are cancelled in every workflow.
+- **Regression check.** Compare run times on the next code PR and the main push after it. Every required check still reports on every PR.
+- **Lesson.** Cache by content, not by commit id. Signing a commit changes its id, not what it tests.
 
 ### F-90 · Demo viewer froze on Ctrl+Z and a LocalForward line broke the tunnel
 - **Trigger.** Laptop run of `swytchdrive-demo`, 19 Dec. Ctrl+Z in Konsole, then a second run.
