@@ -31,6 +31,8 @@ const MAX_ROWS: usize = 200;
 const POLICY_REQUEST: &str = "policy-request.json";
 const MAX_PRESET: usize = 10;
 const ASK: &str = "agent-ask.json";
+/// Files the agent writes for the person to answer. The app watches them (core::readiness).
+pub const AGENT_FILES: [&str; 3] = [REQUEST, POLICY_REQUEST, ASK];
 /// An agent's request (move, policy preset, form) is dropped after a day: an Approve card from
 /// yesterday's conversation should not sit there waiting for a tap.
 pub const REQUEST_TTL_SECS: u64 = 86_400;
