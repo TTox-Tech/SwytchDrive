@@ -5,6 +5,9 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | # | Date | Area | Found by |
 |---|---|---|---|
 | F-93 | 2026-12-20 | Settings had no structure and the shell was cluttered with a palette button, badges and a fixed "Hermes" label | Operator review |
+| F-99 | 2026-12-20 | An answer typed into the agent's form while it was still replying was never sent | Dec 19 review |
+| F-98 | 2026-12-20 | Any busy moment said "another SwytchDrive is running this move", even during a scan | Dec 19 review |
+| F-97 | 2026-12-20 | A hung Swytchcode call could wait forever and hold the writer lock | Dec 19 review |
 | F-92 | 2026-12-20 | Start fresh said "Not fully reset" for every connection and kept the old Hermes move card | Operator on the VM |
 | F-91 | 2026-12-20 | CI took about 15 minutes per PR, then ran again on main | Operator |
 | F-90 | 2026-12-19 | Demo viewer froze on Ctrl+Z and a LocalForward line broke the tunnel | Operator on the laptop |
@@ -98,6 +101,27 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-99 · An answer typed into the agent's form while it was still replying was never sent
+- **Trigger.** Dec 19 review, bug 4 (gap UX-6).
+- **Cause.** The form cleared itself and put the answer into the message box, but the box is disabled while the agent replies, so `send` returned early. The answer sat there until someone noticed.
+- **Fix.** While the agent is busy, the answer is queued and the status line says "Your answer is queued and sends when Hermes finishes". It is sent as soon as the turn ends. Switching Swytchcode account drops the queue.
+- **Regression check.** Desktop smoke: the form appears during a held reply, the answer is not sent while busy, then is sent once the reply ends.
+- **Lesson.** Never hand input to a control that is disabled.
+
+### F-98 · Any busy moment said "another SwytchDrive is running this move", even during a scan
+- **Trigger.** Dec 19 review, bug 3 (gap AR-4).
+- **Cause.** The writer lease knew only that it was held, not by what. Several app commands also replaced its message with a generic "Device busy".
+- **Fix.** The holder writes what it is doing, when it started and who it is (the app, the CLI or the agent) into `writer.lock`. A refused writer now says, for example, "SwytchDrive is busy: scanning the source for the agent (the agent, 40 s so far)". App commands pass that text through, and the agent's `status` tool returns it in `busy` (null when free). Splitting the one lease into job, scan and settings locks comes with background jobs (gap AR-1).
+- **Regression check.** `lease::tests::refusal_names_the_work_that_holds_the_lease`; e2e refusal from a foreign holder.
+- **Lesson.** A lock's error must say who holds it and since when.
+
+### F-97 · A hung Swytchcode call could wait forever and hold the writer lock
+- **Trigger.** Dec 19 review, bug 2 (gap BE-2).
+- **Cause.** Every `swy` call used `Command::output()`, which waits without limit. A network stall or an unexpected prompt kept the lease, so every other write waited too.
+- **Fix.** One helper, `swy::output_within`, runs each call with a deadline and an empty stdin (a prompt fails at once instead of waiting for a terminal). `swy exec` gets 120 s (override with `SWYTCHDRIVE_SWY_TIMEOUT_SECS`, 10 to 3600); setup commands 60 s; `whoami` 20 s. On timeout the process is killed and reaped. A timed-out `exec` is recorded as "Outcome unknown" in the audit log, so the job's existing look-up-before-retry handles a write that may have landed. swy is one Go binary with no child processes, so killing it is enough.
+- **Regression check.** `swy::tests::a_hung_command_is_stopped_at_the_deadline` and `output_within_keeps_output_and_feeds_stdin`.
+- **Lesson.** Every external call needs a deadline. A call that can hang will, on the slowest machine.
 
 ### F-96 · Hermes worked for minutes with nothing to see, and Stop didn't stop it
 - **Trigger.** Operator, 20 Dec: an agentic request took minutes and the Console showed only "Waiting for Hermes… 41 s". There was no way to see the steps or the thinking, and Stop waiting only hid the reply while Hermes kept going.
