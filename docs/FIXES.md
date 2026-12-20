@@ -5,6 +5,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | # | Date | Area | Found by |
 |---|---|---|---|
 | F-93 | 2026-12-20 | Settings had no structure and the shell was cluttered with a palette button, badges and a fixed "Hermes" label | Operator review |
+| F-101 | 2026-12-20 | An Approve card or agent form from days ago still waited for a tap | Gap register v2 |
+| F-100 | 2026-12-20 | The agent's Drive scan ran inside one chat request and timed it out on a big Drive | Dec 19 review |
 | F-99 | 2026-12-20 | An answer typed into the agent's form while it was still replying was never sent | Dec 19 review |
 | F-98 | 2026-12-20 | Any busy moment said "another SwytchDrive is running this move", even during a scan | Dec 19 review |
 | F-97 | 2026-12-20 | A hung Swytchcode call could wait forever and hold the writer lock | Dec 19 review |
@@ -101,6 +103,20 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-101 · An Approve card or agent form from days ago still waited for a tap
+- **Trigger.** Gap register v2, EH-3.
+- **Cause.** Move requests, policy proposals and the agent's form were files with a time but no expiry.
+- **Fix.** A request older than 24 hours is removed when it is read, so the card disappears and the agent must ask again. An unreadable time counts as expired. `audit::parse_rfc3339` reads the times the app already writes.
+- **Regression check.** `mcp::tests::agent_requests_expire_after_a_day`; `audit::tests::dates_are_utc_rfc3339` round-trips times.
+- **Lesson.** A pending approval needs an end date.
+
+### F-100 · The agent's Drive scan ran inside one chat request and timed it out on a big Drive
+- **Trigger.** Dec 19 review, bug 1 and architecture point 1 (gap AR-1).
+- **Cause.** `scan_source` and `verify` did all their work before answering the tool call. A large Drive took longer than the chat's wait, the chat showed an error while the scan kept going unseen, and the agent never got the result.
+- **Fix.** Both tools now start a background job and answer at once with a `job_id`. The job runs in its own detached process (`bg-run <id>`, own process group), so it outlives a restarted tool server. Its state file in `<data>/bg/` holds counts only. New tools `job_status` (waits up to 20 s per call, then gives progress or the result; a finished scan also returns the top level as before) and `cancel_job`. Only one job of a kind runs at a time; a job whose process vanished shows as interrupted. `status` lists recent jobs, `swytchdrive jobs [--cancel ID]` shows them on the command line, and the Hermes profile allows the two new tools (a test keeps the profile and the tool server in step).
+- **Regression check.** `bg::tests` (run, one per kind, failure, interrupted, cancel, ids), e2e and the agent red-team suite poll the scan job to done; the e2e suite now runs pinned to one CPU in CI, and a 200,000-item plan has a time budget.
+- **Lesson.** Long work never runs inside a request someone is waiting on.
 
 ### F-99 · An answer typed into the agent's form while it was still replying was never sent
 - **Trigger.** Dec 19 review, bug 4 (gap UX-6).
