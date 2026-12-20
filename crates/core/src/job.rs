@@ -77,6 +77,10 @@ pub struct Progress {
     /// Offered by A, waiting for B to accept in a review.
     #[serde(default)]
     pub awaiting_b: usize,
+    /// Verified copies Drive keeps no checksum for (Google Docs, Sheets, Slides…): B has them,
+    /// of the same type and owned by B, but their content could not be compared.
+    #[serde(default)]
+    pub no_checksum: usize,
     pub current: String,
 }
 
@@ -186,6 +190,10 @@ impl Job {
         for e in work {
             p.total += 1;
             match e.status {
+                Status::Verified if e.action == Action::Copy && e.item.md5.is_none() => {
+                    p.done += 1;
+                    p.no_checksum += 1;
+                }
                 Status::Placed | Status::Verified => p.done += 1,
                 Status::Failed => p.failed += 1,
                 Status::Waiting => p.waiting += 1,
@@ -570,9 +578,13 @@ fn check(e: &Entry, v: &serde_json::Value) -> std::result::Result<(), &'static s
     }
     let owned = v["ownedByMe"].as_bool().unwrap_or(false);
     let md5_ok = e.item.md5.is_none() || v["md5Checksum"].as_str() == e.item.md5.as_deref();
+    // Without a checksum (Google Docs and other native files) the type is the one thing left to
+    // compare: a copy must not come back as something else.
+    let type_ok = v["mimeType"].as_str().is_none_or(|m| m == e.item.mime);
     match e.action {
         Action::Transfer | Action::Copy | Action::Folder if !owned => Err("B is not the owner yet"),
         Action::Copy if !md5_ok => Err("checksum differs"),
+        Action::Copy if !type_ok => Err("file type differs"),
         _ => Ok(()),
     }
 }
@@ -700,5 +712,26 @@ mod tests {
         assert_eq!(parent_of(&e, &made, &planned, "root").as_deref(), Some("b-photos"));
         // A parent outside the plan (not moved) puts the file at the root.
         assert_eq!(parent_of(&e, &HashMap::new(), &HashSet::new(), "root").as_deref(), Some("root"));
+    }
+
+    #[test]
+    fn copies_without_a_checksum_are_checked_for_type_and_counted_apart() {
+        let doc = "application/vnd.google-apps.document";
+        let mut e = Entry { item: item("d", doc), path: "Docs/d".into(), action: Action::Copy, status: Status::Placed,
+            dest_id: Some("bd".into()), permission_id: None, note: None, tries: 1 };
+        let seen = |mime: &str| serde_json::json!({"id": "bd", "trashed": false, "ownedByMe": true, "mimeType": mime});
+        assert_eq!(check(&e, &seen(doc)), Ok(()));
+        assert_eq!(check(&e, &seen("application/pdf")), Err("file type differs"));
+        assert_eq!(check(&e, &serde_json::json!({"id": "bd", "trashed": false, "ownedByMe": true})), Ok(()), "older answers without a type still pass on ownership");
+        e.item.md5 = Some("abc".into());
+        assert_eq!(check(&e, &seen(doc)), Err("checksum differs"));
+        let mut hashed = e.clone();
+        hashed.item.id = "h".into();
+        e.item.md5 = None;
+        e.status = Status::Verified;
+        hashed.status = Status::Verified;
+        let job = Job { entries: vec![e, hashed], ..Job::new(&Plan { mode: crate::plan::Mode::Copy, items: vec![] }, "a@x", "b@x") };
+        let p = job.progress();
+        assert_eq!((p.done, p.no_checksum), (2, 1), "only the copy Drive keeps no checksum for is counted apart");
     }
 }
