@@ -276,7 +276,7 @@ pub fn tools() -> Value {
             "required": ["question", "fields"], "additionalProperties": false}},
         {"name": "status", "description": "Accounts, free space on B, the saved plan and its progress, and any move request waiting for the person. Read-only.", "inputSchema": none},
         {"name": "check_accounts", "description": "Check both Drive accounts are connected and distinct, the destination's free space and the local policy pack. Read-only.", "inputSchema": none},
-        {"name": "scan_source", "description": "Start listing every file and folder in account A (read-only) in the background. Returns a job_id at once; call job_status with it until state is done, which then gives the scan_id and the top level with refs. A big Drive takes minutes: tell the person it is running.", "inputSchema": none},
+        {"name": "scan_source", "description": "Start listing every file and folder in account A (read-only) in the background. Returns a job_id at once; call job_status with it until state is done, which then gives the scan_id and the top level with refs. A big Drive takes minutes: tell the person it is running. Each listing page is a billed Swytchcode call, so a scan from the last 30 minutes is returned at once as done (reused: true) instead; pass fresh: true only when the person says A changed since.", "inputSchema": {"type": "object", "properties": {"fresh": {"type": "boolean"}}, "additionalProperties": false}},
         {"name": "job_status", "description": "State of a background job from scan_source or verify: running (with items seen so far), done (with its result), failed (with the reason), cancelled or interrupted (start it again). Waits up to 20 s for a running job to finish before answering.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
         {"name": "cancel_job", "description": "Stop a running scan or verify job. Safe: neither changes Drive files.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
         {"name": "list_folder", "description": "Children of one folder from the saved scan. Omit ref for the top level. When the person turned on Private names, rows have a kind (folder, image, pdf…) instead of a name: refer to items by ref, kind and size, and never guess names.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "ref": {"type": "integer", "minimum": 0}}, "required": ["scan_id"], "additionalProperties": false}},
@@ -383,7 +383,7 @@ fn run_tool(name: &str, args: &Value) -> Result<Value> {
         }
         "status" => status(&ctx),
         "check_accounts" => Ok(serde_json::to_value(ctx.preflight(None)?)?),
-        "scan_source" => start_background(&ctx, crate::bg::Kind::Scan),
+        "scan_source" => scan_source(&ctx, args),
         "job_status" => job_status(&ctx, args["job_id"].as_str().unwrap_or_default()),
         "cancel_job" => Ok(crate::bg::cancel(&ctx.data_dir, args["job_id"].as_str().unwrap_or_default())?.view()),
         "list_folder" => {
@@ -577,6 +577,26 @@ fn start_background(ctx: &Ctx, kind: crate::bg::Kind) -> Result<Value> {
     Ok(v)
 }
 
+/// A scan from the last 30 minutes is answered from disk: no billed call (F-132).
+fn scan_source(ctx: &Ctx, args: &Value) -> Result<Value> {
+    let running = crate::bg::list(&ctx.data_dir).into_iter().any(|t| t.kind == crate::bg::Kind::Scan && t.state == crate::bg::State::Running);
+    if args["fresh"].as_bool() != Some(true) && !running {
+        if let Some((items, age)) = ctx.reusable_scan() {
+            return Ok(json!({
+                "state": "done", "reused": true, "result": scan_result(&items), "top_level": rows(&items, None)?,
+                "note": format!("Reused the scan from {}: nothing was listed again. Pass fresh: true only if the person says A changed since.", crate::ago(age)),
+            }));
+        }
+    }
+    start_background(ctx, crate::bg::Kind::Scan)
+}
+
+fn scan_result(items: &[Item]) -> Value {
+    let files = items.iter().filter(|i| !i.is_folder()).count();
+    let owned: u64 = items.iter().filter(|i| i.owned_by_me).map(|i| i.bytes).fold(0, u64::saturating_add);
+    json!({"scan_id": scan_id(items), "items": items.len(), "files": files, "owned_bytes": owned})
+}
+
 fn job_status(ctx: &Ctx, id: &str) -> Result<Value> {
     let t = crate::bg::wait(&ctx.data_dir, id, std::time::Duration::from_secs(20))?;
     let mut v = t.view();
@@ -603,9 +623,7 @@ pub fn run_background(id: &str) -> Result<()> {
                 ctx.drive().scan(Role::Source, |n| progress(n as u64))?
             };
             ctx.save_scan(&items)?;
-            let files = items.iter().filter(|i| !i.is_folder()).count();
-            let owned: u64 = items.iter().filter(|i| i.owned_by_me).map(|i| i.bytes).fold(0, u64::saturating_add);
-            Ok(json!({"scan_id": scan_id(&items), "items": items.len(), "files": files, "owned_bytes": owned}))
+            Ok(scan_result(&items))
         }
         crate::bg::Kind::Verify => {
             let mut job = Job::load(&ctx.data_dir)?.context("No saved plan.")?;
