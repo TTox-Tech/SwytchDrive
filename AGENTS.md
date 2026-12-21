@@ -163,6 +163,8 @@ taskset -c 0 cargo test --locked -p swytchdrive-core -- within_budget
 cargo build --locked -p swytchdrive && taskset -c 0 tests/e2e.sh
 python3 tests/migration_safety.py
 python3 tests/agent_redteam.py
+python3 tests/agent_conformance.py --agent reference && python3 tests/agent_conformance.py --agent unsafe --expect-fail
+python3 scripts/policy_gate.py origin/main        # fails if a policy pack got looser without policies/CHANGES.md
 scripts/validate-policies.sh                     # policy pack against the pinned swy
 python3 tests/desktop_smoke.py                   # Chromium + Playwright, mocked IPC; save screenshots
 bash tests/vm_update.sh && bash tests/assistant_install.sh

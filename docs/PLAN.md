@@ -33,15 +33,14 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | B6b errors and run screen | EH-1, UX-4 (F-117 to F-119) | #65 | Merged 21 Dec |
 | B7a Drive parity, part 1 | AR-8, BE-4, BE-6, BE-7 (F-120 to F-124); BE-5 was already in the Approvals screen and `swytchdrive approve` | #66 | Merged 21 Dec |
 | B7b Drive parity, part 2 | BE-8 (delta by rescan, not the changes feed), EH-2, B7a's automatic resume across days and "resumed from item N" (F-125 to F-127) | #67 | Merged 21 Dec |
-| B8a crypto | SE-1 post-quantum TLS for our own HTTPS, SE-2 purpose-bound state with key ids and `keys rotate` (F-129, F-130) | this PR | In review |
-| B8b agent safety | SE-3 agent sandbox and tool socket, SE-6 approval diff, large-move confirm and tool budget, SE-7 Private names (F-136 to F-138) | this PR (stacked on B8a) | In review |
+| B8a crypto | SE-1 post-quantum TLS for our own HTTPS, SE-2 purpose-bound state with key ids and `keys rotate` (F-129, F-130) | #71 | Merged 21 Dec |
+| B8b agent safety | SE-3 agent sandbox and tool socket, SE-6 approval diff, large-move confirm and tool budget, SE-7 Private names (F-136 to F-138) | #75 | Merged 21 Dec |
 | Scan billing (AR-7, part) | 1,000 files per listing page (F-131) | #70 | In review |
 | Scan reuse (AR-7, part) | Recent scans reused, Private names on reused replies (F-132, F-133, F-145) | #72 | In review |
 | Call counter (AR-7, part) | Per-run and monthly billed call counts (F-134, F-147) | #73 | In review |
 | Preview reuse (AR-7, part) | Copy preview and `preflight --folder` list A at most once (F-135) | #74 | In review |
-| B8c gates | SE-5, OPS-4, OPS-5 | | Next |
-| B8c gates and threat model | SE-5, OPS-4, OPS-5 | | Planned |
-| B9 more connectors | BE-10, BE-11, AR-7 | | Planned |
+| B8c gates and threat model | SE-5 policy gate in CI and pinned pack hashes, OPS-4 threat model v2, OPS-5 agent conformance suite (F-141 to F-143) | #76 (after #74) | In review |
+| B9 more connectors | BE-10, BE-11, AR-7 | | Next |
 | B10 ship | OPS-2, OPS-3, UX-8, UX-9 | | Planned |
 
 Still open from B4: BE-12's redacted rotating app log. Still open from B5: UX-7 (endpoints managed in the app) and object storage plans built from a spec (today `swytchdrive objects plan`).
