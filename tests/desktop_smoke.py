@@ -327,13 +327,13 @@ with sync_playwright() as pl:
     assert page.evaluate("window.started") is None
     page.get_by_role("button", name="Deny", exact=True).click()
     page.get_by_text("Denied the move request. Nothing moved.", exact=True).wait_for()
-    assert page.evaluate("window.decided") == {"approve": False} and page.evaluate("window.started") is None
+    assert page.evaluate("window.decided") == {"approve": False, "confirmedLarge": False} and page.evaluate("window.started") is None
     page.evaluate(ask_request)
     page.get_by_label("Message the assistant").fill("move photos again")
     page.get_by_label("Message the assistant").press("Enter")
     page.get_by_role("button", name="Approve and start", exact=True).click()
     page.wait_for_function("window.started")
-    assert page.evaluate("window.decided") == {"approve": True} and page.evaluate("window.started") == {"plan": "plan1"}
+    assert page.evaluate("window.decided") == {"approve": True, "confirmedLarge": False} and page.evaluate("window.started") == {"plan": "plan1"}
     page.evaluate("window.reply='LIMIT'")
     page.get_by_label("Message the assistant").fill("status?")
     page.get_by_label("Message the assistant").press("Enter")
@@ -358,6 +358,23 @@ with sync_playwright() as pl:
     assert page.locator("#open-assistant").inner_text().strip() == "Agent"
     assert page.evaluate("window.chatArgs.history.length") == sent and page.evaluate("window.started") is None
     print("PASS console shares the chat, inline Deny moves nothing, no command palette, agent-neutral panel")
+    # SE-6: a large request shows what changed and asks once more before it starts.
+    page.evaluate("import('/js/state.js').then(m=>{window.wasRunning=m.S.running; m.S.running=false})")
+    page.evaluate("window.request={job_id:'plan3',fingerprint:'fed789',summary:'Copy 12000 items from A to B.',at:'now',items_left:12000,bytes_left:14200000000,large:true,changes:{previous:'abc123',added:11000,added_bytes:14000000000,removed:2,removed_bytes:3000000}}; window.reply='Asked.'")
+    page.get_by_label("Message the assistant").fill("move everything")
+    page.get_by_label("Message the assistant").press("Enter")
+    card = page.locator("#main [aria-label='Move request']")
+    card.get_by_text("Since the plan you last started (abc123): 11,000 items added (14.0 GB), 2 items removed (3.0 MB).", exact=True).wait_for()
+    card.get_by_text("Left to move: 12,000 items, 14.2 GB.", exact=True).wait_for()
+    card.get_by_role("button", name="Approve and start").click()
+    page.get_by_role("heading", name="Start a large move?").wait_for()
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    assert page.evaluate("window.decided?.confirmedLarge") is not True
+    card.get_by_role("button", name="Approve and start").click()
+    page.get_by_role("button", name="Yes, move 12,000 items").click()
+    page.wait_for_function("window.decided && window.decided.confirmedLarge === true")
+    page.evaluate("import('/js/state.js').then(m=>{m.S.running=window.wasRunning})")
+    print("PASS large agent move shows the plan diff and needs a second confirmation")
     page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source=window.chatAccounts.source; m.S.accounts.dest=window.chatAccounts.dest})")
     # F-89: a slow reply never locks the window. The person can leave, come back and stop waiting.
     page.keyboard.press("Alt+0")

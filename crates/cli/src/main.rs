@@ -939,6 +939,7 @@ fn run(cli: Cli) -> Result<()> {
             if p.done > 0 && p.done < p.total {
                 eprintln!("Resuming from item {} of {}.", p.done + 1, p.total);
             }
+            swytchdrive_core::agent_guard::remember_started(&ctx.data_dir, &job)?;
             loop {
                 let r = job.run(&ctx.drive(), &ctx.data_dir, &stop, |p| {
                     eprint!("\r{}/{} done, {} failed, {} waiting  {:<60.60}", p.done, p.total, p.failed, p.waiting, p.current);
