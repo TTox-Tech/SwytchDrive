@@ -456,7 +456,7 @@ json.dump(s, open(sys.argv[2], 'w'))" "$T/state0.json" "$FAKE_STATE" "$T"
   move_yes > "$T/limit-again.txt" 2>&1 || true
   grep -q "^E-212: " "$T/limit-again.txt" && grep -q "^Resuming from item " "$T/limit-again.txt" && [ "$(copies)" = 1 ]
   # --wait sleeps until the window reopens instead of stopping; Ctrl-C during the wait stops it.
-  printf 'y\n' | script -qec "timeout -s INT 6 $BIN move --wait" /dev/null | tr -d '\r' > "$T/limit-wait.txt" 2>&1 || true
+  printf 'y\n' | script -qec "timeout --foreground -s INT 6 $BIN move --wait" /dev/null | tr -d '\r' > "$T/limit-wait.txt" 2>&1 || true
   grep -q "^Waiting for it (Ctrl-C stops" "$T/limit-wait.txt" && grep -q "^E-212: " "$T/limit-wait.txt" && [ "$(copies)" = 1 ] || { cat "$T/limit-wait.txt"; exit 1; }
 )
 ok "daily copy limit: the plan names the days, the move pauses at 750 GB with E-212, copies nothing more inside 24 hours, and --wait waits until Ctrl-C"
