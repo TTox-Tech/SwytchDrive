@@ -63,9 +63,19 @@ fn busy_message(f: &mut File) -> String {
     format!("SwytchDrive is busy: {what} ({by}{since}). Try again when it finishes, or stop it there.")
 }
 
+thread_local! {
+    static AGENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Mark this thread as serving the agent's tools inside the app, so a busy message names the
+/// agent rather than the app.
+pub fn as_agent() {
+    AGENT.with(|a| a.set(true));
+}
+
 /// Which SwytchDrive took the lease: the agent's tool server, the desktop app or the CLI.
 fn who() -> &'static str {
-    if matches!(std::env::args().nth(1).as_deref(), Some("mcp" | "bg-run")) {
+    if AGENT.with(|a| a.get()) || matches!(std::env::args().nth(1).as_deref(), Some("mcp" | "bg-run")) {
         return "the agent";
     }
     let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();

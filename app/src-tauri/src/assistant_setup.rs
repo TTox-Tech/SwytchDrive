@@ -163,7 +163,7 @@ fn current_model(text: &str) -> String {
 /// The whole managed profile, rewritten before every start so edits cannot add tools.
 /// JSON is valid YAML. Chat mode: no tools at all. Agentic mode: only SwytchDrive's own tool
 /// server. Listing mobile_device as known stops Hermes enabling that plugin as "new".
-fn profile_config(provider: Provider, model: &str, agent: Option<&Path>) -> String {
+fn profile_config(provider: Provider, model: &str, agent: Option<&ToolCommand>) -> String {
     let model = match provider {
         Provider::ChatGpt => serde_json::json!({"provider": "openai-codex", "default": model}),
         Provider::Gemini => serde_json::json!({"provider": "gemini", "default": model,
@@ -176,18 +176,33 @@ fn profile_config(provider: Provider, model: &str, agent: Option<&Path>) -> Stri
         "platform_toolsets": {"api_server": if agent.is_some() { vec!["swytchdrive"] } else { vec![] }},
         "known_plugin_toolsets": {"api_server": ["mobile_device"]},
     });
-    if let Some(exe) = agent {
-        let mut env = serde_json::json!({"DBUS_SESSION_BUS_ADDRESS": "${DBUS_SESSION_BUS_ADDRESS}"});
-        for var in ["SWYTCHDRIVE_HOME", "SWYTCHDRIVE_PASSPHRASE", "SWYTCHDRIVE_SWY"] {
-            env[var] = format!("${{{var}}}").into();
-        }
+    if let Some(tool) = agent {
+        // Through the app's socket the bridge needs nothing: no data folder, no passphrase,
+        // no session bus. Only the old in-process server (no socket) still needs them.
+        let (args, env) = match &tool.socket {
+            Some(sock) => (serde_json::json!(["mcp", "--socket", sock]), serde_json::json!({})),
+            None => {
+                let mut env = serde_json::json!({"DBUS_SESSION_BUS_ADDRESS": "${DBUS_SESSION_BUS_ADDRESS}"});
+                for var in ["SWYTCHDRIVE_HOME", "SWYTCHDRIVE_PASSPHRASE", "SWYTCHDRIVE_SWY"] {
+                    env[var] = format!("${{{var}}}").into();
+                }
+                (serde_json::json!(["mcp"]), env)
+            }
+        };
         v["mcp_servers"] = serde_json::json!({"swytchdrive": {
-            "command": exe, "args": ["mcp"], "trust": "full", "env": env,
+            "command": tool.exe, "args": args, "trust": "full", "env": env,
             "tools": {"include": TOOLS, "resources": false, "prompts": false},
             "sampling": {"enabled": false}, "elicitation": {"enabled": false},
         }});
     }
     serde_json::to_string_pretty(&v).unwrap() + "\n"
+}
+
+/// How Hermes starts SwytchDrive's tools: this app's binary, and the socket the app serves
+/// them on (None where Unix sockets are not available).
+pub struct ToolCommand {
+    exe: PathBuf,
+    socket: Option<PathBuf>,
 }
 
 /// Our own sign-in lives here. Only `hermes_sign_in` adds one.
@@ -245,7 +260,7 @@ fn chat_profile(dir: &Path) -> R<PathBuf> {
     write_profile(&managed(dir), Provider::ChatGpt, None)
 }
 
-fn write_profile(profile: &Path, provider: Provider, agent: Option<&Path>) -> R<PathBuf> {
+fn write_profile(profile: &Path, provider: Provider, agent: Option<&ToolCommand>) -> R<PathBuf> {
     let profile = profile.to_path_buf();
     let file = profile.join("config.yaml");
     if !profile.exists() {
@@ -271,6 +286,32 @@ fn tool_server() -> R<PathBuf> {
         .filter(|p| p.is_absolute() && p.is_file())
         .map(Ok)
         .unwrap_or_else(|| std::env::current_exe().map_err(super::e))
+}
+
+/// The app serves the agent's tools itself, on a private socket, from the first agentic start.
+#[cfg(unix)]
+static TOOL_SOCKET: std::sync::Mutex<Option<swytchdrive_core::sandbox::ToolSocket>> = std::sync::Mutex::new(None);
+/// What the last gateway start found about its sandbox. None until one starts.
+static LOCKDOWN: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
+
+#[cfg(unix)]
+fn serve_tools(input: std::io::BufReader<std::os::unix::net::UnixStream>, output: std::os::unix::net::UnixStream) -> anyhow::Result<()> {
+    swytchdrive_core::mcp::serve(input, output)
+}
+
+fn tool_command() -> R<ToolCommand> {
+    let exe = tool_server()?;
+    #[cfg(unix)]
+    {
+        let mut slot = TOOL_SOCKET.lock().unwrap_or_else(|p| p.into_inner());
+        if slot.as_ref().is_none_or(|s| !s.path.exists()) {
+            *slot = Some(swytchdrive_core::sandbox::ToolSocket::start(serve_tools).map_err(super::e)?);
+        }
+        let socket = slot.as_ref().map(|s| s.path.clone());
+        Ok(ToolCommand { exe, socket })
+    }
+    #[cfg(not(unix))]
+    Ok(ToolCommand { exe, socket: None })
 }
 
 static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -398,21 +439,25 @@ pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
             return Err("Sign in with ChatGPT or save a Gemini API key first.".into());
         }
         let mut cmd = hermes()?;
-        let server = if agentic.unwrap_or(false) { Some(tool_server()?) } else { None };
+        let tools = if agentic.unwrap_or(false) { Some(tool_command()?) } else { None };
         let home = match provider {
             Provider::ChatGpt => profile_home(&dir, own.as_deref()),
             Provider::Gemini => managed(&dir),
         };
-        cmd.env("HERMES_HOME", write_profile(&home, provider, server.as_deref())?);
+        let home = write_profile(&home, provider, tools.as_ref())?;
+        cmd.env("HERMES_HOME", &home);
         // The Gemini key goes to the gateway process only. It is never written to the profile.
         if provider == Provider::Gemini {
             let k = vault::secret_get(GEMINI_KEY).map_err(super::e)?.ok_or("Gemini key missing.")?;
             cmd.env("GEMINI_API_KEY", k);
         }
-        // The tool server needs the same data folder and unlock settings as this app.
-        for var in ["SWYTCHDRIVE_HOME", "SWYTCHDRIVE_PASSPHRASE", "SWYTCHDRIVE_SWY"] {
-            if let Some(v) = std::env::var_os(var) {
-                cmd.env(var, v);
+        if tools.as_ref().is_some_and(|t| t.socket.is_none()) {
+            // No socket on this platform: the tool server runs as Hermes's child and needs the
+            // same data folder and unlock settings as this app.
+            for var in ["SWYTCHDRIVE_HOME", "SWYTCHDRIVE_PASSPHRASE", "SWYTCHDRIVE_SWY"] {
+                if let Some(v) = std::env::var_os(var) {
+                    cmd.env(var, v);
+                }
             }
         }
         let key = match vault::secret_get(a.key_name()).map_err(super::e)? {
@@ -429,17 +474,49 @@ pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
                 key
             }
         };
-        let child = cmd
-            .env("API_SERVER_KEY", key)
+        cmd.env("API_SERVER_KEY", key)
             .env("API_SERVER_HOST", "127.0.0.1")
             .env("API_SERVER_PORT", "8642")
-            .args(["gateway", "run"])
-            .spawn()
-            .map_err(super::e)?;
+            .args(["gateway", "run"]);
+        let (mut cmd, lockdown) = lock_down(cmd, &dir, &home, tools.as_ref());
+        *LOCKDOWN.lock().unwrap_or_else(|p| p.into_inner()) = Some(lockdown);
+        let child = cmd.spawn().map_err(super::e)?;
         *gateway = Some(child);
         Ok(())
     })
     .await
+}
+
+/// Run the gateway under bubblewrap when it works here: SwytchDrive's data, config,
+/// Swytchcode's sign-in and the keychain are hidden from it, and only its own home and the
+/// tool socket stay. The app's own secrets never reach its environment either way.
+#[cfg(unix)]
+fn lock_down(mut cmd: Command, dir: &Path, home: &Path, tools: Option<&ToolCommand>) -> (Command, serde_json::Value) {
+    use swytchdrive_core::sandbox;
+    for k in sandbox::PRIVATE_ENV {
+        cmd.env_remove(k);
+    }
+    let socket_dir = tools.and_then(|t| t.socket.as_deref()).and_then(Path::parent);
+    let mut keep = vec![home];
+    keep.extend(socket_dir);
+    let state = sandbox::probe(dir, &keep);
+    let wrapped = match state {
+        sandbox::Lockdown::Sandboxed => sandbox::wrap(&cmd, &sandbox::private_paths(dir), &keep),
+        sandbox::Lockdown::Open { .. } => None,
+    };
+    let cmd = match wrapped {
+        Some(mut w) => {
+            w.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            w
+        }
+        None => cmd,
+    };
+    (cmd, serde_json::to_value(state).unwrap_or_default())
+}
+
+#[cfg(not(unix))]
+fn lock_down(cmd: Command, _dir: &Path, _home: &Path, _tools: Option<&ToolCommand>) -> (Command, serde_json::Value) {
+    (cmd, serde_json::json!({"state": "open", "why": "no sandbox on this system"}))
 }
 
 #[derive(Serialize)]
@@ -449,6 +526,8 @@ pub struct HermesStatus {
     signed_in: Option<SignIn>,
     gemini: bool,
     running: bool,
+    /// {"state":"sandboxed"} or {"state":"open","why":…} for the gateway this app started.
+    sandbox: Option<serde_json::Value>,
 }
 
 /// Everything onboarding needs to show one line per question. Reads files and a port only.
@@ -462,6 +541,7 @@ pub async fn hermes_status() -> R<HermesStatus> {
             signed_in: sign_in(&dir, own.as_deref()),
             gemini: vault::secret_get(GEMINI_KEY).ok().flatten().is_some(),
             running: Agent::Hermes.port_open(),
+            sandbox: LOCKDOWN.lock().unwrap_or_else(|p| p.into_inner()).clone(),
         })
     })
     .await
@@ -608,21 +688,27 @@ mod tests {
         assert!(!found(Agent::Hermes, dirs()));
         assert!(Agent::parse("other").is_err());
         let profile = chat_profile(&root).unwrap();
+        let tool = ToolCommand { exe: "/opt/sd/swytchdrive-app".into(), socket: Some("/run/user/1000/swytchdrive-tools-x/tools.sock".into()) };
         let config = profile.join("config.yaml");
         let chat: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
         assert_eq!(chat["platform_toolsets"]["api_server"], serde_json::json!([]));
         assert!(chat.get("mcp_servers").is_none());
         // A YAML rewrite by `hermes model` keeps the model but not any added tools.
         std::fs::write(&config, "model:\n  provider: openai-codex\n  default: gpt-6-luna\nplatform_toolsets:\n  api_server: [terminal]\n").unwrap();
-        write_profile(&managed(&root), Provider::ChatGpt, Some(Path::new("/opt/sd/swytchdrive-app"))).unwrap();
+        write_profile(&managed(&root), Provider::ChatGpt, Some(&tool)).unwrap();
         let agent: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
         assert_eq!(agent["model"]["default"], "gpt-6-luna");
         assert_eq!(agent["platform_toolsets"]["api_server"], serde_json::json!(["swytchdrive"]));
         assert_eq!(agent["mcp_servers"].as_object().unwrap().len(), 1);
-        assert_eq!(agent["mcp_servers"]["swytchdrive"]["args"], serde_json::json!(["mcp"]));
+        assert_eq!(agent["mcp_servers"]["swytchdrive"]["args"], serde_json::json!(["mcp", "--socket", "/run/user/1000/swytchdrive-tools-x/tools.sock"]));
+        // The bridge gets no data folder, passphrase or session bus.
+        assert_eq!(agent["mcp_servers"]["swytchdrive"]["env"], serde_json::json!({}));
+        let old = ToolCommand { exe: "/opt/sd/swytchdrive-app".into(), socket: None };
+        let direct: serde_json::Value = serde_json::from_str(&profile_config(Provider::ChatGpt, MODEL, Some(&old))).unwrap();
+        assert_eq!(direct["mcp_servers"]["swytchdrive"]["args"], serde_json::json!(["mcp"]));
         assert_eq!(current_model("default: \"$(rm -rf ~)\""), MODEL);
         // Gemini: a ChatGPT model is replaced, tools stay the same, and no key lands on disk.
-        write_profile(&managed(&root), Provider::Gemini, Some(Path::new("/opt/sd/swytchdrive-app"))).unwrap();
+        write_profile(&managed(&root), Provider::Gemini, Some(&tool)).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         let gem: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(gem["model"]["provider"], "gemini");
