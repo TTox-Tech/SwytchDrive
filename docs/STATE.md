@@ -1,12 +1,14 @@
 # Current state
 
-Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-21.
+Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-22.
 
 ## Where we are
 
+22 December 2026. `main` is at 28cffea: B1 to B9 and the Swytchcode call savings (PRs 70 to 77) are merged, CI green. B10 (accessibility checks, strings file, Tauri API as a module, signed releases and images run by digest, F-150 to F-152) is in review.
+
 The daily limit test now runs in the foreground under GNU timeout (F-146). A local terminal probe confirmed that it can read the answer. Live copy behaviour remains unverified.
 
-21 December 2026. `main` is at 6b8b40b. Built and on `main`: batches B1 to B8b of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip", a method per folder, delta runs and automatic resume at the daily limit) and the gate R script. Fix log runs to F-149. B8a (post-quantum TLS for our own HTTPS, purpose-bound state, key rotation) and B8b (agent sandbox, tool budget and large-move confirm, Private names) are on main. The Swytchcode call savings (F-131 to F-135, F-145, F-147, PRs 70 to 74) and B8c (policy gate, pinned pack hashes, threat model v2, agent conformance, PR 76) are in review and land in that order. The policy gate passed 13 self-tests and the comparison against main. The focused F-144 test passed for unknown vault versions. CodeQL needs a fresh PR run.
+21 December 2026. `main` is at 6b8b40b. Built and on `main`: batches B1 to B8b of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip", a method per folder, delta runs and automatic resume at the daily limit) and the gate R script. Fix log runs to F-152. B8a (post-quantum TLS for our own HTTPS, purpose-bound state, key rotation) and B8b (agent sandbox, tool budget and large-move confirm, Private names) are on main. The Swytchcode call savings (F-131 to F-135, F-145, F-147, PRs 70 to 74) and B8c (policy gate, pinned pack hashes, threat model v2, agent conformance, PR 76) are in review and land in that order. The policy gate passed 13 self-tests and the comparison against main. The focused F-144 test passed for unknown vault versions. CodeQL needs a fresh PR run.
 
 B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one endpoint, the route and traffic in `objects plan`, F-148 and F-149) is in review and lands after B8c.
 
@@ -31,6 +33,10 @@ B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one e
 **Known open items:** redacted rotating app log (BE-12), endpoints managed in the app (UX-7), object storage plans from a spec (still `swytchdrive objects plan`), Drive's changes feed for delta runs (needs Swytchcode to confirm the catalog methods; rescan is used now), OP-1. Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
+
+## Signed releases, images by digest, accessibility checks and the strings file (F-150 to F-152)
+
+22 December 2026. A version tag that passes CI drafts a GitHub release: installers, CLI binaries, `SHA256SUMS` signed keyless with cosign, a CycloneDX SBOM and SLSA provenance and SBOM attestations per file ([RELEASE.md](RELEASE.md)); the tag must match the app version. Both container images are signed by digest with build provenance on every push to main and tag, and `vm-setup.sh` and `swytchdrive-demo` run images by digest, checking the signature when `cosign` is installed (F-152). The window imports the official Tauri API as a pinned module and `withGlobalTauri` is off (F-151). The shell, Console, notifications, key cards, the agent's form and Start fresh read their text from `strings.js` with plural rules; the rest of the screens are UX-9b, held by a test that lets inline text only shrink. axe-core checks WCAG 2.2 A/AA on every screen in both views at 1280 and 640 px; it found two keyboard problems, now fixed (F-150). Verified with the desktop smoke (axe, strings, no Tauri global), `tests/ui_strings.py`, `scripts/check_vendor.py --fetch`, `tests/vm_update.sh` with a fake cosign, and actionlint. Not yet verified: a real tag run (release job, signing, attestations), `cosign verify` against a real signed image on the VM (images before this PR are unsigned), the Tauri API module in the native WebKitGTK window, and the Orca checklist. No in-app updater yet (OPS-2b, needs the maintainer's updater key).
 
 ## Google Cloud Storage, Azure Blob and server-side copy (F-148, F-149)
 

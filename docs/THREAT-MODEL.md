@@ -79,6 +79,7 @@ approving. Unknown forms require manual review. Do not forward arbitrary browser
 | TB8 | App ↔ saved chats | `chats/<id>.sdv` files, SDV2 with the chat id as associated data |
 | TB9 | Person's browser ↔ VM desktop | noVNC on the VM's 127.0.0.1:6080 inside the SSH tunnel, VNC password |
 | TB10 | App ↔ Telegram | HTTPS to the person's own bot (post-quantum hybrid key exchange offered first) |
+| TB11 | CI ↔ people who install | Release files and container images from GitHub Actions: SHA256SUMS signed keyless, SLSA provenance and SBOM attestations, images signed by digest |
 
 ## 4. STRIDE analysis
 
@@ -107,6 +108,8 @@ approving. Unknown forms require manual review. Do not forward arbitrary browser
 | T21 | TB9 | Information disclosure / Spoofing | Another account on the VM watches or drives the desktop | Loopback only, inside SSH, VNC password; websockify forwards only to the container's VNC port | **Medium** (shared VM accounts) |
 | T22 | TB10 | Spoofing | A stranger taps Approve on the bot | Chat bound once with a one-time code shown locally; each request has a nonce and the plan fingerprint and a deadline | Low |
 | T23 | TB5 | Tampering | The built-in policy pack is changed in a PR to allow more | CI policy gate fails a loosening unless `policies/CHANGES.md` names it; pack hash pinned in the build; installed pack compared with the build before every move (F-141) | Low |
+| T24 | TB11 | Tampering / Spoofing | A moved registry tag or a swapped download makes a server or a person run something CI did not build | Images run by digest; with cosign present the digest must come from this repository's container workflow signature (F-152); release files carry SHA256SUMS signed keyless plus provenance (RELEASE.md). Without cosign on the server the signature is not checked, only pinned | **Medium** until cosign is on the VM |
+| T25 | TB1 | Elevation of privilege | Script injected into the window calls app commands through a global API object | `withGlobalTauri` off; the API is imported as a pinned module; CSP `script-src 'self'`; capability allows only our commands (F-151) | Low |
 
 ## 5. Agent-specific threats
 
