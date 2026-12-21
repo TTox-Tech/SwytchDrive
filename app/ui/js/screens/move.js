@@ -7,6 +7,8 @@ import { askToNotify } from "../notify.js";
 
 const PAGE = 50;
 let filter = "all", query = "", offset = 0, lastNotes = [], failure = null, refreshTimer;
+// Google's daily copy limit: when the window reopens (ms) and the timer that starts again then.
+let resumeAt = null, resumeTimer, resumedFrom = 0;
 
 export const STATUS = {
   pending: ["quiet", "Queued"], shared: ["pending", "Offered to B"], moved: ["info", "In B"], placed: ["ok", "Done"],
@@ -33,6 +35,31 @@ listen("failed", ({ payload }) => {
   failure = String(payload);
   if (currentScreen() === "move") go("move", { focus: false });
 });
+listen("paused-until", ({ payload }) => {
+  S.running = false;
+  failure = String(payload.message);
+  // A minute of slack so the first copy after the wait is inside the new window.
+  resumeAt = (Number(payload.until) + 60) * 1000;
+  clearTimeout(resumeTimer);
+  resumeTimer = setTimeout(autoResume, Math.max(0, resumeAt - Date.now()));
+  say(`Paused at Google's daily copy limit. Starts again at ${localTime(resumeAt)}.`);
+  if (currentScreen() === "move") go("move", { focus: false });
+});
+
+const localTime = ms => new Date(ms).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+async function autoResume() {
+  if (resumeAt === null || S.running) return;
+  resumeAt = null;
+  try { await startOrResume(null); } catch (e) { failure = String(e); if (currentScreen() === "move") go("move", { focus: false }); }
+}
+
+function cancelAutoResume() {
+  clearTimeout(resumeTimer);
+  resumeAt = null;
+  say("It won't start again by itself. Resume when you are ready.");
+  if (currentScreen() === "move") go("move", { focus: false });
+}
 
 // Keeps "time left" and "waiting on" current between progress events. Reads window state only.
 setInterval(() => { if (S.running && currentScreen() === "move") paintProgress(); }, 15000);
@@ -56,7 +83,8 @@ function paintProgress() {
   // What the run waits on, in words, so a quiet bar never looks like a hang.
   const stuck = stalledFor();
   $("#prog-wait").textContent = !S.running ? "" : p.waiting ? `Waiting on you: ${n(p.waiting)} held for approval.`
-    : stuck >= 60 ? `No item finished for ${Math.floor(stuck / 60)} min. Google may be slowing requests (E-108); it retries by itself.` : "";
+    : stuck >= 60 ? `No item finished for ${Math.floor(stuck / 60)} min. Google may be slowing requests (E-108); it retries by itself.`
+      : resumedFrom ? `Resumed from item ${n(resumedFrom)}; the ${n(resumedFrom - 1)} before it were already done.` : "";
 }
 
 async function loadLedger() {
@@ -80,12 +108,17 @@ async function loadLedger() {
 
 async function startOrResume(btn) {
   askToNotify();
-  await busy(btn, async () => {
+  const run = async () => {
     failure = null;
+    clearTimeout(resumeTimer);
+    resumeAt = null;
+    const p = S.progress ?? S.job?.progress;
+    resumedFrom = p && p.done > 0 && p.done < p.total ? p.done + 1 : 0;
     await call("start_move", { plan: S.job?.id });
     S.running = true;
     go("move", { focus: false });
-  });
+  };
+  if (btn) await busy(btn, run); else await run();
 }
 
 export default {
@@ -124,7 +157,10 @@ export default {
     S.progress = p;
     paintProgress();
 
-    if (failure) main.append(notice(failure, "error", button("Retry", ev => startOrResume(ev.currentTarget))));
+    if (failure && resumeAt !== null) {
+      main.append(notice(`${failure}\nStarts again by itself at ${localTime(resumeAt)} while SwytchDrive stays open.`, "warn",
+        button("Don't start by itself", cancelAutoResume)));
+    } else if (failure) main.append(notice(failure, "error", button("Retry", ev => startOrResume(ev.currentTarget))));
     if (complete) main.append(notice("Transfer finished. Verify the results before you rely on B.", ""));
     else if (!S.running && p.failed + p.waiting > 0) main.append(notice(`${n(p.failed + p.waiting)} items still need review. Your originals in A are unchanged.`, "warn"));
     if (lastNotes.length && !S.running) main.append(el("details", { className: "notice" }, el("summary", {}, `${lastNotes.length} notes from the last run`), el("ul", {}, ...lastNotes.map(t => el("li", { className: "small" }, t)))));

@@ -112,7 +112,7 @@ tbody tr:hover { background: var(--g); }
 tbody tr { transition: background var(--motion-row) ease-out; }
 .empty { padding: 30px 20px; border-top: var(--edge); }
 .notice { margin-top: 16px; display: flex; align-items: center; gap: 14px; padding: 11px 18px; font-size: 15px; flex-wrap: wrap; }
-.notice p { flex: 1; min-width: 200px; }
+.notice p { flex: 1; min-width: 200px; white-space: pre-line; }
 .notice.warn { border-color: var(--warn); } .notice.error { border-color: var(--bad); }
 .filtergroup { display: flex; align-items: center; flex-wrap: wrap; }
 .filtergroup button, .tabset button { font-size: 14px; color: var(--q); padding: 6px 12px; border-color: transparent; }
