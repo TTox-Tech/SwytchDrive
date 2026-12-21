@@ -6,3 +6,5 @@ CI's policy gate (`scripts/policy_gate.py`) fails a change that **loosens** a pa
 
 | Date | Item | Change and reason | Reviewed by |
 |---|---|---|---|
+| 2026-12-21 | `sd-never-delete`, `sd-source-is-read-only`, `drive_methods` | A finished copy may take back the read access it gave B to A's originals (`drive.file.permissions.delete`, F-158). Every other delete stays blocked, and the new `sd-revoke-only-our-shares` allows it only in A, only on plan files and only for permission ids the move recorded. Asked for by the maintainer (21 Dec) so B does not keep access to A forever. | Maintainer |
+| 2026-12-21 | `sd-only-planned-files` | Target gains `drive.file.permissions.delete`, so a removal also needs a file of the current plan. This tightens; listed because the gate counts any target change. | Maintainer |
