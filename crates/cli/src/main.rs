@@ -168,6 +168,15 @@ enum Cmd {
         #[arg(long)]
         out: Option<String>,
     },
+    /// The last lines of the local app log (redacted: no emails, keys, ids or home folder).
+    Logs {
+        /// How many lines.
+        #[arg(short = 'n', long, default_value_t = 50)]
+        lines: usize,
+        /// Print the log folder instead.
+        #[arg(long)]
+        path: bool,
+    },
     /// Save an agent API key (Hermes or OpenClaw) in the keychain (read from stdin).
     AgentKey { agent: String },
     /// Check that the Swytchcode methods SwytchDrive needs are installed.
@@ -311,6 +320,11 @@ fn parse_method(s: &str) -> Result<(String, ModeArg), String> {
 fn main() {
     // A background job started by the agent's tools runs here, detached (see core::bg).
     let args: Vec<String> = std::env::args().collect();
+    swytchdrive_core::applog::set_source(match args.get(1).map(String::as_str) {
+        Some("bg-run") => "bg",
+        Some("mcp") => "mcp",
+        _ => "cli",
+    });
     if args.get(1).map(String::as_str) == Some("bg-run") {
         if let Err(e) = swytchdrive_core::mcp::run_background(args.get(2).map(String::as_str).unwrap_or_default()) {
             eprintln!("error: {e:#}");
@@ -321,7 +335,9 @@ fn main() {
     let r = run(Cli::parse());
     calls_note();
     if let Err(e) = r {
-        eprintln!("error: {}", swytchdrive_core::errors::explain(&format!("{e:#}")));
+        let msg = swytchdrive_core::errors::explain(&format!("{e:#}"));
+        swytchdrive_core::applog::error(format!("{} failed: {msg}", args.get(1).map(String::as_str).unwrap_or("command")));
+        eprintln!("error: {msg}");
         std::process::exit(1);
     }
 }
@@ -897,6 +913,15 @@ fn run(cli: Cli) -> Result<()> {
                     println!("Wrote {path}. It holds no emails, file names or keys.");
                 }
                 None => println!("{v}"),
+            }
+        }
+        Cmd::Logs { lines, path } => {
+            if path {
+                println!("{}", swytchdrive_core::applog::dir(&ctx.data_dir).display());
+            } else {
+                for l in swytchdrive_core::applog::tail(&ctx.data_dir, lines) {
+                    println!("{l}");
+                }
             }
         }
         Cmd::Ready => println!("{}", serde_json::to_string_pretty(&swytchdrive_core::readiness::check(&ctx.data_dir))?),
