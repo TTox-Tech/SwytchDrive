@@ -42,6 +42,8 @@ pub struct Obj {
 
 pub struct Store {
     pub name: String,
+    /// What this store was opened from. Two stores from the same endpoint can copy server-side.
+    endpoint: Endpoint,
     op: Operator,
     /// Local disk listings don't always carry sizes; S3 listings always do.
     local: bool,
@@ -68,7 +70,19 @@ pub struct Check {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Copied {
     pub bytes: u64,
-    pub sha256: String,
+    /// How the copy is checked later. A SHA-256 (64 hex characters) of the bytes read from the
+    /// source, or, for a server-side copy that never passed through this machine, the service's own
+    /// checksum of the source as `md5:<value>` or `etag:<value>`, which the copy must carry over.
+    pub checksum: String,
+}
+
+/// How a plan's bytes travel. See [`Store::route`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// Inside one bucket or container: the service copies, nothing passes through this machine.
+    ServerSide,
+    /// Read from the source and written to the destination by this machine.
+    Streamed,
 }
 
 impl Store {
@@ -127,9 +141,50 @@ impl Store {
                 }
                 Operator::new(b)?
             }
+            Location::Gcs { bucket, endpoint, ambient_credentials, storage_class } => {
+                let mut b = services::Gcs::default().bucket(bucket);
+                if let Some(u) = endpoint {
+                    b = b.endpoint(u);
+                }
+                let [var] = <[String; 1]>::try_from(e.secret_vars()).expect("one GCS secret");
+                let token_var = e.gcs_token_var();
+                match (env(&var), env(&token_var)) {
+                    (Some(key), _) => b = b.credential(&gcs_credential(&key).with_context(|| format!("{var} is not a Google service account key"))?).disable_config_load().disable_vm_metadata(),
+                    (None, Some(t)) => {
+                        ensure!(t.len() <= 4096 && t.bytes().all(|c| c.is_ascii_graphic()), "{token_var} is not an access token");
+                        b = b.token(t).disable_config_load().disable_vm_metadata();
+                    }
+                    (None, None) if *ambient_credentials => {}
+                    _ => bail!("save a service account key for endpoint {:?} (or set {var} or {token_var})", e.name),
+                }
+                if let Some(c) = storage_class {
+                    b = b.default_storage_class(c);
+                }
+                Operator::new(b)?
+            }
+            Location::Azure { account, container, ambient_credentials, sas, .. } => {
+                let url = e.azure_endpoint().expect("azure");
+                let mut b = services::Azblob::default().container(container).account_name(account).endpoint(&url);
+                let [var] = <[String; 1]>::try_from(e.secret_vars()).expect("one Azure secret");
+                match env(&var) {
+                    Some(v) if *sas => {
+                        let t = v.trim().trim_start_matches('?');
+                        ensure!(t.contains("sig=") && t.len() <= 4096 && t.bytes().all(|c| c.is_ascii_graphic()), "{var} is not a SAS token");
+                        b = b.sas_token(t);
+                    }
+                    Some(k) => {
+                        use base64::Engine;
+                        ensure!(base64::engine::general_purpose::STANDARD.decode(k.trim()).is_ok_and(|d| d.len() >= 32), "{var} is not a storage account key");
+                        b = b.account_key(k.trim());
+                    }
+                    None if *ambient_credentials => {}
+                    None => bail!("save the {} for endpoint {:?} (or set {var})", if *sas { "SAS token" } else { "account key" }, e.name),
+                }
+                Operator::new(b)?
+            }
         };
         let op = op.layer(RetryLayer::new().with_jitter().with_max_times(5));
-        Ok(Store { name: e.name.clone(), op, local: matches!(e.location, Location::Local { .. }) })
+        Ok(Store { name: e.name.clone(), endpoint: e.clone(), op, local: matches!(e.location, Location::Local { .. }) })
     }
 
     /// Every object under `prefix`, sorted by key. Folders are not objects. Holds the whole
@@ -217,6 +272,69 @@ impl Store {
         })
     }
 
+    /// Server-side when both stores are the same endpoint and the service can copy; otherwise
+    /// streamed. Different endpoints never copy server-side, even on one provider: their keys
+    /// differ, and the destination's keys would need read access to the source.
+    pub fn route(&self, dst: &Store) -> Route {
+        if self.endpoint == dst.endpoint && !self.local && self.op.info().capability().copy() {
+            Route::ServerSide
+        } else {
+            Route::Streamed
+        }
+    }
+
+    /// Copy inside this store without the bytes leaving the service. Same promises as
+    /// [`Store::copy_to`]: the size must match the plan, the source version is pinned, nothing is
+    /// overwritten. The result carries the service's checksum where the copy keeps it; otherwise
+    /// both sides are read back and hashed, so a copy is never recorded unchecked.
+    pub fn copy_inside(&self, src_key: &str, dst_key: &str, expect_bytes: u64) -> Result<Copied> {
+        crate::keys::check_key(src_key)?;
+        crate::keys::check_key(dst_key)?;
+        let cap = self.op.info().capability();
+        let meta = rt().block_on(async {
+            ensure!(!self.op.exists(dst_key).await?, "{dst_key} already exists in {}", self.name);
+            let meta = self.op.stat(src_key).await.with_context(|| format!("checking {src_key} in {}", self.name))?;
+            let size = meta.content_length();
+            ensure!(size == expect_bytes, "{src_key} is {size} bytes now, plan says {expect_bytes}; plan again");
+            let mut c = self.op.copy_with(src_key, dst_key).if_not_exists(cap.copy_with_if_not_exists());
+            // Copy the version just measured where the service names versions (GCS generations,
+            // S3 and Azure version ids). OpenDAL's copy if_match is a destination condition, so it
+            // is never used for this.
+            if let Some(v) = meta.version().filter(|_| cap.copy_with_source_version()) {
+                c = c.source_version(v.to_string());
+            }
+            // Azure's block copy (Put Block From URL) needs the source readable by URL, which a
+            // shared key does not give; one Copy Blob inside an account needs no such grant.
+            if cap.copy_can_multi() && self.endpoint.kind() != "azure" {
+                c = c.chunk(part_size(size)).concurrent(PARALLEL_PARTS);
+            }
+            c.await.map_err(|e| exists_err(e, dst_key, &self.name))?;
+            Ok::<_, anyhow::Error>(meta)
+        })?;
+        let landed = rt().block_on(self.op.stat(dst_key))?;
+        ensure!(landed.content_length() == expect_bytes, "{dst_key} landed with {} bytes, expected {expect_bytes}", landed.content_length());
+        if let Some(sum) = carried_checksum(&meta, &landed) {
+            return Ok(Copied { bytes: expect_bytes, checksum: sum });
+        }
+        let (a, b) = (self.digest(src_key)?, self.digest(dst_key)?);
+        ensure!(a == b, "{dst_key} does not match {src_key} after the copy");
+        // Same bytes, but are they the bytes that were planned? The source must not have changed.
+        let now = rt().block_on(self.op.stat(src_key))?;
+        ensure!(now.etag() == meta.etag() && now.version() == meta.version(), "{src_key} changed during the copy; plan again");
+        Ok(a)
+    }
+
+    /// Check a copied object against what was recorded when it was copied: re-read and hash for a
+    /// SHA-256, or compare the service's checksum for a server-side copy (no bytes read).
+    pub fn matches(&self, key: &str, bytes: u64, recorded: &str) -> Result<bool> {
+        if recorded.contains(':') {
+            let meta = rt().block_on(self.op.stat(key)).with_context(|| format!("checking {key} in {}", self.name))?;
+            let now = carried_checksum(&meta, &meta);
+            return Ok(meta.content_length() == bytes && now.as_deref() == Some(recorded));
+        }
+        Ok(matches!(self.digest(key), Ok(got) if got.checksum == recorded && got.bytes == bytes))
+    }
+
     pub fn exists(&self, key: &str) -> Result<bool> {
         crate::keys::check_key(key)?;
         rt().block_on(async { Ok(self.op.exists(key).await?) })
@@ -284,7 +402,7 @@ impl Store {
             w.close().await.map_err(|e| exists_err(e, dst_key, &dst.name))?;
             let landed = dst.op.stat(dst_key).await?.content_length();
             ensure!(landed == off, "{dst_key} landed with {landed} bytes, expected {off}");
-            Ok(Copied { bytes: off, sha256: hex(&h.finalize()) })
+            Ok(Copied { bytes: off, checksum: hex(&h.finalize()) })
         })
     }
 
@@ -302,9 +420,36 @@ impl Store {
                 off += bytes.len() as u64;
                 h.update(&bytes);
             }
-            Ok(Copied { bytes: off, sha256: hex(&h.finalize()) })
+            Ok(Copied { bytes: off, checksum: hex(&h.finalize()) })
         })
     }
+}
+
+/// The service checksum a server-side copy carried over, if both sides show the same one: the
+/// MD5 where the service keeps it (GCS, Azure when set, S3 via a single-part ETag), else nothing.
+/// A multipart ETag (`…-N`) is not a content hash and never counts.
+fn carried_checksum(src: &opendal::Metadata, dst: &opendal::Metadata) -> Option<String> {
+    if let (Some(a), Some(b)) = (src.content_md5(), dst.content_md5()) {
+        return (a == b && !a.is_empty()).then(|| format!("md5:{a}"));
+    }
+    let tag = |m: &opendal::Metadata| m.etag().map(|t| t.trim_matches('"').to_string()).filter(|t| t.len() == 32 && t.bytes().all(|c| c.is_ascii_hexdigit()));
+    match (tag(src), tag(dst)) {
+        (Some(a), Some(b)) if a == b => Some(format!("etag:{a}")),
+        _ => None,
+    }
+}
+
+/// A Google service account key as OpenDAL takes it (base64 of the JSON file). Accepts the JSON
+/// itself or its base64, and refuses anything that isn't a key file.
+fn gcs_credential(raw: &str) -> Result<String> {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let raw = raw.trim();
+    let json = if raw.starts_with('{') { raw.as_bytes().to_vec() } else { b64.decode(raw).context("neither JSON nor base64")? };
+    let v: serde_json::Value = serde_json::from_slice(&json).context("not JSON")?;
+    let kind = v.get("type").and_then(|t| t.as_str()).unwrap_or_default();
+    ensure!(["service_account", "external_account", "authorized_user", "impersonated_service_account"].contains(&kind), "unknown key type {kind:?}");
+    Ok(b64.encode(&json))
 }
 
 fn exists_err(e: opendal::Error, key: &str, store: &str) -> anyhow::Error {
@@ -322,6 +467,38 @@ pub fn hex(b: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gcs_keys_are_taken_as_json_or_base64_and_nothing_else() {
+        use base64::Engine;
+        let json = r#"{"type":"service_account","client_email":"m@p.iam.gserviceaccount.com"}"#;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(json);
+        assert_eq!(gcs_credential(json).unwrap(), b64);
+        assert_eq!(gcs_credential(&b64).unwrap(), b64);
+        assert!(gcs_credential(r#"{"type":"something_else"}"#).is_err());
+        assert!(gcs_credential("not a key").is_err());
+    }
+
+    #[test]
+    fn only_a_real_content_hash_counts_as_a_carried_checksum() {
+        let meta = |md5: Option<&str>, etag: Option<&str>| {
+            let mut m = opendal::MetadataBuilder::file(5);
+            if let Some(v) = md5 {
+                m.content_md5(v);
+            }
+            if let Some(v) = etag {
+                m.etag(v);
+            }
+            m.build()
+        };
+        assert_eq!(carried_checksum(&meta(Some("q1w2"), None), &meta(Some("q1w2"), None)).as_deref(), Some("md5:q1w2"));
+        assert_eq!(carried_checksum(&meta(Some("q1w2"), None), &meta(Some("zzzz"), None)), None);
+        let tag = "\"0123456789abcdef0123456789abcdef\"";
+        assert_eq!(carried_checksum(&meta(None, Some(tag)), &meta(None, Some(tag))).as_deref(), Some("etag:0123456789abcdef0123456789abcdef"));
+        let multi = "\"0123456789abcdef0123456789abcdef-3\"";
+        assert_eq!(carried_checksum(&meta(None, Some(multi)), &meta(None, Some(multi))), None, "a multipart ETag is not a content hash");
+        assert_eq!(carried_checksum(&meta(None, None), &meta(None, None)), None);
+    }
 
     #[test]
     fn part_size_grows_so_any_object_fits_in_the_part_limit() {
