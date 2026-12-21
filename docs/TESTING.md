@@ -14,6 +14,7 @@ python3 tests/migration_safety.py
 bash tests/vm_update.sh
 # Optional, with Python Playwright and Chromium
 python3 tests/desktop_smoke.py
+python3 tests/webvnc_page.py
 ~~~
 
 Migration tests use synthetic accounts. The VM test stubs Podman. The browser test mocks Tauri. None establish a live Google result.

@@ -34,9 +34,16 @@ prints a bind warning and still works; the first one keeps the port.
 
 Copying a sign-in link in the app (**Copy sign-in link**) shows it in a bar at the top of the
 browser view with a **Copy** button, so it can be opened in that computer's browser.
+
+**Copy and paste.** Text you copy on your computer pastes into the app with Ctrl+V (Cmd+V on a
+Mac), and text you copy in the app comes back. The browser view reads your clipboard only when
+you press the paste keys. TigerVNC sends the clipboard whenever its window has focus, so anything
+you copied reaches the VM. Start with `SWYTCHDRIVE_CLIPBOARD=off swytchdrive-demo` to keep it on
+your computer.
+
 For a separate VNC viewer instead, run
 `ssh -NT -L 127.0.0.1:15901:127.0.0.1:5901 <your-ssh-alias>` on the client and
-`vncviewer -SendClipboard=0 -SendPrimary=0 127.0.0.1::15901` in another terminal.
+`vncviewer -SendPrimary=0 127.0.0.1::15901` in another terminal.
 
 Install once from a reviewed checkout on both hosts with
 `install -Dm755 scripts/swytchdrive-demo ~/.local/bin/swytchdrive-demo`.

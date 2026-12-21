@@ -53,6 +53,9 @@ When you finish a batch: move its items out of the table above only once they ar
 ## One share per folder, and B's access taken back after a copy (F-157, F-158)
 
 22 December 2026. A copy now shares a whole folder with B once when A owns everything in it and all of it is copied, instead of sharing each file: a 10,000-file copy costs about half the billed Swytchcode calls it did. Once every copy has landed, the move removes every read share it gave B, so B keeps its copies and no access to A. Removing a share is the one Drive delete the policy pack allows, only in A, only on plan files and only for permission ids the move recorded (`sd-revoke-only-our-shares`). If the catalog lacks the delete method, the move still finishes, and the CLI and the Move screen say how many originals B can still read. The installed pack changes, so an existing project needs Settings › Back up old rules and use this version's (or `swytchdrive setup --replace-pack`) once. Verified with a Rust test, e2e against the fake Drive (folder share, a share that spreads late, a catalog without the delete method) and `tests/policy_pack.py` on the real `swy policy validate`. Not yet verified: the real catalog id `drive.file.permissions.delete` (setup enables it only when the catalog has it; otherwise the move says how many shares stay), how long a real folder share takes to reach its files, and real swy's answer to a 204.
+## Paste from your own computer (F-170)
+
+22 December 2026. Text copied on the computer in front of you pastes into the app, in the browser view and in TigerVNC. `SWYTCHDRIVE_CLIPBOARD=off` turns it off for TigerVNC. Verified against a real Xvnc on one machine. Not verified yet: the VM itself, a KDE Wayland client, and Safari or Cmd+V on a real Mac.
 
 ## README rewritten, with a demo at the top (F-153)
 
