@@ -116,6 +116,8 @@ with sync_playwright() as pl:
       if(name==='audit_integrity') return window.chainBreaks ? {lines:3,before_chain:0,unreadable:0,breaks:[2],head:'ab'} : {lines:3,before_chain:1,unreadable:0,breaks:[],head:'ab'};
       if(name==='signed_report') return {path:'/data/swytchdrive/exports/report-20261220.json', signer:'0123456789abcdef0123.fedcba'};
       if(name==='export_diagnostics') return {count:12, path:'/data/swytchdrive/exports/diagnostics-20261220.json'};
+      if(name==='data_key') return window.dataKey ??= '3f9a0c1d2e4b5a67';
+      if(name==='rotate_data_key') { window.dataKey = '8c21de07f4a9b310'; return {retired:'3f9a0c1d2e4b5a67', current:window.dataKey, rewritten:6}; }
       if(name==='settings_info') return {data_dir:'/data/swytchdrive',project:'/data/swytchdrive/swy-project',telegram:false};
       if(name==='list_endpoints') return window.endpoints ?? [];
       // B6a: the saved spec. The fake checks nothing; the core's parser is tested in Rust and e2e.
@@ -958,6 +960,15 @@ with sync_playwright() as pl:
     page.get_by_text("no emails, file names or keys", exact=False).wait_for()
     assert not errors, errors
     print("PASS audit chain check, signed move report and diagnostics export")
+
+    # B8a: Settings › Data shows the data key's id (never the key) and rotates it.
+    page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'data'}))")
+    page.locator("#data-key").get_by_text("3f9a0c1d2e4b5a67", exact=True).wait_for()
+    page.get_by_role("button", name="Rotate data key").click()
+    page.get_by_text("New data key 8c21de07f4a9b310. 6 records rewritten.", exact=True).wait_for()
+    assert page.locator("#data-key").inner_text() == "8c21de07f4a9b310"
+    assert not errors, errors
+    print("PASS data key id in Settings and rotation")
 
     # B6b: the run screen shows speed, time left and what it waits on; notifications only when unfocused, counts only.
     page.evaluate("""import('/js/state.js').then(m=>{m.S.job={id:'run1',source:'a@example.org',dest:'b@example.org',progress:{done:0,total:100,failed:0,waiting:0}}; m.S.running=true; m.S.progress=null;

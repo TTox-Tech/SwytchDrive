@@ -1,6 +1,6 @@
 // 9. Settings. One list of categories on the left, one category on the right. Policies are
 // read-only here: Swytchcode enforces them, the app can't loosen them.
-import { el, button, chip, call, quiet, busy, head, notice, signInLink, connectionProblem } from "../ui.js";
+import { $, el, button, chip, call, quiet, busy, head, notice, signInLink, connectionProblem } from "../ui.js";
 import { swytchcodeAccount } from "../account.js";
 import { S, setAssistant } from "../state.js";
 import { gatewayCheck } from "../gateway.js";
@@ -157,9 +157,19 @@ export default {
       const info = await quiet("settings_info").catch(() => null);
       body.append(rows(
         item("Local records", el("code", {}, info?.data_dir ?? "Unavailable")),
-        item("Encryption", "Scan, plan and journal are encrypted with a key kept in your OS keychain."),
+        item("Encryption", "Scan, plan, chats and logs are encrypted with a data key kept in your OS keychain. Each file opens only in its own place."),
+        item("Data key", el("div", { className: "row" }, el("code", { id: "data-key" }, (await quiet("data_key").catch(() => null)) ?? "Unavailable")),
+          el("small", {}, "Rotate makes a new key and rewrites your records with it. Older audit lines keep opening with the old key, which stays in the keychain.")),
         item("Secrets", "API keys and Google sessions stay in the OS keychain. Nothing secret is kept in the window."),
         item("Where moves run", "In this app, on this device. Every Google call goes through Swytchcode.")));
+      const said = el("p", { role: "status", className: "quiet small" });
+      body.append(el("div", { className: "actions" }, button("Rotate data key", ev => busy(ev.currentTarget, async () => {
+        try {
+          const r = await call("rotate_data_key");
+          $("#data-key").textContent = r.current;
+          said.textContent = `New data key ${r.current}. ${r.rewritten} records rewritten.`;
+        } catch (e) { said.textContent = String(e); }
+      }))), said);
     }
 
     if (section === "device") {
