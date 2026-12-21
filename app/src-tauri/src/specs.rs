@@ -63,3 +63,18 @@ pub async fn plan_from_spec(hash: String) -> R<PlanView> {
     })
     .await
 }
+
+/// Build the object storage plan the saved spec describes (endpoint to endpoint). Same hash
+/// check as the Drive plan. Lists both sides; nothing in either bucket changes.
+#[tauri::command]
+pub async fn objects_plan_from_spec(hash: String) -> R<swytchdrive_core::objects_plan::Planned> {
+    blocking(move || {
+        let c = ctx()?;
+        let s = spec::load(&c.data_dir).map_err(e)?.ok_or("No migration spec saved yet.")?;
+        if s.fingerprint() != hash {
+            return Err("The spec changed since you reviewed it. Review it again.".into());
+        }
+        swytchdrive_core::objects_plan::from_spec(&c.data_dir, &s).map_err(e)
+    })
+    .await
+}
