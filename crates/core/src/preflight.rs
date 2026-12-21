@@ -119,21 +119,29 @@ impl Ctx {
                 && !source.email.trim().eq_ignore_ascii_case(dest.email.trim()),
             "Check both Drive identities"
         );
-        let inventory = match folder {
-            Some(name) => Some(summarize(&drive.scan(Role::Source, |_| {})?, name)?),
-            None => None,
-        };
-        let copy_preview = if all {
-            let rules = crate::studio::Library::load(&self.data_dir)?;
-            let items = drive.scan(Role::Source, |_| {})?;
-            let current = drive.account(Role::Dest)?;
-            ensure!(
-                source.email == drive.account(Role::Source)?.email && dest.email == current.email,
-                "Accounts changed while scanning"
-            );
-            Some(preview(&items, &rules.active, &current)?)
+        // One listing at most, and none when a recent saved scan exists: every page is a
+        // billed call, and the agent asks for the copy preview often (F-135). A fresh listing
+        // is not saved, so the agent's scan refs stay valid.
+        let items = if folder.is_some() || all {
+            Some(match self.reusable_scan() {
+                Some((items, _)) => items,
+                None => {
+                    let items = drive.scan(Role::Source, |_| {})?;
+                    let (a, b) = (drive.account(Role::Source)?, drive.account(Role::Dest)?);
+                    ensure!(source.email == a.email && dest.email == b.email, "Accounts changed while scanning");
+                    items
+                }
+            })
         } else {
             None
+        };
+        let inventory = match (folder, &items) {
+            (Some(name), Some(items)) => Some(summarize(items, name)?),
+            _ => None,
+        };
+        let copy_preview = match (all, &items) {
+            (true, Some(items)) => Some(preview(items, &crate::studio::Library::load(&self.data_dir)?.active, &dest)?),
+            _ => None,
         };
         Ok(Report {
             copy_preview,
