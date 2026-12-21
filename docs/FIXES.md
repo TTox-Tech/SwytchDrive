@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-131 | 2026-12-21 | A scan of 10,000 files cost 56 billed Swytchcode calls, and every rescan the same again | Swytchcode monthly limit used up before the real pilot |
 | F-128 | 2026-12-21 | CI test job failed on main because the runner's Microsoft apt source answered 403 | CI on main |
 | F-140 | 2026-12-21 | The Console status panel showed the word "null" when no next run was set | Screenshots for B8b |
 | F-139 | 2026-12-21 | In a long chat the newest card (an Approve request) sat below the message box, out of sight | Screenshots for B8b |
@@ -138,6 +139,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-131 · A scan of 10,000 files cost 56 billed Swytchcode calls, and every rescan the same again
+- **Trigger.** The maintainer's Swytchcode monthly limit ran out before gate R, after repeated scans of the 10,000-file test Drive.
+- **Cause.** Swytchcode bills every `swy exec` that gets an answer from Google, whatever the answer (its usage metering docs). A listing page was 200 files because swy cuts answers at 100 KB by default (`max_response_bytes`), so 11,000 items took 55 pages plus the account check. A cut page is billed too, and halving the page meant paying for it again.
+- **Fix.** Setup raises `execution_policy.max_response_bytes` to 1 MB in `manifest.json` for the Drive provider's entries only (raise only: a bigger limit or "no limit" someone set stays). Listings then ask for 1,000 files a page, Drive's maximum, and keep 200 when the manifest has no matching entry. Measured with the fake: a scan of 11,000 items went from 56 calls to 12.
+- **Regression check.** `swy::tests::response_limit_is_raised_only_for_this_provider_and_never_lowered`, `drive::tests::pages_follow_the_response_limit`, e2e "setup lets one Drive answer be 1 MB". The fake now writes a manifest entry on `get` and, with `FAKE_REAL_PAGES=1`, pages and cuts answers by bytes like swy.
+- **Lesson.** On a metered gateway the unit of cost is the call, not the byte: size pages to the largest answer the gateway allows, and count calls in tests.
+
 ### F-128 · CI test job failed on main because the runner's Microsoft apt source answered 403
 - **Trigger.** `test` on main 544aec6: `apt-get update` failed with "packages.microsoft.com … 403 Forbidden … is no longer signed" (exit 100). Every other job passed with the same packages.
 - **Cause.** GitHub's Ubuntu runners ship a `microsoft-prod` apt source. We install nothing from it, but one failing source fails the whole `apt-get update`.
@@ -192,7 +200,6 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** `tls.rs`: one shared rustls client config on aws-lc-rs, whose default groups put X25519MLKEM768 first, with the webpki root store. `approve.rs` and `agent.rs` build their ureq agents from it. No new crypto crate: rustls, aws-lc-rs and webpki-roots were already in `Cargo.lock`. ureq 3 was not taken because it has no per-read timeout, which the agent's stream needs to notice a stalled gateway.
 - **Regression check.** `tls::tests::a_request_negotiates_x25519mlkem768`: a local rustls server that accepts only X25519MLKEM768 answers a request made with our config (test CA and key in `testdata/`, trusted nowhere else). `tls::tests::the_default_setup_offers_the_post_quantum_hybrid_first`.
 - **Lesson.** Check every client in the binary, not just the main one: the default of the smallest dependency decides what goes on the wire.
-
 ### F-127 · A move paused at Google's daily copy limit stayed paused until someone came back and pressed Resume
 - **Trigger.** Build plan B7a row ("time left and automatic pause and resume across days") and B6b row ("resumed from item N").
 - **Cause.** F-122 stopped the run before the limit and printed the resume time as text only, so neither the app nor the CLI could act on it, and a resumed run did not say where it picked up.

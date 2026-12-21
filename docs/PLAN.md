@@ -35,6 +35,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | B7b Drive parity, part 2 | BE-8 (delta by rescan, not the changes feed), EH-2, B7a's automatic resume across days and "resumed from item N" (F-125 to F-127) | #67 | Merged 21 Dec |
 | B8a crypto | SE-1 post-quantum TLS for our own HTTPS, SE-2 purpose-bound state with key ids and `keys rotate` (F-129, F-130) | this PR | In review |
 | B8b agent safety | SE-3 agent sandbox and tool socket, SE-6 approval diff, large-move confirm and tool budget, SE-7 Private names (F-136 to F-138) | this PR (stacked on B8a) | In review |
+| Scan billing (AR-7, part) | 1,000 files per listing page (F-131) | #70 | In review |
 | B8c gates | SE-5, OPS-4, OPS-5 | | Next |
 | B8c gates and threat model | SE-5, OPS-4, OPS-5 | | Planned |
 | B9 more connectors | BE-10, BE-11, AR-7 | | Planned |
