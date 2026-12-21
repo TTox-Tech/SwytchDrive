@@ -154,7 +154,7 @@ fn complete(url: &str, key: &str, body: Value) -> Result<String> {
 }
 
 fn request(url: &str, key: &str, body: Value, seconds: u64) -> Result<String> {
-    let resp: Value = ureq::AgentBuilder::new().redirects(0).build().post(&format!("{}/chat/completions", url.trim_end_matches('/')))
+    let resp: Value = crate::tls::agent().redirects(0).build().post(&format!("{}/chat/completions", url.trim_end_matches('/')))
         .set("Authorization", &format!("Bearer {key}"))
         .timeout(std::time::Duration::from_secs(seconds))
         .send_json(body)
@@ -201,7 +201,7 @@ pub fn chat_stream(url: &str, model: &str, key: &str, context: &Value, history: 
     use std::sync::atomic::Ordering;
     let mut body = chat_body(url, model, context, history)?;
     body["stream"] = json!(true);
-    let resp = ureq::AgentBuilder::new().redirects(0).timeout_connect(std::time::Duration::from_secs(10))
+    let resp = crate::tls::agent().redirects(0).timeout_connect(std::time::Duration::from_secs(10))
         .timeout_read(std::time::Duration::from_secs(IDLE_SECONDS)).build()
         .post(&format!("{}/chat/completions", url.trim_end_matches('/')))
         .set("Authorization", &format!("Bearer {key}"))
