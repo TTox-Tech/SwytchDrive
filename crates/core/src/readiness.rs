@@ -44,6 +44,8 @@ pub struct Readiness {
     pub background: Vec<Value>,
     /// Who holds the writer lease, when someone does.
     pub busy: Option<String>,
+    /// Billed Swytchcode calls from this device this month (F-134).
+    pub swytchcode_calls: crate::usage::Usage,
 }
 
 pub fn agent_state(s: &Settings) -> AgentState {
@@ -78,6 +80,7 @@ pub fn check(data: &Path) -> Readiness {
         question: AskRequest::load(data).ok().flatten().is_some(),
         background: crate::bg::list(data).iter().take(5).map(|t| t.view()).collect(),
         busy: crate::lease::holder(data),
+        swytchcode_calls: crate::usage::this_month(data),
     }
 }
 

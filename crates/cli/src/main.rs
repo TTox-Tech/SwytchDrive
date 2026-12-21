@@ -316,7 +316,9 @@ fn main() {
         }
         return;
     }
-    if let Err(e) = run(Cli::parse()) {
+    let r = run(Cli::parse());
+    calls_note();
+    if let Err(e) = r {
         eprintln!("error: {}", swytchdrive_core::errors::explain(&format!("{e:#}")));
         std::process::exit(1);
     }
@@ -712,6 +714,16 @@ fn show(role: Role, a: &AccountInfo) {
         human_bytes(a.usage_in_trash),
         free
     );
+}
+
+/// After a command that called Swytchcode: how many billed calls it made (F-134).
+fn calls_note() {
+    let run = swytchdrive_core::usage::this_run();
+    if run == 0 {
+        return;
+    }
+    let month = Ctx::open().map(|c| swytchdrive_core::usage::this_month(&c.data_dir).calls).unwrap_or(0);
+    eprintln!("Swytchcode calls: {run} this run, {month} this month on this device.");
 }
 
 fn run(cli: Cli) -> Result<()> {
