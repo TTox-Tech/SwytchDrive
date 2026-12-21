@@ -8,7 +8,6 @@ import { swytchcodeAccount } from "../account.js";
 import { go } from "../app.js";
 
 export default {
-  hint: "Nothing is read from Google until setup is done.",
   async render(main) {
     const status = el("p", { role: "status", className: "small" });
     const account = swytchcodeAccount(status);

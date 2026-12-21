@@ -1,6 +1,5 @@
 // Session activity is separate from the durable, encrypted audit journal.
 import { el, button, chip, head, activity, quiet } from "../ui.js";
-import { go } from "../app.js";
 
 const commands = new Map([
   ["swy whoami", "Check access"],
@@ -42,7 +41,7 @@ function consoleView() {
   };
   output.paint();
   return el("section", { className: "box content" },
-    el("h2", {}, "Console"),
+    el("h2", {}, "Run a command"),
     el("small", {}, "Read-only gallery · Select or type a command, then Run. Storage and scan use your Swytchcode quota."),
     el("div", { className: "actions" }, ...Array.from(commands, ([cmd, label]) => button(label, () => select(cmd), { title: cmd }))),
     el("div", { className: "inline" }, input, run), status, output);
@@ -50,7 +49,6 @@ function consoleView() {
 function paintConsole() { document.querySelector("#transcript")?.paint(); }
 
 export default {
-  hint: "Activity stays in memory until reload. Audit log retains governed calls.",
   render(main) {
     const stream = el("div", { id: "activity", role: "log", ariaLabel: "App activity", tabIndex: 0 });
     let paused = false;
@@ -65,8 +63,7 @@ export default {
       pause.textContent = paused ? "Resume view" : "Pause view";
       paint();
     });
-    main.append(head("Power Play", chip("ok", "Local session"), null,
-      button("Audit log", () => go("log"))),
+    main.append(head("Commands"),
       consoleView(),
       el("section", { className: "box" },
         el("div", { className: "boxhead" }, el("h2", {}, "App activity"), el("small", {}, "Last 200 events · newest first"), pause), stream));

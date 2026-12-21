@@ -11,26 +11,10 @@
   <a class="skip" href="#main" data-t="shell.skip"></a>
   <div id="app" class="gate">
     <aside>
-      <div class="identity"><img src="img/lockup.svg" alt="SwytchDrive"></div>
+      <img class="lockup" src="img/lockup.svg" alt="SwytchDrive">
       <nav data-t-label="shell.workspace" id="nav"></nav>
-      <div class="tail">
-        <button type="button" class="flat" data-go="settings" data-t-title="shell.settingsTitle" data-t-label="shell.settings" id="nav-settings"></button>
-      </div>
     </aside>
-    <div class="workspace">
-      <header class="top">
-        <button type="button" id="toggle-nav" class="flat" aria-controls="nav" data-t-label="shell.toggleNav" data-t-title="shell.toggleNav"></button>
-        <div class="trail"><span class="label long" data-t="shell.trail"></span><span class="quiet">/</span><span class="mono" id="job-id" data-t="shell.noPlan"></span></div>
-        <ol class="steps" id="steps" data-t-label="shell.steps"></ol>
-        <div class="filtergroup viewswitch" id="view-switch" role="group" data-t-label="shell.view" hidden></div>
-        <button type="button" class="flat" id="open-assistant" aria-controls="drawer"></button>
-      </header>
-      <div class="desk">
-        <main id="main" tabindex="-1"></main>
-        <section id="drawer" aria-labelledby="drawer-title" hidden></section>
-      </div>
-      <footer class="statusbar"><span id="hint"></span><span data-t="shell.governed"></span></footer>
-    </div>
+    <main id="main" tabindex="-1"></main>
   </div>
 
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>

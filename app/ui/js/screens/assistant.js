@@ -1,5 +1,5 @@
-// 10. Assistant drawer. It proposes, the person applies. Replies are plain text (textContent).
-import { $, icon, el, button, quiet, n, plural, dialog, busy, listen } from "../ui.js";
+// The assistant chat on Console. It proposes, the person applies. Replies are plain text (textContent).
+import { icon, el, button, quiet, n, plural, dialog, busy, listen } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
 import { agenticMode, chatOn } from "../gateway.js";
@@ -18,16 +18,7 @@ const confirmFullScan = () => new Promise(resolve => {
   d.returnValue = "";
   d.addEventListener("close", () => resolve(d.returnValue === "scan"), { once: true });
 });
-let collapsed = localStorage.getItem("assistant-panel") === "closed";
-
-export function openAssistant() {
-  collapsed = !collapsed;
-  localStorage.setItem("assistant-panel", collapsed ? "closed" : "open");
-  syncAssistant(false);
-  (collapsed ? $("#open-assistant") : $("#drawer textarea, #drawer .thread button"))?.focus();
-}
-
-// One conversation per assistant and mode, shared by the drawer and the Console screen.
+// One conversation per assistant and mode. It keeps running while another screen is open.
 // Each mounted view registers a painter; any change repaints every view that is still attached.
 const C = { key: null, turn: 0 };
 const painters = new Set();
@@ -121,38 +112,14 @@ function note(text, work = false) {
     .then(id => { if (key === C.key) { C.chatId = id; refreshChats(); } })
     .catch(() => { C.status = "This message was not saved. Check the data folder."; paintAll(); });
 }
-export const chatKey = () => S.assistant + (agenticMode() ? ":agentic" : "");
-
-export function syncAssistant(gate, onConsole = false) {
-  const d = $("#drawer");
-  const toggle = $("#open-assistant");
-  toggle.replaceChildren(icon("cube"), el("span", { className: "long" }, "Agent"));
-  toggle.title = "Agent panel · Alt+J";
-  toggle.setAttribute("aria-label", "Agent panel");
-  // Manual (or no assistant): no chat anywhere, not even the button.
-  toggle.hidden = gate || !chatOn();
-  d.hidden = gate || onConsole || collapsed || !chatOn();
-  toggle.setAttribute("aria-expanded", String(!d.hidden));
-  // On Console the chat fills the page, so the drawer holds no second copy.
-  if (onConsole || !chatOn()) { d.replaceChildren(); delete d.dataset.agent; return; }
-  const key = chatKey();
-  if (d.dataset.agent === key) return;
-  d.dataset.agent = key;
-  const name = NAMES[S.assistant];
-  const agentic = S.assistant === "hermes" && agenticMode();
-  d.replaceChildren(
-    el("div", { className: "dialoghead" },
-      el("div", {}, el("h2", { id: "drawer-title", className: "row" }, icon("cube", 22), "Agent"), el("span", { className: "sub" }, !name ? "Not configured" : `${name} · ${agentic ? "you approve every move" : name === "Hermes" ? "read-only checks & previews" : "proposals only"}`)),
-      el("button", { type: "button", className: "flat", ariaLabel: "Collapse", title: "Hide the agent panel · Alt+J", onclick: openAssistant }, icon("right", 16))));
-  mountChat(d);
-}
+const chatKey = () => S.assistant + (agenticMode() ? ":agentic" : "");
 
 /** Thread and composer for the current assistant, appended to host. */
-export function mountChat(host, { roomy = false } = {}) {
+export function mountChat(host) {
   useChat(chatKey());
   const name = NAMES[S.assistant];
   const agentic = S.assistant === "hermes" && agenticMode();
-  const thread = el("div", { className: "thread" + (roomy ? " roomy" : ""), role: "log", ariaLive: "polite" });
+  const thread = el("div", { className: "thread", role: "log", ariaLive: "polite" });
   const ask = el("textarea", { maxLength: 4000, placeholder: name ? (agentic ? "Ask, or say what to move…" : "Message, e.g. move only my Photos folder first") : "No assistant selected", disabled: !name, ariaLabel: "Message the assistant" });
   const status = el("p", { role: "status", className: "small quiet row" }, el("span", {}),
     button("Stop", () => {
@@ -243,7 +210,7 @@ export function mountChat(host, { roomy = false } = {}) {
         el("small", {}, "No Drive changes. No approval granted."),
         el("div", { className: "actions" },
           button("Review inventory", () => go("inventory", { rescan: !S.scan }), { disabled: S.running }),
-          button("Security Center", () => go("security")))));
+          button("Safety check", () => go("security")))));
     }
     if (C.limited) {
       thread.append(card("", "Model usage limit",
@@ -283,7 +250,7 @@ export function mountChat(host, { roomy = false } = {}) {
         el("div", { className: "actions" },
           button("Activate policies", ev => decidePolicy(ev.currentTarget, true), { primary: true, disabled: S.running }),
           button("Deny", ev => decidePolicy(ev.currentTarget, false)),
-          button("Open Policy Studio", () => go("studio", { tab: "Policies" }), { flat: true })));
+          button("Open Policies", () => go("studio", { tab: "Policies" }), { flat: true })));
       box.setAttribute("aria-label", "Policy proposal");
       thread.append(box);
     }
@@ -419,7 +386,7 @@ export function mountChat(host, { roomy = false } = {}) {
             C.review = { details };
             note(details + " No Drive changes. No approval granted.", true);
           } catch {
-            note("Read-only check incomplete. Check Connect, Security Center and active tasks. No migration started.");
+            note("Read-only check incomplete. Check your accounts, the safety check and active tasks. No migration started.");
           }
         } else C.history.push(["assistant", reply, null]);
         refreshChats();
@@ -499,16 +466,13 @@ export function mountChat(host, { roomy = false } = {}) {
     empty.textContent = C.query ? "No chat matches." : "Your chats are saved here, per Swytchcode account.";
   };
   const pane = el("div", { className: "chatpane" });
-  if (roomy) { host.classList.add("withchats"); host.append(side, pane); }
-  const target = roomy ? pane : host;
-  target.append(thread);
-  if (name) target.append(el("div", { className: "composer" + (roomy ? " roomy" : "") }, health, askSlot, ask, status,
-      el("div", { className: "actions" }, button("Send", () => send("chat"), { disabled: !name }), button("Propose selection", () => send("pick"), { disabled: !name }),
-        // The Console has New chat at the top of its Chats column; the side drawer keeps one here.
-        roomy ? "" : button("New chat", () => { if (ask.disabled) return; ask.value = ""; newChat(); ask.focus(); }, { flat: true }))));
-  const tracked = () => { if (!thread.isConnected) { painters.delete(tracked); return; } paint(); if (roomy) paintSide(); };
+  host.append(side, pane);
+  pane.append(thread);
+  if (name) pane.append(el("div", { className: "composer" }, health, askSlot, ask, status,
+      el("div", { className: "actions" }, button("Send", () => send("chat"), { disabled: !name }), button("Propose selection", () => send("pick"), { disabled: !name }))));
+  const tracked = () => { if (!thread.isConnected) { painters.delete(tracked); return; } paint(); paintSide(); };
   painters.add(tracked);
   paint();
-  if (roomy) paintSide();
+  paintSide();
   return { ask };
 }

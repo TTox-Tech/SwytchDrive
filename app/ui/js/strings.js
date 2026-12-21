@@ -4,19 +4,12 @@
 // Screens move here one at a time; tests/ui_strings.py keeps the ones not moved yet from growing.
 
 const en = {
-  // Shell: index.html, the rail and the header.
+  // Shell: index.html, the menu, and what it adds to each screen head.
   "shell.skip": "Skip to workspace",
-  "shell.settings": "Settings",
-  "shell.settingsTitle": "Settings · Alt+8",
-  "shell.toggleNav": "Toggle sidebar",
-  "shell.trail": "Migration",
-  "shell.noPlan": "No plan yet",
-  "shell.steps": "Migration steps",
+    "shell.steps": "Migration steps",
   "shell.view": "View",
-  "shell.governed": "Governed by Swytchcode",
+  "shell.sections": "Sections",
   "shell.workspace": "Workspace",
-  "shell.groupMigration": "Migration",
-  "shell.groupGovernance": "Governance",
   "shell.held": "Items held for approval",
   "view.agentic": "Agentic",
   "view.manual": "Manual",
@@ -131,7 +124,6 @@ const en = {
 
   // Console.
   "console.title": "Console",
-  "console.hint": "Approve covers one exact plan. The policy pack still checks every call.",
   "console.manual": "Describe the move once: source, destination, scope and rules. The plan, Approve and the report all follow this spec.",
   "console.agentic": "The agent checks what is set up, asks for what is missing, scans and drafts. Moves wait for your Approve.",
   "console.stopped": "A move stopped part way · {pct}% done.",
@@ -140,31 +132,30 @@ const en = {
   "console.conversation": "Conversation",
 
   // Rail, step pills and screen names.
-  "nav.console": "Console",
-  "nav.accounts": "Connect",
+  "place.console": "Console",
+  "place.accounts": "Accounts",
+  "place.policies": "Policies",
+  "place.activity": "Activity",
+  "place.settings": "Settings",
+  "nav.connect": "Connect",
   "nav.inventory": "Scan",
   "nav.plan": "Plan",
   "nav.move": "Move",
   "nav.verify": "Verify",
+  "nav.studio": "Your rules",
+  "nav.security": "Safety check",
+  "nav.log": "Log",
   "nav.approvals": "Approvals",
-  "nav.log": "Audit log",
-  "nav.studio": "Policy Studio",
-  "nav.security": "Security Center",
-  "nav.power": "Power Play",
+  "nav.power": "Commands",
   "nav.withKey": "{label} · Alt+{key}",
-  "step.state": "{label} · {state}",
-  "step.done": "done",
-  "step.next": "next",
-  "step.later": "later",
 
   // Keyboard shortcuts, in Settings › Device and behind "?".
   "shortcuts.title": "Keyboard shortcuts",
-  "shortcuts.console": "Console",
-  "shortcuts.screens": "Connect, Scan, Plan, Move, Verify, Approvals, Audit log, Settings",
-  "shortcuts.agent": "Show or hide the agent panel",
+  "shortcuts.places": "Console, Accounts, Policies, Activity",
+  "shortcuts.settings": "Settings",
   "shortcuts.pause": "Pause or resume the move",
   "shortcuts.retry": "Retry failed items on Move",
-  "shortcuts.escape": "Close a dialog or the agent panel",
+  "shortcuts.escape": "Close a dialog",
   "shortcuts.list": "This list",
   "shortcuts.never": "No shortcut approves or starts anything. Those always need a click on a reviewed dialog.",
 };
