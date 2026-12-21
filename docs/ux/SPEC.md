@@ -6,7 +6,7 @@ Move between two personal Google accounts. Let the operator inspect the work bef
 
 ## Local Drive rules
 
-Inventory → choose roots → expand a folder → choose a method. Copy and Transfer inherit until overridden. Review and Exclude hold the entire subtree, even when a child has a different method. Bulk changes affect checked roots including filtered ones. Save selection retains up to 20 drafts in memory for this scan. Choose one, restore it for review or discard it. Restoring never starts a job. Undo reverses one edit. Rescanning clears it. Inventory totals describe the source. Plan shows effective methods after restrictions and ownership fallback.
+Scan → choose folders → expand a folder → choose a method. Copy and Change owner inherit until overridden. Hold for me and Leave out hold the entire subtree, even when a child has a different method. Bulk changes affect every ticked folder, including filtered ones. Saved selections keeps up to 20 drafts in memory for this scan. Using one never starts a move. Undo reverses one edit. A new scan clears them. Plan writes the selection, methods and options as the one saved spec, and builds from it. Inventory totals describe the source. Plan shows effective methods after restrictions and ownership fallback.
 
 Policy Studio → Builder or JSON → Save version → Impact → Review activation. Select a real inventory scope for Impact. The backend evaluates existing restrictions first and shows additional holds and up to 25 exclusion reasons. Activation is device-wide across future Drive plans, including other selections. It never starts a job. In Rules, validate the installed pack or retire a local rule with confirmation. History restores a draft for review. Block and Review both exclude matching files. A Review hold is not a Swytchcode approval request. Folder matches use case-insensitive substring search over known parent names in the last scan. Extensions come from names. Folder creation, Gmail and cleanup are outside these file filters.
 
@@ -14,7 +14,7 @@ Assistant draft sends the instruction to the selected gateway. Inspect its respo
 
 ## Desktop rehearsal
 
-Open Inventory → Try sample folders or Security Center → Sample folders. Edit methods for six examples, save one in-memory preset and choose Test against draft. Policy Studio offers a visual draft, local JSON, templates and up to 20 encrypted versions. Simulation uses case-insensitive folder substrings, extension and method. Review and Exclude hold examples out first. Rehearse migration steps through a synthetic scope, checkpoint, verification and report. No Drive access, durable approval, hash verification or agent dispatch occurs in this path.
+Open Scan → Try with test folders or Security Center → Sample folders. Edit methods for six examples, save one in-memory preset and choose Test against draft. Policy Studio offers a visual draft, local JSON, templates and up to 20 encrypted versions. Simulation uses case-insensitive folder substrings, extension and method. Review and Exclude hold examples out first. Rehearse migration steps through a synthetic scope, checkpoint, verification and report. No Drive access, durable approval, hash verification or agent dispatch occurs in this path.
 
 **Live inventory.** Shift-click selects eligible siblings. Matching and inversion operate on filtered top-level names. Bulk methods affect all selected roots, even hidden ones. Selecting a parent supersedes loaded child selections. Choose nested overrides in the Method column. Undo reverts the last inventory edit. Review method overrides and final counts in Plan. Destination mapping remains sample-only.
 
@@ -35,17 +35,17 @@ Open Inventory → Try sample folders or Security Center → Sample folders. Edi
 | Area | Destination | What lives here | Key |
 |---|---|---|---|
 | Setup | First run | One question per page: sign in, then agent or Manual. | Tab order |
-| Menu | Console | The move itself. Agentic: the chat. Manual: the spec wizard and the step links below | Alt+1 |
-| Console steps | Connect, Scan, Plan, Move, Verify | Links under the title, the open one underlined. Gmail opens from Scan once a Google source is connected | n/a |
+| Menu | Console | The move itself. Agentic: the chat. Manual: the move page, on the step it was left at | Alt+1 |
+| Console steps | Connect, Scan, Plan, Move, Verify | Links under the title, the open one underlined. Gmail opens from Connect once a Google source is connected. Move shows how many items need you. Clean up opens from Verify | n/a |
 | Menu | Accounts | A and B, browser sign-in, storage and reconnect | Alt+2 |
 | Menu | Policies | Tabs: Your rules, Safety check | Alt+3 |
-| Menu | Activity | Tabs: Log, Approvals, Commands. The menu shows how many items are held | Alt+4 |
+| Menu | Activity | Tabs: Log, Commands | Alt+4 |
 | Menu, bottom | Settings | Categories on the left; each one saves on its own | Alt+5 |
 | Title row on Console | Agentic / Manual | Agentic opens the chat. Shown only when an agent is set | n/a |
 
 The chat is on Console only. A reply keeps running while another screen is open. There is no top bar, side panel or status bar.
 
-First run is a gate, not a permanent sidebar destination. Keep Approvals reachable from both Move and Verify. The count represents review groups, never the number of authorizations. A dry run previews the queue without creating real ownership requests. Navigation never submits an operation.
+First run is a gate, not a permanent sidebar destination. What needs a decision is on Move, under Needs you. The count on Console and Move is the number of items waiting. A dry run previews the queue without creating real ownership requests. Navigation never submits an operation.
 
 ### Window contract
 

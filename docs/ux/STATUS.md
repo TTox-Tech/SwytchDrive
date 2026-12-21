@@ -8,12 +8,12 @@
 | 0 Console | Chat fills the page; Approve starts the move in the chat, with progress, Pause and Resume | n/a | Stop generation |
 | 1 First run | One question per step: browser sign-in or API key, then agent or Manual | `setup`, `login`, `token` | Assistant endpoint test |
 | 2 Accounts | Ignore stale account responses after navigation. Hide raw sign-in errors. | `connect`, `status` | Storage recheck before start and after quota errors |
-| 3 Inventory | Done (top-level search) | `scan`, `ls` | Type and owner filters, paged tree, pause/resume scan |
-| 4 Plan | Done, method per top folder | `plan`, `--method <id>=copy\|transfer` | Conflicts view, plan versions, time estimate |
-| 5 Move | Done | `move` asks `Start move? [y/N]` | Live keys `[p] [r] [a] [l]`, per-service rate-limit banner |
-| 6 Verify | Show pending checks beyond the first page. Reject trashed destinations. | `verify` | Row detail (source ID, B ID, version) |
-| 7 Approvals | B reviews the exact ownership list (OW-id) and accepts it; held calls | `approve`; Telegram approval of the run | Per-call grants inside Swytchcode (needs its grouped approvals) |
-| 7 Cleanup | Off by default. Approvals > Cleanup: turn on, review groups of up to 100 (TR-01…), view exact files, Keep originals or Trash in A, kept-back report | `cleanup on\|off\|review\|trash TR-01\|keep TR-01` | Swytchcode grouped approval for the trash calls (needs its Business plan); Gmail cleanup (not planned) |
+| 3 Scan | Search, show filter, select all, invert, saved selections, method per folder at any depth. Storage: folders typed by name | `scan`, `ls` | Paged tree, pause/resume scan |
+| 4 Plan | Method per top folder, options, what stays behind and why, free space after, not enough space, start confirmation. Storage: counts, route and the copy command | `plan`, `--method <id>=copy\|transfer` | Conflicts view, plan versions, starting a storage copy from the window |
+| 5 Move | Progress, speed, time left, every item with its details, Needs you and Failed filters, restart after the daily limit, taking back read access | `move` asks `Start move? [y/N]` | Live keys `[p] [r] [a] [l]`, per-service rate-limit banner |
+| 6 Verify | Result in one sentence, table by folder, what differs, signed report | `verify` | Row detail (source ID, B ID, version) |
+| 7 Needs you (on Move) | B reviews the exact ownership list (OW-id) and accepts it; held calls | `approve`; Telegram approval of the run | Per-call grants inside Swytchcode (needs its grouped approvals) |
+| 7 Cleanup | Off by default. Verify > Clean up: turn on, review groups of up to 100 (TR-01…), view exact files, Keep originals or Trash in A, kept-back report | `cleanup on\|off\|review\|trash TR-01\|keep TR-01` | Swytchcode grouped approval for the trash calls (needs its Business plan); Gmail cleanup (not planned) |
 | 8 Audit log | Calls view (UTC time, actor, tool, target, decision, result) + Items view; CSV and JSONL export | `log`, `log --csv`, `log --jsonl` | Rule id per decision (swy does not return it yet) |
 | 9 Settings (7 categories in 3 groups) | Done (policies read from the installed pack) | n/a | Policy revision and last sync from Swytchcode |
 | 10 Assistant chat, on Console only | Chat + proposed selection, Apply goes to the plan | `plan --agent` | Stop generation, plan diff against v1 |
