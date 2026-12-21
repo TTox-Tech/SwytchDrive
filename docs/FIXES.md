@@ -4,6 +4,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-133 | 2026-12-21 | "Scan for changes" on the status panel only opened the Scan screen when a scan was already loaded | Dry run audit |
+| F-132 | 2026-12-21 | Every scan listed all of A again, even one made a minute earlier, and each listing is billed | Swytchcode monthly limit used up before the real pilot |
 | F-131 | 2026-12-21 | A scan of 10,000 files cost 56 billed Swytchcode calls, and every rescan the same again | Swytchcode monthly limit used up before the real pilot |
 | F-128 | 2026-12-21 | CI test job failed on main because the runner's Microsoft apt source answered 403 | CI on main |
 | F-140 | 2026-12-21 | The Console status panel showed the word "null" when no next run was set | Screenshots for B8b |
@@ -138,6 +140,20 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-133 · "Scan for changes" on the status panel only opened the Scan screen when a scan was already loaded
+- **Trigger.** Dry run audit of the delta flow in the desktop window.
+- **Cause.** The button went to Scan with `rescan: true`, and the Scan screen lists A only when it holds no scan (`opts.rescan && !S.scan`), so with a scan in hand the person landed on old results and had to press "Scan again".
+- **Fix.** The button asks for `rescan: "fresh"`, which always lists A; other links keep reusing the scan in hand.
+- **Regression check.** Desktop smoke: with a scan loaded, "Scan for changes" calls `scan` once.
+- **Lesson.** A flag that means "scan if needed" and one that means "scan now" need different values.
+
+### F-132 · Every scan listed all of A again, even one made a minute earlier, and each listing is billed
+- **Trigger.** The maintainer's Swytchcode monthly limit ran out after repeated scans of the 10,000-file test Drive, including scans the agent started again for each question.
+- **Cause.** `swytchdrive scan`, the agent's `scan_source` and the window after a restart had no way to use the saved scan, so every one listed A again.
+- **Fix.** A saved scan younger than 30 minutes is reused: `swytchdrive scan` says so and lists again only with `--fresh`; `scan_source` answers at once as done with `reused: true` unless the agent passes `fresh: true` (its description says to do that only when the person says A changed); the window loads it after a restart with one account check. A scan is not reused once a move starts (a transfer changes owners in A), account A is connected or disconnected, or "Start fresh" ran (a `scan.stale` mark newer than the scan). `SWYTCHDRIVE_SCAN_REUSE_MINUTES` changes the window; 0 turns reuse off. The explicit "Scan again" button still always lists.
+- **Regression check.** `tests::a_scan_is_reused_only_while_young_and_before_anything_changed_a`, e2e (a second scan runs with every Swytchcode call failing and still succeeds; `--fresh` fails the same way; the agent's first `scan_source` is reused, `fresh: true` starts a job; delta runs after a move still list again).
+- **Lesson.** When each read is billed, keep the last answer and say how old it is; make "read again" an explicit choice.
 
 ### F-131 · A scan of 10,000 files cost 56 billed Swytchcode calls, and every rescan the same again
 - **Trigger.** The maintainer's Swytchcode monthly limit ran out before gate R, after repeated scans of the 10,000-file test Drive.
