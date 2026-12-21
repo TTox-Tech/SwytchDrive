@@ -1,8 +1,10 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/brand/logos/lockup-light.svg">
-  <img src="assets/brand/logos/lockup.svg" alt="SwytchDrive" width="291" height="64">
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="assets/brand/logos/lockup-light.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/brand/logos/lockup.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/logos/lockup-light-animated.svg">
+  <img src="assets/brand/logos/lockup-animated.svg" alt="SwytchDrive" width="437" height="96">
 </picture>
 
 ### Move files between clouds. Approve the exact plan. Get proof it arrived.
