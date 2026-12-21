@@ -16,16 +16,50 @@ SWAP_GB=${SWAP_GB:-2}
 
 step() { printf '\n== %s\n' "$*"; }
 
-# OPS-3: run only an image pulled by digest. With cosign installed, the digest is the one a
+# OPS-3: run only an image pulled by digest. With cosign available, the digest is the one a
 # valid keyless signature names, made by this repository's container workflow on main or a
 # version tag. Without cosign the registry's digest is pinned and the missing check is said;
 # SWYTCHDRIVE_REQUIRE_SIGNED=1 refuses that. Prints repo@sha256:...
 SIGNER='^https://github\.com/TTox-Tech/SwytchDrive/\.github/workflows/container\.yml@refs/(heads/main|tags/v[0-9][0-9.]*)$'
+
+# F-162: so the check above always runs, fetch a pinned cosign when the server has none. Same
+# version and SHA-256 as the cosign-installer step CI signs with (sigstore/cosign-installer
+# v4.1.4, bootstrap v3.1.5). It lives in ~/.local/lib/swytchdrive, needs no sudo, and is
+# hashed again before every use. SWYTCHDRIVE_COSIGN_INSTALL=0 skips the download.
+COSIGN_VERSION=v3.1.5
+declare -A COSIGN_SHA=(
+  [amd64]=912502def4baf810eaf36b210a4f51e1da214f9f6d664e2a9a2154cfc67ee0d6
+  [arm64]=516893301e9ec0f2594edfcf8f943ec3b3ba96f3aad2b507eff2b71e644e5fca
+)
+COSIGN_LOCAL=$HOME/.local/lib/swytchdrive/cosign
+cosign_bin() {
+  local arch want url tmp
+  if type -P cosign >/dev/null; then type -P cosign; return; fi
+  case $(uname -m) in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) return 1 ;; esac
+  want=${COSIGN_SHA[$arch]}
+  url=https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-$arch
+  # Tests and offline mirrors only: "URL SHA256" replaces both together.
+  if [[ -n ${SWYTCHDRIVE_COSIGN_PIN:-} ]]; then read -r url want <<<"$SWYTCHDRIVE_COSIGN_PIN"; fi
+  if [[ -x $COSIGN_LOCAL ]] && [[ $(sha256sum "$COSIGN_LOCAL" | cut -d' ' -f1) == "$want" ]]; then echo "$COSIGN_LOCAL"; return; fi
+  [[ ${SWYTCHDRIVE_COSIGN_INSTALL:-1} != 0 ]] || return 1
+  mkdir -p "${COSIGN_LOCAL%/*}"
+  tmp=$(mktemp "$COSIGN_LOCAL.XXXXXX")
+  if curl -fsSL --retry 3 --proto =https -o "$tmp" "$url" && [[ $(sha256sum "$tmp" | cut -d' ' -f1) == "$want" ]]; then
+    chmod 0755 "$tmp" && mv -f "$tmp" "$COSIGN_LOCAL"
+    echo "Installed cosign $COSIGN_VERSION (SHA-256 checked) in ${COSIGN_LOCAL%/*}." >&2
+    echo "$COSIGN_LOCAL"
+  else
+    rm -f "$tmp"
+    echo "Could not fetch cosign $COSIGN_VERSION with the expected SHA-256." >&2
+    return 1
+  fi
+}
+
 pull_pinned() {
-  local ref=$1 repo=${1%:*} digest out arch=()
+  local ref=$1 repo=${1%:*} digest out arch=() cosign
   [[ -z ${2:-} ]] || arch=(--arch "$2")
-  if type -P cosign >/dev/null; then
-    out=$(cosign verify --certificate-identity-regexp "$SIGNER" \
+  if cosign=$(cosign_bin); then
+    out=$("$cosign" verify --certificate-identity-regexp "$SIGNER" \
       --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" 2>/dev/null) ||
       { echo "The signature on $ref does not check out. Not using it." >&2; return 1; }
     digest=$(python3 -c 'import json, sys
@@ -34,7 +68,7 @@ assert len(found) == 1
 print(found.pop())' <<<"$out") || { echo "The signatures on $ref name more than one image." >&2; return 1; }
   else
     [[ ${SWYTCHDRIVE_REQUIRE_SIGNED:-0} != 1 ]] || { echo "SWYTCHDRIVE_REQUIRE_SIGNED=1 needs cosign, which is not installed." >&2; return 1; }
-    echo "Signature not checked: cosign is not installed (docs/DEPLOY-VM.md). Pinning the registry's digest." >&2
+    echo "Signature not checked: cosign is not available (docs/DEPLOY-VM.md). Pinning the registry's digest." >&2
     podman pull -q "${arch[@]}" "$ref" >/dev/null
     digest=$(podman image inspect --format '{{.Digest}}' "$ref")
   fi
