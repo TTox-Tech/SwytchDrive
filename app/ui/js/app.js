@@ -9,7 +9,8 @@ import inventory from "./screens/inventory.js";
 import plan from "./screens/plan.js";
 import move from "./screens/move.js";
 import verify from "./screens/verify.js";
-import approvals from "./screens/approvals.js";
+import connect from "./screens/connect.js";
+import cleanup from "./screens/cleanup.js";
 import audit from "./screens/audit.js";
 import settings from "./screens/settings.js";
 import mail from "./screens/mail.js";
@@ -19,25 +20,30 @@ import { newChat } from "./screens/assistant.js";
 import { chatOn, autoStartHermes } from "./gateway.js";
 import { t, applyStrings } from "./strings.js";
 
-const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, welcome, accounts, connect: accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
+const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, welcome, accounts, connect, inventory, plan, move, verify, cleanup, log: audit, settings, mail };
 // Five places. A place with several screens lists them under its title: steps on Console, tabs elsewhere.
 const STEPS = ["connect", "inventory", "plan", "move", "verify"];
 const PLACES = {
   console: ["console", ...STEPS],
   accounts: ["accounts"],
   policies: ["studio", "security"],
-  activity: ["log", "approvals", "power"],
+  activity: ["log", "power"],
   settings: ["settings"],
 };
 // Screens that belong to another one: Gmail is part of a Google source, sample folders part of the rules.
-const PARENT = { mail: "inventory", rehearsal: "studio" };
+const PARENT = { mail: "connect", cleanup: "verify", rehearsal: "studio" };
 const placeOf = name => Object.keys(PLACES).find(p => PLACES[p].includes(PARENT[name] ?? name));
 let current = null;
 
 // Pages that come before the app: no menu, no shortcuts.
 const GATES = ["setup", "welcome"];
 
+let step = null;  // the step Manual was last on
+
 export async function go(name, opts = {}) {
+  // Manual has no chat: Console is the move page, on the step it was left at.
+  if (name === "console" && !chatOn()) name = S.running ? "move" : step ?? "connect";
+  if (STEPS.includes(name)) step = name;
   const screen = SCREENS[name];
   if (!screen) return;
   current = name;
@@ -75,7 +81,7 @@ function viewSwitch() {
 function links(names, id, label) {
   const lit = PARENT[current] ?? current;
   return el("nav", { className: "links", id, ariaLabel: label }, names.map(name =>
-    el("button", { type: "button", "data-go": name, ariaCurrent: name === lit ? "page" : null }, t(`nav.${name}`), name === "approvals" ? held() : null)));
+    el("button", { type: "button", "data-go": name, ariaCurrent: name === lit ? "page" : null }, t(`nav.${name}`), name === "move" ? held() : null)));
 }
 const held = () => el("span", { className: "count", title: t("shell.held") }, S.approvalsWaiting ? String(S.approvalsWaiting) : "");
 
@@ -97,7 +103,7 @@ function buildChrome() {
   applyStrings();
   $("#nav").append(...Object.keys(PLACES).map((place, i) => {
     const label = t(`place.${place}`);
-    return el("button", { type: "button", "data-place": place, title: t("nav.withKey", { label, key: i + 1 }) }, label, place === "activity" ? held() : null);
+    return el("button", { type: "button", "data-place": place, title: t("nav.withKey", { label, key: i + 1 }) }, label, place === "console" ? held() : null);
   }));
   window.addEventListener("assistant-change", () => {
     if (current === "console") return go("console", { focus: false });

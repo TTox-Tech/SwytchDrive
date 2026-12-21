@@ -1,11 +1,12 @@
 // Gmail: an optional part of a Google source, not a migration of its own. Connect both mailboxes,
 // list A (read-only), import into B with labels and dates, verify.
 // Mail in A is never changed. Swytchcode rules block send, delete and edits on either side.
-import { signInLink, connectionProblem, $, el, button, chip, call, quiet, busy, head, notice, table, listen, metrics, dialog, n, say } from "../ui.js";
+import { signInLink, connectionProblem, $, el, button, chip, call, quiet, busy, head, notice, table, listen, dialog, n, say } from "../ui.js";
 import { S } from "../state.js";
 import { go, currentScreen } from "../app.js";
+import { alertBox } from "./plan.js";
+import { t, plural } from "../strings.js";
 
-const SIDES = { source: "A / SOURCE", dest: "B / DESTINATION" };
 let boxes = null, view = null, running = false, failure = null, cancelled = {};
 
 listen("mail-progress", ({ payload }) => {
@@ -16,7 +17,7 @@ listen("mail-finished", ({ payload }) => {
   running = false;
   view = payload;
   const p = payload.progress;
-  say(p.done + p.failed === p.total ? "Mail import finished. Verify it." : "Mail import paused. The checkpoint is saved.");
+  say(p.done + p.failed === p.total ? t("mail.sayDone") : t("mail.sayPaused"));
   if (currentScreen() === "mail") go("mail", { focus: false });
 });
 listen("mail-failed", ({ payload }) => {
@@ -28,55 +29,55 @@ listen("mail-failed", ({ payload }) => {
 function paint() {
   const p = view?.progress, bar = $("#mail-bar");
   if (!p || !bar) return;
-  const pct = p.total ? (p.done / p.total) * 100 : 0;
-  $("#mail-count").textContent = `${n(p.done)} / ${n(p.total)} messages`;
-  $("#mail-pct").textContent = `${pct.toFixed(1)}%`;
+  const pct = p.total ? (p.done / p.total) * 100 : 0, line = t("mail.progressLine", { done: n(p.done), total: n(p.total) });
+  $("#mail-pct").textContent = `${Math.floor(pct)}%`;
+  $("#mail-count").textContent = line;
   bar.setAttribute("aria-valuenow", Math.round(pct));
-  bar.setAttribute("aria-valuetext", `${n(p.done)} of ${n(p.total)} messages`);
+  bar.setAttribute("aria-valuetext", line);
   bar.firstChild.style.width = `${pct}%`;
+  $("#mail-done").textContent = n(p.done);
   $("#mail-failed").textContent = n(p.failed);
   $("#mail-verified").textContent = n(p.verified);
 }
 
 function panel(side) {
-  const m = boxes?.[side];
-  const out = el("div", { role: "status", className: "small" });
-  const body = [el("span", { className: "label" }, SIDES[side])];
+  const m = boxes?.[side], label = t(side === "source" ? "connect.from" : "connect.to");
+  const box = el("section", { className: "box", ariaLabel: label }, el("div", { className: "sidehead" }, el("h2", {}, label)));
   if (m) {
-    body.push(el("div", { className: "who" }, m.email), chip("ok", "Gmail connected"), el("span", { className: "mono quiet" }, `${n(m.total)} messages`));
-  } else {
-    // Usually the same Google accounts as Drive, so start from those. Sign-in still checks identity.
-    const email = el("input", { type: "email", autocomplete: "email", value: S.accounts[side]?.email ?? "", placeholder: side === "source" ? "you@gmail.com" : "other@gmail.com", ariaLabel: `${SIDES[side]} email` });
-    const connect = button(`Connect Gmail ${side === "source" ? "A" : "B"}`, async ev => busy(ev.currentTarget, async () => {
-      const typed = email.value.trim();
-      if (!/^[^@\s]+@[^@\s]+$/.test(typed)) { out.textContent = "Type the account's email first."; email.setAttribute("aria-invalid", "true"); return email.focus(); }
-      email.removeAttribute("aria-invalid");
-      let link;
-      try { link = await quiet("mail_connect", { account: side }); }
-      catch (e) { out.textContent = connectionProblem(e); return; }
-      if (!out.isConnected) return;
-      cancelled[side] = false;
-      out.replaceChildren(link ? signInLink(link) : el("p", {}, "Sent to your browser. Do not reload the sign-in link."), button("Cancel sign-in", () => (cancelled[side] = true), { flat: true }));
-      const until = Date.now() + 10 * 60 * 1000;
-      while (Date.now() < until && !cancelled[side]) {
-        await new Promise(r => setTimeout(r, 3000));
-        try {
-          if (!out.isConnected || cancelled[side]) break;
-          await quiet("mail_confirm", { account: side, email: typed });
-          if (!out.isConnected || cancelled[side]) break;
-          boxes = null;
-          return go("mail", { focus: false });
-        } catch (e) {
-          const problem = connectionProblem(e, true);
-          if (problem) { out.textContent = problem; return; }
-        }
-      }
-      out.textContent = cancelled[side] ? "Sign-in cancelled." : "Sign-in timed out. Try again.";
-    }), { primary: side === "source" || !!boxes?.source });
-    body.push(el("p", { className: "quiet" }, "Gmail signs in separately from Drive, so Google asks for mail access once."), email, connect);
+    box.append(el("dl", {}, ...[["mail.mailbox", m.email], ["connect.status", chip("ok", t("connect.connected"))], ["mail.messages", n(m.total)]].map(([k, v]) => el("div", {}, el("dt", {}, t(k)), el("dd", {}, v)))));
+    return box;
   }
-  body.push(out);
-  return el("section", { className: "panel", ariaLabel: `${SIDES[side]} mailbox` }, ...body);
+  const out = el("div", { role: "status", className: "small" });
+  // Usually the same Google accounts as Drive, so start from those. Sign-in still checks identity.
+  const email = el("input", { type: "email", autocomplete: "email", value: S.accounts[side]?.email ?? "", placeholder: "you@gmail.com" });
+  const connect = button(t("mail.connect"), ev => busy(ev.currentTarget, async () => {
+    const typed = email.value.trim();
+    if (!/^[^@\s]+@[^@\s]+$/.test(typed)) { out.textContent = t("mail.typeEmail"); email.setAttribute("aria-invalid", "true"); return email.focus(); }
+    email.removeAttribute("aria-invalid");
+    let link;
+    try { link = await quiet("mail_connect", { account: side }); }
+    catch (e) { out.textContent = connectionProblem(e); return; }
+    if (!out.isConnected) return;
+    cancelled[side] = false;
+    out.replaceChildren(link ? signInLink(link) : el("p", {}, t("mail.sent")), button(t("mail.cancelSignIn"), () => (cancelled[side] = true), { flat: true }));
+    const until = Date.now() + 10 * 60 * 1000;
+    while (Date.now() < until && !cancelled[side]) {
+      await new Promise(r => setTimeout(r, 3000));
+      try {
+        if (!out.isConnected || cancelled[side]) break;
+        await quiet("mail_confirm", { account: side, email: typed });
+        if (!out.isConnected || cancelled[side]) break;
+        boxes = null;
+        return go("mail", { focus: false });
+      } catch (e) {
+        const problem = connectionProblem(e, true);
+        if (problem) { out.textContent = problem; return; }
+      }
+    }
+    out.textContent = t(cancelled[side] ? "mail.cancelled" : "mail.timeout");
+  }), { primary: side === "source" || !!boxes?.source });
+  box.firstChild.append(el("label", { className: "field" }, el("span", {}, t(side === "source" ? "mail.emailFrom" : "mail.emailTo")), email), connect, el("small", {}, t("mail.separate")), out);
+  return box;
 }
 
 async function start(btn) {
@@ -89,32 +90,17 @@ async function start(btn) {
 }
 
 function confirmStart(btn) {
-  const p = view.progress;
-  const left = p.total - p.done;
-  const d = dialog({
-    title: "Import mail into B?",
-    body: [
-      el("p", {}, `${n(left)} messages from ${view.source} will be added to ${view.dest}, with their labels and original dates.`),
-      el("p", { className: "quiet" }, "The import reads A and adds messages to B. Check your effective Swytchcode policies first. Imported mail can't be taken back by SwytchDrive; you'd remove it in Gmail."),
-    ],
-    actions: [button("Cancel", () => d.close()), button("Import", async () => { d.close(); await start(btn); }, { primary: true })],
-  });
-}
-
-/** The Gmail row shown under a Google source. Returns null for any other source. */
-export function gmailAddon() {
-  if (!S.accounts.source) return null;
-  return el("div", { className: "box" },
-    el("div", { className: "boxhead" }, el("h2", {}, "Also in this Google account"), button("Open Gmail", () => go("mail"))),
-    el("div", { className: "boxfoot" }, el("p", { className: "quiet" }, "Gmail is optional. It signs in separately, imports into B with labels and dates, and never changes mail in A.")));
+  const left = view.progress.total - view.progress.done;
+  const d = dialog({ title: t("mail.confirmTitle"), body: [
+    el("p", {}, plural("mail.confirmText", left, { n: n(left), from: view.source, to: view.dest })), el("p", { className: "quiet" }, t("mail.confirmNote"))],
+    actions: [button(t("connect.cancel"), () => d.close()), button(t("mail.import"), async () => { d.close(); await start(btn); }, { primary: true })] });
 }
 
 export default {
   async render(main) {
-    const back = button("Back to Scan", () => go("inventory"), { flat: true });
+    const back = button(t("mail.back"), () => go("connect"), { flat: true });
     if (!S.accounts.source) {
-      main.append(head("Gmail", chip("quiet", "Google source only"), null, back),
-        notice("Gmail is part of a Google source. Connect a Google account as A first.", "", button("Open Connect", () => go("connect"))));
+      main.append(head(t("mail.title")), notice(t("mail.needGoogle"), "", button(t("scan.openConnect"), () => go("connect"))));
       return;
     }
     if (!boxes) boxes = await quiet("mail_accounts").catch(() => ({ source: null, dest: null }));
@@ -123,44 +109,32 @@ export default {
       if (!main.isConnected || running) return;
       view = saved;
     }
-    const both = boxes.source && boxes.dest;
-    const p = view?.progress;
+    const both = boxes.source && boxes.dest, p = view?.progress;
     const complete = p && p.total && p.done + p.failed === p.total;
-    const state = running ? chip("info", "In progress") : !view ? chip("quiet", "Not planned") : complete && p.failed ? chip("bad", "Finished with failures") : complete ? chip("ok", "Complete") : p.done ? chip("pending", "Paused") : chip("pending", "Planned");
-
-    const actions = [];
-    if (running) actions.push(button("Pause import", async ev => busy(ev.currentTarget, async () => { await call("stop_move"); say("Pausing after the current message…"); }), { primary: true }));
-    else if (view && !complete && p.total) actions.push(button(p.done ? "Resume import" : "Start import", ev => confirmStart(ev.currentTarget), { primary: true }));
-    else if (complete) actions.push(button("Verify in B", async ev => busy(ev.currentTarget, async () => { view = await call("mail_verify"); go("mail", { focus: false }); }), { primary: true }));
-    main.append(head("Gmail", state, view ? [el("b", {}, "A"), view.source, "→", el("b", {}, "B"), view.dest] : ["Optional part of the Google source"], back, ...actions));
-
+    let act = null;
+    if (running) act = button(t("mail.pause"), ev => busy(ev.currentTarget, async () => { await call("stop_move"); say(t("mail.pausing")); }));
+    else if (complete) act = button(t("mail.verify"), ev => busy(ev.currentTarget, async () => { view = await call("mail_verify"); go("mail", { focus: false }); }), { primary: true });
+    else if (p?.total) act = button(t(p.done ? "mail.resume" : "mail.import"), ev => confirmStart(ev.currentTarget), { primary: true });
+    main.append(head(t("mail.title"), null, null, back, act), el("p", { className: "quiet lead" }, t("mail.text")));
+    if (failure) main.append(alertBox("bad", t("mail.stopped"), failure, button(t("move.tryAgain"), ev => start(ev.currentTarget))));
+    if (view && (running || p.done || complete)) {
+      const stat = (key, id) => el("div", {}, el("span", { className: "label" }, t(key)), el("strong", { id }));
+      main.append(el("section", { className: "progress", ariaLabel: t("mail.progress") },
+        el("div", { className: "moveline" }, el("strong", { className: "pct", id: "mail-pct" }), el("span", { className: "quiet", id: "mail-count" })),
+        el("div", { className: "track", id: "mail-bar", role: "progressbar", ariaLabel: t("mail.progress"), "aria-valuemin": 0, "aria-valuemax": 100 }, el("div", { className: "fill" })),
+        el("div", { className: "figures" }, stat("mail.imported", "mail-done"), stat("move.failed", "mail-failed"), stat("mail.verified", "mail-verified"))));
+      paint();
+      if (complete && !running) main.append(el("p", { className: "quiet lead" }, t(p.done && p.verified === p.done ? "mail.allFound" : "mail.finished")));
+    }
     main.append(el("div", { className: "accounts" }, panel("source"), panel("dest")));
-
-    const query = el("input", { id: "mail-query", type: "search", spellcheck: false, value: view?.query ?? "", placeholder: "All mail. Or Gmail search, e.g. after:2020/01/01 -in:spam", ariaDescribedby: "mail-query-hint" });
-    const plan = button(view ? "Plan again" : "List messages in A", async ev => busy(ev.currentTarget, async () => {
+    const query = el("input", { id: "mail-query", type: "search", spellcheck: false, value: view?.query ?? "", placeholder: t("mail.example"), ariaLabel: t("mail.search"), ariaDescribedby: "mail-query-hint" });
+    const count = button(t("mail.count"), ev => busy(ev.currentTarget, async () => {
       failure = null;
       view = await call("mail_plan", { query: query.value.trim() });
       go("mail", { focus: false });
-    }), { primary: !view, disabled: !both || running });
-    main.append(el("div", { className: "box" },
-      el("div", { className: "boxhead" }, el("h2", {}, "What to move")),
-      el("div", { className: "field" }, el("label", { for: "mail-query" }, el("span", { className: "label" }, "Gmail search")),
-        el("div", { className: "inline" }, query, plan),
-        el("small", { id: "mail-query-hint" }, both ? "Listing reads A only. Spam and Trash are left out." : "Connect both mailboxes first."))));
-
-    if (view) {
-      main.append(metrics([["Messages", n(p.total)], ["Imported", n(p.done)], ["Verified in B", n(p.verified)], ["Failed", n(p.failed)]]));
-      main.append(el("div", { className: "progressbox" },
-        el("div", { className: "row" }, el("span", { className: "big grow", id: "mail-count", style: "text-align:left" }), el("span", { className: "big", id: "mail-pct" })),
-        el("div", { className: "track", id: "mail-bar", role: "progressbar", ariaLabel: "Messages imported", "aria-valuemin": 0, "aria-valuemax": 100 }, el("div", { className: "fill" })),
-        el("div", { className: "stats small" },
-          el("span", {}, "Failed ", el("b", { className: "mono", id: "mail-failed" })),
-          el("span", {}, "Verified ", el("b", { className: "mono", id: "mail-verified" })))));
-      paint();
-    }
-    if (failure) main.append(notice(failure, "error", button("Retry", ev => start(ev.currentTarget))));
-    if (complete && !running) main.append(notice(p.verified === p.done ? "Every imported message was found in B." : "Import finished. Verify checks each message is in B by its Message-ID.", p.verified === p.done && p.done ? "" : "warn"));
-    if (view?.notes?.length) main.append(el("div", { className: "box" }, el("div", { className: "boxhead" }, el("h2", {}, "Messages that need a look")),
-      table(["Gmail id", "Why"], view.notes.map(([id, why]) => [{ name: id }, { note: why }]), "Failed messages")));
+    }), { primary: both && !view, disabled: !both || running });
+    main.append(el("section", { className: "which" }, el("h2", {}, t("mail.which")), el("div", { className: "inline" }, query, count), el("small", { id: "mail-query-hint" }, t(both ? "mail.searchHint" : "mail.connectBoth")),
+      p?.total && !p.done ? el("p", {}, t("mail.progressLine", { done: 0, total: n(p.total) })) : null));
+    if (view?.notes?.length) main.append(el("div", { className: "sectionhead" }, el("h2", {}, t("mail.look"))), el("div", { className: "plain" }, table([t("mail.id"), t("move.what")], view.notes.map(([id, why]) => [{ name: id }, { note: why }]), t("mail.look"))));
   },
 };

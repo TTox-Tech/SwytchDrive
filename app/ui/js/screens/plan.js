@@ -1,106 +1,180 @@
-// 4. Plan: the dry run. Explains every group and locks the run to the reviewed version.
-import { el, button, chip, call, busy, head, metrics, notice, table, dialog, n, plural } from "../ui.js";
+// 3. Plan: what will move, how, and what stays. Building it changes nothing. Every choice here is
+// written to the one saved spec, and the plan is built from exactly that spec.
+import { el, button, call, quiet, busy, head, notice, table, dialog, say, n } from "../ui.js";
 import { S } from "../state.js";
 import { go, refreshChrome } from "../app.js";
 import { askToNotify } from "../notify.js";
+import { D, openDraft, moveName, nameFrom, placeName, route, toSpec, tooMany, isDrive } from "../movedraft.js";
+import { t, plural } from "../strings.js";
 
-function review(g) {
-  if (g.skipped && g.skipped === g.items) return chip("bad", "Restricted");
-  if (g.skipped) return chip("pending", `${n(g.skipped)} stay in A`);
-  if (g.transfer) return chip("pending", "B must accept");
-  return chip("ok", "Ready");
+let built = null;  // storage plan last built, with the spec hash it came from
+const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`;
+const facts = rows => el("dl", {}, ...rows.filter(Boolean).map(([k, v]) => el("div", {}, el("dt", {}, t(k)), el("dd", {}, v))));
+const summary = (title, rows) => el("aside", { className: "box summary", ariaLabel: t("plan.summary") }, el("div", { className: "boxhead" }, el("h2", {}, title)), facts(rows));
+
+// Google takes in 750 GB of copies a day per account. Changing the owner moves no data.
+const copyTime = p => !p.copy_days ? t("plan.timeNone") : p.copy_days === 1 ? t("plan.timeDay") : t("plan.timeDays", { d: p.copy_days });
+
+const CONFLICTS = ["keep_both", "skip"], VERIFY = ["size", "checksum", "read_back"], EVERY = [0, 6, 12, 24, 72, 168];
+const choice = (label, list, current, name, onPick, off = () => false) => {
+  const s = el("select", {}, ...list.map(v => el("option", { value: String(v), selected: v === current, disabled: off(v) }, name(v))));
+  s.onchange = () => onPick(s.value);
+  return el("label", { className: "field" }, el("span", {}, t(label)), s);
+};
+const every = v => !v ? t("plan.once") : v === 24 ? t("plan.daily") : t("plan.everyHours", { h: v });
+
+function options(rerender) {
+  const drive = isDrive(D.destination);
+  const list = EVERY.includes(D.every) ? EVERY : [...EVERY, D.every].sort((a, b) => a - b);
+  const set = (key, v) => { D[key] = v; rerender(); };
+  return el("section", { ariaLabel: t("plan.options") },
+    el("div", { className: "sectionhead" }, el("h2", {}, t("plan.options")), button(t("plan.allOptions"), () => allOptions(rerender), { flat: true })),
+    el("div", { className: "threecol" },
+      choice("plan.conflicts", CONFLICTS, drive ? D.conflicts : "skip", v => t(`plan.conflict.${v}`), v => set("conflicts", v), v => !drive && v === "keep_both"),
+      choice("plan.verify", VERIFY, D.verify, v => t(`plan.verify.${v}`), v => set("verify", v), v => drive && v === "read_back"),
+      choice("plan.repeat", list, D.every, every, v => set("every", Number(v)))),
+    el("p", { className: "quiet small" }, t("plan.neverOverwrite")));
 }
 
-// Copies are capped by Google at 750 GB a day into B; transfers move no bytes. The move's own
-// speed is measured once it runs (Move shows it).
-function copyTime(p) {
-  if (!p.copy_days) return p.transfer ? "Transfers move no data, so Google's 750 GB a day copy limit doesn't apply." : "Nothing here counts toward Google's 750 GB a day copy limit.";
-  return p.copy_days === 1 ? `Copies ${p.copy_size}: within Google's 750 GB a day.` : `Copies ${p.copy_size}: at least ${p.copy_days} days at Google's 750 GB a day.`;
+function allOptions(rerender) {
+  const name = el("input", { type: "text", maxLength: 80, value: D.name, placeholder: moveName() });
+  const max = el("input", { type: "number", min: 1, step: 1, value: D.max ?? "" });
+  const hours = el("input", { type: "number", min: 1, max: 168, step: 1, value: D.every || "" });
+  const out = el("p", { role: "status", className: "small bad" });
+  const row = (label, control, hint) => el("label", { className: "field" }, el("span", {}, t(label)), control, el("small", {}, t(hint)));
+  const save = button(t("plan.saveOptions"), () => {
+    const m = max.value ? Number(max.value) : null, h = hours.value ? Number(hours.value) : 0;
+    if ((m !== null && !(Number.isInteger(m) && m > 0)) || !Number.isInteger(h) || h < 0 || h > 168) { out.textContent = t("plan.badNumber"); return; }
+    Object.assign(D, { name: name.value.trim(), max: m, every: h });
+    d.close();
+    rerender();
+  }, { primary: true });
+  const d = dialog({ title: t("plan.options"), body: [row("plan.name", name, "plan.nameHint"), row("plan.max", max, "plan.maxHint"), row("plan.hours", hours, "plan.hoursHint"), out],
+    actions: [button(t("plan.cancel"), () => d.close()), save] });
+}
+
+function compareMethods() {
+  const d = dialog({ title: t("plan.which"), body: [table(["", t("method.copy"), t("method.transfer")],
+    ["original", "space", "history", "people", "approval", "works"].map(k => [el("span", { className: "quiet" }, t(`plan.cmp.${k}`)), t(`plan.cmp.${k}.copy`), t(`plan.cmp.${k}.transfer`)]), t("plan.which")),
+  el("p", { className: "quiet small" }, t("plan.whichNote"))], actions: [button(t("plan.done"), () => d.close(), { primary: true })] });
+  d.classList.add("roomy");
+}
+
+// A method per top folder. A folder that stays, or one with both methods inside, has nothing to pick.
+function methodPick(g, rerender) {
+  if (!g.id || g.items === g.skipped) return t("plan.stays");
+  if (g.transfer && g.copy) return t("plan.both");
+  const now = S.per[g.id] ?? S.mode, pick = el("select", { ariaLabel: t("scan.methodFor", { name: g.name }) }, ...["copy", "transfer"].map(v => el("option", { value: v, selected: v === now }, t(`method.${v}`))));
+  pick.onchange = () => { S.per[g.id] = pick.value; rerender(); };
+  return pick;
+}
+const groupTable = (groups, last) => el("div", { className: "plain" }, table([t("plan.folder"), `#${t("scan.items")}`, `#${t("scan.size")}`, t("scan.method")], groups.map(g => [{ name: g.name }, { num: n(g.items) }, { num: g.size }, last(g)]), t("plan.folders")));
+
+function staying(p) {
+  if (!p.skipped.length) return null;
+  const rows = p.skipped.slice(0, 100).map(s => { const at = s.lastIndexOf(": "); return at < 0 ? [{ name: s }, ""] : [{ name: s.slice(0, at) }, { note: s.slice(at + 2) }]; });
+  return el("details", { className: "stay" }, el("summary", {}, plural("plan.stay", p.excluded, { n: n(p.excluded) })), el("div", { className: "plain" }, table([t("scan.name"), t("plan.reason")], rows, t("plan.stayTitle"))),
+    p.excluded > rows.length ? el("p", { className: "quiet small" }, t("plan.stayMore", { n: n(rows.length) })) : null);
+}
+
+function confirmStart(p, name) {
+  const from = S.accounts.source?.email, to = S.accounts.dest?.email, what = { n: n(p.in_scope), size: p.needed, from, to };
+  const yes = button(t("plan.start"), ev => busy(ev.currentTarget, async () => { askToNotify(); d.close(); go("move", { start: true, plan: p.job }); }), { primary: true });
+  const d = dialog({ title: t("plan.startTitle"), body: [
+    el("p", {}, p.transfer && p.copy ? plural("plan.startBoth", p.in_scope, what) : p.transfer ? plural("plan.startTransfer", p.in_scope, what) : plural("plan.startCopy", p.in_scope, what)),
+    p.transfer ? el("p", {}, plural("plan.startAccept", p.transfer, { n: n(p.transfer), to })) : null,
+    el("p", { className: "quiet" }, t("plan.startPause"))].filter(Boolean), actions: [button(t("plan.cancel"), () => d.close()), yes] });
+  d.setAttribute("aria-description", name);
+}
+
+/** The plan the agent built: read only here, because its Approve card is bound to this exact plan. */
+async function agentPlan(main) {
+  const v = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 }).catch(() => null);
+  if (!main.isConnected) return;
+  if (!v) { main.append(head(t("nav.plan")), notice(t("plan.none"), "", button(t("plan.openScan"), () => go("inventory")))); return; }
+  S.job = v;
+  const items = v.groups.reduce((s, g) => s + g.items - g.skipped, 0);
+  main.append(head(nameFrom(v.groups.filter(g => g.items > g.skipped).map(g => g.name), v.dest), null, null, button(t("plan.backToChat"), () => go("console"), { primary: true })),
+    el("div", { className: "split" }, el("section", {}, el("h2", {}, t("plan.folders")), groupTable(v.groups, g => g.method)),
+      summary(plural("plan.items", items, { n: n(items) }), [["connect.from", v.source], ["connect.to", v.dest], ["plan.id", el("code", {}, `SD-${v.id.slice(0, 6).toUpperCase()}`)]])),
+    el("p", { className: "quiet small" }, t("plan.fromAgent")));
+}
+
+async function storagePlan(main, rerender) {
+  const wait = el("p", { role: "status", className: "quiet" }, t("plan.listing"));
+  main.append(wait);
+  let p;
+  try {
+    const v = await quiet("spec_save", { spec: toSpec(), save: true });
+    if (built?.spec !== v.hash) built = { spec: v.hash, plan: await quiet("objects_plan_from_spec", { hash: v.hash }) };
+    p = built.plan;
+  } catch (e) {
+    wait.replaceWith(notice(String(e), "error", button(t("plan.again"), rerender)));
+    return;
+  }
+  if (!main.isConnected) return;
+  const cmd = button(t("specPlan.copyCmd"), async () => { try { await navigator.clipboard.writeText(p.command); say(t("specPlan.copied")); } catch { /* the command stays selectable */ } }, { primary: true });
+  main.replaceChildren(head(moveName(), null, null, button(t("plan.again"), () => { built = null; rerender(); })),
+    el("div", { className: "split" },
+      el("div", {},
+        el("section", {}, el("h2", {}, t("plan.what")), el("div", { className: "plain" }, table([t("plan.folder"), `#${t("scan.items")}`, `#${t("scan.size")}`], [[{ name: p.prefix || t("draft.everything") }, { num: n(p.items) }, { num: size(p.bytes) }], ...(p.skipped ? [[t("plan.already"), { num: n(p.skipped) }, ""]] : [])], t("plan.what"))),
+          p.skips.length ? el("details", { className: "stay" }, el("summary", {}, t("plan.alreadyWhich")), ...p.skips.slice(0, 20).map(([key, why]) => el("p", { className: "quiet small" }, t("specPlan.skip", { key, why })))) : null),
+        el("section", {}, el("h2", {}, t("plan.route")), p.route === "streamed"
+          ? facts([["plan.path", t("plan.pathStream")], ["plan.reads", size(p.source_reads)], ["plan.writes", size(p.dest_writes)], ["plan.check", size(p.verify_reads)]])
+          : facts([["plan.path", t("plan.pathServer")]]), ...p.notes.map(x => el("p", { className: "quiet small" }, x))),
+        options(rerender),
+        el("section", { className: "objplan" }, el("h2", {}, t("plan.startStorage")), el("p", { className: "quiet" }, t("specPlan.start")), el("pre", { className: "cmd" }, el("code", { className: "mono" }, p.command)), cmd)),
+      summary(plural("plan.itemsSize", p.items, { n: n(p.items), size: size(p.bytes) }), [["connect.from", placeName(D.source)], ["connect.to", placeName(D.destination)], ["plan.originals", t("plan.originalsStay")], ["plan.id", el("code", {}, p.hash.slice(0, 12))]])));
 }
 
 export default {
   async render(main, opts = {}) {
-    // A plan built from the saved spec (Manual's Review step) is shown as built: the spec sets
-    // scope and method, so this screen doesn't rebuild it from Scan's ticks.
-    const spec = opts.spec && S.plan?.specHash === opts.spec.hash ? opts.spec : null;
-    const rerender = () => go("plan", { focus: false, spec });
-    if (!spec && !S.picked.size) {
-      main.append(head("Plan", chip("info", "Dry run")), notice("Select at least one eligible item in Scan.", "", button("Open Scan", () => go("inventory"))));
-      return;
-    }
-    if (S.running) {
-      main.append(head("Plan", chip("info", "Locked")), notice("This run is locked. Let it finish or pause it before planning again.", "", button("Open move", () => go("move"))));
-      return;
-    }
-    const status = el("p", { role: "status", className: "quiet" }, "Checking methods and available space. No changes are being made.");
-    main.append(status);
-    if (!spec) try {
-      const candidate = await call("plan", { select: [...S.picked], copy: S.mode === "copy", per: S.per });
-      if (!main.isConnected) return;
-      S.plan = candidate;
+    const rerender = () => go("plan", { focus: false });
+    if (S.running) { main.append(head(t("nav.plan")), notice(t("plan.running"), "", button(t("plan.openMove"), () => go("move")))); return; }
+    if (opts.review) return agentPlan(main);
+    await openDraft();
+    if (!main.isConnected) return;
+    if (route() === "storage") return storagePlan(main, rerender);
+    if (!S.picked.size) return agentPlan(main);
+    main.append(head(moveName()), el("p", { role: "status", className: "quiet" }, t("plan.checking")));
+    const spec = toSpec(), large = tooMany(spec);
+    let p;
+    try {
+      // A spec names up to 200 folders. A longer hand-made selection is planned directly.
+      p = large ? await quiet("plan", { select: [...S.picked], copy: S.mode === "copy", per: S.per })
+        : await quiet("plan_from_spec", { hash: (await quiet("spec_save", { spec, save: true })).hash });
     } catch (e) {
-      status.replaceWith(notice(String(e), "error", button("Refresh plan", rerender)));
+      if (main.isConnected) main.replaceChildren(head(moveName()), notice(String(e), "error", button(t("plan.chooseAgain"), () => go("inventory")), button(t("plan.again"), rerender)), large ? "" : options(rerender));
       return;
     }
-    status.remove();
-    const p = S.plan, a = S.accounts.source, b = S.accounts.dest;
-    const start = button("Start move", () => confirmStart(p), { primary: true, disabled: !p.fits });
-    main.append(head("Plan", chip("info", spec ? "From spec" : "Dry run"), [el("b", {}, "A"), a?.email ?? "", "→", el("b", {}, "B"), b?.email ?? ""],
-      spec ? button("Edit spec", () => go("console")) : button("Review scope", () => go("inventory")), start));
-
-    main.append(metrics([["In scope", n(p.in_scope)], ["Planned size", p.needed], ["Free in B", p.free ?? "No limit"], ["Excluded", n(p.excluded)]]));
-
-    const method = el("div", { className: "filtergroup", role: "group", ariaLabel: "Method" },
-      ...[["transfer", "Transfer ownership"], ["copy", "Copy"]].map(([v, label]) => {
-        const btn = el("button", { type: "button", ariaPressed: String(S.mode === v) }, label);
-        btn.onclick = () => { S.mode = v; rerender(); };
-        return btn;
-      }));
-    const specLine = spec && el("span", { className: "quiet small" }, `${spec.spec.name} · spec ${spec.hash.slice(0, 12)}`);
-    main.append(el("div", { className: "box" },
-      el("div", { className: "boxhead" }, el("h2", {}, "Transfer methods"), spec ? specLine : method),
-      table(["Source", "Method", "#Items", "#Size", "Review"], p.groups.map(g => [{ name: g.name }, spec ? g.method : methodPick(g, rerender), { num: n(g.items) }, { num: g.size }, review(g)]), "Plan by top folder"),
-      el("div", { className: "boxfoot" }, el("span", { className: "quiet" }, copyTime(p)), el("span", { className: "mono" }, `Keeps ${p.margin} spare in B`))));
-
-    const notes = [];
-    if (!spec && Object.keys(S.per).length) notes.push(notice("The default method applies only where Scan has no override. Check the effective file counts below before confirming."));
-    notes.push(metrics([["Copies", n(p.copy)], ["Transfers", n(p.transfer)], ["Folders", n(p.folders)], ["Held or skipped", n(p.excluded)]]));
-    if (!p.fits) notes.push(notice(`B doesn't have room for this plan (needs ${p.needed} plus ${p.margin} spare, has ${p.free}). Free space in B or pick less.`, "error", button("Review scope", () => go("inventory"))));
-    if (p.transfer) notes.push(notice(`${plural(p.transfer, "ownership request")} need B. B becomes the owner, A keeps editor access. Nothing is deleted from A.`, "", button("Review policies", () => go("settings", { tab: "policies" }), { flat: true })));
-    if (!p.transfer) notes.push(notice("B gets its own copies. A keeps every original.", ""));
-    if (p.copy_days > 1) notes.push(notice(`Google lets B take in 750 GB of copies a day, so the ${p.copy_size} of copies need at least ${p.copy_days} days. The move pauses at the limit, says when to resume, and loses nothing. Transfers don't count toward it.`, "warn"));
-    if (p.unchanged) notes.push(notice(`Delta run: ${plural(p.unchanged, "item")} unchanged since the last run are left out. New and changed files go into the same folders in B; an earlier copy of a changed file stays.`, ""));
-    if (p.skipped.length) notes.push(el("details", { className: "notice" }, el("summary", {}, `${plural(p.excluded, "item")} stay in A`), el("ul", {}, ...p.skipped.map(s => el("li", { className: "small" }, s)))));
-    main.append(...notes);
-    S.job = { ...(S.job ?? {}), id: p.job };
+    if (!main.isConnected) return;
+    S.plan = p;
+    const from = S.accounts.source?.email ?? "", to = S.accounts.dest?.email ?? "";
+    if (!p.fits) {
+      main.replaceChildren(head(moveName(), null, null, button(t("plan.again"), rerender)),
+        alertBox("bad", t("plan.noSpace", { to }), t("plan.noSpaceText", { needed: p.needed, margin: p.margin, free: p.free ?? "0" }), button(t("plan.fewer"), () => go("inventory"), { primary: true })),
+        groupTable(p.groups, g => methodPick(g, rerender)), el("p", { className: "quiet small" }, t("plan.noSpaceHint")));
+      return;
+    }
+    main.replaceChildren(head(moveName(), null, null, button(t("plan.start"), () => confirmStart(p, moveName()), { primary: true })),
+      el("div", { className: "split" },
+        el("div", {},
+          el("section", {}, el("div", { className: "sectionhead" }, el("h2", {}, t("plan.folders")), button(t("plan.whichLink"), compareMethods, { flat: true })), groupTable(p.groups, g => methodPick(g, rerender)),
+            p.unchanged ? el("p", { className: "quiet small" }, plural("plan.unchanged", p.unchanged, { n: n(p.unchanged) })) : null),
+          large ? el("p", { className: "quiet small" }, t("plan.tooMany")) : options(rerender), staying(p)),
+        summary(plural("plan.itemsSize", p.in_scope, { n: n(p.in_scope), size: p.needed }), [["connect.from", from], ["connect.to", to],
+          ["plan.freeAfter", p.free_after ?? t("connect.noLimit")], ["plan.time", copyTime(p)],
+          p.transfer ? ["plan.newOwner", plural("plan.accept", p.transfer, { n: n(p.transfer) })] : null,
+          ["plan.originals", t(p.transfer ? (p.copy ? "plan.originalsMixed" : "plan.originalsOwner") : "plan.originalsStay")],
+          p.excluded ? ["plan.stayTitle", n(p.excluded)] : null])));
+    // The plan replaced the saved job, so nothing of an earlier move is left to show.
+    S.job = { id: p.job, source: from, dest: to, groups: p.groups, progress: { done: 0, total: p.in_scope, failed: 0, waiting: 0 } };
+    S.progress = null;
     refreshChrome();
   },
 };
 
-// A method per top folder. "Leave in A" groups (all skipped) have nothing to choose.
-function methodPick(g, rerender) {
-  if (!g.id || g.items === g.skipped || (g.transfer && g.copy)) return g.method;
-  const cur = S.per[g.id] ?? S.mode;
-  const sel = el("select", { ariaLabel: `Method for ${g.name}` },
-    ...[["copy", "Copy"], ["transfer", "Transfer ownership"]].map(([v, label]) => el("option", { value: v, selected: v === cur }, label)));
-  sel.onchange = () => { S.per[g.id] = sel.value; rerender(); };
-  return sel;
-}
-
-function confirmStart(p) {
-  const a = S.accounts.source, b = S.accounts.dest;
-  const go_ = button("Start move", async ev => busy(ev.currentTarget, async () => {
-    askToNotify();
-    d.close();
-    go("move", { start: true, plan: p.job });
-  }), { primary: true });
-  const cancel = button("Cancel", () => d.close());
-  const d = dialog({
-    title: "Start this move?",
-    body: [el("dl", {},
-      ...[["From", `A · ${a?.email}`], ["To", `B · ${b?.email}`], ["Plan", p.job ? `SD-${p.job.slice(0, 6).toUpperCase()}` : "unsaved"], ["Items", n(p.in_scope)], ["Size", p.needed], ["Excluded", n(p.excluded)], ["Method", p.transfer && p.copy ? "Transfer and copy" : p.transfer ? "Transfer ownership" : "Copy"]]
-        .map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", { className: "mono" }, v)))),
-      el("p", {}, p.transfer ? `${plural(p.transfer, "ownership transfer")} will wait for B. Nothing will be deleted from A.` : "Nothing will be deleted from A.")],
-    actions: [cancel, go_],
-  });
+/** One thing to know first: a dot, a sentence, one line of detail and at most one action. */
+export function alertBox(kind, title, text, ...actions) {
+  return el("div", { className: `notice ${kind === "bad" ? "error" : ""}` }, el("div", { className: `state ${kind} grow` }, el("span", { className: "dot", ariaHidden: "true" }), el("div", {}, el("strong", {}, title), text ? el("br") : null, text ? el("span", { className: "quiet" }, text) : null)), ...actions);
 }
