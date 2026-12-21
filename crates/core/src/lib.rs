@@ -4,6 +4,7 @@
 //! run the job (resumable) -> verify. Every Google call goes through `swy exec`.
 
 pub mod agent;
+pub mod applog;
 pub mod approve;
 pub mod agent_guard;
 pub mod audit;
@@ -84,6 +85,7 @@ impl Ctx {
             std::fs::create_dir_all(d).with_context(|| format!("creating {}", d.display()))?;
             restrict(d);
         }
+        applog::init(&data_dir);
         let token = vault::secret_get("swytchcode-token").ok().flatten();
         Ok(Ctx {
             swy: swy::Swy { bin: swy::Swy::locate()?, project: data_dir.join("swy-project"), token, audit_dir: Some(data_dir.clone()), env: vec![] },
