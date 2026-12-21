@@ -127,7 +127,7 @@ with sync_playwright() as pl:
         if(opts.save) { window.savedSpec = structuredClone(sp); window.specStore = v; }
         return v;
       }
-      if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true}; }
+      if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true, copy_size:'1.6 TB', copy_days:3}; }
       if(name==='save_endpoint') { window.savedEndpoint=opts; const n=opts.fields.name.toUpperCase(); return {saved:{name:opts.fields.name,kind:opts.fields.provider,key_vars:[`SWYTCHDRIVE_${n}_ACCESS_KEY_ID`,`SWYTCHDRIVE_${n}_SECRET_ACCESS_KEY`],path:'/data/endpoints/x.toml'},approved:true}; }
       if(name==='agent_ask') return window.askReq ?? null;
       if(name==='save_endpoint_keys') { window.savedKeys = opts; return null; }
@@ -629,6 +629,8 @@ with sync_playwright() as pl:
     page.get_by_text("Photos to B · spec 5eed5eed5eed", exact=True).wait_for()
     assert page.evaluate("window.planFromSpec") == {"hash": "5eed5eed5eed" + "0" * 52}
     assert not page.get_by_role("group", name="Method").count(), "the spec sets the method"
+    page.get_by_text("Copies 1.6 TB: at least 3 days at Google's 750 GB a day.", exact=True).wait_for()
+    page.get_by_text("need at least 3 days. The move pauses at the limit", exact=False).wait_for()
     # Back to Agentic: the status panel above the chat shows the same spec and its plan.
     page.locator("#view-switch").get_by_role("button", name="Agentic", exact=True).click()
     page.locator('[data-go=console]').click()

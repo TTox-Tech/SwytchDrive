@@ -584,7 +584,8 @@ fn draft(ctx: &Ctx, args: &Value) -> Result<Value> {
 
 fn plan_summary(p: &crate::draft::Prepared) -> Value {
     json!({"files": p.plan.count(|x| matches!(x, Action::Copy | Action::Transfer)), "folders": p.plan.count(|x| *x == Action::Folder),
-        "skipped": p.plan.count(|x| matches!(x, Action::Skip(_))), "bytes": p.fit.needed, "destination_free_bytes": p.fit.free, "fits": p.fit.fits})
+        "skipped": p.plan.count(|x| matches!(x, Action::Skip(_))), "bytes": p.fit.needed, "destination_free_bytes": p.fit.free, "fits": p.fit.fits,
+        "copy_bytes": p.fit.copy, "min_days_at_googles_750gb_daily_copy_limit": p.fit.copy_days})
 }
 
 /// The spec's JSON Schema as the tool's input schema: one source of truth with docs/schema.

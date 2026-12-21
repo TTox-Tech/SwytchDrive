@@ -586,6 +586,8 @@ struct PlanView {
     free: Option<String>,
     margin: String,
     fits: bool,
+    copy_size: String,
+    copy_days: u64,
 }
 
 /// What the Plan screen shows for a built plan. `job` is empty when it was not saved.
@@ -603,6 +605,8 @@ fn plan_view(job: String, p: &Plan, fit: &swytchdrive_core::plan::Fit) -> PlanVi
         free: fit.free.map(human_bytes),
         margin: human_bytes(fit.margin),
         fits: fit.fits,
+        copy_size: human_bytes(fit.copy),
+        copy_days: fit.copy_days,
     }
 }
 

@@ -4,6 +4,11 @@ use crate::drive::{AccountInfo, Item};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+/// Google lets one account upload or copy 750 GB a day, My Drive and shared drives together,
+/// and copy no single file over that. Ownership transfers don't count: nothing is uploaded.
+pub const DAILY_COPY_LIMIT: u64 = 750_000_000_000;
+pub const DAY_SECS: u64 = 86_400;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
@@ -39,6 +44,9 @@ pub struct Plan {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Fit {
     pub needed: u64,
+    /// Bytes copied (not transferred) and the days they need at Google's daily copy limit.
+    pub copy: u64,
+    pub copy_days: u64,
     pub free: Option<u64>,
     pub margin: u64,
     pub fits: bool,
@@ -99,6 +107,16 @@ impl Plan {
         self.checked_bytes().unwrap_or(u64::MAX)
     }
 
+    /// Bytes this plan copies (the part Google's daily copy limit counts).
+    pub fn copy_bytes(&self) -> u64 {
+        self.items.iter().filter(|p| p.action == Action::Copy).map(|p| p.item.bytes).fold(0, u64::saturating_add)
+    }
+
+    /// Days the copies need at Google's daily limit, at the least (1 for any copy, 0 for none).
+    pub fn copy_days(&self) -> u64 {
+        self.copy_bytes().div_ceil(DAILY_COPY_LIMIT)
+    }
+
     pub fn count(&self, pred: impl Fn(&Action) -> bool) -> usize {
         self.items.iter().filter(|p| pred(&p.action)).count()
     }
@@ -111,9 +129,11 @@ impl Plan {
         let free = dest.free();
         let fits = total.and_then(|n| n.checked_add(margin))
             .is_some_and(|required| free.is_none_or(|f| f >= required));
-        Fit { needed, free, margin, fits }
+        Fit { needed, free, margin, fits, copy: self.copy_bytes(), copy_days: self.copy_days() }
     }
 }
+
+const TOO_BIG: &str = "over Google's 750 GB limit for one copy; transfer ownership instead";
 
 fn decide(item: &Item, mode: Mode) -> Action {
     if item.is_folder() {
@@ -122,13 +142,19 @@ fn decide(item: &Item, mode: Mode) -> Action {
     if item.mime == crate::drive::SHORTCUT {
         return Action::Skip("shortcut (points to another file)".into());
     }
+    let too_big = item.bytes > DAILY_COPY_LIMIT;
     if !item.owned_by_me {
-        return if item.can_copy { Action::Copy } else { Action::Skip("owned by someone else and copying is blocked".into()) };
+        return match () {
+            _ if !item.can_copy => Action::Skip("owned by someone else and copying is blocked".into()),
+            _ if too_big => Action::Skip(TOO_BIG.into()),
+            _ => Action::Copy,
+        };
     }
     match mode {
         Mode::Transfer => Action::Transfer,
-        Mode::Copy if item.can_copy => Action::Copy,
-        Mode::Copy => Action::Skip("copying is blocked for this file".into()),
+        Mode::Copy if !item.can_copy => Action::Skip("copying is blocked for this file".into()),
+        Mode::Copy if too_big => Action::Skip(TOO_BIG.into()),
+        Mode::Copy => Action::Copy,
     }
 }
 
@@ -182,7 +208,7 @@ mod tests {
                 let size = if next() % 12 == 0 { u64::MAX } else { next() as u64 };
                 let mut file = it(&n.to_string(), parent, false, size, next() % 2 == 0);
                 file.can_copy = next() % 2 == 0;
-                if parent != "outside" && file.can_copy {
+                if parent != "outside" && file.can_copy && size <= DAILY_COPY_LIMIT {
                     expected.insert(file.id.clone());
                     bytes += size as u128;
                 }
@@ -202,13 +228,14 @@ mod tests {
 
     #[test]
     fn impossible_totals_never_fit_even_when_quota_is_unknown() {
+        // Transfers: a copy this big is skipped (Google's 750 GB limit), an ownership change isn't.
         let items = [it("a", "root", false, u64::MAX, true), it("b", "root", false, 1, true)];
-        let plan = Plan::build(&items, &[], Mode::Copy);
+        let plan = Plan::build(&items, &[], Mode::Transfer);
         for limit in [None, Some(u64::MAX)] {
             let dest = AccountInfo { email: "b@x".into(), limit, usage: 0, usage_in_drive: 0, usage_in_trash: 0 };
             assert!(!plan.fit(&dest).fits);
             if limit.is_some() {
-                let one = Plan::build(&items[..1], &[], Mode::Copy);
+                let one = Plan::build(&items[..1], &[], Mode::Transfer);
                 assert!(!one.fit(&dest).fits, "the safety margin must also fit");
             }
         }
@@ -253,5 +280,19 @@ mod tests {
         let act: HashMap<_, _> = p.items.iter().map(|i| (i.item.id.as_str(), i.action.clone())).collect();
         assert_eq!(act["a"], Action::Copy, "inherits Copy from f through g");
         assert_eq!(act["b"], Action::Transfer, "outside f keeps the plan's method");
+    }
+
+    #[test]
+    fn copies_count_against_googles_daily_limit_and_a_too_big_file_is_skipped() {
+        let gb = 1_000_000_000;
+        let items = vec![it("a", "root", false, 700 * gb, true), it("b", "root", false, 100 * gb, false), it("huge", "root", false, 800 * gb, true)];
+        let copy = Plan::build(&items, &[], Mode::Copy);
+        let act: HashMap<_, _> = copy.items.iter().map(|i| (i.item.id.as_str(), i.action.clone())).collect();
+        assert!(matches!(&act["huge"], Action::Skip(r) if r.contains("750 GB")));
+        assert_eq!((copy.copy_bytes(), copy.copy_days()), (800 * gb, 2));
+        // Transfers upload nothing, so only the file owned by someone else (a copy) counts.
+        let transfer = Plan::build(&items, &[], Mode::Transfer);
+        assert_eq!((transfer.copy_bytes(), transfer.copy_days()), (100 * gb, 1));
+        assert_eq!(Plan::build(&items[..1], &[], Mode::Transfer).copy_days(), 0);
     }
 }
