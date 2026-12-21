@@ -583,7 +583,7 @@ fn scan_source(ctx: &Ctx, args: &Value) -> Result<Value> {
     if args["fresh"].as_bool() != Some(true) && !running {
         if let Some((items, age)) = ctx.reusable_scan() {
             return Ok(json!({
-                "state": "done", "reused": true, "result": scan_result(&items), "top_level": rows(&items, None)?,
+                "state": "done", "reused": true, "result": scan_result(&items), "top_level": rows(&items, None, private_names(ctx))?,
                 "note": format!("Reused the scan from {}: nothing was listed again. Pass fresh: true only if the person says A changed since.", crate::ago(age)),
             }));
         }
