@@ -132,7 +132,9 @@ with sync_playwright() as pl:
         return v;
       }
       if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true, copy_size:'1.6 TB', copy_days:3}; }
-      if(name==='save_endpoint') { window.savedEndpoint=opts; const n=opts.fields.name.toUpperCase(); return {saved:{name:opts.fields.name,kind:opts.fields.provider,key_vars:[`SWYTCHDRIVE_${n}_ACCESS_KEY_ID`,`SWYTCHDRIVE_${n}_SECRET_ACCESS_KEY`],path:'/data/endpoints/x.toml'},approved:true}; }
+      if(name==='save_endpoint') { window.savedEndpoint=opts; const f=opts.fields, n=f.name.toUpperCase().replaceAll('-','_');
+        const vars = f.kind==='gcs' ? [`SWYTCHDRIVE_${n}_GCS_CREDENTIALS`] : f.kind==='azure' ? [`SWYTCHDRIVE_${n}_AZURE_${f.sas?'SAS_TOKEN':'ACCOUNT_KEY'}`] : [`SWYTCHDRIVE_${n}_ACCESS_KEY_ID`,`SWYTCHDRIVE_${n}_SECRET_ACCESS_KEY`];
+        return {saved:{name:f.name,kind:f.provider ?? f.kind,key_vars:f.ambient_credentials ? [] : vars,path:'/data/endpoints/x.toml'},approved:true}; }
       if(name==='agent_ask') return window.askReq ?? null;
       if(name==='save_endpoint_keys') { window.savedKeys = opts; return null; }
       if(name==='agent_ask_clear') { window.askReq=null; window.askCleared=(window.askCleared||0)+1; return null; }
@@ -537,7 +539,44 @@ with sync_playwright() as pl:
     form.wait_for()
     kind = form.get_by_label("Account type")
     kind.wait_for()
-    assert form.locator("option[value=azure]").is_disabled() and form.locator("option[value=gcs]").is_disabled()
+    assert form.locator("option[disabled]:not([value=''])").count() == 0, "every account type can be picked"
+    # BE-10: Google Cloud Storage. This computer's identity first; a key file only when chosen.
+    kind.select_option("gcs")
+    form.get_by_label("Name in SwytchDrive").fill("gcs-eu")
+    form.get_by_label("Bucket", exact=True).fill("media-eu")
+    assert not form.get_by_label("Service account key (JSON)").is_visible()
+    form.get_by_text("Service account key", exact=True).click()
+    form.get_by_text("SWYTCHDRIVE_GCS_EU_GCS_CREDENTIALS", exact=False).wait_for()
+    form.get_by_label("Service account key (JSON)").fill('{"type": "service_account", "client_email": "m@p.iam.gserviceaccount.com"}')
+    form.get_by_label("Storage class").select_option("NEARLINE")
+    form.get_by_role("button", name="Send answer").click()
+    page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Google Cloud Storage · gcs-eu'))")
+    assert page.evaluate("window.savedEndpoint") == {"role": "dest", "fields": {"name": "gcs-eu", "kind": "gcs", "bucket": "media-eu", "ambient_credentials": False, "storage_class": "NEARLINE"}}
+    assert page.evaluate("window.savedKeys") == {"name": "gcs-eu", "keyId": "", "secret": '{"type": "service_account", "client_email": "m@p.iam.gserviceaccount.com"}'}
+    assert "service_account" not in page.evaluate("JSON.stringify(window.chatArgs.history)"), "the key file reached the agent"
+    # BE-10: Azure Blob with a SAS token.
+    page.evaluate("window.savedKeys=null; window.askReq={question:'And the Azure side?',at:'t2az',fields:[{id:'b',label:'Account B',kind:'dest_account',options:[]}]}")
+    page.get_by_label("Message the assistant").fill("azure")
+    page.get_by_label("Message the assistant").press("Enter")
+    form.get_by_label("Account type").select_option("azure")
+    form.get_by_label("Name in SwytchDrive").fill("az-arch")
+    form.get_by_label("Storage account", exact=True).fill("Acme")
+    form.get_by_label("Container").fill("archive")
+    form.get_by_text("SAS token", exact=True).click()
+    form.get_by_text("SWYTCHDRIVE_AZ_ARCH_AZURE_SAS_TOKEN", exact=False).wait_for()
+    assert form.get_by_label("Shared access signature").get_attribute("type") == "password"
+    form.get_by_role("button", name="Send answer").click()
+    page.get_by_text("Storage account: 3-24 lowercase letters and digits.").wait_for()
+    form.get_by_label("Storage account", exact=True).fill("acmemedia")
+    form.get_by_label("Shared access signature").fill("sv=2024-11-04&sp=rlc&sig=abc%3D")
+    form.get_by_role("button", name="Send answer").click()
+    page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Azure Blob Storage · az-arch'))")
+    assert page.evaluate("window.savedEndpoint")["fields"] == {"name": "az-arch", "kind": "azure", "account": "acmemedia", "container": "archive", "ambient_credentials": False, "sas": True}
+    assert page.evaluate("window.savedKeys") == {"name": "az-arch", "keyId": "", "secret": "sv=2024-11-04&sp=rlc&sig=abc%3D"}
+    page.evaluate("window.savedKeys=null; window.askReq={question:'Where should the files go?',at:'t2b',fields:[{id:'b',label:'Account B',kind:'dest_account',options:[]}]}")
+    page.get_by_label("Message the assistant").fill("next again")
+    page.get_by_label("Message the assistant").press("Enter")
+    kind = form.get_by_label("Account type")
     kind.select_option("aws")
     region = form.get_by_label("Region", exact=True)
     assert region.input_value() == ""  # no silent region
