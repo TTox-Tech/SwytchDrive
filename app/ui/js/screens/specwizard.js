@@ -1,11 +1,12 @@
 // The migration spec on the Console (B6a). Manual draws a 5-step wizard that writes the spec;
 // Agentic shows it in a status panel above the chat. Both read and write the one saved spec
 // (F-110), so the two views can never describe different moves.
-import { el, button, busy, chip, notice, quiet, call, n, plural, listen } from "../ui.js";
+import { el, button, busy, chip, notice, quiet, call, n, plural, listen, say } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
 import { typeName } from "../providers.js";
 import { eta } from "../eta.js";
+import { t } from "../strings.js";
 
 const STEPS = ["Source", "Destination", "Scope", "Rules", "Review"];
 const NAME = 80, PREFIXES = 200;
@@ -92,7 +93,7 @@ function scopeStep(redraw) {
       t.oninput = () => { draft.scope[key] = t.value.split("\n").map(s => s.trim()).filter(Boolean).slice(0, PREFIXES); };
       return row(label, t, hint);
     };
-    out.push(box("include", "Prefixes to move", "One per line. Empty means the whole bucket."), box("exclude", "Prefixes to leave out", "One per line."));
+    out.push(box("include", "Prefixes to move", "One per line. Empty means the whole bucket. A storage plan copies one prefix; save a spec per prefix for more."), box("exclude", "Prefixes to leave out", "One per line."));
   }
   const cap = el("input", { type: "number", min: 1, step: 1, inputMode: "numeric", value: draft.scope.max_items ?? "" });
   cap.oninput = () => { const v = Number(cap.value); if (cap.value && Number.isInteger(v) && v > 0) draft.scope.max_items = v; else delete draft.scope.max_items; };
@@ -162,14 +163,39 @@ function reviewStep(main, redraw) {
 /** The saved or checked spec: its one-line summary, hash and the next step. */
 function summaryBox(v, saved) {
   const drive = isDrive(v.spec.source) && isDrive(v.spec.destination);
+  const stores = !isDrive(v.spec.source) && !isDrive(v.spec.destination);
+  const out = el("div", { role: "status" });
   const next = saved && drive
     ? button(v.planned ? "Open the plan" : "Build plan", ev => buildPlan(v, ev.currentTarget), { primary: true })
-    : null;
+    : saved && stores ? button(t("specPlan.build"), ev => buildObjectsPlan(v, ev.currentTarget, out), { primary: true }) : null;
   return el("div", { className: "notice specsummary" },
     el("p", {}, v.summary),
     el("p", { className: "quiet small mono" }, `spec ${v.hash.slice(0, 12)}${saved ? " · saved" : " · checked, not saved"}`),
-    saved && !drive ? el("p", { className: "quiet small" }, "Plans for storage accounts are built with swytchdrive objects plan for now. The window builds Google Drive plans.") : null,
-    next);
+    next, out);
+}
+
+const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : plural(b, "byte");
+
+/** Endpoint to endpoint: list both sides into a plan file and show what a person approves. */
+async function buildObjectsPlan(v, btn, out) {
+  try {
+    const p = await busy(btn, () => call("objects_plan_from_spec", { hash: v.hash }));
+    btn.textContent = t("specPlan.again");
+    const cmd = el("code", { className: "mono" }, p.command);
+    const copy = button(t("specPlan.copyCmd"), async () => {
+      try { await navigator.clipboard.writeText(p.command); say(t("specPlan.copied")); } catch { /* the command stays selectable */ }
+    });
+    out.replaceChildren(el("div", { className: "objplan" },
+      el("p", {}, t("specPlan.counts", { items: plural(p.items, "object"), size: size(p.bytes), skipped: n(p.skipped) })),
+      el("p", { className: "quiet small" }, p.route === "streamed"
+        ? t("specPlan.streamed", { read: size(p.source_reads), write: size(p.dest_writes), verify: size(p.verify_reads) })
+        : t("specPlan.serverSide")),
+      ...p.skips.slice(0, 5).map(([key, why]) => el("p", { className: "quiet small" }, t("specPlan.skip", { key, why }))),
+      ...p.notes.map(x => el("p", { className: "quiet small" }, x)),
+      el("p", { className: "quiet small mono" }, t("specPlan.hash", { hash: p.hash.slice(0, 12) })),
+      el("p", { className: "small" }, t("specPlan.start")),
+      el("pre", { className: "cmd" }, cmd), copy));
+  } catch { /* call() already said why */ }
 }
 
 async function buildPlan(v, btn) {
