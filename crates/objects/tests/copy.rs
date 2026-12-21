@@ -1,12 +1,17 @@
-//! End-to-end copies through real connectors. Local disk always runs. S3 runs when a test server is
-//! configured: SWYTCHDRIVE_TEST_S3_ENDPOINT (http://127.0.0.1:PORT), SWYTCHDRIVE_TEST_S3_BUCKET and
-//! SWYTCHDRIVE_TEST_S3_ACCESS_KEY_ID / _SECRET_ACCESS_KEY. CI starts one (see .github/workflows/ci.yml).
+//! End-to-end copies through real connectors. Local disk always runs. The others run when a local
+//! test server is configured, and CI starts all three (see .github/workflows/ci.yml):
+//! - S3: SWYTCHDRIVE_TEST_S3_ENDPOINT (http://127.0.0.1:PORT), SWYTCHDRIVE_TEST_S3_BUCKET and
+//!   SWYTCHDRIVE_TEST_S3_ACCESS_KEY_ID / _SECRET_ACCESS_KEY.
+//! - Google Cloud Storage (fake-gcs-server): SWYTCHDRIVE_TEST_GCS_ENDPOINT, SWYTCHDRIVE_TEST_GCS_BUCKET.
+//! - Azure Blob (Azurite): SWYTCHDRIVE_TEST_AZURE_ENDPOINT (http://127.0.0.1:10000/devstoreaccount1),
+//!   SWYTCHDRIVE_TEST_AZURE_CONTAINER (created first by tests/azurite_container.py).
 
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use swytchdrive_objects::{
     plan::Plan,
     run::{self, Gate, Intent, Options, Progress},
+    store::Route,
     endpoint::{Encryption, EncryptionMode},
     Endpoint, Location, Provider, Store,
 };
@@ -193,6 +198,16 @@ fn s3_compatible_server() {
     let v = run::verify(&p, &dst).unwrap();
     assert_eq!((v.ok, v.mismatched_total), (3, 0));
 
+    // Same endpoint, another prefix: CopyObject on the server, checked like any copy.
+    let same = Store::open(&se, env).unwrap();
+    assert_eq!(src.route(&same), Route::ServerSide);
+    assert_eq!(src.route(&dst), Route::Streamed, "different endpoints stream even on one bucket");
+    let inside = plan(s.path(), "inside", (&se, &src), (&se, &same), &format!("{run_id}photos/"), &format!("{run_id}inside/"));
+    let r = copy(&inside, &src, &same, &mut Record::default()).unwrap();
+    assert_eq!(done_failed(&r), (3, 0), "{:?}", inside.failures(5).unwrap());
+    assert_eq!(run::verify(&inside, &same).unwrap().ok, 3);
+    assert_eq!(same.digest(&format!("{run_id}inside/big.bin")).unwrap(), src.digest(&format!("{run_id}photos/big.bin")).unwrap());
+
     // A second plan made before that copy (it saw nothing at the destination) must not rewrite.
     let mut again = Plan::create(&s.path().join("again"), se.clone(), de.clone(), &format!("{run_id}photos/"), &format!("{run_id}moved/")).unwrap();
     again.add_source(&listed).unwrap();
@@ -250,6 +265,103 @@ fn s3_compatible_server() {
     let p = plan(s.path(), "meta-disk", (&se, &src), (&disk_out, &to_disk), &format!("{run_id}meta/"), "meta/");
     assert_eq!(done_failed(&copy(&p, &src, &to_disk, &mut Record::default()).unwrap()), (1, 0));
     assert_eq!(std::fs::read(out.path().join("meta/index.html")).unwrap(), b"<p>hi</p>");
+}
+
+/// A cloud service end to end: seed it from disk, copy inside one bucket (server-side, nothing
+/// through this machine), copy back out to disk (streamed), and between two endpoints on the same
+/// bucket (streamed: different keys). `mk(name)` builds an endpoint for the service under test.
+fn cloud_suite(mk: &dyn Fn(&str) -> Endpoint, env: &dyn Fn(&str) -> Option<String>) {
+    let (a, s, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    fill(a.path());
+    let run_id = format!("run-{}-{}/", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
+    let disk = local("disk-a", a.path());
+    let seed = Store::open(&disk, no_env).unwrap();
+    let main = mk("cloud-main");
+    let cloud = Store::open(&main, env).unwrap();
+    assert_eq!(seed.route(&cloud), Route::Streamed);
+    let p = plan(s.path(), "seed", (&disk, &seed), (&main, &cloud), "photos/", &format!("{run_id}photos/"));
+    assert_eq!(done_failed(&copy(&p, &seed, &cloud, &mut Record::default()).unwrap()), (3, 0));
+    let pre = cloud.check(&format!("{run_id}photos/")).unwrap();
+    assert_eq!((pre.listed, pre.read.is_some()), (3, true));
+    assert!(pre.guards_overwrite, "writes refuse to replace an existing object");
+
+    // Same endpoint, another prefix: the service copies.
+    let other = Store::open(&main, env).unwrap();
+    assert_eq!(cloud.route(&other), Route::ServerSide);
+    let inside = plan(s.path(), "inside", (&main, &cloud), (&main, &other), &format!("{run_id}photos/"), &format!("{run_id}inside/"));
+    let r = copy(&inside, &cloud, &other, &mut Record::default()).unwrap();
+    assert_eq!(done_failed(&r), (3, 0), "{:?}", inside.failures(5).unwrap());
+    let v = run::verify(&inside, &other).unwrap();
+    assert_eq!((v.ok, v.mismatched_total), (3, 0));
+    for (item, sum) in inside.copied(0, 10).unwrap() {
+        eprintln!("server-side {} recorded as {}", item.dst, sum.split(':').next().filter(|_| sum.contains(':')).unwrap_or("sha256"));
+        assert!(sum.len() == 64 || sum.starts_with("md5:") || sum.starts_with("etag:"), "{sum}");
+    }
+    assert_eq!(other.digest(&format!("{run_id}inside/big.bin")).unwrap(), seed.digest("photos/big.bin").unwrap());
+    // A stale plan of the same copy recognises the objects already there and rewrites nothing.
+    let mut stale = Plan::create(&s.path().join("stale"), main.clone(), main.clone(), &format!("{run_id}photos/"), &format!("{run_id}inside/")).unwrap();
+    stale.add_source(&cloud.list(&format!("{run_id}photos/")).unwrap()).unwrap();
+    stale.finish().unwrap();
+    assert_eq!(done_failed(&copy(&stale, &cloud, &other, &mut Record::default()).unwrap()), (3, 0));
+    // Different bytes at a server-side destination key stay as they are.
+    std::fs::create_dir_all(a.path().join("t")).unwrap();
+    std::fs::write(a.path().join("t/a.jpg"), b"theirs").unwrap();
+    let theirs = plan(s.path(), "theirs", (&disk, &seed), (&main, &cloud), "t/", &format!("{run_id}clash/2024/"));
+    assert_eq!(done_failed(&copy(&theirs, &seed, &cloud, &mut Record::default()).unwrap()), (1, 0));
+    let mut clash = Plan::create(&s.path().join("clash"), main.clone(), main.clone(), &format!("{run_id}photos/"), &format!("{run_id}clash/")).unwrap();
+    clash.add_source(&[swytchdrive_objects::store::Obj { key: format!("{run_id}photos/2024/a.jpg"), bytes: 5 }]).unwrap();
+    clash.finish().unwrap();
+    assert_eq!(done_failed(&copy(&clash, &cloud, &other, &mut Record::default()).unwrap()), (0, 1));
+    assert_eq!(other.digest(&format!("{run_id}clash/2024/a.jpg")).unwrap(), seed.digest("t/a.jpg").unwrap(), "left untouched");
+
+    // Out to disk, streamed, verified by SHA-256.
+    let disk_out = local("disk-out", out.path());
+    let to_disk = Store::open(&disk_out, no_env).unwrap();
+    let back = plan(s.path(), "back", (&main, &cloud), (&disk_out, &to_disk), &format!("{run_id}inside/"), "back/");
+    assert_eq!(done_failed(&copy(&back, &cloud, &to_disk, &mut Record::default()).unwrap()), (3, 0));
+    assert_eq!(std::fs::read(out.path().join("back/2024/a.jpg")).unwrap(), b"alpha");
+    assert_eq!(run::verify(&back, &to_disk).unwrap().ok, 3);
+
+    // Two endpoints on one bucket are different identities: streamed, never server-side.
+    let second = mk("cloud-second");
+    let two = Store::open(&second, env).unwrap();
+    assert_eq!(cloud.route(&two), Route::Streamed);
+    let across = plan(s.path(), "across", (&main, &cloud), (&second, &two), &format!("{run_id}photos/"), &format!("{run_id}across/"));
+    assert_eq!(done_failed(&copy(&across, &cloud, &two, &mut Record::default()).unwrap()), (3, 0));
+    assert_eq!(run::verify(&across, &two).unwrap().ok, 3);
+}
+
+#[test]
+fn google_cloud_storage_emulator() {
+    let Ok(endpoint) = std::env::var("SWYTCHDRIVE_TEST_GCS_ENDPOINT") else {
+        eprintln!("skipped: SWYTCHDRIVE_TEST_GCS_ENDPOINT not set");
+        return;
+    };
+    let bucket = std::env::var("SWYTCHDRIVE_TEST_GCS_BUCKET").expect("SWYTCHDRIVE_TEST_GCS_BUCKET");
+    let mk = |name: &str| Endpoint { name: name.into(), location: Location::Gcs { bucket: bucket.clone(), endpoint: Some(endpoint.clone()), ambient_credentials: false, storage_class: None } };
+    // The emulator takes any bearer token; a real bucket gets a service account key or this machine's identity.
+    let env = |var: &str| var.ends_with("_GCS_TOKEN").then(|| "emulator-token".to_string());
+    assert!(Store::open(&mk("no-keys"), no_env).is_err(), "no key, no token and no ambient identity: refused");
+    cloud_suite(&mk, &env);
+}
+
+#[test]
+fn azure_blob_emulator() {
+    let Ok(endpoint) = std::env::var("SWYTCHDRIVE_TEST_AZURE_ENDPOINT") else {
+        eprintln!("skipped: SWYTCHDRIVE_TEST_AZURE_ENDPOINT not set");
+        return;
+    };
+    let container = std::env::var("SWYTCHDRIVE_TEST_AZURE_CONTAINER").expect("SWYTCHDRIVE_TEST_AZURE_CONTAINER");
+    let mk = |name: &str| Endpoint {
+        name: name.into(),
+        location: Location::Azure { account: "devstoreaccount1".into(), container: container.clone(), endpoint: Some(endpoint.clone()), ambient_credentials: false, sas: false },
+    };
+    // Azurite's published development key (local emulator only).
+    const AZURITE_KEY: &str = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
+    let env = |var: &str| var.ends_with("_AZURE_ACCOUNT_KEY").then(|| AZURITE_KEY.to_string());
+    assert!(Store::open(&mk("no-keys"), no_env).is_err(), "no key and no ambient identity: refused");
+    assert!(Store::open(&mk("bad-key"), |_: &str| Some("not base64!".into())).is_err());
+    cloud_suite(&mk, &env);
 }
 
 #[test]
