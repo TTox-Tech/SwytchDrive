@@ -11,6 +11,13 @@ function review(g) {
   return chip("ok", "Ready");
 }
 
+// Copies are capped by Google at 750 GB a day into B; transfers move no bytes. The move's own
+// speed is measured once it runs (Move shows it).
+function copyTime(p) {
+  if (!p.copy_days) return p.transfer ? "Transfers move no data, so Google's 750 GB a day copy limit doesn't apply." : "Nothing here counts toward Google's 750 GB a day copy limit.";
+  return p.copy_days === 1 ? `Copies ${p.copy_size}: within Google's 750 GB a day.` : `Copies ${p.copy_size}: at least ${p.copy_days} days at Google's 750 GB a day.`;
+}
+
 export default {
   hint: "A dry run. Nothing changes in either account until you start the move.",
   async render(main, opts = {}) {
@@ -54,7 +61,7 @@ export default {
     main.append(el("div", { className: "box" },
       el("div", { className: "boxhead" }, el("h2", {}, "Transfer methods"), spec ? specLine : method),
       table(["Source", "Method", "#Items", "#Size", "Review"], p.groups.map(g => [{ name: g.name }, spec ? g.method : methodPick(g, rerender), { num: n(g.items) }, { num: g.size }, review(g)]), "Plan by top folder"),
-      el("div", { className: "boxfoot" }, el("span", { className: "quiet" }, "Estimate unavailable until a move has measured this connection."), el("span", { className: "mono" }, `Keeps ${p.margin} spare in B`))));
+      el("div", { className: "boxfoot" }, el("span", { className: "quiet" }, copyTime(p)), el("span", { className: "mono" }, `Keeps ${p.margin} spare in B`))));
 
     const notes = [];
     if (!spec && Object.keys(S.per).length) notes.push(notice("The default method applies only where Scan has no override. Check the effective file counts below before confirming."));
@@ -62,6 +69,7 @@ export default {
     if (!p.fits) notes.push(notice(`B doesn't have room for this plan (needs ${p.needed} plus ${p.margin} spare, has ${p.free}). Free space in B or pick less.`, "error", button("Review scope", () => go("inventory"))));
     if (p.transfer) notes.push(notice(`${plural(p.transfer, "ownership request")} need B. B becomes the owner, A keeps editor access. Nothing is deleted from A.`, "", button("Review policies", () => go("settings", { tab: "policies" }), { flat: true })));
     if (!p.transfer) notes.push(notice("B gets its own copies. A keeps every original.", ""));
+    if (p.copy_days > 1) notes.push(notice(`Google lets B take in 750 GB of copies a day, so the ${p.copy_size} of copies need at least ${p.copy_days} days. The move pauses at the limit, says when to resume, and loses nothing. Transfers don't count toward it.`, "warn"));
     if (p.skipped.length) notes.push(el("details", { className: "notice" }, el("summary", {}, `${plural(p.excluded, "item")} stay in A`), el("ul", {}, ...p.skipped.map(s => el("li", { className: "small" }, s)))));
     main.append(...notes);
     S.job = { ...(S.job ?? {}), id: p.job };
