@@ -494,7 +494,11 @@ fn print_plan(plan: &Plan, a: &AccountInfo, b: &AccountInfo, fit: &swytchdrive_c
     if fit.copy_days > 1 {
         println!("Copies   {:>8}    Google allows 750 GB of copies a day into B: at least {} days. The move pauses at the limit and says when to resume.", human_bytes(fit.copy), fit.copy_days);
     }
-    for p in plan.items.iter().filter(|p| matches!(p.action, Action::Skip(_))).take(20) {
+    let unchanged = plan.count(|x| matches!(x, Action::Skip(r) if r == swytchdrive_core::draft::UNCHANGED));
+    if unchanged > 0 {
+        println!("Delta    {unchanged} items unchanged since the last run are left out.");
+    }
+    for p in plan.items.iter().filter(|p| matches!(&p.action, Action::Skip(r) if r != swytchdrive_core::draft::UNCHANGED)).take(20) {
         if let Action::Skip(r) = &p.action {
             println!("BLOCK    {} ({r})", p.path);
         }
@@ -818,6 +822,10 @@ fn run(cli: Cli) -> Result<()> {
                 (None, None) => spec::load(&ctx.data_dir)?.context("No migration spec saved yet. Save one with `swytchdrive spec --set FILE`.")?,
             };
             println!("{}\nspec {}", shown.summary(), shown.fingerprint());
+            let last = Job::load(&ctx.data_dir)?.filter(|j| j.spec.as_deref() == Some(shown.fingerprint().as_str()));
+            if let Some(at) = shown.next_run(last.and_then(|j| j.finished_at)) {
+                println!("next delta run due {} (scan, then `swytchdrive plan --spec`)", swytchdrive_core::audit::rfc3339(at));
+            }
         }
         Cmd::Diagnostics { out } => {
             let v = serde_json::to_string_pretty(&swytchdrive_core::diagnostics::collect(&ctx.data_dir, swytchdrive_core::diagnostics::swy_version().as_deref()))?;

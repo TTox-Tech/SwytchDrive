@@ -210,6 +210,7 @@ mod tests {
             md5: None,
             owned_by_me: true,
             can_copy: true,
+            modified: None,
         };
         let child = Item {
             id: "c".into(),
@@ -226,6 +227,7 @@ mod tests {
         let blocked = Item {
             id: "b".into(),
             can_copy: false,
+            modified: None,
             owned_by_me: false,
             ..file.clone()
         };
@@ -267,6 +269,7 @@ mod tests {
                 md5: None,
                 owned_by_me: true,
                 can_copy: true,
+                modified: None,
             };
             for j in 0..100 {
                 items.push(Item {
