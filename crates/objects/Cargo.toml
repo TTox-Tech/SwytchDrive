@@ -11,12 +11,13 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
+base64 = "0.23"
 toml = "1"
 url = "2.5"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 futures = "0.3"
 rusqlite = { version = "0.44", features = ["bundled"] }
-opendal = { version = "0.60", default-features = false, features = ["services-s3", "services-fs", "executors-tokio", "http-transport-reqwest", "layers-retry", "layers-timeout", "reqsign-rustcrypto"] }
+opendal = { version = "0.60", default-features = false, features = ["services-s3", "services-gcs", "services-azblob", "services-fs", "executors-tokio", "http-transport-reqwest", "layers-retry", "layers-timeout", "reqsign-rustcrypto"] }
 
 [dev-dependencies]
 tempfile = "3"

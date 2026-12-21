@@ -58,6 +58,37 @@ pub enum Location {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         storage_class: Option<String>,
     },
+    /// A Google Cloud Storage bucket, through the JSON API.
+    Gcs {
+        bucket: String,
+        /// Only for an emulator on this machine or a Private Service Connect endpoint.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        endpoint: Option<String>,
+        /// Use this machine's Google identity (workload identity, attached service account,
+        /// `gcloud` application default credentials) when no key is saved. Never on by default.
+        #[serde(default)]
+        ambient_credentials: bool,
+        /// Storage class for objects written here. Unset: the bucket's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        storage_class: Option<String>,
+    },
+    /// An Azure Blob Storage container.
+    Azure {
+        /// Storage account name.
+        account: String,
+        container: String,
+        /// Unset: `https://<account>.blob.core.windows.net`. Set for sovereign clouds, private
+        /// endpoints or an emulator on this machine.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        endpoint: Option<String>,
+        /// Use this machine's Microsoft Entra identity (workload identity, managed identity,
+        /// `az login`) when no key is saved. Never on by default.
+        #[serde(default)]
+        ambient_credentials: bool,
+        /// The saved secret is a SAS token (scoped, expiring) instead of the account key.
+        #[serde(default)]
+        sas: bool,
+    },
 }
 
 /// Server-side encryption asked for on every write.
@@ -84,6 +115,8 @@ pub enum EncryptionMode {
 const AWS_CLASSES: &[&str] = &["STANDARD", "STANDARD_IA", "ONEZONE_IA", "INTELLIGENT_TIERING", "GLACIER_IR"];
 const R2_CLASSES: &[&str] = &["STANDARD", "STANDARD_IA"];
 const ARCHIVE_CLASSES: &[&str] = &["GLACIER", "DEEP_ARCHIVE", "REDUCED_REDUNDANCY", "OUTPOSTS", "SNOW", "EXPRESS_ONEZONE"];
+/// Every GCS class reads back at once (colder ones charge per GiB read), so all four are allowed.
+pub const GCS_CLASSES: &[&str] = &["STANDARD", "NEARLINE", "COLDLINE", "ARCHIVE"];
 
 /// An IAM role to assume for every request. Short-lived credentials, refreshed as they expire.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,8 +179,31 @@ impl Endpoint {
                 check_bucket(bucket)?;
                 self.resolve()?;
             }
+            Location::Gcs { bucket, endpoint, storage_class, .. } => {
+                check_gcs_bucket(bucket)?;
+                if let Some(e) = endpoint {
+                    check_url(e)?;
+                }
+                if let Some(c) = storage_class {
+                    ensure!(GCS_CLASSES.contains(&c.as_str()), "storage_class for Google Cloud Storage must be one of {GCS_CLASSES:?}");
+                }
+            }
+            Location::Azure { account, container, endpoint, .. } => {
+                check_azure_names(account, container)?;
+                if let Some(e) = endpoint {
+                    check_url(e)?;
+                }
+            }
         }
         Ok(())
+    }
+
+    /// The service URL for Azure: the account's own host unless the file names another.
+    pub fn azure_endpoint(&self) -> Option<String> {
+        match &self.location {
+            Location::Azure { account, endpoint, .. } => Some(endpoint.clone().unwrap_or_else(|| format!("https://{account}.blob.core.windows.net"))),
+            _ => None,
+        }
     }
 
     /// Apply each provider's rules for endpoint and region.
@@ -223,7 +279,35 @@ impl Endpoint {
         [format!("SWYTCHDRIVE_{n}_ACCESS_KEY_ID"), format!("SWYTCHDRIVE_{n}_SECRET_ACCESS_KEY"), format!("SWYTCHDRIVE_{n}_SESSION_TOKEN")]
     }
 
-    /// `local`, `aws`, `r2`, `oci` or `other`. Used in policy checks.
+    /// Variables (keychain entries first, then the environment) that hold the secrets the key card
+    /// saves for this endpoint: the access key pair for S3, the service account key for GCS, the
+    /// account key or SAS token for Azure. Empty for local disk.
+    pub fn secret_vars(&self) -> Vec<String> {
+        let n = self.name.to_ascii_uppercase().replace('-', "_");
+        match &self.location {
+            Location::Local { .. } => vec![],
+            Location::S3 { .. } => self.key_vars()[..2].to_vec(),
+            Location::Gcs { .. } => vec![format!("SWYTCHDRIVE_{n}_GCS_CREDENTIALS")],
+            Location::Azure { sas: false, .. } => vec![format!("SWYTCHDRIVE_{n}_AZURE_ACCOUNT_KEY")],
+            Location::Azure { sas: true, .. } => vec![format!("SWYTCHDRIVE_{n}_AZURE_SAS_TOKEN")],
+        }
+    }
+
+    /// GCS only: a short-lived OAuth access token (for example from `gcloud auth
+    /// print-access-token`), used when no service account key is saved.
+    pub fn gcs_token_var(&self) -> String {
+        format!("SWYTCHDRIVE_{}_GCS_TOKEN", self.name.to_ascii_uppercase().replace('-', "_"))
+    }
+
+    /// True when the endpoint may fall back to this machine's own cloud identity.
+    pub fn ambient(&self) -> bool {
+        match &self.location {
+            Location::Local { .. } => true,
+            Location::S3 { ambient_credentials, .. } | Location::Gcs { ambient_credentials, .. } | Location::Azure { ambient_credentials, .. } => *ambient_credentials,
+        }
+    }
+
+    /// `local`, `aws`, `r2`, `oci`, `other`, `gcs` or `azure`. Used in policy checks.
     pub fn kind(&self) -> &'static str {
         match &self.location {
             Location::Local { .. } => "local",
@@ -231,21 +315,44 @@ impl Endpoint {
             Location::S3 { provider: Provider::R2, .. } => "r2",
             Location::S3 { provider: Provider::Oci, .. } => "oci",
             Location::S3 { provider: Provider::Other, .. } => "other",
+            Location::Gcs { .. } => "gcs",
+            Location::Azure { .. } => "azure",
         }
     }
 
-    /// The bucket, or empty for local disk.
+    /// The bucket (the container for Azure), or empty for local disk.
     pub fn bucket(&self) -> &str {
         match &self.location {
-            Location::S3 { bucket, .. } => bucket,
+            Location::S3 { bucket, .. } | Location::Gcs { bucket, .. } => bucket,
+            Location::Azure { container, .. } => container,
             Location::Local { .. } => "",
         }
     }
 
     /// Identity, encryption and storage settings in words, for preflight output. No secrets.
     pub fn settings(&self) -> Vec<(&'static str, String)> {
-        let Location::S3 { ambient_credentials, profile, role, encryption, storage_class, .. } = &self.location else {
-            return vec![("access", "local disk".into())];
+        let secret = self.secret_vars().join(" and ");
+        let identity = |ambient: bool, machine: &str| if ambient { format!("{secret}, else {machine}") } else { secret.clone() };
+        let (ambient_credentials, profile, role, encryption, storage_class) = match &self.location {
+            Location::Local { .. } => return vec![("access", "local disk".into())],
+            Location::Gcs { ambient_credentials, storage_class, endpoint, .. } => {
+                let mut out = vec![("identity", identity(*ambient_credentials, "this machine's Google identity")), ("token", format!("{} if set and no key is saved", self.gcs_token_var()))];
+                if let Some(e) = endpoint {
+                    out.push(("endpoint", e.clone()));
+                }
+                out.push(("encryption", "Google-managed (always on)".into()));
+                out.push(("storage class", storage_class.clone().unwrap_or_else(|| "bucket default".into())));
+                return out;
+            }
+            Location::Azure { ambient_credentials, sas, .. } => {
+                return vec![
+                    ("identity", identity(*ambient_credentials, "this machine's Microsoft Entra identity")),
+                    ("secret", if *sas { "SAS token".into() } else { "account key".into() }),
+                    ("endpoint", self.azure_endpoint().unwrap_or_default()),
+                    ("encryption", "Microsoft-managed (always on)".into()),
+                ];
+            }
+            Location::S3 { ambient_credentials, profile, role, encryption, storage_class, .. } => (ambient_credentials, profile, role, encryption, storage_class),
         };
         let [id_var, ..] = self.key_vars();
         let mut out = vec![(
@@ -272,11 +379,24 @@ impl Endpoint {
         out
     }
 
+    /// How reading from this endpoint is usually billed, in words. List prices change, so no
+    /// amounts: the person checks their own provider's price page.
+    pub fn egress(&self) -> &'static str {
+        match &self.location {
+            Location::Local { .. } => "local disk, no transfer charge",
+            Location::S3 { provider: Provider::R2, .. } => "R2 charges no egress",
+            Location::S3 { provider: Provider::Other, .. } => "check your provider's egress price",
+            Location::S3 { .. } | Location::Gcs { .. } | Location::Azure { .. } => "billed as data transfer out unless this machine runs in the same region",
+        }
+    }
+
     /// A one-line description for plans and logs. No secrets.
     pub fn describe(&self) -> String {
         match &self.location {
             Location::Local { root } => format!("{} (local {})", self.name, root.display()),
             Location::S3 { provider, bucket, .. } => format!("{} ({:?} bucket {bucket})", self.name, provider).to_lowercase(),
+            Location::Gcs { bucket, .. } => format!("{} (gcs bucket {bucket})", self.name),
+            Location::Azure { account, container, .. } => format!("{} (azure {account}/{container})", self.name),
         }
     }
 }
@@ -318,6 +438,32 @@ pub fn check_bucket(b: &str) -> Result<()> {
     let edges = b.bytes().next().is_some_and(|c| c.is_ascii_alphanumeric()) && b.bytes().last().is_some_and(|c| c.is_ascii_alphanumeric());
     ensure!((3..=63).contains(&b.len()) && ok_chars && edges && !b.contains(".."), "bucket name {b:?} is not a valid S3 bucket name");
     ensure!(b.parse::<std::net::Ipv4Addr>().is_err(), "bucket name must not be an IP address");
+    Ok(())
+}
+
+/// Google Cloud Storage bucket naming rules: 3-63 characters (up to 222 with dots, 63 per
+/// part), lowercase, digits, `-`, `_` and `.`, starting and ending with a letter or digit; not an
+/// IP address; no `goog` prefix and no `google` inside.
+pub fn check_gcs_bucket(b: &str) -> Result<()> {
+    let ok_chars = b.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-".contains(&c));
+    let edges = b.bytes().next().is_some_and(|c| c.is_ascii_alphanumeric()) && b.bytes().last().is_some_and(|c| c.is_ascii_alphanumeric());
+    let max = if b.contains('.') { 222 } else { 63 };
+    ensure!((3..=max).contains(&b.len()) && ok_chars && edges && b.split('.').all(|p| !p.is_empty() && p.len() <= 63), "bucket name {b:?} is not a valid Google Cloud Storage bucket name");
+    ensure!(b.parse::<std::net::Ipv4Addr>().is_err(), "bucket name must not be an IP address");
+    ensure!(!b.starts_with("goog") && !b.contains("google") && !b.contains("g00gle"), "bucket names can't start with goog or contain google");
+    Ok(())
+}
+
+/// Azure rules: account 3-24 lowercase letters and digits; container 3-63 lowercase letters,
+/// digits and single `-`, starting and ending with a letter or digit.
+pub fn check_azure_names(account: &str, container: &str) -> Result<()> {
+    ensure!((3..=24).contains(&account.len()) && account.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()), "storage account {account:?} must be 3-24 lowercase letters and digits");
+    let ok = (3..=63).contains(&container.len())
+        && container.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        && container.bytes().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && container.bytes().last().is_some_and(|c| c.is_ascii_alphanumeric())
+        && !container.contains("--");
+    ensure!(ok, "container {container:?} must be 3-63 lowercase letters, digits and single hyphens");
     Ok(())
 }
 
@@ -486,6 +632,38 @@ mod tests {
         assert_eq!(e.key_vars()[0], "SWYTCHDRIVE_BACKUP_2_ACCESS_KEY_ID");
         e.location = Location::Local { root: "relative/path".into() };
         assert!(e.check().is_err());
+    }
+
+    #[test]
+    fn gcs_and_azure_follow_their_naming_rules() {
+        let gcs = |b: &str, class: Option<&str>| Endpoint { name: "g".into(), location: Location::Gcs { bucket: b.into(), endpoint: None, ambient_credentials: false, storage_class: class.map(Into::into) } };
+        for ok in ["media_archive", "my.bucket.example.com", "a-1"] {
+            assert!(gcs(ok, None).check().is_ok(), "{ok}");
+        }
+        for bad in ["ab", "Media", "goog-media", "my-google-files", "-abc", "10.0.0.1", "a..b", &"a".repeat(64)] {
+            assert!(gcs(bad, None).check().is_err(), "{bad}");
+        }
+        assert!(gcs("media", Some("COLDLINE")).check().is_ok());
+        assert!(gcs("media", Some("GLACIER")).check().is_err());
+        let az = |a: &str, c: &str, ep: Option<&str>| Endpoint { name: "a".into(), location: Location::Azure { account: a.into(), container: c.into(), endpoint: ep.map(Into::into), ambient_credentials: false, sas: false } };
+        assert!(az("acmemedia", "archive-2026", None).check().is_ok());
+        assert_eq!(az("acmemedia", "archive", None).azure_endpoint().unwrap(), "https://acmemedia.blob.core.windows.net");
+        assert!(az("acmemedia", "archive", Some("http://127.0.0.1:10000/devstoreaccount1")).check().is_ok());
+        assert!(az("acmemedia", "archive", Some("http://10.1.2.3:10000/acme")).check().is_err(), "plain http only to this machine");
+        for (a, c) in [("Acme", "archive"), ("ab", "archive"), ("acme_media", "archive"), ("acme", "Arch"), ("acme", "a--b"), ("acme", "-ab"), ("acme", "ab")] {
+            assert!(az(a, c, None).check().is_err(), "{a}/{c}");
+        }
+        assert_eq!(gcs("media", None).secret_vars(), ["SWYTCHDRIVE_G_GCS_CREDENTIALS"]);
+        let mut sas = az("acme", "archive", None);
+        if let Location::Azure { sas: s, .. } = &mut sas.location {
+            *s = true;
+        }
+        assert_eq!(sas.secret_vars(), ["SWYTCHDRIVE_A_AZURE_SAS_TOKEN"]);
+        assert_eq!((gcs("media", None).kind(), sas.kind(), sas.bucket()), ("gcs", "azure", "archive"));
+        let parsed: Endpoint = toml::from_str("name = \"az\"\nkind = \"azure\"\naccount = \"acme\"\ncontainer = \"archive\"\nambient_credentials = true\n").unwrap();
+        parsed.check().unwrap();
+        assert!(parsed.ambient());
+        assert!(toml::from_str::<Endpoint>("name = \"az\"\nkind = \"azure\"\naccount = \"acme\"\ncontainer = \"archive\"\naccount_key = \"oops\"\n").is_err(), "no secrets in endpoint files");
     }
 
     #[test]

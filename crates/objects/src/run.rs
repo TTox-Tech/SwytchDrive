@@ -3,7 +3,7 @@
 
 use crate::{
     plan::{Item, Plan},
-    store::{Copied, Store},
+    store::{Copied, Route, Store},
 };
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -115,6 +115,28 @@ impl Batcher<'_> {
     }
 }
 
+/// What a copy will move, and where, shown before a person approves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Traffic {
+    pub route: Route,
+    /// Bytes this machine reads from the source.
+    pub source_reads: u64,
+    /// Bytes this machine writes to the destination.
+    pub dest_writes: u64,
+    /// Bytes verify reads back from the destination (server-side copies compare checksums
+    /// instead; zero unless the service kept none).
+    pub verify_reads: u64,
+}
+
+/// The route the copy takes and the bytes it moves for this plan.
+pub fn traffic(plan: &Plan, src: &Store, dst: &Store) -> Result<Traffic> {
+    let bytes = plan.summary()?.bytes;
+    Ok(match src.route(dst) {
+        Route::ServerSide => Traffic { route: Route::ServerSide, source_reads: 0, dest_writes: 0, verify_reads: 0 },
+        Route::Streamed => Traffic { route: Route::Streamed, source_reads: bytes, dest_writes: bytes, verify_reads: bytes },
+    })
+}
+
 /// List both sides straight into a new plan file and finish it. A failure leaves an unfinished
 /// file that can't be copied from.
 pub fn plan(path: &std::path::Path, source: &crate::Endpoint, dest: &crate::Endpoint, src_prefix: &str, dst_prefix: &str, src: &Store, dst: &Store) -> Result<Plan> {
@@ -162,7 +184,7 @@ pub fn copy(plan: &Plan, approved: &str, src: &Store, dst: &Store, gate: &mut dy
             let was_failed = plan.is_failed(item.seq)?;
             match result {
                 Ok(c) => {
-                    plan.mark_done(item.seq, &c.sha256)?;
+                    plan.mark_done(item.seq, &c.checksum)?;
                     pr.done += 1;
                     pr.bytes_done += c.bytes;
                     if was_failed {
@@ -219,7 +241,11 @@ fn run_batch(batch: &[Item], src: &Store, dst: &Store, opts: &Options, mut recor
 }
 
 fn copy_one(item: &Item, src: &Store, dst: &Store) -> Result<Copied> {
-    match src.copy_to(dst, &item.src, &item.dst, item.bytes) {
+    let first = match src.route(dst) {
+        Route::ServerSide => src.copy_inside(&item.src, &item.dst, item.bytes),
+        Route::Streamed => src.copy_to(dst, &item.src, &item.dst, item.bytes),
+    };
+    match first {
         Ok(c) => Ok(c),
         // An earlier run may have finished this write and stopped before recording it.
         // Accept the object only if its bytes match the source exactly; never overwrite.
@@ -240,8 +266,8 @@ pub struct Verify {
     pub mismatched_total: u64,
 }
 
-/// Re-read every copied object from the destination and compare its SHA-256 with what was read
-/// from the source during the copy.
+/// Check every copied object at the destination against what was recorded during the copy: re-read
+/// and compare SHA-256 for a streamed copy, compare the service's checksum for a server-side one.
 pub fn verify(plan: &Plan, dst: &Store) -> Result<Verify> {
     plan.hash()?;
     let mut v = Verify::default();
@@ -251,7 +277,7 @@ pub fn verify(plan: &Plan, dst: &Store) -> Result<Verify> {
         let Some(last) = page.last() else { break };
         after = last.0.seq;
         for (item, want) in &page {
-            let ok = matches!(dst.digest(&item.dst), Ok(got) if &got.sha256 == want && got.bytes == item.bytes);
+            let ok = dst.matches(&item.dst, item.bytes, want).unwrap_or(false);
             plan.mark_verified(item.seq, ok)?;
             if ok {
                 v.ok += 1;
