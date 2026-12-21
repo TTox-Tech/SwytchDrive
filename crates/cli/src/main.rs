@@ -183,6 +183,12 @@ enum Cmd {
     },
     /// Ask on your phone before every move: `approvals telegram` (bot token from stdin) or `approvals off`.
     Approvals { how: ApprovalArg },
+    /// The data key that encrypts this device's state: show its id, or `keys rotate` to make a
+    /// new one and rewrite state with it (the audit log keeps opening with the retired key).
+    Keys {
+        #[arg(value_parser = ["rotate"])]
+        action: Option<String>,
+    },
     /// Move Gmail: connect, plan, move, verify, status.
     #[command(subcommand)]
     Mail(MailCmd),
@@ -1071,6 +1077,14 @@ fn run(cli: Cli) -> Result<()> {
             let token = read_stdin_secret("Telegram bot token (from @BotFather, a bot used only for this): ")?;
             approve::Telegram::bind(&token, |line| eprintln!("{line}"))?;
             println!("Approvals on. `swytchdrive move` now waits for Approve on your phone.");
+        }
+        Cmd::Keys { action: None } => {
+            println!("Data key {} · retired keys stay in the keychain so older files open", vault::key_id_hex()?);
+        }
+        Cmd::Keys { action: Some(_) } => {
+            let r = swytchdrive_core::keys::rotate(&ctx.data_dir)?;
+            println!("Rotated: data key {} replaces {} · {} state files rewritten", r.current, r.retired, r.rewritten);
+            println!("The audit log keeps its lines as written (its chain covers them); they open with the retired key.");
         }
         Cmd::Approvals { how: ApprovalArg::Off } => {
             approve::Telegram::forget()?;
