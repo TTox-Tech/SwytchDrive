@@ -211,7 +211,6 @@ function editor(main, json, library) {
 }
 
 export const studio = {
-  hint: "Saved versions are encrypted on this device. Activation requires review.",
   async render(main, { tab = "Builder" } = {}) {
     const navigate = name => {
       if (["Builder", "Simulator", "Impact"].includes(name) && raw !== null && !readDraft()) {
@@ -220,7 +219,7 @@ export const studio = {
       }
       jump(name)();
     };
-    main.append(head("Policy Studio", chip("info", "Drive planner"), "Local restrictions · Check the installed pack under Policies",
+    main.append(head("Your rules", null, null,
       button("New rule", () => { draft = { name: "", folder: "", type: "Any", action: "Any", effect: "Review" }; raw = null; jump("Builder")(); })),
       el("div", { className: "tabset", role: "group", ariaLabel: "Studio sections" },
         ...["Builder", "JSON", "Templates", "Simulator", "Impact", "History", "Policies"].map(name =>
@@ -271,7 +270,6 @@ export const studio = {
 };
 
 export const rehearsal = {
-  hint: "Sample changes stay in memory. This screen cannot create a migration.",
   render(main) {
     const refresh = () => go("rehearsal", { focus: false });
     const actions = ["Copy", "Transfer", "Review", "Exclude"];
@@ -305,7 +303,6 @@ export const rehearsal = {
 };
 
 export const security = {
-  hint: "Local session overview. Verify workspace policies independently before a real run.",
   async render(main) {
     const rules = await quiet("rules").catch(() => null);
     const line = (label, status, action, target, opts) => el("div", { className: "draftLine" },
@@ -323,17 +320,17 @@ export const security = {
         evidence.textContent = "Checks incomplete. Review the installed pack, active jobs and both account connections.";
       }
     }), { disabled: S.running });
-    main.append(head("Security Center", chip("info", "Session snapshot"), "Last known app state · Refresh checks on demand"),
+    main.append(head("Safety check"),
       metrics([["Accounts", [S.accounts.source, S.accounts.dest].filter(Boolean).length + " / 2"],
         ["Bundled policies", rules?.length ?? "—"], ["Selected roots", S.picked.size], ["Running here", S.running ? "Yes" : "No"]]),
       panel("Drive readiness", evidence, check,
         el("p", { className: "quiet small" }, "Workspace enforcement is unverified. Review workspace policies and approvals separately.")),
       panel("Before a migration",
         line("Account identity", "Confirm the source, destination and available space.", "Connect", "accounts"),
-        line("Local rules", "Review restrictions and validate the installed pack.", "Policy Studio", "studio", { tab: "Policies" }),
+        line("Local rules", "Review restrictions and validate the installed pack.", "Your rules", "studio", { tab: "Policies" }),
         line("Agent access", "Preference · " + S.assistant + ". Gateway and tools unverified.", "Agent settings", "settings", { tab: "agent" }),
         line("Rule impact", "Explore with synthetic files in an isolated preview.", "Sample folders", "rehearsal"),
         line("Human review", "Check pending decisions before resuming.", "Approvals", "approvals"),
-        line("Activity and evidence", "Review recorded calls and item outcomes.", "Audit log", "log")));
+        line("Activity and evidence", "Review recorded calls and item outcomes.", "Log", "log")));
   },
 };

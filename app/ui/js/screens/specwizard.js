@@ -55,7 +55,7 @@ function placeStep(side, endpoints, redraw) {
   const key = side === "source" ? "source" : "destination";
   const list = places(side, endpoints);
   const other = side === "source" ? draft.destination : draft.source;
-  if (!list.length) return [notice(side === "source" ? "Connect Account A or add a storage account first." : "Connect Account B or add a storage account first.", "", button("Open Connect", () => go("accounts")))];
+  if (!list.length) return [notice(side === "source" ? "Connect Account A or add a storage account first." : "Connect Account B or add a storage account first.", "", button("Open Connect", () => go("connect")))];
   const name = uid();
   const group = el("div", { className: "specplaces", role: "radiogroup", ariaLabel: side === "source" ? "Where the files are now" : "Where they go" });
   for (const p of list) {

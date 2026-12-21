@@ -19,7 +19,6 @@ function copyTime(p) {
 }
 
 export default {
-  hint: "A dry run. Nothing changes in either account until you start the move.",
   async render(main, opts = {}) {
     // A plan built from the saved spec (Manual's Review step) is shown as built: the spec sets
     // scope and method, so this screen doesn't rebuild it from Scan's ticks.

@@ -8,7 +8,7 @@ Every error a person is likely to meet carries a code and the fix, in the CLI, t
 | E-102 | Swytchcode connection not set up | Run Setup again (Settings > Connections), then connect the Google account again. |
 | E-103 | Swytchcode plan limit reached | Wait for the limit to reset or upgrade the Swytchcode plan, then try again. |
 | E-104 | Not signed in | Sign in again: Settings > Connections > Swytchcode, or `swytchdrive login`. |
-| E-105 | Blocked by a policy | A rule in the policy pack refused this call. Check Policy Studio; nothing was changed. |
+| E-105 | Blocked by a policy | A rule in the policy pack refused this call. Check Policies; nothing was changed. |
 | E-106 | Held for approval | Approve or deny it in Approvals (or Telegram, if on). It runs only after an Approve. |
 | E-107 | Google refused access | The connected account can't read or write this item. Check sharing, or reconnect the account. |
 | E-108 | Google rate limit | Google is slowing requests. The move retries by itself; for big moves, run fewer in parallel. |

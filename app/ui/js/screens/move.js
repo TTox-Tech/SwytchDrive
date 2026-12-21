@@ -123,7 +123,6 @@ async function startOrResume(btn) {
 }
 
 export default {
-  hint: "Pause stops new calls after the ones in flight. It can't undo what Google already accepted.",
   async render(main, opts = {}) {
     if (opts.start && !S.running) { try { failure = null; await call("start_move", { plan: opts.plan }); S.running = true; } catch (e) { failure = String(e); } }
     if (!S.job?.id && !S.running) {
@@ -143,7 +142,7 @@ export default {
         : button("Resume move", ev => startOrResume(ev.currentTarget), { primary: true });
     pause.id = "pause-resume";
     main.append(head("Move", state, [el("b", {}, "A"), S.job.source ?? S.accounts.source?.email ?? "", "→", el("b", {}, "B"), S.job.dest ?? S.accounts.dest?.email ?? ""],
-      button("Audit log", () => go("log")), pause));
+      button("Log", () => go("log")), pause));
 
     main.append(el("div", { className: "progressbox", id: "progressbox" },
       el("div", { className: "row" }, el("span", { className: "big grow", id: "prog-count", style: "text-align:left" }), el("span", { className: "big", id: "prog-pct" })),
