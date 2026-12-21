@@ -24,7 +24,7 @@ case $1 in
       *Mounts*) echo swytchdrive ;;
       *) echo current ;;
     esac ;;
-  image) echo "$TARGET" ;;
+  image) if [[ $* == *Digest* ]]; then echo "sha256:$(printf %064d 0)"; else echo "$TARGET"; fi ;;
   volume) if [[ $2 == exists ]]; then exit "${VOLUME_STATUS:-0}"; fi; echo /fake ;;
   exec) if [[ $2 == -i ]]; then read -r input; [[ $input == test ]]; fi ;;
   unshare) [[ $TARGET != busy && ${BUSY:-0} != 1 ]] || exit 1; echo locked; read -r release ;;
@@ -86,7 +86,8 @@ if DIRTY=changed bash "$T/demo" --check; then exit 1; fi
 ! grep -Eq '^(git fetch|pull|stop)' "$TRACE" || exit 1
 bash "$T/demo" --check
 grep -q '^git merge --ff-only FETCH_HEAD' "$TRACE"
-grep -q '^pull --arch .*swytchdrive-desktop:abc123' "$TRACE"
+grep -q '^pull -q --arch .*swytchdrive-desktop:abc123' "$TRACE"
+grep -Eq '^pull -q --arch [a-z0-9]+ ghcr.io/ttox-tech/swytchdrive-desktop@sha256:0{64}$' "$TRACE"
 ! grep -Eq '^(stop|exec .*password.txt)' "$TRACE" || exit 1
 script -qec "bash $T/demo" /dev/null </dev/null
 grep -q '^exec -d swytchdrive-desktop tigervncconfig -nowin' "$TRACE"
@@ -142,3 +143,29 @@ if script -qec "bash $T/no-podman" /dev/null <<< n; then exit 1; fi
 MOUNTED="$opener" script -qec "bash $T/no-podman" /dev/null <<< y
 grep -q '^sudo apt-get install podman$' "$TRACE"
 echo "PASS missing Podman check, decline and explicit installation"
+
+# OPS-3: with cosign the digest comes from the verified signature; a bad signature or
+# SWYTCHDRIVE_REQUIRE_SIGNED=1 without cosign stops before anything is pulled.
+signed=$(printf %064d 7)
+mkdir -p "$T/cosign"
+cat > "$T/cosign/cosign" <<STUB
+#!/bin/bash
+echo "cosign \$*" >> "\$TRACE"
+[[ \${BAD_SIGNATURE:-0} == 0 ]] || exit 1
+[[ \$* == *"--certificate-identity-regexp"*"container"*"--certificate-oidc-issuer https://token.actions.githubusercontent.com"* ]] || exit 1
+echo '[{"critical":{"image":{"docker-manifest-digest":"sha256:$signed"}}}]'
+STUB
+chmod +x "$T/cosign/cosign"
+: > "$TRACE"
+[[ $(PATH="$T/cosign:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 amd64) == "ghcr.io/ttox-tech/swytchdrive-desktop@sha256:$signed" ]]
+grep -q "^pull -q --arch amd64 ghcr.io/ttox-tech/swytchdrive-desktop@sha256:$signed$" "$TRACE"
+! grep -q ':abc123$' <(grep '^pull' "$TRACE") || exit 1
+: > "$TRACE"
+if BAD_SIGNATURE=1 PATH="$T/cosign:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 2>/dev/null; then exit 1; fi
+! grep -q '^pull' "$TRACE" || exit 1
+if command -v cosign >/dev/null; then echo "skip: host cosign hides the no-cosign path" >&2; else
+  : > "$TRACE"
+  if SWYTCHDRIVE_REQUIRE_SIGNED=1 bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 2>/dev/null; then exit 1; fi
+  ! grep -q '^pull' "$TRACE" || exit 1
+fi
+echo "PASS images run by digest: signed digest used, bad signature and required-but-missing cosign refused"
