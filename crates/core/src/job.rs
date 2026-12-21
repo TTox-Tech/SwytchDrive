@@ -3,9 +3,9 @@
 //! crashes and restarts without rewriting the whole manifest.
 
 use crate::drive::{Drive, Item, Role};
-use crate::plan::{Action, Plan};
+use crate::plan::{Action, Plan, DAILY_COPY_LIMIT, DAY_SECS};
 use crate::swy::{SwyError, JOB_FILES};
-use anyhow::{anyhow, ensure, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -43,6 +43,9 @@ pub struct Entry {
     /// a write may have happened even though its answer was lost.
     #[serde(default)]
     pub tries: u32,
+    /// When a copy landed in B (Unix seconds): Google's daily copy limit counts the last 24 hours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_at: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,6 +120,7 @@ impl Job {
                 permission_id: None,
                 note: if let Action::Skip(r) = &p.action { Some(r.clone()) } else { None },
                 tries: 0,
+                copied_at: None,
             })
             .collect();
         Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], spec: None }
@@ -390,6 +394,8 @@ impl Job {
             }
         }
         let (dest, job_id, accepted) = (self.dest_email.clone(), self.id.clone(), self.accepted.clone());
+        let budget = CopyBudget::new(&self.entries, unix_now());
+        let limited = AtomicBool::new(false);
         let next = AtomicUsize::new(0);
         let halt = AtomicBool::new(false);
         let failure: Mutex<Option<anyhow::Error>> = Mutex::new(None);
@@ -397,7 +403,7 @@ impl Job {
             // The manifest is shared: a worker holds the lock only to claim or record an entry,
             // never during a Google call. Progress counts the whole manifest, so it is reported at most every PROGRESS_EVERY
             // instead of once per item (that was quadratic on a big move).
-            let shared = Mutex::new((&mut *self, &mut on_progress, None::<std::time::Instant>));
+            let shared = Mutex::new((&mut *self, &mut on_progress, None::<std::time::Instant>, budget));
             let fail = |err: anyhow::Error| {
                 halt.store(true, Ordering::Relaxed);
                 failure.lock().unwrap().get_or_insert(err);
@@ -412,7 +418,12 @@ impl Job {
                         let i = *i;
                         let claimed = {
                             let mut g = shared.lock().unwrap();
-                            let (job, report, last) = &mut *g;
+                            let (job, report, last, budget) = &mut *g;
+                            let Some(reserved) = budget.claim(&job.entries[i]) else {
+                                limited.store(true, Ordering::Relaxed);
+                                halt.store(true, Ordering::Relaxed);
+                                break;
+                            };
                             job.entries[i].tries += 1;
                             if last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
                                 *last = Some(std::time::Instant::now());
@@ -420,16 +431,17 @@ impl Job {
                                 p.current = job.entries[i].path.clone();
                                 report(&p);
                             }
-                            job.journal(dir, i).map(|()| job.entries[i].clone())
+                            job.journal(dir, i).map(|()| (job.entries[i].clone(), reserved))
                         };
-                        let mut e = match claimed {
+                        let (mut e, reserved) = match claimed {
                             Ok(e) => e,
                             Err(err) => break fail(err),
                         };
                         let r = step_entry(&mut e, d, parent, &dest, &job_id, &accepted);
                         settle(&mut e, r);
                         let mut g = shared.lock().unwrap();
-                        let (job, _, _) = &mut *g;
+                        let (job, _, _, budget) = &mut *g;
+                        budget.settle(&mut e, reserved);
                         job.entries[i] = e;
                         if let Err(err) = job.journal(dir, i) {
                             break fail(err);
@@ -442,6 +454,15 @@ impl Job {
         self.save(dir)?;
         if let Some(err) = failure.into_inner().unwrap() {
             return Err(err);
+        }
+        let budget = CopyBudget::new(&self.entries, unix_now());
+        if let Some(at) = budget.blocked_until(&self.entries, open).filter(|_| limited.load(Ordering::Relaxed)) {
+            on_progress(&self.progress());
+            bail!(
+                "Paused at Google's 750 GB a day copy limit for {}. Resume after {} UTC; the checkpoint is saved.",
+                self.dest_email,
+                crate::audit::rfc3339(at).replace('T', " ").trim_end_matches('Z').get(..16).unwrap_or_default()
+            );
         }
         on_progress(&self.progress());
         Ok(())
@@ -536,6 +557,88 @@ fn key(item: &str, permission: &str) -> String {
 }
 
 /// Record how a step ended.
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Google's 750 GB a day copy limit for B, kept by the mover itself: copies that landed in
+/// the last 24 hours plus copies in flight. A copy that would cross it waits, instead of
+/// being refused by Google mid-move. Copies made outside this job are not counted.
+struct CopyBudget {
+    landed: std::collections::VecDeque<(u64, u64)>,
+    used: u64,
+    in_flight: u64,
+}
+
+impl CopyBudget {
+    fn new(entries: &[Entry], now: u64) -> CopyBudget {
+        let mut landed: Vec<(u64, u64)> = entries.iter()
+            .filter_map(|e| e.copied_at.filter(|t| now.saturating_sub(*t) < DAY_SECS).map(|t| (t, e.item.bytes)))
+            .collect();
+        landed.sort_unstable();
+        let used = landed.iter().map(|x| x.1).fold(0, u64::saturating_add);
+        CopyBudget { landed: landed.into(), used, in_flight: 0 }
+    }
+
+    fn need(e: &Entry) -> u64 {
+        if e.action == Action::Copy && e.dest_id.is_none() { e.item.bytes } else { 0 }
+    }
+
+    fn expire(&mut self, now: u64) {
+        while let Some(&(t, b)) = self.landed.front() {
+            if now.saturating_sub(t) < DAY_SECS {
+                break;
+            }
+            self.landed.pop_front();
+            self.used -= b;
+        }
+    }
+
+    /// Reserve this entry's bytes (the amount reserved), or None: it must wait. With nothing
+    /// used, one copy may always start (the plan already skips files over the limit).
+    fn claim(&mut self, e: &Entry) -> Option<u64> {
+        let need = Self::need(e);
+        if need == 0 {
+            return Some(0);
+        }
+        self.expire(unix_now());
+        let busy = self.used.saturating_add(self.in_flight);
+        if busy > 0 && busy.saturating_add(need) > DAILY_COPY_LIMIT {
+            return None;
+        }
+        self.in_flight += need;
+        Some(need)
+    }
+
+    /// Release the reservation; a copy that landed starts counting now.
+    fn settle(&mut self, e: &mut Entry, reserved: u64) {
+        self.in_flight -= reserved;
+        if reserved > 0 && e.dest_id.is_some() {
+            let now = unix_now();
+            e.copied_at = Some(now);
+            self.landed.push_back((now, reserved));
+            self.used = self.used.saturating_add(reserved);
+        }
+    }
+
+    /// When the first open copy that doesn't fit today can start, if one is waiting.
+    fn blocked_until(&self, entries: &[Entry], open: impl Fn(&Entry) -> bool) -> Option<u64> {
+        let smallest = entries.iter().filter(|e| open(e)).map(Self::need).filter(|n| *n > 0).min()?;
+        if self.used == 0 || self.used.saturating_add(smallest) <= DAILY_COPY_LIMIT {
+            return None;
+        }
+        // Free enough by letting the oldest copies age out of the 24 hours.
+        let mut freed = 0u64;
+        for &(t, b) in &self.landed {
+            freed += b;
+            if self.used - freed + smallest <= DAILY_COPY_LIMIT || self.used == freed {
+                return Some(t + DAY_SECS);
+            }
+        }
+        None
+    }
+}
+
 fn settle(e: &mut Entry, r: std::result::Result<(), SwyError>) {
     match r {
         Ok(()) if e.note.as_deref() == Some(AWAITING_B) && e.status == Status::Shared => {}
@@ -778,6 +881,37 @@ mod tests {
     }
 
     #[test]
+    fn copies_wait_at_googles_daily_limit_and_say_when_they_can_go_on() {
+        let gb = 1_000_000_000;
+        let now = unix_now();
+        let copy = |bytes: u64, copied_at: Option<u64>| {
+            let mut i = item("x", "image/jpeg");
+            i.bytes = bytes;
+            Entry { item: i, path: "x".into(), action: Action::Copy, status: if copied_at.is_some() { Status::Placed } else { Status::Pending },
+                dest_id: copied_at.map(|_| "b".into()), permission_id: None, note: None, tries: 0, copied_at }
+        };
+        // 700 GB landed 2 hours ago and 30 GB yesterday (already out of the 24 hours).
+        let entries = vec![copy(700 * gb, Some(now - 7200)), copy(30 * gb, Some(now - DAY_SECS - 60)), copy(40 * gb, None), copy(20 * gb, None)];
+        let mut b = CopyBudget::new(&entries, now);
+        assert_eq!(b.used, 700 * gb);
+        let first = b.claim(&entries[3]).expect("20 GB fits under 750");
+        assert_eq!(b.claim(&entries[2]), None, "40 GB more would cross 750 GB");
+        let mut done = entries[3].clone();
+        done.dest_id = Some("b2".into());
+        b.settle(&mut done, first);
+        assert!(done.copied_at.is_some() && b.in_flight == 0 && b.used == 720 * gb);
+        // The 40 GB copy can start when the 700 GB batch ages out of the 24 hours.
+        assert_eq!(b.blocked_until(&entries, |e| e.item.bytes == 40 * gb), Some(now - 7200 + DAY_SECS));
+        // A failed copy releases its reservation and counts nothing.
+        let mut fresh = CopyBudget::new(&[], now);
+        let r = fresh.claim(&entries[2]).unwrap();
+        fresh.settle(&mut entries[2].clone(), r);
+        assert_eq!((fresh.used, fresh.in_flight), (0, 0));
+        // Transfers and finished copies never touch the budget.
+        assert_eq!(b.claim(&entries[0]), Some(0));
+    }
+
+    #[test]
     fn files_wait_for_a_planned_folder_instead_of_landing_in_the_root() {
         let mut e = Entry {
             item: item("f", "text/plain"),
@@ -788,6 +922,7 @@ mod tests {
             permission_id: None,
             note: None,
             tries: 0,
+            copied_at: None,
         };
         e.item.parents = vec!["photos".into()];
         let planned: HashSet<String> = ["photos".to_string()].into();
@@ -803,7 +938,7 @@ mod tests {
     fn copies_without_a_checksum_are_checked_for_type_and_counted_apart() {
         let doc = "application/vnd.google-apps.document";
         let mut e = Entry { item: item("d", doc), path: "Docs/d".into(), action: Action::Copy, status: Status::Placed,
-            dest_id: Some("bd".into()), permission_id: None, note: None, tries: 1 };
+            dest_id: Some("bd".into()), permission_id: None, note: None, tries: 1, copied_at: None };
         let seen = |mime: &str| serde_json::json!({"id": "bd", "trashed": false, "ownedByMe": true, "mimeType": mime});
         assert_eq!(check(&e, &seen(doc)), Ok(()));
         assert_eq!(check(&e, &seen("application/pdf")), Err("file type differs"));
