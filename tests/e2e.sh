@@ -601,4 +601,20 @@ $BIN objects forget spare | grep -q "spare forgotten"
 test ! -e "$SWYTCHDRIVE_HOME/endpoints/spare.toml" && test -e "$T/disk/a.txt"
 if $BIN objects forget spare 2>/dev/null; then echo "FAIL: forgot a missing endpoint"; exit 1; fi
 ok "objects endpoints lists saved endpoints; forget removes the file, keeps the storage"
+# Object storage plans from the spec (AR-5, part): endpoint to endpoint, one prefix, nothing written.
+mkdir -p "$T/old/photos" "$T/new/photos"; echo aaaa > "$T/old/photos/a.jpg"; echo bb > "$T/old/photos/b.jpg"; echo bb > "$T/new/photos/b.jpg"; echo c > "$T/old/c.txt"
+printf 'name = "old"\nkind = "local"\nroot = "%s"\n' "$T/old" > "$SWYTCHDRIVE_HOME/endpoints/old.toml"
+printf 'name = "new"\nkind = "local"\nroot = "%s"\n' "$T/new" > "$SWYTCHDRIVE_HOME/endpoints/new.toml"
+printf '{"version":1,"name":"Old disk to new","source":{"kind":"endpoint","name":"old"},"destination":{"kind":"endpoint","name":"new"},"scope":{"include":["photos/"]}}' > "$T/obj-spec.json"
+$BIN spec --set "$T/obj-spec.json" > /dev/null
+$BIN plan --spec > "$T/obj-plan.txt" || { cat "$T/obj-plan.txt"; exit 1; }
+grep -qE "^1 objects, .* to copy\. 1 skipped\. Nothing changed yet\.$" "$T/obj-plan.txt" || { cat "$T/obj-plan.txt"; exit 1; }
+grep -qE "^Copy it with: swytchdrive objects copy .*/objects-plans/[0-9a-f]{12}\.db --approve [0-9a-f]{64}$" "$T/obj-plan.txt"
+[ "$(ls "$T/new/photos")" = "b.jpg" ] || { echo "FAIL: planning wrote to the destination"; exit 1; }
+[ "$(stat -c %a "$SWYTCHDRIVE_HOME/objects-plans")" = 700 ]
+printf '{"version":1,"name":"Too many","source":{"kind":"endpoint","name":"old"},"destination":{"kind":"endpoint","name":"new"},"scope":{"include":["photos/","docs/"]}}' > "$T/obj-two.json"
+$BIN spec --set "$T/obj-two.json" > /dev/null
+if $BIN plan --spec > "$T/obj-two.txt" 2>&1; then echo "FAIL: two prefixes planned"; exit 1; fi
+grep -q "one prefix at a time" "$T/obj-two.txt"
+ok "plan --spec builds an object storage plan between endpoints, writes nothing, refuses what one plan can't express"
 echo "all e2e tests passed"
