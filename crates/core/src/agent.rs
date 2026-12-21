@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn remote_agents_refused() {
-        let items = vec![Item { id: "a".into(), name: "a".into(), mime: "x".into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true }];
+        let items = vec![Item { id: "a".into(), name: "a".into(), mime: "x".into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true, modified: None }];
         assert!(selection_scope(&items, &["unknown".into()]).is_err());
         assert!(selection_scope(&items, &["a".into(), "a".into()]).is_err());
         assert!(selection_scope(&vec![items[0].clone(); 201], &[]).is_err());

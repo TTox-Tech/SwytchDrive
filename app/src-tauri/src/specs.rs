@@ -12,12 +12,15 @@ pub struct SpecView {
     summary: String,
     /// The current plan was built from this exact spec.
     planned: bool,
+    /// Delta specs: when the next run is due (Unix seconds), once a run from this spec finished.
+    next_run: Option<u64>,
 }
 
 fn view(s: MigrationSpec, data: &std::path::Path) -> SpecView {
     let hash = s.fingerprint();
-    let planned = swytchdrive_core::job::Job::load(data).ok().flatten().and_then(|j| j.spec).as_deref() == Some(hash.as_str());
-    SpecView { summary: s.summary(), hash, planned, spec: s }
+    let job = swytchdrive_core::job::Job::load(data).ok().flatten().filter(|j| j.spec.as_deref() == Some(hash.as_str()));
+    let next_run = s.next_run(job.as_ref().and_then(|j| j.finished_at));
+    SpecView { summary: s.summary(), hash, planned: job.is_some(), next_run, spec: s }
 }
 
 /// The saved spec, or None. A hand-edited file that no longer passes the checks is an error.

@@ -233,6 +233,15 @@ const repaint = refetch => () => {
 listen("agent-files", repaint(true));
 for (const name of ["progress", "finished", "failed"]) listen(name, repaint(false));
 
+/** A delta spec's next run: when it is due, and the way to start it (scan, then build). */
+function nextRun(at) {
+  const due = at * 1000 <= Date.now();
+  const when = new Date(at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return el("div", {}, el("span", { className: "label" }, "Changes"),
+    el("span", {}, due ? "Due now: scan A, then build the plan again. Only new and changed files go." : `Next check due ${when}`),
+    due ? button("Scan for changes", () => go("inventory", { rescan: true }), { flat: true }) : null);
+}
+
 /** Agentic's status panel: the saved spec, the plan built from it, and the running move. */
 export function statusPanel() {
   const box = el("section", { className: "specstatus", ariaLabel: "Migration status" });
@@ -252,7 +261,8 @@ export function statusPanel() {
       el("div", {}, el("span", { className: "label" }, "Plan"),
         jobId ? el("span", { className: "mono" }, jobId) : el("span", { className: "quiet" }, "Not built"),
         v?.planned ? chip("ok", "From this spec") : null),
-      el("div", {}, el("span", { className: "label" }, "Move"), el("span", {}, move)));
+      el("div", {}, el("span", { className: "label" }, "Move"), el("span", {}, move)),
+      v?.next_run ? nextRun(v.next_run) : null);
   };
   panel = box;
   box.paint(true);

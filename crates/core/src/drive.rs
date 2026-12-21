@@ -66,6 +66,9 @@ pub struct Item {
     pub md5: Option<String>,
     pub owned_by_me: bool,
     pub can_copy: bool,
+    /// Drive's modifiedTime (RFC 3339). Google Docs have no md5, so a delta run compares this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<String>,
 }
 
 impl Item {
@@ -189,7 +192,7 @@ impl<'a> Drive<'a> {
 
     /// Everything in My Drive (not trash). Read-only.
     pub fn scan(&self, role: Role, progress: impl FnMut(usize)) -> Result<Vec<Item>> {
-        let fields = "id,name,mimeType,parents,quotaBytesUsed,md5Checksum,ownedByMe,capabilities/canCopy";
+        let fields = "id,name,mimeType,parents,quotaBytesUsed,md5Checksum,modifiedTime,ownedByMe,capabilities/canCopy";
         Ok(self
             .list_all(role, "trashed = false", fields, progress)?
             .iter()
@@ -202,6 +205,7 @@ impl<'a> Drive<'a> {
                 md5: f.get("md5Checksum").and_then(Value::as_str).map(String::from),
                 owned_by_me: f["ownedByMe"].as_bool().unwrap_or(false),
                 can_copy: f["capabilities"]["canCopy"].as_bool().unwrap_or(true),
+                modified: f.get("modifiedTime").and_then(Value::as_str).map(String::from),
             })
             .collect())
     }

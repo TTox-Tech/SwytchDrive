@@ -171,6 +171,7 @@ mod tests {
             md5: None,
             owned_by_me: owned,
             can_copy: true,
+            modified: None,
         }
     }
 

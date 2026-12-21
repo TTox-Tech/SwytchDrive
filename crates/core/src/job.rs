@@ -74,6 +74,13 @@ pub struct Job {
     /// SwytchDrive move is left out instead of copied again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skip_existing: bool,
+    /// A delta run: the id of the finished run it follows, whose folders in B it reuses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta_of: Option<String>,
+    /// When every item of this run was done (Unix seconds); a delta spec's next run is due
+    /// `every_hours` after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<u64>,
     /// Fingerprint of the migration spec this plan was built from. Approve binds to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec: Option<String>,
@@ -127,11 +134,34 @@ impl Job {
                 copied_at: None,
             })
             .collect();
-        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, spec: None }
+        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None }
     }
 
     /// The saved job: a SQLite file whose rows are each sealed with the vault, so file names,
     /// ids and emails stay encrypted at rest while one item's change is one small write.
+    /// Make this plan a delta run after `base`: copies land in the same root folder in B,
+    /// folders B already has are reused, and a changed file is marked as such (its earlier
+    /// copy stays; nothing is replaced).
+    pub fn follow(&mut self, base: &Job) {
+        let done: HashMap<&str, &Entry> = base.entries.iter()
+            .filter(|e| e.dest_id.is_some() && matches!(e.status, Status::Placed | Status::Verified))
+            .map(|e| (e.item.id.as_str(), e))
+            .collect();
+        self.dest_root = base.dest_root.clone();
+        self.delta_of = Some(base.id.clone());
+        for e in &mut self.entries {
+            let Some(old) = done.get(e.item.id.as_str()) else { continue };
+            match e.action {
+                Action::Folder if old.action == Action::Folder => {
+                    e.dest_id = old.dest_id.clone();
+                    e.status = Status::Placed;
+                }
+                Action::Copy | Action::Transfer => e.note = Some(CHANGED.into()),
+                _ => {}
+            }
+        }
+    }
+
     pub fn path(dir: &Path) -> PathBuf {
         dir.join(DB)
     }
@@ -389,7 +419,7 @@ impl Job {
         if self.skip_existing {
             let have = d.copied_by_other_jobs(&self.id)?;
             let mut changed = false;
-            for e in self.entries.iter_mut().filter(|e| e.action == Action::Copy && e.dest_id.is_none() && open(e)) {
+            for e in self.entries.iter_mut().filter(|e| e.action == Action::Copy && e.dest_id.is_none() && open(e) && e.note.as_deref() != Some(CHANGED)) {
                 if have.contains(&e.item.id) {
                     e.status = Status::Skipped;
                     e.note = Some(ALREADY_IN_B.into());
@@ -470,6 +500,10 @@ impl Job {
                 }
             });
         }
+        let p = self.progress();
+        if p.total > 0 && p.done == p.total && failure.lock().unwrap().is_none() {
+            self.finished_at.get_or_insert_with(unix_now);
+        }
         // Whatever happened, leave one clean snapshot behind.
         self.save(dir)?;
         if let Some(err) = failure.into_inner().unwrap() {
@@ -541,6 +575,7 @@ impl Job {
 
 /// Stands in for a source id on the job's root folder in B, so a retry can find it.
 const ROOT_TAG: &str = "root";
+const CHANGED: &str = "changed since the last run; the earlier copy stays in B";
 const ALREADY_IN_B: &str = "B already has a copy from an earlier move (spec conflicts: skip)";
 
 /// Full snapshots this often; the journal covers the steps in between.
@@ -767,7 +802,7 @@ mod tests {
     use crate::plan::PlanItem;
 
     fn item(id: &str, mime: &str) -> Item {
-        Item { id: id.into(), name: id.into(), mime: mime.into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true }
+        Item { id: id.into(), name: id.into(), mime: mime.into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true, modified: None }
     }
 
     #[test]

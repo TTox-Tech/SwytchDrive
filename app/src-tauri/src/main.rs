@@ -588,6 +588,8 @@ struct PlanView {
     fits: bool,
     copy_size: String,
     copy_days: u64,
+    /// Delta runs: items left out because the last run already has them.
+    unchanged: usize,
 }
 
 /// What the Plan screen shows for a built plan. `job` is empty when it was not saved.
@@ -596,11 +598,15 @@ fn plan_view(job: String, p: &Plan, fit: &swytchdrive_core::plan::Fit) -> PlanVi
         job,
         groups: summary::of_plan(p).into_iter().map(Into::into).collect(),
         in_scope: p.count(|x| matches!(x, Action::Transfer | Action::Copy)),
-        excluded: p.count(|x| matches!(x, Action::Skip(_))),
+        excluded: p.count(|x| matches!(x, Action::Skip(r) if r != swytchdrive_core::draft::UNCHANGED)),
         folders: p.count(|x| *x == Action::Folder),
         transfer: p.count(|x| *x == Action::Transfer),
         copy: p.count(|x| *x == Action::Copy),
-        skipped: p.items.iter().filter_map(|i| if let Action::Skip(r) = &i.action { Some(format!("{}: {r}", i.path)) } else { None }).take(50).collect(),
+        skipped: p.items.iter().filter_map(|i| match &i.action {
+            Action::Skip(r) if r != swytchdrive_core::draft::UNCHANGED => Some(format!("{}: {r}", i.path)),
+            _ => None,
+        }).take(50).collect(),
+        unchanged: p.count(|x| matches!(x, Action::Skip(r) if r == swytchdrive_core::draft::UNCHANGED)),
         needed: human_bytes(fit.needed),
         free: fit.free.map(human_bytes),
         margin: human_bytes(fit.margin),

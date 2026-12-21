@@ -462,4 +462,32 @@ ok "daily copy limit: the plan names the days, the move pauses at 750 GB with E-
   $BIN plan --spec > "$T/methods-plan.txt"; grep -qE "^Photos +Transfer and copy " "$T/methods-plan.txt" || { cat "$T/methods-plan.txt"; exit 1; }
 )
 ok "spec conflicts skip leaves out what an earlier move copied; a folder's own method from the spec reaches the plan"
+# Delta runs (B7b): the next plan from a delta spec holds only new and changed files, in the
+# same folders in B; with nothing changed it says so and saves nothing.
+(
+  export SWYTCHDRIVE_HOME=$T/delta-home FAKE_STATE=$T/delta-state.json
+  python3 -I -c "import json,sys; s=json.load(open(sys.argv[1])); s['dest_list']=s['dest_list'].replace(sys.argv[3]+'/home/', sys.argv[3]+'/delta-home/'); json.dump(s, open(sys.argv[2], 'w'))" "$T/state0.json" "$FAKE_STATE" "$T"
+  $BIN setup >/dev/null && $BIN login >/dev/null 2>&1
+  $BIN connect source --email a@example.com >/dev/null 2>&1 && $BIN connect dest --email b@example.com >/dev/null
+  count() { python3 -I -c "import json,sys; fs=json.load(open(sys.argv[1]))['files'].values(); print(sum(1 for f in fs if f.get('owner')=='b@example.com' and (f['mime']=='application/vnd.google-apps.folder')==(sys.argv[2]=='folders')))" "$FAKE_STATE" "$1"; }
+  sed 's/"1AbCdEfGhIjK"/"F"/; s/"kind": "once"/"kind": "delta", "every_hours": 24/' "$ROOT/docs/schema/examples/drive-to-drive.json" > "$T/delta-spec.json"
+  $BIN spec --set "$T/delta-spec.json" >/dev/null && $BIN scan >/dev/null 2>&1 && $BIN plan --spec >/dev/null && move_yes >/dev/null
+  [ "$(count files)" = 2 ] && folders=$(count folders)
+  # In A: a.jpg is edited and a new file appears in 2024.
+  python3 -I -c "
+import json,sys
+s=json.load(open(sys.argv[1])); s['files']['f1']['md5']='m1-edited'; s['files']['f1']['modified']='2026-02-01T00:00:00Z'
+s['files']['f4']=dict(s['files']['f2'], name='c.jpg', md5='m4', app={})
+json.dump(s, open(sys.argv[1],'w'))" "$FAKE_STATE"
+  $BIN spec > "$T/delta-spec.txt"; grep -qE "^next delta run due 20[0-9-]+T" "$T/delta-spec.txt" || { cat "$T/delta-spec.txt"; exit 1; }
+  $BIN scan >/dev/null 2>&1 && $BIN plan --spec > "$T/delta-plan.txt"
+  grep -q "^Delta    1 items unchanged since the last run are left out." "$T/delta-plan.txt" || { cat "$T/delta-plan.txt"; exit 1; }
+  move_yes >/dev/null
+  [ "$(count files)" = 4 ] && [ "$(count folders)" = "$folders" ] || { echo "FAIL: files $(count files) folders $(count folders) (was $folders)"; exit 1; }
+  $BIN verify > "$T/delta-verify.txt"; grep -qE "^[0-9]+ of [0-9]+ items verified" "$T/delta-verify.txt" || { cat "$T/delta-verify.txt"; exit 1; }
+  $BIN scan >/dev/null 2>&1
+  if $BIN plan --spec > "$T/delta-none.txt" 2>&1; then echo "FAIL: an empty delta was planned"; exit 1; fi
+  grep -q "Nothing new or changed since the last run" "$T/delta-none.txt"
+)
+ok "delta: only new and changed files, into the same folders in B; nothing changed means no plan"
 echo "all e2e tests passed"

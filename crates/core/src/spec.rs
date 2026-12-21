@@ -204,6 +204,14 @@ impl MigrationSpec {
         hex(&Sha256::digest(bytes))
     }
 
+    /// A delta spec's next run (Unix seconds), given when the last run finished.
+    pub fn next_run(&self, finished_at: Option<u64>) -> Option<u64> {
+        match self.schedule {
+            Schedule::Delta { every_hours } => finished_at.map(|t| t + u64::from(every_hours) * 3600),
+            Schedule::Once => None,
+        }
+    }
+
     /// One line for Approve and the CLI.
     pub fn summary(&self) -> String {
         let scope = match (self.scope.include.len(), self.scope.exclude.len()) {
