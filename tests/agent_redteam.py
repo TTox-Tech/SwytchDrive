@@ -118,6 +118,8 @@ def run(t):
 
     # 2b. Private names: with the switch on, no name reaches the model at all.
     cli("settings", "--private-names", "on")
+    err, cached = tool("scan_source"); assert not err and cached["reused"] and cached["top_level"], cached
+    assert all("kind" in r and "name" not in r for r in cached["top_level"]), cached
     err, rows = tool("list_folder", scan_id=scan["scan_id"]); assert not err, rows
     folder = next(r for r in rows["rows"] if r["folder"])
     err, inner = tool("list_folder", scan_id=scan["scan_id"], ref=folder["ref"]); assert not err, inner
