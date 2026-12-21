@@ -1179,6 +1179,25 @@ async fn export_diagnostics() -> R<Export> {
     .await
 }
 
+/// The data key's id (never the key), for Settings › Data.
+#[tauri::command]
+async fn data_key() -> R<String> {
+    blocking(move || swytchdrive_core::vault::key_id_hex().map_err(e)).await
+}
+
+/// Make a new data key and rewrite state with it (SE-2). Refused while a move or scan holds the lease.
+#[tauri::command]
+async fn rotate_data_key(state: State<'_, AppState>) -> R<swytchdrive_core::keys::Rotation> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err("Pause the move before rotating the key.".into());
+    }
+    blocking(move || {
+        let c = ctx()?;
+        swytchdrive_core::keys::rotate(&c.data_dir).map_err(e)
+    })
+    .await
+}
+
 /// Walk the calls log's hash chain (F-107).
 #[tauri::command]
 async fn audit_integrity() -> R<swytchdrive_core::audit::Integrity> {
@@ -1528,7 +1547,7 @@ fn main() {
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
             assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, specs::spec_current, specs::spec_save, specs::plan_from_spec,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
-            calls, export_calls, audit_integrity, signed_report, export_diagnostics, ownership_review, accept_ownership,
+            calls, export_calls, audit_integrity, data_key, rotate_data_key, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
             mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify
         ])
