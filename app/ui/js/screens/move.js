@@ -4,6 +4,7 @@ import { S } from "../state.js";
 import { go, currentScreen, refreshChrome } from "../app.js";
 import { eta, speed, stalledFor } from "../eta.js";
 import { askToNotify } from "../notify.js";
+import { plural } from "../strings.js";
 
 const PAGE = 50;
 let filter = "all", query = "", offset = 0, lastNotes = [], failure = null, refreshTimer;
@@ -162,6 +163,7 @@ export default {
         button("Don't start by itself", cancelAutoResume)));
     } else if (failure) main.append(notice(failure, "error", button("Retry", ev => startOrResume(ev.currentTarget))));
     if (complete) main.append(notice("Transfer finished. Verify the results before you rely on B.", ""));
+    if (complete && p.shares_left > 0) main.append(notice(plural("move.sharesLeft", p.shares_left, { n: n(p.shares_left) }), "warn"));
     else if (!S.running && p.failed + p.waiting > 0) main.append(notice(`${n(p.failed + p.waiting)} items still need review. Your originals in A are unchanged.`, "warn"));
     if (lastNotes.length && !S.running) main.append(el("details", { className: "notice" }, el("summary", {}, `${lastNotes.length} notes from the last run`), el("ul", {}, ...lastNotes.map(t => el("li", { className: "small" }, t)))));
 
