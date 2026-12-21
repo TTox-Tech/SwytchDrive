@@ -287,7 +287,7 @@ pub fn tools() -> Value {
             "include_refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": MAX_REFS, "description": "Drive source: scan refs to move (folders include their contents). Empty = everything."},
             "exclude_refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": MAX_REFS, "description": "Drive source: scan refs to leave out."}},
             "required": ["spec"], "additionalProperties": false}},
-        {"name": "plan_from_spec", "description": "Build and save the copy plan the saved spec describes (Google Drive to Google Drive, copy only), bound to its spec_hash. Needs a finished scan. Starts nothing; then call request_move.", "inputSchema": {"type": "object", "properties": {"spec_hash": {"type": "string", "minLength": 64, "maxLength": 64}}, "required": ["spec_hash"], "additionalProperties": false}},
+        {"name": "plan_from_spec", "description": "Build and save the copy plan the saved spec describes, bound to its spec_hash. Google Drive to Google Drive needs a finished scan, then call request_move. Endpoint to endpoint lists both sides and returns counts; the person starts that copy. Copy only. Starts nothing.", "inputSchema": {"type": "object", "properties": {"spec_hash": {"type": "string", "minLength": 64, "maxLength": 64}}, "required": ["spec_hash"], "additionalProperties": false}},
         {"name": "request_move", "description": "Ask the person to approve starting or resuming the saved plan. Returns at once; the person decides in SwytchDrive. Poll status to see progress.", "inputSchema": {"type": "object", "properties": {"plan_id": {"type": "string"}}, "required": ["plan_id"], "additionalProperties": false}},
         {"name": "pause_move", "description": "Ask a running move to stop safely after the current files.", "inputSchema": none},
         {"name": "verify", "description": "Start checking the destination against the saved plan in the background. Returns a job_id at once; job_status gives verified, total and failed counts when done. Changes no Drive files.", "inputSchema": none},
@@ -724,6 +724,13 @@ fn plan_from_spec(ctx: &Ctx, args: &Value) -> Result<Value> {
     ensure!(args["spec_hash"].as_str() == Some(spec.fingerprint().as_str()), "The saved spec changed. Call get_spec and check it with the person again.");
     // The agent copies; ownership transfer is the person's choice in SwytchDrive.
     ensure!(spec.method == crate::spec::Method::Copy, "Ownership transfer is set up by the person in SwytchDrive. Plans from chat copy only.");
+    if crate::objects_plan::endpoint_parts(&spec).is_some() {
+        // Object keys are the person's data: the agent hears counts, not names, and can't start it.
+        let p = crate::objects_plan::from_spec(&ctx.data_dir, &spec)?;
+        return Ok(json!({"objects_plan": {"items": p.items, "bytes": p.bytes, "skipped": p.skipped, "route": p.route, "notes": p.notes},
+            "plan_hash": p.hash, "spec_hash": spec.fingerprint(),
+            "next": "Read the counts back to the person. They approve and start an object storage copy themselves in SwytchDrive; request_move is for Drive plans. Nothing has started."}));
+    }
     let (job, p) = crate::draft::from_spec(ctx, &spec)?;
     Ok(json!({"plan_id": job.id, "plan": plan_summary(&p), "spec_hash": spec.fingerprint(), "next": "Call request_move with this plan_id. Nothing has started."}))
 }
