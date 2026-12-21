@@ -183,7 +183,7 @@ Full design: [HLD](docs/architecture/HLD.md) · [LLD](docs/architecture/LLD.md) 
 
 ## Status
 
-Current details live in [docs/STATE.md](docs/STATE.md) and the [fix log](docs/FIXES.md) (F-01 to F-101).
+Current details live in [docs/STATE.md](docs/STATE.md) and the [fix log](docs/FIXES.md) (F-01 to F-116).
 
 | Part | Code | Tested against fakes | Tested for real |
 |---|---|---|---|
@@ -307,7 +307,8 @@ All actions are pinned to commit SHAs and workflows run with read-only tokens. T
 | [Testing](docs/TESTING.md) · [VM acceptance](docs/VM-ACCEPTANCE.md) | Test layers and the real-run checklist |
 | [Server guide](docs/DEPLOY-VM.md) · [Approvals](docs/APPROVALS.md) | The demo launcher, Telegram approvals |
 | [Research](docs/RESEARCH.md) | Agent-safety papers, protection principles, post-quantum standards, portability studies |
-| [Roadmap](docs/ROADMAP.md) | What comes next and the gate for each step |
+| [Development plan](docs/PLAN.md) · [Roadmap](docs/ROADMAP.md) | Build order, gap register and done criteria; longer-term phases and gates |
+| [Agent and contributor rules](AGENTS.md) | Hard rules, coding standards, tests and the definition of done |
 
 ## Roadmap
 
@@ -320,7 +321,7 @@ All actions are pinned to commit SHAs and workflows run with read-only tokens. T
 | More agents | A conformance suite each gateway must pass (hostile file names, no approval bypass) |
 | Hardening | Signed releases, CI fails when a PR loosens a rule, macOS |
 
-Full plan with gates: [docs/ROADMAP.md](docs/ROADMAP.md).
+Build order and current batch: [docs/PLAN.md](docs/PLAN.md). Longer-term phases with gates: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing
 

@@ -14,7 +14,7 @@ Thanks for helping. SwytchDrive moves people's files, so the bar is: no data los
 
 ## Ground rules
 
-Before implementing a feature, follow the [feasibility check](AGENTS.md). Document what works on the free tier, what requires paid access and what remains unverified.
+Read [AGENTS.md](AGENTS.md), [STATE.md](docs/STATE.md) and the [development plan](docs/PLAN.md) first. Before implementing a feature, follow the [feasibility check](AGENTS.md#6-ponytail-how-we-decide-what-to-write). Document what works on the free tier, what requires paid access and what remains unverified.
 
 We follow [Ponytail](https://github.com/DietrichGebert/ponytail): be lazy about the solution, never about reading. The full ladder is in [AGENTS.md](AGENTS.md).
 
@@ -66,7 +66,7 @@ npx @tauri-apps/cli@2.13.0 dev -c app/src-tauri/tauri.conf.json   # desktop app
 
 ## Pull request checklist
 
-- [ ] Follow [Ponytail and public attribution rules](AGENTS.md#public-attribution). Verify project-authored commits use `TTox.Tech <contact@ttox.tech>` for author and committer, with a verified maintainer signature. Preserve external authorship.
+- [ ] Follow [Ponytail and public attribution rules](AGENTS.md#public-attribution). Verify project-authored commits use the [maintainer identity](AGENTS.md#3-hard-rules) (or `TTox.Tech <contact@ttox.tech>`), with a verified maintainer signature. Preserve external authorship.
 - [ ] Check the branch name, title, description, commit messages and trailers for assistant credits, chat links and session identifiers. Remove them before publishing.
 - [ ] `cargo clippy --workspace -- -D warnings`
 - [ ] `cargo test --workspace`
