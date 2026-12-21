@@ -72,6 +72,18 @@ fn prefix(spec: &MigrationSpec) -> Result<String> {
     }
 }
 
+/// How the spec's settings apply to object storage, in plain words.
+pub fn notes(spec: &MigrationSpec) -> Vec<String> {
+    let mut notes = vec!["An object already at the destination is never overwritten: it is listed as skipped.".to_string()];
+    if spec.conflicts == Conflicts::KeepBoth {
+        notes.push("Keep both works for Drive only; object storage skips names that already exist instead.".into());
+    }
+    if spec.verify == crate::spec::Verify::ReadBack {
+        notes.push("After the copy, run objects verify to read every copy back.".into());
+    }
+    notes
+}
+
 /// List both sides and write the plan for an endpoint to endpoint spec. A plan for the same
 /// spec is replaced: the new listing sees what earlier runs already copied and skips it.
 pub fn from_spec(data_dir: &Path, spec: &MigrationSpec) -> Result<Planned> {
@@ -118,13 +130,7 @@ pub fn from_spec(data_dir: &Path, spec: &MigrationSpec) -> Result<Planned> {
     let hash2 = Plan::open(&out)?.hash()?;
     ensure!(hash == hash2, "the plan file changed while saving it; plan again");
 
-    let mut notes = vec!["An object already at the destination is never overwritten: it is listed as skipped.".to_string()];
-    if spec.conflicts == Conflicts::KeepBoth {
-        notes.push("Keep both works for Drive only; object storage skips names that already exist instead.".into());
-    }
-    if spec.verify == crate::spec::Verify::ReadBack {
-        notes.push("After the copy, run objects verify to read every copy back.".into());
-    }
+    let notes = notes(spec);
     let route = match t.route {
         Route::ServerSide => "server_side",
         Route::Streamed => "streamed",
