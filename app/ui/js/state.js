@@ -1,4 +1,5 @@
 // What the window remembers between screens. Secrets never live here: they stay in the keychain.
+import { invoke } from "./vendor/tauri/core.js";
 export const S = {
   doctor: null,          // { cli, token }
   accounts: { source: null, dest: null },
@@ -20,7 +21,6 @@ export const S = {
 
 // Read once before any screen draws. Older windows kept both in localStorage: bring them over
 // once. If the app can't answer, the local copy keeps the window usable.
-const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
 const localAgent = localStorage.getItem("assistant"), localMode = localStorage.getItem("assistant-mode");
 let saved = await invoke("app_settings").catch(() => null);
 if (saved && !saved.stored && (localAgent || localMode))
