@@ -157,6 +157,10 @@ err, msg = tool("plan_from_spec", spec_hash="0" * 64); assert err and "changed" 
 err, fromspec = tool("plan_from_spec", spec_hash=saved["spec_hash"]); assert not err and fromspec["plan"]["files"] == 2, fromspec
 err, req = tool("request_move", plan_id=fromspec["plan_id"]); assert not err
 assert json.load(open(home + "/agent-request.json"))["summary"].startswith("Photos from chat: Copy"), "the card names the spec"
+# A new conversation: one message gives the agent 8 changes (F-137), and this script makes more.
+p.stdin.close(); p.wait()
+p = subprocess.Popen([binary, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+rpc("initialize", {"protocolVersion": "2025-06-18"})
 err, plan = tool("draft_copy_plan", scan_id=scan["scan_id"], refs=[photos]); assert not err, plan
 assert plan["plan"]["files"] == 2, plan
 err, req = tool("request_move", plan_id=plan["plan_id"]); assert not err and req["state"] == "waiting_for_person"
