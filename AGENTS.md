@@ -117,7 +117,8 @@ Never on the chopping block: validation at trust boundaries, data-loss handling,
 - Logic with a branch, a loop, a parser or security gets a unit test next to it. Bug fixes get a test that fails before the fix.
 
 **Desktop UI** (`app/ui`)
-- Plain HTML, CSS and JS modules. No framework, no bundler, no new npm dependency for the UI.
+- Plain HTML, CSS and JS modules. No framework, no bundler, no new npm dependency for the UI. The one vendored module is the official Tauri API in `app/ui/js/vendor/tauri` (import it; `window.__TAURI__` is off), checked by `scripts/check_vendor.py`.
+- Text shown in the window goes in `app/ui/js/strings.js` and is read with `t()`/`plural()`; `tests/ui_strings.py` fails on new inline sentences.
 - State the backend owns (settings, chats, spec, jobs) is read from the backend, never kept only in `localStorage` or memory.
 - Push events from the backend; don't poll.
 - Untrusted text with `textContent` only.
