@@ -4,6 +4,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-116 | 2026-12-20 | The window could not write a spec, and Agentic showed nothing about what was set up or running | Gap register v2 |
+| F-115 | 2026-12-20 | The container and desktop images stopped building after the spec schema arrived | CI on PR 61 |
+| F-114 | 2026-12-20 | Switching between Agentic and Manual changed how a plan moves files | Building B6a |
+| F-113 | 2026-12-20 | Storage keys could only come from environment variables, and a key typed into the chat went straight to the agent | Gap register v2 |
 | F-112 | 2026-12-20 | A spec could be saved but nothing built a plan from it, and the agent could only pick a list of folders | Gap register v2 |
 | F-111 | 2026-12-20 | The pilot script passed a move that left a file failed | e2e on PR 61 |
 | F-110 | 2026-12-20 | Each screen, the agent and the CLI described a move in their own way, so nothing could say exactly what a person approved | Gap register v2 |
