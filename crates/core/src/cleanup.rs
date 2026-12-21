@@ -239,6 +239,7 @@ mod tests {
             permission_id: None,
             note: None,
             tries: 0,
+            copied_at: None,
         }
     }
 

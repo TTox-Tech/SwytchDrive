@@ -421,4 +421,26 @@ ok "errors: a failing command names its code and fix; errors lists the catalogue
   grep -q '^FAIL Plan is pilot-sized' "$T/pilot-big.txt" && grep -q 'Stopped before moving anything' "$T/pilot-big.txt"
 )
 ok "real-pilot script passes end to end, shares no names, refuses a plan over its limit; plan --spec binds the spec and excludes a folder"
+# Google's 750 GB a day copy limit (B7a): the plan says how many days; the move copies what
+# fits, pauses with E-212 and a resume time, and a resume inside the 24 hours copies nothing more.
+(
+  export SWYTCHDRIVE_HOME=$T/limit-home FAKE_STATE=$T/limit-state.json
+  python3 -I -c "
+import json,sys
+s=json.load(open(sys.argv[1])); s['dest_list']=s['dest_list'].replace(sys.argv[3]+'/home/', sys.argv[3]+'/limit-home/')
+s['limits']={'a@example.com': 3*10**12, 'b@example.com': 3*10**12}
+s['files']['f1']['size']=500*10**9; s['files']['f2']['size']=400*10**9
+json.dump(s, open(sys.argv[2], 'w'))" "$T/state0.json" "$FAKE_STATE" "$T"
+  $BIN setup >/dev/null && $BIN login >/dev/null 2>&1
+  $BIN connect source --email a@example.com >/dev/null 2>&1 && $BIN connect dest --email b@example.com >/dev/null
+  $BIN scan >/dev/null 2>&1
+  $BIN plan --select F --mode copy > "$T/limit-plan.txt"; grep -q "at least 2 days" "$T/limit-plan.txt"
+  move_yes > "$T/limit-move.txt" 2>&1 || true
+  grep -q "750 GB a day copy limit for b@example.com. Resume after 20" "$T/limit-move.txt" && grep -q "^E-212: " "$T/limit-move.txt" || { cat "$T/limit-move.txt"; exit 1; }
+  copies() { python3 -I -c "import json,sys; print(sum(1 for f in json.load(open(sys.argv[1]))['files'].values() if f.get('owner')=='b@example.com' and f['mime']!='application/vnd.google-apps.folder'))" "$FAKE_STATE"; }
+  [ "$(copies)" = 1 ]
+  move_yes > "$T/limit-again.txt" 2>&1 || true
+  grep -q "^E-212: " "$T/limit-again.txt" && [ "$(copies)" = 1 ]
+)
+ok "daily copy limit: the plan names the days, the move pauses at 750 GB with E-212 and copies nothing more inside 24 hours"
 echo "all e2e tests passed"

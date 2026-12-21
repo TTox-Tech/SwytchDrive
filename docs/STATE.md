@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-21.
 
+## Google's daily copy limit (F-122)
+
+21 December 2026. Plans show how many days their copies need at Google's 750 GB a day limit, and the mover pauses before crossing it (E-212, with the time it can resume). Verified with Rust tests, e2e (fake Google) and the browser suite. Not yet verified: Google's real behaviour at the limit, and copies made in B outside SwytchDrive, which the budget can't see.
+
 ## Drive job in SQLite (F-120, F-121)
 
 21 December 2026. The Drive job is `job.db`: SQLite, each row sealed with the vault, one row written per step. Older `job.sdv` plans convert on first load. Progress events are sent at most every 250 ms. Verified with Rust tests (including a 200,000-item budget test) and e2e. Not yet verified: a real move's resume on the VM after an upgrade from a `job.sdv` plan.

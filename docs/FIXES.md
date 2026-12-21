@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-122 | 2026-12-21 | A big copy ran into Google's 750 GB a day limit with no warning, and Google's refusals looked like ordinary rate limits | Build plan B7a |
 | F-121 | 2026-12-21 | The Drive job rewrote its whole sealed file every 500 items | B7a budget test |
 | F-120 | 2026-12-21 | Every item of a move recounted the whole plan for its progress event | B7a budget test |
 | F-119 | 2026-12-21 | The Move screen showed no speed or time left, nothing said what it waited on, and a finished move went unnoticed | Gap register v2 |
@@ -123,6 +124,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-122 · A big copy ran into Google's 750 GB a day limit with no warning, and Google's refusals looked like ordinary rate limits
+- **Trigger.** Build plan B7a; the real move is about 200 GB but the engine is meant for bigger ones.
+- **Cause.** Google lets one account upload or copy 750 GB a day (My Drive and shared drives together) and copy no single file over 750 GB. Ownership transfers don't count. Nothing in the plan said how long a big copy takes, and once over the limit every copy failed with the same 403 as a per-minute rate limit, so the mover kept retrying.
+- **Fix.** Plans count copy bytes and the days they need at 750 GB a day; the CLI, the Plan screen and the agent's plan summary show it, and a copy of one file over 750 GB is skipped with the reason (transfer it instead). The mover keeps its own budget for B: copies that landed in the last 24 hours (each entry records when) plus copies in flight. A copy that would cross the limit is not started; the move pauses with E-212 and the time it can resume. Copies made outside this job are not counted.
+- **Regression check.** `plan::tests::copies_count_against_googles_daily_limit_and_a_too_big_file_is_skipped`, `job::tests::copies_wait_at_googles_daily_limit_and_say_when_they_can_go_on`, e2e daily copy limit block (900 GB plan: 2 days, one copy, E-212 with a resume time, a second run copies nothing), desktop smoke (Plan shows the days).
+- **Lesson.** When a provider has a hard daily cap, count against it yourself; its error won't tell you which limit you hit.
 
 ### F-121 · The Drive job rewrote its whole sealed file every 500 items
 - **Trigger.** Build plan B7a ("Drive plan moves to SQLite").
