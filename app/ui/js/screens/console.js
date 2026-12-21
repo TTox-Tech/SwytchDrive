@@ -6,23 +6,23 @@ import { S } from "../state.js";
 import { agenticMode, chatOn } from "../gateway.js";
 import { mountChat } from "./assistant.js";
 import { wizard, statusPanel } from "./specwizard.js";
+import { t } from "../strings.js";
 
 export default {
-  hint: "Approve covers one exact plan. The policy pack still checks every call.",
+  get hint() { return t("console.hint"); },
   async render(main) {
     if (!chatOn()) {
-      main.append(head("Console", null, "Describe the move once: source, destination, scope and rules. The plan, Approve and the report all follow this spec."));
+      main.append(head(t("console.title"), null, t("console.manual")));
       return wizard(main);
     }
     const agentic = S.assistant === "hermes" && agenticMode();
     // Console exists only in Agentic mode (Manual has no chat). OpenClaw chats without tools.
-    main.append(head("Console", null,
-      agentic ? "The agent checks what is set up, asks for what is missing, scans and drafts. Moves wait for your Approve." : "The agent answers and proposes selections. You start every move."));
+    main.append(head(t("console.title"), null, t(agentic ? "console.agentic" : "console.chatOnly")));
     // A move that began and stopped part way: offer it here instead of taking over the window.
     const p = S.job?.progress;
-    if (S.job?.resumable && !S.running && p?.total) main.append(notice(`A move stopped part way · ${Math.floor((p.done / p.total) * 100)}% done.`, "",
-      button("Resume on Move", () => go("move"), { primary: true })));
-    const box = el("section", { className: "console", ariaLabel: "Conversation" });
+    if (S.job?.resumable && !S.running && p?.total) main.append(notice(t("console.stopped", { pct: Math.floor((p.done / p.total) * 100) }), "",
+      button(t("console.resume"), () => go("move"), { primary: true })));
+    const box = el("section", { className: "console", ariaLabel: t("console.conversation") });
     main.append(statusPanel(), box);
     mountChat(box, { roomy: true });
   },

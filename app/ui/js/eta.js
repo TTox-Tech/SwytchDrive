@@ -1,6 +1,7 @@
 // Time left for the running move, from the progress events of the last few minutes. One
 // estimate for the status panel and Move, so the two never show different numbers.
 import { listen } from "./ui.js";
+import { t } from "./strings.js";
 
 const WINDOW_MS = 10 * 60 * 1000;
 let samples = [];
@@ -37,8 +38,8 @@ export function eta() {
   const rate = (b.done - a.done) / ((b.t - a.t) / 1000);
   if (!(rate > 0) || b.t - a.t < 5000) return "";
   const left = (b.total - b.done) / rate;
-  if (left < 60) return "Under a minute left";
-  if (left < 3600) return `About ${Math.round(left / 60)} min left`;
+  if (left < 60) return t("eta.underMinute");
+  if (left < 3600) return t("eta.minutes", { m: Math.round(left / 60) });
   const h = Math.floor(left / 3600), m = Math.round((left % 3600) / 60);
-  return `About ${h} h ${m} min left`;
+  return t("eta.hours", { h, m });
 }
