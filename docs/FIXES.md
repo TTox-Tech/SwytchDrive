@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-146 | 2026-12-21 | Daily limit test blocked on a background terminal read | GNU timeout 9.12 |
 | F-144 | 2026-12-21 | Vault format test flagged as a fixed nonce | CodeQL on #76 |
 | F-143 | 2026-12-21 | The threat model still described v0.1 and left out the agent's tools, object storage, chats, Telegram and the VM browser view | Gap OPS-4 (build plan B8c) |
 | F-142 | 2026-12-21 | Nothing tested a real agent's behaviour; an agent counted as supported once it could connect | Gap OPS-5 (build plan B8c) |
@@ -141,6 +142,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-146 · The daily limit test could stop at the terminal prompt
+- **Trigger.** The wait test printed the prompt but never reached E-212.
+- **Cause.** GNU timeout put the command outside the foreground process group. Reading the terminal suspended it.
+- **Fix.** Keep the command in the foreground under the same six-second deadline.
+- **Regression check.** A script PTY probe failed to read the answer without --foreground and succeeded with it. The existing test requires E-212, the wait message and exactly one copy.
+- **Lesson.** A timed interactive command still needs foreground access to its terminal.
 
 ### F-144 · Vault format test flagged as a fixed nonce
 - **Trigger.** CodeQL annotated the version byte in the unknown-format test on #76.
