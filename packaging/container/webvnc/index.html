@@ -26,8 +26,9 @@
   <button>Connect</button>
 </form>
 <div id="clip" hidden>
-  <label for="clipText">Copied in the app</label>
+  <label for="clipText" id="clipLabel">Copied in the app</label>
   <input id="clipText" readonly spellcheck="false">
+  <button id="open" type="button" hidden>Open</button>
   <button id="copy" type="button">Copy</button>
 </div>
 <div id="status" role="status">Type the VNC password from the terminal.</div>

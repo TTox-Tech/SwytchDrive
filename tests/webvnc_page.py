@@ -79,5 +79,22 @@ with sync_playwright() as pl:
     page.keyboard.press("a")
     page.wait_for_timeout(120)
     assert page.evaluate("sent") == ["typed ControlLeft", "typed KeyA"]
+
+    # A sign-in link from the app opens in a new window after a click in the app. Other text never does.
+    # window.open is recorded, so the test never leaves this machine.
+    page.evaluate("() => { window.opened = []; window.open = (url, name, how) => { opened.push([url, name, how.includes('noopener')]); }; }")
+    copied = "text => rfb.dispatchEvent(Object.assign(new Event('clipboard'), {detail: {text}}))"
+    link = "https://auth.swytchcode.com/?state=sample"
+    for text in ("just text", "https://evil.example/", "https://swytchcode.com.evil/", "https://a@swytchcode.com/", "javascript:1"):
+        page.click("canvas")
+        page.evaluate(copied, text)
+        assert not page.is_visible("#open"), text
+    page.click("canvas")
+    page.evaluate(copied, link)
+    page.evaluate(copied, link)  # announced twice, opened once
+    assert page.evaluate("opened") == [[link, "_blank", True]]
+    page.click("#open")
+    assert len(page.evaluate("opened")) == 2 and not page.is_visible("#clip")
     browser.close()
+print("PASS a sign-in link opens in a new window, other copied text does not")
 print("PASS browser view pastes this computer's text once, keeps a held Ctrl and leaves other keys alone")
