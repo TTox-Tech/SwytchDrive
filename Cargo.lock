@@ -4886,6 +4886,7 @@ dependencies = [
  "ml-kem",
  "rand_core 0.6.4",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -4894,6 +4895,7 @@ dependencies = [
  "toml",
  "ureq",
  "url",
+ "webpki-roots 1.0.12",
  "x25519-dalek",
  "zeroize",
 ]

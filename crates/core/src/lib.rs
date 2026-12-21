@@ -31,6 +31,7 @@ pub mod pairs;
 pub mod studio;
 pub mod summary;
 pub mod swy;
+pub mod tls;
 pub mod vault;
 
 use anyhow::{anyhow, Context, Result};

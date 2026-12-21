@@ -43,7 +43,7 @@ fn api_base() -> Result<String> {
 
 fn call(token: &str, method: &str, body: Value, wait: Duration) -> Result<Value> {
     let url = format!("{}/bot{token}/{method}", api_base()?);
-    let resp = ureq::post(&url).timeout(wait + Duration::from_secs(10)).send_json(body);
+    let resp = crate::tls::agent().build().post(&url).timeout(wait + Duration::from_secs(10)).send_json(body);
     // Never let the token reach an error message: ureq errors include the URL.
     let v: Value = match resp {
         Ok(r) => r.into_json().map_err(|_| anyhow!("Telegram {method}: unreadable answer"))?,
