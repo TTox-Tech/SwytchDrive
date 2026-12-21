@@ -65,6 +65,7 @@ approving. Unknown forms require manual review. Do not forward arbitrary browser
 | TB3 | Swytchcode ↔ Google | HTTPS |
 | TB4 | Rust ↔ assistant | HTTP on loopback |
 | TB5 | Rust ↔ disk and keyring | Files, OS keyring API |
+| TB6 | Agent gateway ↔ app's tool server | Unix socket in a 0700 folder (peer uid checked), reached by the `mcp --socket` bridge; the gateway runs under bubblewrap where available |
 
 ## 4. STRIDE analysis
 
@@ -83,6 +84,9 @@ approving. Unknown forms require manual review. Do not forward arbitrary browser
 | T11 | TB3 | Denial of service | Runaway loop burns quota or hits Google limits | `sd-write-speed-limit` (300/min), `sd-no-copy-loops` | Low |
 | T12 | — | Repudiation | "What did it do to my files?" | Per-item log in the job; report export, optionally sealed | Low |
 | T13 | TB5 | Tampering | Crash mid-write corrupts the job | Write to `.tmp`, then atomic rename | Low |
+| T14 | TB6 | Information disclosure / Elevation | The agent (or a plugin it loads) reads the data folder, `~/.swytchcode` or the keyring | Tools served by the app over a private socket; the gateway gets no SwytchDrive variables, Swytchcode token or session bus; bubblewrap hides those folders, checked by a probe; Settings › Agent shows the state (F-136) | Low with bubblewrap, **Medium** without (container images, Windows, macOS) |
+| T15 | TB6 | Denial of service | The agent loops on tools | 40 calls and 8 successful changes per message from the person (F-137) | Low |
+| T16 | TB4 | Information disclosure | File names reach the model provider | Disclosed in Setup and Settings; Private names keeps them on the machine (F-138) | Low |
 
 ## 5. Agent-specific threats
 
@@ -95,7 +99,8 @@ Grounded in [RESEARCH.md](RESEARCH.md) (R1–R4).
 | Spoofed approval text | Preset named with a bidi override so the card reads differently from the rule | `hidden_char` refuses bidi, zero-width and other invisible characters in agent-written text (F-84). Rules can only Block or Review |
 | Tool server denial of service | Malformed bytes on the tool channel | Any line gets a reply or is ignored; the server keeps serving (F-83) |
 | Invented ids | Assistant returns ids of files not in A | `validate()` drops anything not in the scan |
-| Over-selection | Assistant picks everything | The fit check and the Review screen still apply; nothing moves without a click |
+| Over-selection | Assistant picks everything | The fit check and the Review screen still apply; nothing moves without a click. An agent's move request shows what changed since the last started plan, and over 10 GB or 10,000 items needs a second confirmation, enforced in core (F-137) |
+| Tool loops | Injected text makes the agent rescan and redraft forever | Per-message tool budget; the agent is told to report back (F-137) |
 | Assistant with a shell | Hermes API server exposes a terminal toolset | Docs require disabling `terminal`, `code_execution` and `computer_use` for the paired assistant; Swytchcode can't govern calls that don't go through it |
 
 ## 6. Supply chain
