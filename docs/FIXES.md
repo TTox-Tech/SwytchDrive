@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-123 | 2026-12-21 | A spec with conflicts "skip" was refused for Drive, so moving a folder again copied everything again | Build plan B7a |
 | F-122 | 2026-12-21 | A big copy ran into Google's 750 GB a day limit with no warning, and Google's refusals looked like ordinary rate limits | Build plan B7a |
 | F-121 | 2026-12-21 | The Drive job rewrote its whole sealed file every 500 items | B7a budget test |
 | F-120 | 2026-12-21 | Every item of a move recounted the whole plan for its progress event | B7a budget test |
@@ -124,6 +125,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-123 · A spec with conflicts "skip" was refused for Drive, so moving a folder again copied everything again
+- **Trigger.** Build plan B7a (conflict rule from the spec).
+- **Cause.** Each move copies into its own new folder in B, so names never clash, and "skip" had no meaning for Drive; `plan --spec` refused it. Running a second move over the same folder (to catch what the first missed) made a second copy of every file.
+- **Fix.** For Drive, "skip" means: leave out a file B already has a copy of from an earlier SwytchDrive move. At the start of a run the mover lists B's own files once, reading only our private source tag, and marks matching copies Skipped with the reason. This job's own copies never count, so a resume is unchanged. The wizard's wording and the schema say what it does.
+- **Regression check.** `draft::tests` (skip accepted), e2e conflicts skip block (copy 2024, then a spec for Photos with skip copies only a.jpg; verify passes).
+- **Lesson.** A setting the engine can't honour should be refused, as it was; once it can, define it in the provider's own terms and say so where people pick it.
 
 ### F-122 · A big copy ran into Google's 750 GB a day limit with no warning, and Google's refusals looked like ordinary rate limits
 - **Trigger.** Build plan B7a; the real move is about 200 GB but the engine is meant for bigger ones.

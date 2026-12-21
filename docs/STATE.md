@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-21.
 
+## Spec conflicts "skip" for Drive (F-123)
+
+21 December 2026. A Drive spec with conflicts "skip" leaves out files B already has a copy of from an earlier SwytchDrive move (one listing of B per run). Verified with e2e (fake Google). Not yet verified: the listing's cost on a real B with many files.
+
 ## Google's daily copy limit (F-122)
 
 21 December 2026. Plans show how many days their copies need at Google's 750 GB a day limit, and the mover pauses before crossing it (E-212, with the time it can resume). Verified with Rust tests, e2e (fake Google) and the browser suite. Not yet verified: Google's real behaviour at the limit, and copies made in B outside SwytchDrive, which the budget can't see.

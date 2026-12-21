@@ -110,7 +110,7 @@ function rulesStep(redraw) {
   return [
     row("Method", pills([["copy", "Copy"], ["transfer", "Transfer ownership", drive ? "" : "Only between two Google accounts"]], draft.method, v => { draft.method = v; redraw(); }),
       draft.method === "transfer" ? "B becomes the owner and A keeps editor access. Nothing is deleted from A." : "B gets its own copies. A keeps every original."),
-    row("If a name already exists in the destination", pills([["keep_both", "Keep both"], ["skip", "Skip"]], draft.conflicts, v => { draft.conflicts = v; redraw(); }), "Nothing is ever overwritten."),
+    row("If the destination already has it", pills([["keep_both", "Keep both"], ["skip", "Skip"]], draft.conflicts, v => { draft.conflicts = v; redraw(); }), "Skip leaves out files an earlier move already copied. Nothing is ever overwritten."),
     row("Verify", pills([["size", "Size"], ["checksum", "Checksum"], ["read_back", "Read back", isDrive(draft.destination) ? "Not for Google Drive" : ""]], draft.verify, v => { draft.verify = v; redraw(); }),
       "Checksum compares the provider's hash; read back downloads each copy again."),
     row("When", pills([["once", "Once"], ["delta", "Once, then keep in sync"]], sched, v => { draft.schedule = v === "once" ? { kind: "once" } : { kind: "delta", every_hours: 24 }; redraw(); })),
