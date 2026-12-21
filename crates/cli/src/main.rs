@@ -227,6 +227,10 @@ enum ObjCmd {
     /// Put a destination endpoint on the approved list (or take it off with --remove).
     /// Copies to any other destination are blocked by Swytchcode policy.
     Allow { endpoint: std::path::PathBuf, #[arg(long)] remove: bool },
+    /// Saved endpoints with their keys and approval, as in Settings › Storage endpoints.
+    Endpoints,
+    /// Forget a saved endpoint: its file, its keys and its approval. Nothing in the storage changes.
+    Forget { name: String },
     /// Preflight an endpoint before planning: credentials, region, bucket, listing and reading one
     /// object. Read-only; writes are not tried, so nothing is left behind.
     Check { endpoint: std::path::PathBuf, #[arg(long, default_value = "")] prefix: String },
@@ -410,6 +414,29 @@ fn objects(c: ObjCmd) -> Result<()> {
             let list = objects_gate::set_destination(&swy, &e.name, remove)?;
             println!("{} {}.", e.name, if remove { "removed" } else { "approved" });
             println!("Approved destinations: {}", if list.is_empty() { "none".to_string() } else { list.join(", ") });
+        }
+        ObjCmd::Endpoints => {
+            let c = Ctx::open()?;
+            let approved = objects_gate::destinations(&c.objects_swy()).unwrap_or_default();
+            let all = swytchdrive_core::endpoints::list(&c.data_dir);
+            if all.is_empty() {
+                println!("No saved endpoints. Add one in the app's account form.");
+            }
+            for e in all {
+                let keys = if e.key_vars.is_empty() { "no keys needed" } else if swytchdrive_core::endpoints::keys_saved(&e) { "keys saved" } else { "keys missing" };
+                let dest = if approved.contains(&e.name) { "approved destination" } else { "not a destination" };
+                println!("{:<20} {:<6} {:<28} {keys:<15} {dest}", e.name, e.kind, e.bucket.as_deref().unwrap_or("-"));
+            }
+        }
+        ObjCmd::Forget { name } => {
+            let c = Ctx::open()?;
+            let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir)?;
+            let swy = c.objects_swy();
+            if objects_gate::destinations(&swy).unwrap_or_default().contains(&name) {
+                objects_gate::set_destination(&swy, &name, true)?;
+            }
+            swytchdrive_core::endpoints::remove(&c.data_dir, &name)?;
+            println!("{name} forgotten: its file, keys and approval are gone. Nothing in the storage changed.");
         }
         ObjCmd::Check { endpoint, prefix } => {
             let (e, s) = open(&endpoint)?;
