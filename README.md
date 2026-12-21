@@ -27,7 +27,7 @@ Every provider call passes [Swytchcode](https://swytchcode.com) policy first.
 
 <img src="docs/media/swytchdrive-demo.gif" alt="18-second demo: the agent plans, Swytchcode policy blocks a risky call, a person approves a 4,720-item plan, objects copy from S3 to R2 in parallel, and a delete is blocked by the sd-never-delete policy" width="960">
 
-<sub>Recorded with sample data. Object storage runs from the command line today.</sub>
+<sub>All clips use sample data. Object storage runs from the command line today.</sub>
 
 </div>
 
@@ -46,6 +46,10 @@ Every provider call passes [Swytchcode](https://swytchcode.com) policy first.
 - **You get evidence.** Each item is checked at the destination, the audit log is hash-chained, and the move report is signed with ML-DSA-65 and Ed25519.
 - **It survives a crash.** Progress is saved after every file. Run it again and it carries on.
 
+<p align="center">
+  <img src="docs/media/resume.gif" alt="A copy is interrupted, picks up where it stopped, then reads every object back to verify it" width="800">
+</p>
+
 | Google Drive to Google Drive | Takeout | Takeout Transfer | Sharing by hand | **SwytchDrive** |
 |---|---|---|---|---|
 | Pick what moves | Per product | All or nothing | One item at a time | Any files or folders |
@@ -58,6 +62,10 @@ Every provider call passes [Swytchcode](https://swytchcode.com) policy first.
 Sources: [research notes](docs/RESEARCH.md#1-why-not-just-use-googles-own-tools).
 
 ## Sources and destinations
+
+<p align="center">
+  <img src="docs/media/sources.gif" alt="Each batch asks Swytchcode first, then objects copy from S3 to R2 in parallel without overwriting" width="800">
+</p>
 
 | Provider | Where it runs | Tested on |
 |---|---|---|
@@ -102,6 +110,10 @@ npx @tauri-apps/cli@2.13.0 build                # the desktop app
 
 ## Quick start
 
+<p align="center">
+  <img src="docs/media/cli.gif" alt="Command line: a read-only preflight check, then one hashed plan before anything moves" width="800">
+</p>
+
 In the app: **Connect** both accounts, **Scan**, **Plan**, **Approve**, **Verify**. From a terminal:
 
 ```sh
@@ -133,7 +145,7 @@ Also: `mail`, `cleanup` (Trash only, off by default), `jobs`, `log`, `report --s
 ## The app
 
 <p align="center">
-  <img src="docs/screenshots/app-console.png" alt="The Console: saved chats on the left, the agent's reply and its finished steps on the right" width="860">
+  <img src="docs/media/app.gif" alt="Google Drive move in the app: two accounts checked, read-only scan, dry run, live progress, verified checksums" width="800">
 </p>
 
 | Mode | How you work |
@@ -144,8 +156,12 @@ Also: `mail`, `cleanup` (Trash only, off by default), `jobs`, `log`, `report --s
 Both write the same migration spec, and you can switch in Settings. Chats are saved encrypted on this device, per Swytchcode account.
 
 <details>
-<summary><b>More screens</b></summary>
+<summary><b>Screenshots</b></summary>
 <br>
+<p align="center">
+  <img src="docs/screenshots/app-console.png" alt="The Console: saved chats on the left, the agent's reply and its finished steps on the right" width="860">
+</p>
+
 <p align="center">
   <img src="docs/screenshots/app-connect.png" alt="Connect: accounts A and B with storage used and free, and the capacity check" width="430">
   <img src="docs/screenshots/app-settings-agent.png" alt="Settings, Agent category: provider, ChatGPT sign-in, Agentic or Manual mode, and what the agent may see" width="430">
@@ -155,6 +171,10 @@ Both write the same migration spec, and you can switch in Settings. Chats are sa
 Screenshots use made-up accounts.
 
 ## Agents
+
+<p align="center">
+  <img src="docs/media/agent.gif" alt="The agent drafts a plan in the chat, and a person approves that exact plan" width="800">
+</p>
 
 SwytchDrive ships no model. It connects to an agent gateway and gives it a fixed set of 18 tools over MCP.
 
@@ -170,12 +190,22 @@ The agent never sees Drive IDs, keys or passwords. File and folder names do go t
 
 ## Governance
 
+<p align="center">
+  <img src="docs/media/policies.gif" alt="The policies load, then a delete and a public link are both blocked with the policy that stopped them" width="800">
+</p>
+
 The policy packs run in Swytchcode, outside the agent and outside the mover. Setup stops if the installed pack differs from the one that shipped, and CI fails a change that loosens a rule without recording it in [`CHANGES.md`](policies/CHANGES.md).
 
 | Pack | Policies | In short |
 |---|---|---|
 | [Drive and Gmail](policies/policies.json) | 17 | Only the methods a move needs. No writes to source files, apart from ownership offers and cleanup you review. No deletes, public links or outgoing mail. |
 | [Object storage](policies/objects/policies.json) | 3 | Only copy batches, only to destinations you approved, only in the agreed batch shape. |
+
+Your team can add stricter rules in Policy Studio and see what they would hold before turning them on.
+
+<p align="center">
+  <img src="docs/media/studio.gif" alt="Policy Studio: build a rule, test it on sample calls, and preview its effect" width="800">
+</p>
 
 <details>
 <summary><b>The 12 Drive policies</b></summary>
@@ -200,6 +230,10 @@ The policy packs run in Swytchcode, outside the agent and outside the mover. Set
 Want a second tap on your phone? [Telegram approvals](docs/APPROVALS.md) are optional.
 
 ## How it works
+
+<p align="center">
+  <img src="docs/media/layers.gif" alt="Three layers: the agent plans, Swytchcode checks every call, the engine moves the bytes" width="800">
+</p>
 
 ```mermaid
 flowchart LR
@@ -239,6 +273,10 @@ Full design: [HLD](docs/architecture/HLD.md) · [LLD](docs/architecture/LLD.md) 
 The dated record is in [STATE.md](docs/STATE.md). Everything that broke, and why, is in the [fix log](docs/FIXES.md).
 
 ## Security
+
+<p align="center">
+  <img src="docs/media/audit.gif" alt="The audit log with a decision on every call, then the Security Center readiness check" width="800">
+</p>
 
 | What | How |
 |---|---|
