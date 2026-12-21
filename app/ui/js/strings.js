@@ -36,6 +36,8 @@ const en = {
   "notify.stopped": "Move stopped",
   "notify.stoppedBody": "Open SwytchDrive to see why. Nothing in A was changed.",
 
+  "agent.codePageOpened": "The OpenAI page opened in your browser. Enter this code there:",
+
   // Time left on the Move screen.
   "eta.underMinute": "Under a minute left",
   "eta.minutes": "About {m} min left",
