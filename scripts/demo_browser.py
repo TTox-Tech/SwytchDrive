@@ -80,6 +80,14 @@ def open_uri(url):
                   Gio.DBusCallFlags.NONE, 5000, None)
 
 
+def viewer_argv(viewer, directory):
+    """The viewer sends this computer's clipboard so paste works in the app. SWYTCHDRIVE_CLIPBOARD=off
+    keeps it here. The mouse selection (primary) is never sent."""
+    send = 0 if os.environ.get("SWYTCHDRIVE_CLIPBOARD") == "off" else 1
+    return [viewer, f"-SendClipboard={send}", "-SendPrimary=0", "-AcceptClipboard=1",
+            os.path.join(directory, "vnc")]
+
+
 def run_viewer(argv):
     """Run the viewer until it closes. Ctrl+C, Ctrl+Z, a closed terminal or kill end it too.
 
@@ -120,8 +128,7 @@ def main(directory, viewer, host="swytch-vm", handoff="on"):
     catch_stop_keys()
     if handoff == "off":
         print("Browser handoff unavailable. Copy the sign-in link manually.", flush=True)
-        return run_viewer([viewer, "-SendClipboard=0", "-SendPrimary=0",
-                           "-AcceptClipboard=1", os.path.join(directory, "vnc")])
+        return run_viewer(viewer_argv(viewer, directory))
     if not host[:1].isalnum() or not all(c.isalnum() or c in "._@-" for c in host):
         print("Invalid SSH host alias.", file=sys.stderr)
         return 2
@@ -134,8 +141,7 @@ def main(directory, viewer, host="swytch-vm", handoff="on"):
             threading.Thread(target=relay, args=(channel.stdout, open_uri), daemon=True).start()
         else:
             print("Browser handoff unavailable. Use manual sign-in.", file=sys.stderr)
-        return run_viewer([viewer, "-SendClipboard=0", "-SendPrimary=0",
-                           "-AcceptClipboard=1", os.path.join(directory, "vnc")])
+        return run_viewer(viewer_argv(viewer, directory))
     finally:
         channel.stdin.close()
         try:
