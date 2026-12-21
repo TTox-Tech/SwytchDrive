@@ -103,6 +103,7 @@ function scopeStep(redraw) {
 function rulesStep(redraw) {
   const drive = isDrive(draft.source) && isDrive(draft.destination);
   if (!drive && draft.method === "transfer") draft.method = "copy";
+  if (!drive) delete draft.methods;
   if (isDrive(draft.destination) && draft.verify === "read_back") draft.verify = "checksum";
   const sched = draft.schedule.kind;
   const hours = el("input", { type: "number", min: 1, max: 168, step: 1, value: draft.schedule.every_hours ?? 24 });
@@ -110,12 +111,34 @@ function rulesStep(redraw) {
   return [
     row("Method", pills([["copy", "Copy"], ["transfer", "Transfer ownership", drive ? "" : "Only between two Google accounts"]], draft.method, v => { draft.method = v; redraw(); }),
       draft.method === "transfer" ? "B becomes the owner and A keeps editor access. Nothing is deleted from A." : "B gets its own copies. A keeps every original."),
+    drive ? folderMethods() : null,
     row("If the destination already has it", pills([["keep_both", "Keep both"], ["skip", "Skip"]], draft.conflicts, v => { draft.conflicts = v; redraw(); }), "Skip leaves out files an earlier move already copied. Nothing is ever overwritten."),
     row("Verify", pills([["size", "Size"], ["checksum", "Checksum"], ["read_back", "Read back", isDrive(draft.destination) ? "Not for Google Drive" : ""]], draft.verify, v => { draft.verify = v; redraw(); }),
       "Checksum compares the provider's hash; read back downloads each copy again."),
     row("When", pills([["once", "Once"], ["delta", "Once, then keep in sync"]], sched, v => { draft.schedule = v === "once" ? { kind: "once" } : { kind: "delta", every_hours: 24 }; redraw(); })),
     sched === "delta" ? row("Every (hours)", hours, "1 to 168. Later runs copy only new and changed items.") : null,
   ].filter(Boolean);
+}
+
+/** Drive to Drive: a top folder can have its own method; everything inside follows it. */
+function folderMethods() {
+  const folders = (S.scan?.top ?? []).filter(x => x.folder).slice(0, PREFIXES);
+  if (!folders.length) return null;
+  const rows = folders.map(node => {
+    const cur = draft.methods?.[node.id] ?? "";
+    const sel = el("select", { ariaLabel: `Method for ${node.name}` },
+      ...[["", "As above"], ["copy", "Copy"], ["transfer", "Transfer ownership"]].map(([v, l]) => el("option", { value: v, selected: v === cur }, l)));
+    sel.onchange = () => {
+      const m = { ...(draft.methods ?? {}) };
+      if (sel.value) m[node.id] = sel.value; else delete m[node.id];
+      if (Object.keys(m).length) draft.methods = m; else delete draft.methods;
+    };
+    return el("div", { className: "specscope" }, el("span", { className: "name" }, node.name), el("span", { className: "quiet small mono" }, plural(node.files, "file")), sel);
+  });
+  return el("details", { className: "specmethods", open: !!draft.methods },
+    el("summary", {}, "A different method for some folders"),
+    el("p", { className: "quiet small" }, "Everything inside a folder follows it."),
+    el("div", { className: "specscopes" }, ...rows));
 }
 
 function reviewStep(main, redraw) {

@@ -6,6 +6,7 @@
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const VERSION: u32 = 1;
@@ -25,6 +26,10 @@ pub struct MigrationSpec {
     pub scope: Scope,
     #[serde(default)]
     pub method: Method,
+    /// Drive to Drive: a folder (by id) with its own method; everything inside follows it,
+    /// and the nearest folder wins. Absent when empty, so older specs keep their hash.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub methods: BTreeMap<String, Method>,
     #[serde(default)]
     pub conflicts: Conflicts,
     #[serde(default)]
@@ -176,6 +181,13 @@ impl MigrationSpec {
         if self.method == Method::Transfer && !both_drive {
             bail!("transfer (ownership) works only from Google Drive to Google Drive");
         }
+        if !self.methods.is_empty() {
+            ensure!(both_drive, "methods per folder work only from Google Drive to Google Drive");
+            ensure!(self.methods.len() <= MAX_SCOPE, "methods lists {} folders; at most {MAX_SCOPE}", self.methods.len());
+            for id in self.methods.keys() {
+                ensure!(drive_id_ok(id), "methods key {:?} is not a valid Drive id", id.chars().take(40).collect::<String>());
+            }
+        }
         if self.verify == Verify::ReadBack && drive_source {
             bail!("read_back is for object storage; Drive copies are checked by md5");
         }
@@ -200,7 +212,11 @@ impl MigrationSpec {
             (0, e) => format!("everything except {e}"),
             (i, e) => format!("{i} selected, {e} excluded"),
         };
-        let cap = self.scope.max_items.map(|m| format!(", at most {m} items")).unwrap_or_default();
+        let mut cap = self.scope.max_items.map(|m| format!(", at most {m} items")).unwrap_or_default();
+        if !self.methods.is_empty() {
+            let n = self.methods.len();
+            cap += &if n == 1 { ", 1 folder with its own method".to_string() } else { format!(", {n} folders with their own method") };
+        }
         let when = match self.schedule {
             Schedule::Once => "once".to_string(),
             Schedule::Delta { every_hours } => format!("then changes every {every_hours} h"),
@@ -285,7 +301,13 @@ mod tests {
     #[test]
     fn unknown_fields_and_unsafe_rules_are_refused() {
         type Edit = fn(&mut serde_json::Value);
-        let bad: [(&str, Edit); 11] = [
+        let bad: [(&str, Edit); 14] = [
+            ("bad method folder id", |v| v["methods"] = serde_json::json!({"../x": "copy"})),
+            ("unknown method", |v| v["methods"] = serde_json::json!({"F": "move"})),
+            ("methods to objects", |v| {
+                v["methods"] = serde_json::json!({"F": "copy"});
+                v["destination"] = serde_json::json!({"kind":"endpoint","name":"backup"});
+            }),
             ("unknown top field", |v| v["delete_source"] = true.into()),
             ("unknown place field", |v| v["source"]["password"] = "x".into()),
             ("overwrite", |v| v["conflicts"] = "overwrite".into()),
@@ -306,6 +328,18 @@ mod tests {
         }
         let many: Vec<String> = (0..=MAX_SCOPE).map(|i| format!("id{i}")).collect();
         assert!(with(|v| v["scope"]["include"] = serde_json::json!(many)).is_err());
+    }
+
+    #[test]
+    fn a_folder_can_have_its_own_method_and_older_specs_keep_their_hash() {
+        let base = MigrationSpec::parse(DRIVE).unwrap();
+        let s = with(|v| v["methods"] = serde_json::json!({"G": "transfer", "F": "copy"})).unwrap();
+        assert_eq!(s.methods.get("G"), Some(&Method::Transfer));
+        assert!(s.summary().contains("2 folders with their own method"), "{}", s.summary());
+        assert_ne!(s.fingerprint(), base.fingerprint());
+        // No methods: the field is left out, so a spec saved before it existed hashes the same.
+        assert!(!serde_json::to_string(&base).unwrap().contains("methods"));
+        assert_eq!(with(|v| v["methods"] = serde_json::json!({})).unwrap().fingerprint(), base.fingerprint());
     }
 
     #[test]
@@ -361,7 +395,11 @@ mod tests {
         let schema: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schema/migration-spec.v1.json")).unwrap();
         let mut props: Vec<&str> = schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
         props.sort();
-        let full = with(|v| v["scope"]["max_items"] = 5.into()).unwrap();
+        let full = with(|v| {
+            v["scope"]["max_items"] = 5.into();
+            v["methods"] = serde_json::json!({"F": "transfer"});
+        })
+        .unwrap();
         let v = serde_json::to_value(&full).unwrap();
         let mut fields: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
         fields.sort();

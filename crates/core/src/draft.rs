@@ -102,7 +102,14 @@ pub fn from_spec(ctx: &Ctx, spec: &MigrationSpec) -> Result<(Job, Prepared)> {
         Method::Copy => crate::plan::Mode::Copy,
         Method::Transfer => crate::plan::Mode::Transfer,
     };
-    let mut plan = Plan::build(&items, &spec.scope.include, mode);
+    for id in spec.methods.keys() {
+        ensure!(known.contains(id.as_str()), "Method folder {id} is not in the saved scan. Scan again or fix the spec.");
+    }
+    let per: HashMap<String, crate::plan::Mode> = spec.methods.iter().map(|(id, m)| (id.clone(), match m {
+        Method::Copy => crate::plan::Mode::Copy,
+        Method::Transfer => crate::plan::Mode::Transfer,
+    })).collect();
+    let mut plan = Plan::build_with(&items, &spec.scope.include, mode, &per);
     exclude(&mut plan, &items, &spec.scope.exclude);
     if let Some(max) = spec.scope.max_items {
         let n = plan.count(|x| matches!(x, Action::Copy | Action::Transfer)) as u64;
