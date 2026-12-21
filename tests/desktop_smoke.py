@@ -367,6 +367,11 @@ with sync_playwright() as pl:
     card = page.locator("#main [aria-label='Move request']")
     card.get_by_text("Since the plan you last started (abc123): 11,000 items added (14.0 GB), 2 items removed (3.0 MB).", exact=True).wait_for()
     card.get_by_text("Left to move: 12,000 items, 14.2 GB.", exact=True).wait_for()
+    # F-139: a long chat scrolls inside the thread, so the newest card sits above the message box.
+    page.wait_for_function("""(()=>{const t=document.querySelector('.thread[role=log]'), c=document.querySelector("[aria-label='Move request']"); return t.scrollHeight > t.clientHeight && c.getBoundingClientRect().bottom <= t.getBoundingClientRect().bottom + 1 && t.getBoundingClientRect().bottom <= innerHeight})()""")
+    # F-140: an empty slot in the status panel never shows as the word "null".
+    around = page.locator(".console").first.evaluate("e => e.parentElement.innerText")
+    assert "Not built" in around and "null" not in around, around
     card.get_by_role("button", name="Approve and start").click()
     page.get_by_role("heading", name="Start a large move?").wait_for()
     page.get_by_role("button", name="Cancel", exact=True).click()
