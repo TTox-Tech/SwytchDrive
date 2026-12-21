@@ -481,6 +481,8 @@ impl Job {
         // A pause asked for by the assistant (or any other process) arrives as a file.
         let request = dir.join(crate::mcp::STOP_REQUEST);
         let _ = std::fs::remove_file(&request);
+        let before = self.progress();
+        crate::applog::info(format!("move started: {} of {} done, {} failed, {} held", before.done, before.total, before.failed, before.waiting));
         let finished = AtomicBool::new(false);
         let result = std::thread::scope(|s| {
             s.spawn(|| {
@@ -497,6 +499,13 @@ impl Job {
         });
         // No job, no writes: close the list even when the run failed.
         let closed = d.swy.set_list(JOB_FILES, &[]);
+        let p = self.progress();
+        let how = match &result {
+            Ok(()) if stop.load(Ordering::Relaxed) => "paused".to_string(),
+            Ok(()) => "ended".to_string(),
+            Err(e) => format!("stopped ({})", crate::errors::code(&format!("{e:#}")).unwrap_or("no code")),
+        };
+        crate::applog::info(format!("move {how}: {} of {} done, {} failed, {} held, {} read shares left", p.done, p.total, p.failed, p.waiting, p.shares_left));
         result.and(closed)
     }
 
@@ -709,7 +718,9 @@ impl Job {
             }
         }
         self.save(dir)?;
-        Ok(self.progress())
+        let p = self.progress();
+        crate::applog::info(format!("verify: {} of {} confirmed in B, {} without a checksum", p.done, p.total, p.no_checksum));
+        Ok(p)
     }
 }
 
