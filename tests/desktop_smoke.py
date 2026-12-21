@@ -23,6 +23,10 @@ with sync_playwright() as pl:
     page.route("**/*", route)
     page.add_init_script("""
     window.queue = []; window.events = {};
+    window.notes = [];
+    window.Notification = class { static permission = 'default';
+      static requestPermission() { Notification.permission = 'granted'; return Promise.resolve('granted'); }
+      constructor(title, o) { window.notes.push([title, o.body, o.tag]); } };
     window.hermes = {installed:true, signed_in:null, gemini:false, running:false};
     if(!sessionStorage.getItem('fresh-test')) sessionStorage.setItem('fresh-asked','1');
     window.__TAURI__ = {event:{listen:async(name,fn)=>(window.events[name]??=[]).push(fn)},core:{invoke:async (name,opts)=>{
@@ -941,4 +945,37 @@ with sync_playwright() as pl:
     page.get_by_text("no emails, file names or keys", exact=False).wait_for()
     assert not errors, errors
     print("PASS audit chain check, signed move report and diagnostics export")
+
+    # B6b: the run screen shows speed, time left and what it waits on; notifications only when unfocused, counts only.
+    page.evaluate("""import('/js/state.js').then(m=>{m.S.job={id:'run1',source:'a@example.org',dest:'b@example.org',progress:{done:0,total:100,failed:0,waiting:0}}; m.S.running=true; m.S.progress=null;
+      window.realNow = Date.now; window.shift = 0; Date.now = () => window.realNow() + window.shift;
+      document.hasFocus = () => !window.away;
+      return import('/js/app.js').then(a=>a.go('move'))})""")
+    page.locator("#prog-wait").wait_for(state="attached")
+    fire = "(p) => events.progress.forEach(fn => fn({payload: {failed:0, waiting:0, total:100, current:'tax-return-2025.pdf', ...p}}))"
+    page.evaluate(fire, {"done": 2})
+    assert page.locator("#prog-eta").inner_text() == "Measuring time left…"
+    page.evaluate("window.shift = 60000")
+    page.evaluate(fire, {"done": 12})
+    assert page.locator("#prog-speed").inner_text() == "10 items/min", page.locator("#prog-speed").inner_text()
+    assert page.locator("#prog-eta").inner_text() == "About 9 min left", page.locator("#prog-eta").inner_text()
+    page.evaluate("window.shift = 60000 + 125000; import('/js/app.js').then(a=>a.go('move'))")
+    page.get_by_text("No item finished for 2 min", exact=False).wait_for()
+    assert "E-108" in page.locator("#prog-wait").inner_text()
+    page.evaluate("import('/js/notify.js').then(m=>m.askToNotify())")
+    page.wait_for_function("Notification.permission === 'granted'")
+    page.evaluate(fire, {"done": 12, "waiting": 3})
+    page.get_by_text("Waiting on you: 3 held for approval.", exact=True).wait_for()
+    assert page.evaluate("window.notes") == [], "no notification while the window has focus"
+    page.evaluate("window.away = true")
+    page.evaluate(fire, {"done": 12, "waiting": 4})
+    page.evaluate("events.finished.forEach(fn => fn({payload: {progress: {done:100,total:100,failed:0,waiting:0}, notes: []}}))")
+    notes = page.evaluate("window.notes")
+    assert [n[0] for n in notes] == ["Approval needed", "Move finished"], notes
+    assert all(n[2] == "swytchdrive-move" and "tax-return" not in n[1] for n in notes), notes
+    page.evaluate("events.failed.forEach(fn => fn({payload: 'synthetic-secret'}))")
+    assert page.evaluate("window.notes.at(-1)[0]") == "Move stopped" and "synthetic-secret" not in page.evaluate("window.notes.at(-1)[1]")
+    page.evaluate("Date.now = window.realNow")
+    assert not errors, errors
+    print("PASS run screen speed, time left, waits and desktop notifications (counts only, never while focused)")
     browser.close()
