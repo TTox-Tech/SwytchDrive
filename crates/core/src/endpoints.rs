@@ -143,6 +143,45 @@ pub fn forget_keys(e: &Saved) -> Result<()> {
     Ok(())
 }
 
+/// What "Test connection" found (UX-7). Counts and capabilities only: no object names.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Tested {
+    /// Objects seen at the top, up to 1,000.
+    pub listed: usize,
+    pub more: bool,
+    /// One object's first byte could be read.
+    pub read_ok: bool,
+    pub guards_overwrite: bool,
+    pub keeps_metadata: bool,
+    pub pins_reads: bool,
+}
+
+fn find(data_dir: &Path, name: &str) -> Result<Saved> {
+    list(data_dir).into_iter().find(|e| e.name == name).context("No saved endpoint by that name.")
+}
+
+/// List and read once with the saved keys, like `swytchdrive objects check`. Nothing is written.
+pub fn test(data_dir: &Path, name: &str) -> Result<Tested> {
+    let saved = find(data_dir, name)?;
+    let e = Endpoint::load(Path::new(&saved.path))?;
+    let c = swytchdrive_objects::Store::open(&e, credential)?.check("")?;
+    Ok(Tested { listed: c.listed, more: c.more, read_ok: c.read.is_some(), guards_overwrite: c.guards_overwrite, keeps_metadata: c.keeps_metadata, pins_reads: c.pins_reads })
+}
+
+/// Forget a saved endpoint: its file and its keys. Nothing in the bucket changes. Refused while
+/// the saved migration spec names it, so a plan never points at an endpoint that is gone.
+/// The caller also takes it off the approved destinations.
+pub fn remove(data_dir: &Path, name: &str) -> Result<Saved> {
+    let saved = find(data_dir, name)?;
+    if let Ok(Some(spec)) = crate::spec::load(data_dir) {
+        let uses = [&spec.source, &spec.destination].iter().any(|p| matches!(p, crate::spec::Place::Endpoint { name: n } if n == name));
+        ensure!(!uses, "The saved migration spec uses {name}. Change the spec first, then remove it.");
+    }
+    forget_keys(&saved)?;
+    std::fs::remove_file(&saved.path).with_context(|| format!("removing {}", saved.path))?;
+    Ok(saved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +189,41 @@ mod tests {
 
     fn map(v: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
         v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn test_reads_a_local_endpoint_and_remove_forgets_it_unless_the_spec_uses_it() {
+        let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("disk");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), "hello").unwrap();
+        save(d.path(), map(json!({"name": "disk", "kind": "local", "root": root}))).unwrap();
+        let t = test(d.path(), "disk").unwrap();
+        assert_eq!((t.listed, t.more, t.read_ok), (1, false, true));
+        assert!(test(d.path(), "nope").is_err());
+
+        let spec = crate::spec::MigrationSpec {
+            version: 1,
+            name: "backup".into(),
+            source: crate::spec::Place::Endpoint { name: "disk".into() },
+            destination: crate::spec::Place::Endpoint { name: "other".into() },
+            scope: Default::default(),
+            method: Default::default(),
+            methods: Default::default(),
+            conflicts: Default::default(),
+            verify: Default::default(),
+            schedule: Default::default(),
+        };
+        std::fs::write(d.path().join("spec.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
+        let err = remove(d.path(), "disk").unwrap_err().to_string();
+        assert!(err.contains("spec uses disk"), "{err}");
+        assert!(test(d.path(), "disk").is_ok(), "refused removal leaves it in place");
+        std::fs::remove_file(d.path().join("spec.json")).unwrap();
+        let gone = remove(d.path(), "disk").unwrap();
+        assert!(!Path::new(&gone.path).exists() && list(d.path()).is_empty());
+        assert!(root.join("a.txt").exists(), "nothing in the storage itself changes");
     }
 
     #[test]
