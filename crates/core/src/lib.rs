@@ -31,6 +31,8 @@ pub mod spec;
 pub mod pairs;
 pub mod studio;
 pub mod summary;
+#[cfg(unix)]
+pub mod sandbox;
 pub mod swy;
 pub mod tls;
 pub mod vault;

@@ -163,10 +163,17 @@ export function gatewayCheck(key, { inSetup = false } = {}) {
 
   const field = el("div", { className: "field" }, found, account, device, gemini, mode, status, advanced);
 
+  // Only for a Hermes this app started: whether it runs in the sandbox, and why not.
+  const lockdown = h => {
+    if (!h.running || !h.sandbox) return [];
+    if (h.sandbox.state === "sandboxed") return [chip("ok", "Sandboxed"), el("span", { className: "quiet small" }, "It cannot see your SwytchDrive data, Swytchcode sign-in or keychain.")];
+    return [chip("info", "Not sandboxed"), el("span", { className: "quiet small" }, `${h.sandbox.why}. Its tools still go through SwytchDrive, and no secret is in its environment. Install bubblewrap to lock it down further.`)];
+  };
+
   const paintHermes = h => {
     hermes = h;
     found.replaceChildren(...(h.installed
-      ? [chip("ok", "Hermes found"), h.running ? chip("ok", "Running") : el("span", { className: "quiet small" }, !agenticMode() ? "Not needed in Manual." : inSetup ? "Starts when you continue." : "Starts when you save.")]
+      ? [chip("ok", "Hermes found"), h.running ? chip("ok", "Running") : el("span", { className: "quiet small" }, !agenticMode() ? "Not needed in Manual." : inSetup ? "Starts when you continue." : "Starts when you save."), ...lockdown(h)]
       : [chip("bad", "Hermes not installed"), install]));
     install.textContent = "Install Hermes";
     const items = [];

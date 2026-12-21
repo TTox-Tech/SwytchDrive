@@ -1512,7 +1512,17 @@ fn fit_vnc(window: gtk::ApplicationWindow) {
 }
 
 fn main() {
-    // Agentic mode: Hermes starts this binary as its only tool server.
+    // Agentic mode: Hermes starts this binary as its only tool server. With --socket it is
+    // only a bridge to the tools this app already serves; it opens no state of its own.
+    #[cfg(unix)]
+    if std::env::args().nth(1).as_deref() == Some("mcp") && std::env::args().nth(2).as_deref() == Some("--socket") {
+        let socket = std::path::PathBuf::from(std::env::args_os().nth(3).unwrap_or_default());
+        if let Err(err) = swytchdrive_core::sandbox::check_socket(&socket).and_then(|()| swytchdrive_core::sandbox::bridge(&socket)) {
+            eprintln!("{err:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("mcp") {
         if let Err(err) = swytchdrive_core::mcp::serve(std::io::stdin().lock(), std::io::stdout().lock()) {
             eprintln!("{err:#}");
