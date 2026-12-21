@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-120 | 2026-12-21 | Every item of a move recounted the whole plan for its progress event | B7a budget test |
 | F-119 | 2026-12-21 | The Move screen showed no speed or time left, nothing said what it waited on, and a finished move went unnoticed | Gap register v2 |
 | F-118 | 2026-12-21 | Errors were raw text with no code and no next step, worded differently by the CLI, the app and the agent | Gap register v2 |
 | F-117 | 2026-12-21 | The e2e check that Drive IDs never reach the assistant failed when a random job id contained "f1" | e2e on B6b |
@@ -121,6 +122,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-120 · Every item of a move recounted the whole plan for its progress event
+- **Trigger.** B7a budget work on a 200,000-item plan.
+- **Cause.** Each worker, when it claimed a file, counted every entry to build the progress event, under the lock the other workers wait on. On a big move that is quadratic: 200,000 items meant 40 billion entry checks, all serialised.
+- **Fix.** Progress is reported at most every 250 ms (and always at the end); the window and the agent see the same counts, a little less often.
+- **Regression check.** Desktop smoke and e2e progress checks; the B7a budget test.
+- **Lesson.** Anything inside a per-item loop must cost O(1) per item, or be rate limited.
 
 ### F-119 · The Move screen showed no speed or time left, nothing said what it waited on, and a finished move went unnoticed
 - **Trigger.** Gap register v2, build step B6b.

@@ -316,6 +316,7 @@ impl Job {
 
         // Phase 1: folders, one at a time and in plan order, so a parent always exists first.
         let mut folders: HashMap<String, String> = HashMap::new();
+        let mut last = None;
         for i in 0..self.entries.len() {
             if self.entries[i].action != Action::Folder {
                 continue;
@@ -328,7 +329,7 @@ impl Job {
                     self.entries[i].note = Some(WAITING_FOR_FOLDER.into());
                     continue;
                 };
-                self.do_one(i, d, dir, &parent, &mut on_progress)?;
+                self.do_one(i, d, dir, &parent, &mut on_progress, &mut last)?;
             }
             if let Some(id) = &self.entries[i].dest_id {
                 folders.insert(self.entries[i].item.id.clone(), id.clone());
@@ -353,8 +354,9 @@ impl Job {
         let failure: Mutex<Option<anyhow::Error>> = Mutex::new(None);
         {
             // The manifest is shared: a worker holds the lock only to claim or record an entry,
-            // never during a Google call.
-            let shared = Mutex::new((&mut *self, &mut on_progress, 0usize));
+            // never during a Google call. Progress counts the whole manifest, so it is reported at most every PROGRESS_EVERY
+            // instead of once per item (that was quadratic on a big move).
+            let shared = Mutex::new((&mut *self, &mut on_progress, None::<std::time::Instant>, 0usize));
             let fail = |err: anyhow::Error| {
                 halt.store(true, Ordering::Relaxed);
                 failure.lock().unwrap().get_or_insert(err);
@@ -369,11 +371,14 @@ impl Job {
                         let i = *i;
                         let claimed = {
                             let mut g = shared.lock().unwrap();
-                            let (job, report, _) = &mut *g;
+                            let (job, report, last, _) = &mut *g;
                             job.entries[i].tries += 1;
-                            let mut p = job.progress();
-                            p.current = job.entries[i].path.clone();
-                            report(&p);
+                            if last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
+                                *last = Some(std::time::Instant::now());
+                                let mut p = job.progress();
+                                p.current = job.entries[i].path.clone();
+                                report(&p);
+                            }
                             job.journal(dir, i).map(|()| job.entries[i].clone())
                         };
                         let mut e = match claimed {
@@ -383,7 +388,7 @@ impl Job {
                         let r = step_entry(&mut e, d, parent, &dest, &job_id, &accepted);
                         settle(&mut e, r);
                         let mut g = shared.lock().unwrap();
-                        let (job, _, since) = &mut *g;
+                        let (job, _, _, since) = &mut *g;
                         job.entries[i] = e;
                         *since += 1;
                         let saved = if *since >= SNAPSHOT_EVERY {
@@ -409,10 +414,13 @@ impl Job {
     }
 
     /// One entry, on this thread: claim, step, record.
-    fn do_one(&mut self, i: usize, d: &Drive, dir: &Path, parent: &str, on_progress: &mut impl FnMut(&Progress)) -> Result<()> {
-        let mut p = self.progress();
-        p.current = self.entries[i].path.clone();
-        on_progress(&p);
+    fn do_one(&mut self, i: usize, d: &Drive, dir: &Path, parent: &str, on_progress: &mut impl FnMut(&Progress), last: &mut Option<std::time::Instant>) -> Result<()> {
+        if last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
+            *last = Some(std::time::Instant::now());
+            let mut p = self.progress();
+            p.current = self.entries[i].path.clone();
+            on_progress(&p);
+        }
         self.entries[i].tries += 1;
         self.journal(dir, i)?;
         let (dest, job_id) = (self.dest_email.clone(), self.id.clone());
@@ -461,6 +469,7 @@ const ROOT_TAG: &str = "root";
 
 /// Full snapshots this often; the journal covers the steps in between.
 const SNAPSHOT_EVERY: usize = 500;
+const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Where this entry goes in B. `None` while its folder is planned but not made yet (its create
 /// failed or is waiting for approval): filing it under the root instead would scramble the tree.
