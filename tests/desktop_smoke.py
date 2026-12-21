@@ -137,6 +137,7 @@ with sync_playwright() as pl:
         return v;
       }
       if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true, copy_size:'1.6 TB', copy_days:3}; }
+      if(name==='objects_plan_from_spec') { window.objectsPlan = opts; return {path:'/data/swytchdrive/objects-plans/5eed5eed5eed.db', source:'aws my-archive', dest:'r2 photos', prefix:'photos/', items:1200, bytes:3.4e9, skipped:2, skips:[['photos/a.jpg','photos/a.jpg is already in the destination with the same size; not copied again']], route:'streamed', source_reads:3.4e9, dest_writes:3.4e9, verify_reads:3.4e9, hash:'ab12cd34ef56'+'0'.repeat(52), command:'swytchdrive objects copy /data/swytchdrive/objects-plans/5eed5eed5eed.db --approve ab12cd34ef56'+'0'.repeat(52), notes:['An object already at the destination is never overwritten: it is listed as skipped.']}; }
       if(name==='save_endpoint') { window.savedEndpoint=opts; const f=opts.fields, n=f.name.toUpperCase().replaceAll('-','_');
         const vars = f.kind==='gcs' ? [`SWYTCHDRIVE_${n}_GCS_CREDENTIALS`] : f.kind==='azure' ? [`SWYTCHDRIVE_${n}_AZURE_${f.sas?'SAS_TOKEN':'ACCOUNT_KEY'}`] : [`SWYTCHDRIVE_${n}_ACCESS_KEY_ID`,`SWYTCHDRIVE_${n}_SECRET_ACCESS_KEY`];
         return {saved:{name:f.name,kind:f.provider ?? f.kind,key_vars:f.ambient_credentials ? [] : vars,path:'/data/endpoints/x.toml'},approved:true}; }
@@ -750,6 +751,32 @@ with sync_playwright() as pl:
     page.evaluate("import('/js/app.js').then(m=>m.go('console'))")
     page.evaluate("delete window.specStore.next_run")
     print("PASS Manual hides every chat surface; the wizard writes the spec, builds its plan; Agentic's panel shows it")
+    # AR-5: an endpoint to endpoint spec builds its object storage plan in the window too.
+    page.evaluate("window.endpoints=[{name:'archive',kind:'aws',bucket:'my-archive',region:'eu-west-1'},{name:'r2-b',kind:'r2',bucket:'photos'}]")
+    page.locator("#view-switch").get_by_role("button", name="Manual", exact=True).click()
+    page.evaluate("import('/js/app.js').then(m=>m.go('console'))")
+    wiz = page.locator(".specwizard")
+    wiz.get_by_role("button", name="Start over").click()
+    wiz.get_by_text("archive (my-archive)", exact=False).click()
+    wiz.get_by_role("button", name="Next", exact=True).click()
+    wiz.get_by_text("r2-b (photos)", exact=False).click()
+    wiz.get_by_role("button", name="Next", exact=True).click()
+    wiz.get_by_label("Prefixes to move").fill("photos/")
+    wiz.get_by_role("button", name="Next", exact=True).click()
+    wiz.get_by_role("button", name="Next", exact=True).click()
+    wiz.get_by_label("Name").fill("Archive to R2")
+    wiz.get_by_role("button", name="Save spec", exact=True).click()
+    wiz.get_by_role("button", name="Build plan", exact=True).click()
+    wiz.get_by_text("1,200 objects to copy (3.4 GB). 2 skipped. Nothing has changed yet.", exact=True).wait_for()
+    assert page.evaluate("window.objectsPlan") == {"hash": "5eed5eed5eed" + "0" * 52}
+    wiz.get_by_text("Route: streamed through this machine. Reads 3.4 GB from the source", exact=False).wait_for()
+    wiz.get_by_text("Skipped photos/a.jpg:", exact=False).wait_for()
+    wiz.get_by_text("--approve ab12cd34ef56", exact=False).wait_for()
+    assert wiz.get_by_role("button", name="Plan again", exact=True).is_visible()
+    if os.environ.get("SMOKE_SHOTS"):
+        page.screenshot(path=os.path.join(os.environ["SMOKE_SHOTS"], "spec-objects-plan.png"))
+    page.locator("#view-switch").get_by_role("button", name="Agentic", exact=True).click()
+    print("PASS an endpoint spec builds its object storage plan in the window: counts, route, skips, hash and the copy command")
     # Settings holds what Setup no longer shows: workspace, device details, Drive app, Start/Stop.
     page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'connections'}))")
     page.get_by_text("/data/swytchdrive/swy-project", exact=True).wait_for()
