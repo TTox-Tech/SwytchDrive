@@ -41,7 +41,7 @@ approving. Unknown forms require manual review. Do not forward arbitrary browser
 | Files in A and B | The user's data; loss is permanent | Google |
 | Google access tokens (A and B) | Full Drive access to both accounts | Swytchcode `credentials.db` |
 | Swytchcode token | Can run governed calls | OS keyring |
-| Job and scan | File names, folder layout, progress | `job.sdv`, `scan.sdv` (encrypted) |
+| Job and scan | File names, folder layout, progress | `job.db` (each row encrypted), `scan.sdv` (encrypted) |
 | Rule pack | The safety net | `swy-project/.swytchcode/integrations/policies.json` |
 | Assistant key | Spends the user's model credits | OS keyring |
 

@@ -19,7 +19,7 @@ SwytchDrive has no database. A move needs one job record and one scan, so it use
 |---|---|---|---|
 | Data folder | `~/.local/share/swytchdrive/` | `%APPDATA%\TTox\SwytchDrive\data\` | folder is 0700 on Unix |
 | Config folder | `~/.config/swytchdrive/` | `%APPDATA%\TTox\SwytchDrive\config\` | |
-| Job | `<data>/job.sdv` | same | Yes (SDV1) |
+| Job | `<data>/job.db` (SQLite, each row an SDV1 blob) | same | Yes (SDV1 per row) |
 | Scan | `<data>/scan.sdv` | same | Yes (SDV1) |
 | Migration spec | `<data>/spec.json` (0600) | same | No (accounts and endpoint names only; schema [migration-spec.v1.json](schema/migration-spec.v1.json)) |
 | Swytchcode project | `<data>/swy-project/` | same | No (rules and lists only) |
@@ -46,7 +46,7 @@ Headless machines (no keychain, `SWYTCHDRIVE_PASSPHRASE` set): the same entries 
 
 ## 3. File formats
 
-### SDV1: local state (job.sdv, scan.sdv)
+### SDV1: local state (scan.sdv, and each row of job.db)
 
 | Offset | Size | Field |
 |---|---|---|
@@ -76,7 +76,16 @@ Key = HKDF-SHA256(ikm = X25519 shared ‖ ML-KEM shared, salt = eph_pk ‖ ct, i
 
 ## 4. Job schema
 
-Plaintext JSON inside `job.sdv`:
+`job.db` is SQLite with two tables. Every value is an SDV1 blob, so file names, ids and emails are never in the file in the clear; one item's new state is one row, committed before the next call.
+
+| Table | Columns | Holds |
+|---|---|---|
+| `head` | `one` (always 1), `job` | The job below without `entries` |
+| `entries` | `i` (plan order), `e` | One entry each |
+
+A plan saved by an earlier version (`job.sdv` plus `job.log`) is read once, written to `job.db`, and the old files are removed.
+
+The job as JSON (the `head` row plus the `entries` rows):
 
 ```json
 {
@@ -133,10 +142,10 @@ erDiagram
 | Data | Kept until | How to remove |
 |---|---|---|
 | `scan.sdv` | Next scan overwrites it | Delete the file |
-| `job.sdv` | Next plan, if the old job is finished | Delete the file to drop a half-done job |
+| `job.db` | Next plan, if the old job is finished | Delete the file to drop a half-done job |
 | Google tokens | `disconnect` or Start fresh | `swytchdrive reset` (Drive and Gmail, both accounts), or `swytchdrive disconnect` |
 | Everything | | `swytchdrive reset --sign-out`, then delete the data folder and the `swytchdrive` keyring entries |
 
-## 8. If a database is ever needed
+## 8. Databases
 
-Gmail moves (hundreds of thousands of messages) may need indexed lookups. Then: SQLite through `rusqlite`, one table per provider's items with the same `status` column, and SQLCipher or an SDV-wrapped page key. Not before.
+The Drive job and object storage plans are SQLite through `rusqlite`. The Drive job seals each row with SDV1 instead of using SQLCipher, so no second crypto stack is needed. Gmail moves still use a sealed file with a journal.

@@ -1,11 +1,12 @@
 //! A move job: the manifest (what to do, what's done), the mover and the checker.
-//! Every step is journaled (one encrypted line, flushed) with a full snapshot every few hundred,
-//! so a job survives crashes and restarts without rewriting the whole manifest each time.
+//! Every step is one sealed SQLite row, committed before the next call, so a job survives
+//! crashes and restarts without rewriting the whole manifest.
 
 use crate::drive::{Drive, Item, Role};
 use crate::plan::{Action, Plan};
 use crate::swy::{SwyError, JOB_FILES};
 use anyhow::{anyhow, ensure, Context, Result};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -121,51 +122,85 @@ impl Job {
         Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], spec: None }
     }
 
+    /// The saved job: a SQLite file whose rows are each sealed with the vault, so file names,
+    /// ids and emails stay encrypted at rest while one item's change is one small write.
     pub fn path(dir: &Path) -> PathBuf {
-        dir.join("job.sdv")
+        dir.join(DB)
     }
 
-    fn journal_path(dir: &Path) -> PathBuf {
-        dir.join("job.log")
+    fn db(dir: &Path) -> Result<rusqlite::Connection> {
+        let c = rusqlite::Connection::open(Self::path(dir)).context("Could not open the saved plan")?;
+        // Rollback journal (no -wal/-shm files left beside it) and a full sync per commit:
+        // a crash loses at most the step in flight, which the retry rules already cover.
+        c.busy_timeout(std::time::Duration::from_secs(10))?;
+        c.execute_batch(
+            "PRAGMA synchronous = FULL;
+             CREATE TABLE IF NOT EXISTS head (one INTEGER PRIMARY KEY CHECK (one = 1), job BLOB NOT NULL);
+             CREATE TABLE IF NOT EXISTS entries (i INTEGER PRIMARY KEY, e BLOB NOT NULL);",
+        )?;
+        Ok(c)
     }
 
-    /// Write a full snapshot (atomic replace), then start a fresh journal.
+    /// Write the whole job in one transaction: readers see the old job or the new one, never a mix.
     pub fn save(&self, dir: &Path) -> Result<()> {
-        let data = crate::vault::lock(&serde_json::to_vec(self)?)?;
-        let tmp = dir.join("job.sdv.tmp");
-        std::fs::write(&tmp, data)?;
-        std::fs::rename(tmp, Self::path(dir))?; // atomic replace: never a half-written job
-        // Everything in the journal is now in the snapshot. If we crash before this, replaying
-        // it again is harmless: each line sets an entry to a state, it doesn't add to one.
-        let j = Self::journal_path(dir);
-        if j.exists() {
-            std::fs::write(j, b"")?;
+        let mut c = Self::db(dir)?;
+        let tx = c.transaction()?;
+        let mut head = serde_json::to_value(self)?;
+        head.as_object_mut().map(|o| o.remove("entries"));
+        tx.execute("INSERT OR REPLACE INTO head (one, job) VALUES (1, ?1)", [crate::vault::lock(&serde_json::to_vec(&head)?)?])?;
+        tx.execute("DELETE FROM entries", [])?;
+        {
+            let mut put = tx.prepare("INSERT INTO entries (i, e) VALUES (?1, ?2)")?;
+            for (i, e) in self.entries.iter().enumerate() {
+                put.execute(rusqlite::params![i as i64, crate::vault::lock(&serde_json::to_vec(e)?)?])?;
+            }
         }
+        tx.commit()?;
+        Self::drop_legacy(dir);
         Ok(())
     }
 
-    /// Record one entry's new state: one encrypted line, flushed to disk before we go on.
-    /// Cheap, so it runs before and after every step; full snapshots come every few hundred.
+    /// Record one entry's new state: one sealed row, committed before we go on.
     fn journal(&self, dir: &Path, i: usize) -> Result<()> {
-        use base64::Engine;
-        use std::io::Write;
-        let rec = serde_json::to_vec(&serde_json::json!({ "i": i, "e": &self.entries[i] }))?;
-        let line = base64::engine::general_purpose::STANDARD.encode(crate::vault::lock(&rec)?);
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(Self::journal_path(dir))?;
-        f.write_all(line.as_bytes())?;
-        f.write_all(b"\n")?;
-        f.sync_data()?;
+        Self::db(dir)?.execute(
+            "INSERT OR REPLACE INTO entries (i, e) VALUES (?1, ?2)",
+            rusqlite::params![i as i64, crate::vault::lock(&serde_json::to_vec(&self.entries[i])?)?],
+        )?;
         Ok(())
     }
 
     pub fn load(dir: &Path) -> Result<Option<Job>> {
+        if !Self::path(dir).exists() {
+            // A plan saved by an earlier version: read it once, save it here, drop the old files.
+            let Some(job) = Self::load_legacy(dir)? else { return Ok(None) };
+            job.save(dir)?;
+            return Ok(Some(job));
+        }
+        let c = Self::db(dir)?;
+        let head: Option<Vec<u8>> = c.query_row("SELECT job FROM head WHERE one = 1", [], |r| r.get(0)).optional()?;
+        let Some(head) = head else { return Ok(None) };
+        let mut head: serde_json::Value = serde_json::from_slice(&crate::vault::unlock(&head)?)?;
+        head["entries"] = serde_json::Value::Array(vec![]);
+        let mut job: Job = serde_json::from_value(head)?;
+        let mut rows = c.prepare("SELECT i, e FROM entries ORDER BY i")?;
+        let mut rows = rows.query([])?;
+        while let Some(r) = rows.next()? {
+            let (i, e): (i64, Vec<u8>) = (r.get(0)?, r.get(1)?);
+            ensure!(i as usize == job.entries.len(), "The saved plan is missing item {}. Plan again.", job.entries.len());
+            job.entries.push(serde_json::from_slice(&crate::vault::unlock(&e)?)?);
+        }
+        Ok(Some(job))
+    }
+
+    /// Before SQLite: a sealed JSON snapshot plus a journal of sealed lines.
+    fn load_legacy(dir: &Path) -> Result<Option<Job>> {
         use base64::Engine;
-        let p = Self::path(dir);
+        let p = dir.join(LEGACY);
         if !p.exists() {
             return Ok(None);
         }
         let mut job: Job = serde_json::from_slice(&crate::vault::unlock(&std::fs::read(p)?)?)?;
-        if let Ok(text) = std::fs::read_to_string(Self::journal_path(dir)) {
+        if let Ok(text) = std::fs::read_to_string(dir.join(LEGACY_JOURNAL)) {
             for line in text.lines() {
                 // A line cut by a crash fails to decode or decrypt: it and anything after it are
                 // dropped, and that entry resumes from its previous state.
@@ -179,6 +214,12 @@ impl Job {
             }
         }
         Ok(Some(job))
+    }
+
+    fn drop_legacy(dir: &Path) {
+        for f in [LEGACY, LEGACY_JOURNAL, "job.sdv.tmp"] {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
     }
 
     pub fn needs_resume(&self) -> bool {
@@ -356,7 +397,7 @@ impl Job {
             // The manifest is shared: a worker holds the lock only to claim or record an entry,
             // never during a Google call. Progress counts the whole manifest, so it is reported at most every PROGRESS_EVERY
             // instead of once per item (that was quadratic on a big move).
-            let shared = Mutex::new((&mut *self, &mut on_progress, None::<std::time::Instant>, 0usize));
+            let shared = Mutex::new((&mut *self, &mut on_progress, None::<std::time::Instant>));
             let fail = |err: anyhow::Error| {
                 halt.store(true, Ordering::Relaxed);
                 failure.lock().unwrap().get_or_insert(err);
@@ -371,7 +412,7 @@ impl Job {
                         let i = *i;
                         let claimed = {
                             let mut g = shared.lock().unwrap();
-                            let (job, report, last, _) = &mut *g;
+                            let (job, report, last) = &mut *g;
                             job.entries[i].tries += 1;
                             if last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
                                 *last = Some(std::time::Instant::now());
@@ -388,16 +429,9 @@ impl Job {
                         let r = step_entry(&mut e, d, parent, &dest, &job_id, &accepted);
                         settle(&mut e, r);
                         let mut g = shared.lock().unwrap();
-                        let (job, _, _, since) = &mut *g;
+                        let (job, _, _) = &mut *g;
                         job.entries[i] = e;
-                        *since += 1;
-                        let saved = if *since >= SNAPSHOT_EVERY {
-                            *since = 0;
-                            job.save(dir)
-                        } else {
-                            job.journal(dir, i)
-                        };
-                        if let Err(err) = saved {
+                        if let Err(err) = job.journal(dir, i) {
                             break fail(err);
                         }
                     });
@@ -468,8 +502,10 @@ impl Job {
 const ROOT_TAG: &str = "root";
 
 /// Full snapshots this often; the journal covers the steps in between.
-const SNAPSHOT_EVERY: usize = 500;
 const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+const DB: &str = "job.db";
+const LEGACY: &str = "job.sdv";
+const LEGACY_JOURNAL: &str = "job.log";
 
 /// Where this entry goes in B. `None` while its folder is planned but not made yet (its create
 /// failed or is waiting for approval): filing it under the root instead would scramble the tree.
@@ -605,7 +641,6 @@ fn check(e: &Entry, v: &serde_json::Value) -> std::result::Result<(), &'static s
 mod tests {
     use super::*;
     use crate::plan::PlanItem;
-    use std::io::Write;
 
     fn item(id: &str, mime: &str) -> Item {
         Item { id: id.into(), name: id.into(), mime: mime.into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true }
@@ -657,33 +692,71 @@ mod tests {
     }
 
     #[test]
-    fn journal_replays_up_to_the_first_torn_line() {
+    fn an_old_plan_converts_once_and_each_step_is_one_sealed_row() {
+        use base64::Engine;
         let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
-        let dir = std::env::temp_dir().join(format!("sd-journal-{}", new_id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tempfile::tempdir().unwrap();
         let items = ["a", "b", "c"].map(|id| PlanItem { item: item(id, "text/plain"), action: Action::Transfer, path: id.into() });
         let plan = Plan { mode: crate::plan::Mode::Transfer, items: items.to_vec() };
         let mut job = Job::new(&plan, "a@x", "b@x");
-        job.save(&dir).unwrap();
-
+        // An earlier version's files: a sealed snapshot and a journal with a line cut by a crash.
+        std::fs::write(dir.path().join(LEGACY), crate::vault::lock(&serde_json::to_vec(&job).unwrap()).unwrap()).unwrap();
+        let line = |i: usize, e: &Entry| base64::engine::general_purpose::STANDARD
+            .encode(crate::vault::lock(&serde_json::to_vec(&serde_json::json!({"i": i, "e": e})).unwrap()).unwrap());
         job.entries[0].status = Status::Placed;
-        job.journal(&dir, 0).unwrap();
-        // A crash mid-write leaves half a line; nothing after it can be trusted.
-        std::fs::OpenOptions::new().append(true).open(Job::journal_path(&dir)).unwrap().write_all(b"AAAA\n").unwrap();
         job.entries[1].status = Status::Placed;
-        job.journal(&dir, 1).unwrap();
+        let journal = format!("{}\nAAAA\n{}\n", line(0, &job.entries[0]), line(1, &job.entries[1]));
+        std::fs::write(dir.path().join(LEGACY_JOURNAL), journal).unwrap();
 
-        let back = Job::load(&dir).unwrap().unwrap();
-        assert_eq!(back.entries[0].status, Status::Placed);
-        assert_eq!(back.entries[1].status, Status::Pending);
+        let back = Job::load(dir.path()).unwrap().unwrap();
+        assert_eq!((back.id.as_str(), back.entries[0].status, back.entries[1].status), (job.id.as_str(), Status::Placed, Status::Pending));
+        assert!(!dir.path().join(LEGACY).exists() && !dir.path().join(LEGACY_JOURNAL).exists() && Job::path(dir.path()).exists());
 
-        // A snapshot folds the journal in and empties it.
-        job.save(&dir).unwrap();
-        assert_eq!(std::fs::read(Job::journal_path(&dir)).unwrap().len(), 0);
-        assert_eq!(Job::load(&dir).unwrap().unwrap().entries[1].status, Status::Placed);
-        std::fs::remove_dir_all(dir).unwrap();
+        // One step is one row; names never sit in the file in the clear.
+        let mut back = back;
+        back.entries[1].status = Status::Placed;
+        back.journal(dir.path(), 1).unwrap();
+        assert_eq!(Job::load(dir.path()).unwrap().unwrap().entries[1].status, Status::Placed);
+        let raw = std::fs::read(Job::path(dir.path())).unwrap();
+        assert!(!raw.windows(3).any(|w| w == b"a@x"), "emails must be sealed");
+
+        // A changed row is refused, not silently read.
+        let c = Job::db(dir.path()).unwrap();
+        c.execute("UPDATE entries SET e = x'00' WHERE i = 2", []).unwrap();
+        assert!(Job::load(dir.path()).is_err());
     }
+
+    #[test]
+    fn a_big_job_saves_loads_and_steps_within_budget() {
+        let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+        let dir = tempfile::tempdir().unwrap();
+        let items: Vec<PlanItem> = (0..200_000).map(|n| {
+            let id = format!("file{n:06}");
+            PlanItem { item: item(&id, "image/jpeg"), action: Action::Copy, path: format!("Photos/2024/{id}.jpg") }
+        }).collect();
+        let mut job = Job::new(&Plan { mode: crate::plan::Mode::Copy, items }, "a@x", "b@x");
+        let t = std::time::Instant::now();
+        job.save(dir.path()).unwrap();
+        let saved = t.elapsed();
+        let t = std::time::Instant::now();
+        for i in 0..200 {
+            job.entries[i].status = Status::Placed;
+            job.journal(dir.path(), i).unwrap();
+        }
+        let step = t.elapsed() / 200;
+        let t = std::time::Instant::now();
+        let back = Job::load(dir.path()).unwrap().unwrap();
+        let loaded = t.elapsed();
+        assert_eq!((back.entries.len(), back.progress().done), (200_000, 200));
+        eprintln!("200k items: save {saved:?}, one step {step:?}, load {loaded:?}");
+        // Debug build, one CPU (release: about 1.4 s save, 0.5 ms a step, 0.5 s load). Generous
+        // bounds that still catch a whole-file write per step.
+        assert!(step < std::time::Duration::from_millis(100), "one step took {step:?}");
+        assert!(saved < std::time::Duration::from_secs(60) && loaded < std::time::Duration::from_secs(60));
+    }
+
     #[test]
     fn verify_never_writes_back_a_stale_or_replaced_plan() {
         let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());

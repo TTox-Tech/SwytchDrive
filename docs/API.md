@@ -25,7 +25,7 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `status` | | Both accounts: email, plan size, used, free | No |
 | `scan` | | Reads the whole source Drive into encrypted `scan.sdv` | Local only |
 | `ls` | `--folder <id>` | Lists a folder from the scan with ids and sizes | No |
-| `plan` | `--select <id>`… · `--mode copy\|transfer` (default copy) · `--method <id>=copy\|transfer`… · `--agent hermes\|openclaw` `--ask "<text>"` `--agent-url <url>` | Builds the plan, checks the fit, saves `job.sdv` | Local only |
+| `plan` | `--select <id>`… · `--mode copy\|transfer` (default copy) · `--method <id>=copy\|transfer`… · `--agent hermes\|openclaw` `--ask "<text>"` `--agent-url <url>` | Builds the plan, checks the fit, saves `job.db` | Local only |
 | `move` | | Runs or resumes the job; Ctrl-C stops after the current item | **Yes, in Google** |
 | `verify` | | Re-reads B and marks verified items | No |
 | `approve` | | Shows the ownership requests waiting for B (OW-id) and accepts them as B after a yes on a terminal | Records B's decision |
@@ -236,6 +236,6 @@ Common messages:
 | `you typed X but signed in as Y` | Wrong Google account in the browser | Connect again and pick the right account |
 | `source and destination are the same account` | A = B | Connect a different B |
 | `not enough space in B. Free up space or upgrade…` | B too small | Upgrade B's storage or pick less |
-| `a move is half done; finish it with swytchdrive move…` | A started job exists | Finish it, or delete `job.sdv` to start over |
+| `a move is half done; finish it with swytchdrive move…` | A started job exists | Finish it, or delete `job.db` to start over |
 | `blocked by Swytchcode policy: <rule>` | A rule stopped a call | Expected for unsafe calls; see the receipt |
 | `cannot decrypt: wrong key or the file was changed` | Keyring changed or file tampered | Restore the keyring or start a new plan |
