@@ -330,7 +330,7 @@ export const security = {
         line("Local rules", "Review restrictions and validate the installed pack.", "Your rules", "studio", { tab: "Policies" }),
         line("Agent access", "Preference · " + S.assistant + ". Gateway and tools unverified.", "Agent settings", "settings", { tab: "agent" }),
         line("Rule impact", "Explore with synthetic files in an isolated preview.", "Sample folders", "rehearsal"),
-        line("Human review", "Check pending decisions before resuming.", "Approvals", "approvals"),
+        line("Human review", "Check pending decisions before resuming.", "Move", "move"),
         line("Activity and evidence", "Review recorded calls and item outcomes.", "Log", "log")));
   },
 };
