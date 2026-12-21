@@ -40,8 +40,9 @@ impl Inventory {
 }
 
 type R<T> = Result<T, String>;
+/// Every error the window shows carries its code and fix when the catalogue knows it (B6b).
 fn e<E: std::fmt::Display>(x: E) -> String {
-    format!("{x:#}")
+    swytchdrive_core::errors::explain(&format!("{x:#}"))
 }
 
 /// Commands run on this runtime. Tokio gives it one worker per CPU, and the demo VM has one
