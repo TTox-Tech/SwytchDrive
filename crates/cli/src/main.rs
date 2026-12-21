@@ -54,8 +54,9 @@ enum Cmd {
     /// Check the installed pack, closed write lists and both Drive identities.
     /// --folder reads source metadata and summarizes one uniquely named subtree.
     Preflight { #[arg(long)] folder: Option<String> },
-    /// Read-only scan of everything in the source Drive.
-    Scan,
+    /// Read-only scan of everything in the source Drive. A scan from the last 30 minutes is
+    /// reused (each listing page is a billed Swytchcode call) unless you pass --fresh.
+    Scan { #[arg(long)] fresh: bool },
     /// Show the top level of the scan (ids to use with `plan --select`).
     Ls { #[arg(long)] folder: Option<String> },
     /// Build the move plan and check it fits in the destination. Nothing changes yet.
@@ -870,10 +871,20 @@ fn run(cli: Cli) -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&report)?);
             eprintln!("Local policies validated. Workspace enforcement remains unverified.");
         }
-        Cmd::Scan => {
-            let items = ctx.drive().scan(Role::Source, |n| eprint!("\rscanned {n} items"))?;
-            eprintln!();
-            save_scan(&ctx, &items)?;
+        Cmd::Scan { fresh } => {
+            let reused = if fresh { None } else { ctx.reusable_scan() };
+            let items = match reused {
+                Some((items, age)) => {
+                    eprintln!("Using the scan from {}: nothing listed again. Run `swytchdrive scan --fresh` if A changed since.", swytchdrive_core::ago(age));
+                    items
+                }
+                None => {
+                    let items = ctx.drive().scan(Role::Source, |n| eprint!("\rscanned {n} items"))?;
+                    eprintln!();
+                    save_scan(&ctx, &items)?;
+                    items
+                }
+            };
             let owned: u64 = items.iter().filter(|i| i.owned_by_me).map(|i| i.bytes).fold(0, u64::saturating_add);
             println!("{} items, {} owned by the source account.", items.len(), human_bytes(owned));
         }
