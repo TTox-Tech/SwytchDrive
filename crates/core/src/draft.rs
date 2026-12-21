@@ -132,6 +132,13 @@ fn drive_parts(spec: &MigrationSpec) -> Result<(&str, &str)> {
 
 /// Build and save the Drive job a spec describes, bound to the spec's fingerprint.
 pub fn from_spec(ctx: &Ctx, spec: &MigrationSpec) -> Result<(Job, Prepared)> {
+    let prepared = prepare_spec(ctx, spec)?;
+    let job = prepared.save(ctx, Some(spec.fingerprint()))?;
+    Ok((job, prepared))
+}
+
+/// The plan a spec describes, not saved yet: a screen can show one that does not fit.
+pub fn prepare_spec(ctx: &Ctx, spec: &MigrationSpec) -> Result<Prepared> {
     spec.check()?;
     let (a, b) = drive_parts(spec)?;
     let items = ctx.load_scan().context("Scan the source first.")?;
@@ -171,8 +178,7 @@ pub fn from_spec(ctx: &Ctx, spec: &MigrationSpec) -> Result<(Job, Prepared)> {
     prepared.base = base;
     ensure!(prepared.source.email.eq_ignore_ascii_case(a), "The connected source is {}, the spec says {a}. Connect the right account.", prepared.source.email);
     ensure!(prepared.dest.email.eq_ignore_ascii_case(b), "The connected destination is {}, the spec says {b}. Connect the right account.", prepared.dest.email);
-    let job = prepared.save(ctx, Some(spec.fingerprint()))?;
-    Ok((job, prepared))
+    Ok(prepared)
 }
 
 #[cfg(test)]
