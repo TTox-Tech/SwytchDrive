@@ -1,5 +1,6 @@
 import { el, button, chip, quiet, busy, dialog, listen } from "./ui.js";
 import { S, setMode } from "./state.js";
+import { t } from "./strings.js";
 
 const endpoints = { hermes: "127.0.0.1:8642", openclaw: "127.0.0.1:18789" };
 
@@ -76,7 +77,7 @@ export function gatewayCheck(key, { inSetup = false } = {}) {
     device.hidden = !payload;
     if (payload) device.replaceChildren(
       payload.opened
-        ? el("p", {}, "The OpenAI page opened in your browser. Enter this code there:")
+        ? el("p", {}, t("agent.codePageOpened"))
         : el("p", {}, "On your phone or laptop, open ", el("code", {}, payload.page), " and enter this code:"),
       el("p", { className: "lead" }, el("code", {}, payload.code)),
       el("small", {}, "Only enter it on that OpenAI page. Waiting for you to finish there…"));
