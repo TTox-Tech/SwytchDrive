@@ -5,6 +5,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | # | Date | Area | Found by |
 |---|---|---|---|
 | F-157 | 2026-12-22 | README and STATE were merged with conflict markers in them | Review of `main` after #83 |
+| F-158 | 2026-12-22 | After a copy, B kept read access to every original in A for good | Maintainer decision during the gap audit |
+| F-157 | 2026-12-22 | A copy cost two billed Swytchcode calls per file: one share and one copy | Gap audit after the monthly limit ran out |
 | F-156 | 2026-12-22 | The README logo was static and said nothing about what the app does | Maintainer request |
 | F-155 | 2026-12-22 | A large notice and sample-data captions broke up the README | Maintainer review of #80 |
 | F-154 | 2026-12-22 | The README showed the product in one clip at the top; the sections below it had nothing to look at | Maintainer review of #79 |
@@ -161,6 +163,20 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-158 · B kept read access to A's originals after a copy
+- **Trigger.** Gap audit, 22 Dec: a copy shares each file (or, since F-157, its folder) with B as reader so B can copy it, and nothing ever took that share back. The maintainer chose to remove it.
+- **Cause.** The pack's `sd-never-delete` blocked every Drive DELETE, including removing a permission, so a move had no way to tidy up.
+- **Fix.** Once every copy in the plan has landed, the move removes the read shares it recorded (`drive.file.permissions.delete`, one call per share). The method is optional: setup enables it when the catalog has it, and without it the move still finishes and prints an `ACCESS` line naming how many originals B can still read. The pack allows the delete only in A, only on a file of the current plan, and only for a permission id the move recorded, put on `lists/revoke_permissions.txt` just for that step (`sd-revoke-only-our-shares`); every other delete stays blocked. A permission already gone counts as removed. Transfers are untouched: there the share is the ownership offer.
+- **Regression check.** e2e "copy shares a whole folder once, falls back per file while it spreads, and takes all access back afterwards" (no permission left in A; a catalog without the method leaves two shares and says so; setup and a second run remove them). `tests/policy_pack.py` against the real `swy policy validate`: a removal is blocked for another permission id or in B, allowed for the recorded one.
+- **Lesson.** Undo what a run grants as part of the run. A narrow, listed exception beats a blanket rule nobody can follow.
+
+### F-157 · A copy cost two billed calls per file
+- **Trigger.** Gap audit after the Swytchcode monthly limit ran out: a 10,000-file copy needed about 20,000 calls, more than the Pro plan's month.
+- **Cause.** For B to copy a file, A shared each file with B, then B copied it: two billed `swy exec` calls per file.
+- **Fix.** When A owns a folder and everything under it, every item is copied (nothing skipped, transferred or owned by someone else) and it holds at least two files, A shares the folder once and the files inside skip their own share. Only the topmost such folders are shared, so B gains read access to nothing outside the plan. A copy refused with 403 or 404 while Google passes the folder share down falls back to a share of that file and copies again. `SWYTCHDRIVE_SHARE_EACH_FILE=1` keeps one share per file. A 10,000-file copy in a few folders now takes about 10,000 copy calls plus one per folder.
+- **Regression check.** `job::tests::a_folder_is_shared_once_only_when_everything_under_it_is_copied` (skipped shortcut, someone else's file, a transferred subfolder and a one-file folder all keep per-file shares); e2e counts two shares for three files and a fallback share under `FAKE_SHARE_LAG=1`. The fake Drive now lets a file inherit its folders' shares.
+- **Lesson.** Count calls per item, not per run: the per-file cost is what a big move multiplies.
 
 ### F-147 · Comparing status across rotation failed with call accounting
 - **Trigger.** The key rotation test stopped at the status comparison after integrating #73.
