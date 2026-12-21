@@ -243,7 +243,7 @@ with sync_playwright() as pl:
     assert page.locator('input[type=email]').first.input_value() == 'a@example.org'
     page.evaluate("window.retry = 'manual'")
     page.get_by_text("Connect A in browser", exact=True).click()
-    page.get_by_text("Manual sign-in.", exact=False).wait_for()
+    page.get_by_text("did not open by itself", exact=False).wait_for()
     assert page.get_by_label("Sign-in link").input_value().endswith("synthetic-secret")
     assert not page.get_by_text("Sent to your browser.", exact=False).count()
     assert "synthetic-secret" not in page.evaluate("JSON.stringify(sessionStorage)")

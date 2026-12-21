@@ -27,6 +27,11 @@ printf '%s · %s · %s · %s\n' "$PRETTY_NAME" "$(uname -m)" "${SHELL##*/}" "${T
 if [[ -z ${SSH_CONNECTION:-} || $ID != ubuntu ]]; then
   if [[ $mode == --check ]]; then exec ssh -- "$host" '~/.local/bin/swytchdrive-demo --check'; fi
   [[ -t 0 && -t 1 ]] || { echo "Run in an interactive terminal." >&2; exit 1; }
+  # Next to this file in a checkout, or installed on its own.
+  self=$(readlink -f -- "$0" 2>/dev/null || echo "$0")
+  helper=${self%/*}/demo_browser.py
+  [[ -r $helper ]] || helper=$HOME/.local/lib/swytchdrive/demo_browser.py
+  python=$(command -v /usr/bin/python3 || command -v python3 || true)
   viewer=
   if [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
     viewer=$(command -v vncviewer || command -v xtigervncviewer || true)
@@ -54,6 +59,12 @@ if [[ -z ${SSH_CONNECTION:-} || $ID != ubuntu ]]; then
       echo "This terminal is an SSH login itself, so the link only works in a browser on this machine."
       echo "To view it on the computer in front of you, run swytchdrive-demo there instead."
     fi
+    if [[ -r $helper && -n $python ]]; then
+      # Sign-in pages open here while the tunnel is open. The helper owns the keys.
+      trap '' INT TSTP
+      "$python" -I "$helper" "$dir" - "$host" || true
+      exit
+    fi
     trap 'printf "\nClosing the tunnel. The app keeps running on the server.\n"; exit 130' INT TSTP HUP TERM
     read -rp "Press Enter, Ctrl+C or Ctrl+Z to close the tunnel. The app keeps running on the server. " _
     exit
@@ -67,15 +78,12 @@ if [[ -z ${SSH_CONNECTION:-} || $ID != ubuntu ]]; then
   # Ctrl+C and Ctrl+Z both close the viewer and the tunnel. A stopped viewer (plain Ctrl+Z)
   # would keep its window open without ever redrawing it.
   echo "Press Ctrl+C or Ctrl+Z here, or close the viewer window, to quit. The app keeps running on the server."
-  helper=$HOME/.local/lib/swytchdrive/demo_browser.py
-  handoff=off
-  if /usr/bin/python3 -I -c 'from gi.repository import Gio' 2>/dev/null; then handoff=on; fi
-  if [[ -r $helper && -x /usr/bin/python3 ]]; then
+  if [[ -r $helper && -n $python ]]; then
     # The helper owns the keys; this shell only waits for it, then closes the tunnel.
     trap '' INT TSTP
-    /usr/bin/python3 -I "$helper" "$dir" "$viewer" "$host" "$handoff" || true
+    "$python" -I "$helper" "$dir" "$viewer" "$host" || true
   else
-    echo "Browser handoff unavailable. Copy the sign-in link manually."
+    echo "Sign-in pages cannot open by themselves. Copy the link the app shows."
     "$viewer" -SendClipboard="$clip" -SendPrimary=0 -AcceptClipboard=1 "$dir/vnc" & pid=$!
     trap 'printf "\nClosing the viewer.\n"; kill -TERM "$pid" 2>/dev/null; kill -CONT "$pid" 2>/dev/null; wait "$pid"; exit 130' INT TSTP HUP TERM
     wait "$pid" || true
@@ -155,7 +163,7 @@ fi
 cat <<EOF
 Open http://localhost:6080/ in a browser on the computer you typed ssh on.
 Best: install swytchdrive-demo on that computer and run it there. It sets up the tunnel itself
-and opens Google sign-in in that computer's browser.
+and opens sign-in pages in a new browser window there.
 Otherwise reconnect once with: ssh -L 6080:127.0.0.1:6080 <your-ssh-alias>
 or add under this server's Host entry in ~/.ssh/config on that computer:
     LocalForward 6080 127.0.0.1:6080
