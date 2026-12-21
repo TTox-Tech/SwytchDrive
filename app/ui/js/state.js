@@ -27,6 +27,7 @@ if (saved && !saved.stored && (localAgent || localMode))
   saved = await invoke("save_app_settings", { agent: localAgent, mode: localMode === "manual" ? "manual" : null }).catch(() => saved);
 S.assistant = saved?.agent ?? localAgent ?? "none";
 S.view = saved?.mode ?? (localMode === "manual" ? "manual" : "agentic");
+S.privateNames = !!saved?.private_names;
 
 function keep(agent, mode) {
   if (agent) localStorage.setItem("assistant", agent);

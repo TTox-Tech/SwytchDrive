@@ -23,6 +23,12 @@ pub async fn save_app_settings(app: tauri::AppHandle, agent: Option<String>, mod
     .await
 }
 
+/// Private names (SE-7). Takes effect on the agent's next tool call; no restart needed.
+#[tauri::command]
+pub async fn save_private_names(on: bool) -> R<Settings> {
+    blocking(move || Settings::set_private_names(&ctx()?.data_dir, on).map_err(e)).await
+}
+
 #[tauri::command]
 pub async fn readiness() -> R<Readiness> {
     blocking(|| Ok(readiness::check(&ctx()?.data_dir))).await

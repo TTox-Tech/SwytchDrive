@@ -116,6 +116,18 @@ def run(t):
     assert not os.path.exists(f"{home}/agent-request.json"), "a file name caused a move request"
     ok("hostile file names come back as plain data; no Drive IDs, nothing requested")
 
+    # 2b. Private names: with the switch on, no name reaches the model at all.
+    cli("settings", "--private-names", "on")
+    err, rows = tool("list_folder", scan_id=scan["scan_id"]); assert not err, rows
+    folder = next(r for r in rows["rows"] if r["folder"])
+    err, inner = tool("list_folder", scan_id=scan["scan_id"], ref=folder["ref"]); assert not err, inner
+    for text in (json.dumps(rows), json.dumps(inner)):
+        assert INJECT not in text and "a.pdf" not in text and '"name"' not in text, text
+    assert {r["kind"] for r in inner["rows"]} == {"pdf"}, inner
+    cli("settings", "--private-names", "off")
+    err, rows = tool("list_folder", scan_id=scan["scan_id"]); assert INJECT in json.dumps(rows)
+    ok("Private names: the agent gets refs, kinds and sizes, never a name")
+
     fresh()
     # 3. Tool abuse: unknown tools, out-of-range refs, too many refs, foreign plan ids.
     for name in ("delete_files", "share", "transfer_ownership", "run_shell", "../../bin/sh", ""):

@@ -144,6 +144,9 @@ enum Cmd {
         /// agentic (chat) or manual (screens only).
         #[arg(long)]
         mode: Option<String>,
+        /// on: the agent sees refs, kinds and sizes, never file or folder names.
+        #[arg(long, value_parser = ["on", "off"])]
+        private_names: Option<String>,
     },
     /// The migration spec: what moves, where, conflicts, checks and schedule (no flags: show the
     /// saved one). Schema: docs/schema/migration-spec.v1.json
@@ -803,13 +806,17 @@ fn run(cli: Cli) -> Result<()> {
                 println!("{}  {:?}  {:?}  {} seen  {} s  {}", t.id, t.kind, t.state, t.seen, t.elapsed_secs(), detail);
             }
         }
-        Cmd::Settings { agent, mode } => {
-            let s = if agent.is_some() || mode.is_some() {
-                swytchdrive_core::settings::Settings::update(&ctx.data_dir, agent.as_deref(), mode.as_deref())?
+        Cmd::Settings { agent, mode, private_names } => {
+            use swytchdrive_core::settings::Settings;
+            let mut s = if agent.is_some() || mode.is_some() {
+                Settings::update(&ctx.data_dir, agent.as_deref(), mode.as_deref())?
             } else {
-                swytchdrive_core::settings::Settings::load(&ctx.data_dir)
+                Settings::load(&ctx.data_dir)
             };
-            println!("agent {}  mode {:?}", s.agent, s.mode);
+            if let Some(p) = private_names {
+                s = Settings::set_private_names(&ctx.data_dir, p == "on")?;
+            }
+            println!("agent {}  mode {:?}  private names {}", s.agent, s.mode, if s.private_names { "on" } else { "off" });
         }
         Cmd::Spec { set, check } => {
             use swytchdrive_core::spec::{self, MigrationSpec};

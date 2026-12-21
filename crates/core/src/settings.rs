@@ -33,6 +33,10 @@ pub struct Settings {
     /// False until something was saved, so the window can bring over its old local values once.
     #[serde(default)]
     pub stored: bool,
+    /// Private names (SE-7): the agent's tools give refs, kinds and sizes, never file or folder
+    /// names, and the selection helper is off.
+    #[serde(default)]
+    pub private_names: bool,
 }
 
 fn none() -> String {
@@ -41,7 +45,7 @@ fn none() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { agent: none(), mode: Mode::Agentic, stored: false }
+        Settings { agent: none(), mode: Mode::Agentic, stored: false, private_names: false }
     }
 }
 
@@ -55,7 +59,17 @@ impl Settings {
         let raw: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
         let agent = raw["agent"].as_str().filter(|a| AGENTS.contains(a)).unwrap_or("none").to_owned();
         let mode = serde_json::from_value(raw["mode"].clone()).unwrap_or_default();
-        Settings { agent, mode, stored: true }
+        let private_names = raw["private_names"].as_bool().unwrap_or(false);
+        Settings { agent, mode, stored: true, private_names }
+    }
+
+    /// Turn Private names on or off, keeping everything else.
+    pub fn set_private_names(data: &Path, on: bool) -> Result<Settings> {
+        let mut s = Settings::load(data);
+        s.private_names = on;
+        s.stored = true;
+        s.save(data)?;
+        Ok(s)
     }
 
     /// Change what is given, keep the rest. Unknown values are refused, not guessed.
@@ -114,6 +128,11 @@ mod tests {
         assert_eq!((s.agent.as_str(), s.mode), ("hermes", Mode::Manual));
         assert_eq!(Settings::load(dir.path()), s);
         assert!(!s.chat_on(), "manual means no chat");
+        assert!(!s.private_names);
+        let p = Settings::set_private_names(dir.path(), true).unwrap();
+        assert!(p.private_names && p.mode == Mode::Manual && p.agent == "hermes");
+        assert!(Settings::load(dir.path()).private_names);
+        assert!(Settings::update(dir.path(), None, Some("agentic")).unwrap().private_names, "other changes keep it");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

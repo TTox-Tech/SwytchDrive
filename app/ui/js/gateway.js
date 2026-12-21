@@ -253,3 +253,33 @@ export async function autoStartHermes() {
     await quiet("start_hermes", { agentic: true });
   } catch { /* the chat shows "Hermes isn't running" with a Start button */ }
 }
+
+/** What the agent's model sees, in one line. Shown in Setup and Settings (SE-7). */
+export function seesLine() {
+  return S.privateNames
+    ? "Private names is on: the agent's model (run by your AI provider) sees your messages, account emails, counts, sizes and kinds of items, never file or folder names. Keys, tokens and file contents never reach it."
+    : "The agent's model (run by your AI provider) sees your messages, account emails, counts, sizes, and file and folder names when it lists them. Keys, tokens and file contents never reach it. Turn on Private names to keep names on this computer.";
+}
+
+/** The Private names switch. Saved in the app's settings; the agent's next tool call follows it. */
+export function privateNamesSwitch(onChange) {
+  const input = el("input", { type: "checkbox", role: "switch", id: "private-names", checked: S.privateNames });
+  const note = el("small", { role: "status" });
+  input.onchange = async () => {
+    const want = input.checked;
+    input.disabled = true;
+    try {
+      const s = await quiet("save_private_names", { on: want });
+      S.privateNames = !!s.private_names;
+      note.textContent = S.privateNames ? "Saved. The agent now sees refs, kinds and sizes only." : "Saved. The agent sees names again when it lists folders.";
+    } catch {
+      input.checked = S.privateNames;
+      note.textContent = "Not saved. Check the data folder and try again.";
+    }
+    input.disabled = false;
+    onChange?.();
+  };
+  return el("div", { className: "field" },
+    el("label", { className: "row" }, input, el("span", {}, "Private names"), el("small", { className: "quiet" }, " · the agent never sees file or folder names")),
+    note);
+}

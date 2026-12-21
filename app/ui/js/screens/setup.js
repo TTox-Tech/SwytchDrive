@@ -3,7 +3,7 @@
 // Google accounts and storage pairs are set up inside the app, by chat or on Connect.
 import { el, button, call, quiet, busy } from "../ui.js";
 import { S, setAssistant } from "../state.js";
-import { gatewayCheck, agenticMode } from "../gateway.js";
+import { gatewayCheck, agenticMode, privateNamesSwitch, seesLine } from "../gateway.js";
 import { swytchcodeAccount } from "../account.js";
 import { go } from "../app.js";
 
@@ -18,9 +18,14 @@ export default {
     const gateway = gatewayCheck(agentKey, { inSetup: true });
     const radios = [["none", "None", "Screens only"], ["hermes", "Hermes", "Recommended"], ["openclaw", "OpenClaw", ""]].map(([v, label, sub]) =>
       el("label", {}, el("input", { type: "radio", name: "assistant", value: v, checked: S.assistant === v }), label, sub ? el("small", { className: "quiet" }, ` · ${sub}`) : ""));
+    // SE-7: say plainly what the agent's model sees, and offer to keep names private.
+    const sees = el("p", { className: "small", id: "agent-sees" });
+    const privacy = el("div", {}, sees, privateNamesSwitch(() => (sees.textContent = seesLine())));
     const syncAgent = () => {
       const v = radios.map(l => l.firstChild).find(r => r.checked).value;
       gateway.select(v);
+      sees.textContent = seesLine();
+      privacy.hidden = v === "none";
       return v;
     };
     radios.forEach(l => (l.firstChild.onchange = syncAgent));
@@ -80,7 +85,7 @@ export default {
       el("div", {}, el("span", { className: "label" }, "Setup"), el("h1", { id: "screen-title" }, "Set up SwytchDrive")),
       el("section", { className: "field" }, el("span", { className: "label" }, "1 · Swytchcode account"), account.view),
       el("fieldset", {}, el("legend", {}, "2 · Assistant"), el("div", { className: "radios" }, ...radios),
-        el("small", {}, "Install and sign in to the assistant's own CLI once; SwytchDrive finds it. It never deletes."), gateway.field),
+        el("small", {}, "Install and sign in to the assistant's own CLI once; SwytchDrive finds it. It never deletes."), gateway.field, privacy),
       el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Google accounts and storage come next, inside the app. Change any of this later in Settings."), save),
       status));
   },
