@@ -1,6 +1,10 @@
 # Current state
 
-Update this page when something starts or stops working. Last update: 2026-12-20.
+Update this page when something starts or stops working. Last update: 2026-12-21.
+
+## Error codes and the run screen (F-118, F-119)
+
+21 December 2026. Every error in the CLI, the app and the agent's tools ends with one `E-xxx: what to do` line from one catalogue (`swytchdrive errors`, docs/ERRORS.md). Move shows speed, time left and what it waits on, and the window sends a desktop notification when a move needs an approval, finishes, pauses or stops while it is not focused. Verified with Rust tests, e2e and the browser suite with mocked IPC. Not yet verified: notifications in the native WebKitGTK window (it may need the desktop's notification service) and codes on real Swytchcode and Google errors, whose wording the catalogue matches by substring.
 
 ## Console: spec wizard and status panel (F-116)
 

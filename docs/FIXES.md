@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-119 | 2026-12-21 | The Move screen showed no speed or time left, nothing said what it waited on, and a finished move went unnoticed | Gap register v2 |
 | F-118 | 2026-12-21 | Errors were raw text with no code and no next step, worded differently by the CLI, the app and the agent | Gap register v2 |
 | F-117 | 2026-12-21 | The e2e check that Drive IDs never reach the assistant failed when a random job id contained "f1" | e2e on B6b |
 | F-116 | 2026-12-20 | The window could not write a spec, and Agentic showed nothing about what was set up or running | Gap register v2 |
@@ -120,6 +121,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-119 · The Move screen showed no speed or time left, nothing said what it waited on, and a finished move went unnoticed
+- **Trigger.** Gap register v2, build step B6b.
+- **Cause.** Move showed done, failed and held counts only. Time left existed on the Agentic status panel but not where the move runs, and a move that stalled on Google's rate limits or on held approvals looked the same as one that was working. A long move needs the window open to learn it ended.
+- **Fix.** Move shows speed (items per minute over the last 10 minutes) and time left from the same estimate as the status panel, and one line on what it waits on: held approvals, or no item finished for a minute or more (E-108, it retries by itself). It repaints every 15 s from local state, no IPC. Desktop notifications use the webview's own Notification API (no plugin): approval needed, finished, paused, stopped. Permission is asked from the Start or Resume click, they fire only when the window is not focused, and they carry counts only, never file names or error text.
+- **Regression check.** Desktop smoke B6b block: speed and time left from synthetic progress with a shifted clock, the stall line with E-108, the waiting line, no notification while focused, notifications on approval and finish with counts only, and a failure notification without the error text.
+- **Lesson.** Progress the person can't see from where they are isn't progress to them. Show it where the work runs, and say what it waits on.
 
 ### F-118 · Errors were raw text with no code and no next step, worded differently by the CLI, the app and the agent
 - **Trigger.** Gap register v2, build step B6b.

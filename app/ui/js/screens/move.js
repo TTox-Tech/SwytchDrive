@@ -2,6 +2,8 @@
 import { $, el, button, chip, call, quiet, busy, head, notice, table, listen, n, say } from "../ui.js";
 import { S } from "../state.js";
 import { go, currentScreen, refreshChrome } from "../app.js";
+import { eta, speed, stalledFor } from "../eta.js";
+import { askToNotify } from "../notify.js";
 
 const PAGE = 50;
 let filter = "all", query = "", offset = 0, lastNotes = [], failure = null, refreshTimer;
@@ -32,6 +34,9 @@ listen("failed", ({ payload }) => {
   if (currentScreen() === "move") go("move", { focus: false });
 });
 
+// Keeps "time left" and "waiting on" current between progress events. Reads window state only.
+setInterval(() => { if (S.running && currentScreen() === "move") paintProgress(); }, 15000);
+
 function paintProgress() {
   const p = S.progress, box = $("#progressbox");
   if (!p || !box) return;
@@ -45,6 +50,13 @@ function paintProgress() {
   $("#prog-failed").textContent = n(p.failed);
   $("#prog-waiting").textContent = n(p.waiting);
   $("#prog-current").textContent = p.current || "—";
+  const rate = speed();
+  $("#prog-speed").textContent = S.running && rate ? `${rate < 9.95 ? rate.toFixed(1) : Math.round(rate)} items/min` : "—";
+  $("#prog-eta").textContent = S.running ? (eta() || "Measuring time left…") : "";
+  // What the run waits on, in words, so a quiet bar never looks like a hang.
+  const stuck = stalledFor();
+  $("#prog-wait").textContent = !S.running ? "" : p.waiting ? `Waiting on you: ${n(p.waiting)} held for approval.`
+    : stuck >= 60 ? `No item finished for ${Math.floor(stuck / 60)} min. Google may be slowing requests (E-108); it retries by itself.` : "";
 }
 
 async function loadLedger() {
@@ -67,6 +79,7 @@ async function loadLedger() {
 }
 
 async function startOrResume(btn) {
+  askToNotify();
   await busy(btn, async () => {
     failure = null;
     await call("start_move", { plan: S.job?.id });
@@ -104,7 +117,10 @@ export default {
       el("div", { className: "stats small" },
         el("span", {}, "Failed ", el("b", { className: "mono", id: "prog-failed" })),
         el("span", {}, "Held for approval ", el("b", { className: "mono", id: "prog-waiting" })),
+        el("span", {}, "Speed ", el("b", { className: "mono", id: "prog-speed" })),
+        el("span", {}, el("b", { className: "mono", id: "prog-eta" })),
         el("span", { className: "grow", style: "text-align:right" }, "Now ", el("span", { className: "mono", id: "prog-current" })))));
+    main.append(el("p", { className: "quiet small", id: "prog-wait", role: "status" }));
     S.progress = p;
     paintProgress();
 
