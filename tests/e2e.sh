@@ -110,6 +110,9 @@ FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/s
 FAKE_CRASH_EVERY=1 $BIN scan > "$T/scan2.txt" 2> "$T/scan2.err"; grep -q "^5 items" "$T/scan2.txt"; grep -q "Using the scan from" "$T/scan2.err"
 if FAKE_CRASH_EVERY=1 $BIN scan --fresh >/dev/null 2>&1; then echo "FAIL: --fresh did not list A"; exit 1; fi
 ok "a second scan within 30 minutes reuses the first without a Swytchcode call; --fresh lists again"
+"$BIN" preflight --folder Photos > "$T/report2" 2> "$T/report2.err"; cmp <(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))['inventory'])" "$T/report") <(python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))['inventory'])" "$T/report2")
+grep -q "^Swytchcode calls: 2 this run" "$T/report2.err"
+ok "preflight --folder uses the recent scan: only the two account checks are billed"
 $BIN plan --mode transfer --method F=copy > "$T/plan-mixed.txt"; grep -q "^Photos .*Copy .* 2 " "$T/plan-mixed.txt"; grep -q "^notes.txt .*Transfer ownership" "$T/plan-mixed.txt"; ok "a folder can use its own method"
 $BIN plan --mode transfer > "$T/plan.txt"; grep -q "B must accept 3 ownership requests" "$T/plan.txt"
 grep -q "^Photos .*Transfer ownership .* 2 " "$T/plan.txt"; ok "plan prints the dry-run table"
