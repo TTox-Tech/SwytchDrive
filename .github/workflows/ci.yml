@@ -146,6 +146,8 @@ jobs:
       - run: cargo build --locked -p swytchdrive && taskset -c 0 tests/e2e.sh
       - run: python3 tests/migration_safety.py
       - run: python3 tests/agent_redteam.py
+      # OPS-5: the conformance suite passes the reference agent and catches an unsafe one.
+      - run: python3 tests/agent_conformance.py --agent reference && python3 tests/agent_conformance.py --agent unsafe --expect-fail
 
   # Shell-only tests: no build needed.
   scripts:
