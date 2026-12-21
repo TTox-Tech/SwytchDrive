@@ -14,9 +14,19 @@ Thanks for helping. SwytchDrive moves people's files, so the bar is: no data los
 
 ## Ground rules
 
-Read [AGENTS.md](AGENTS.md), [STATE.md](docs/STATE.md) and the [development plan](docs/PLAN.md) first. Before implementing a feature, follow the [feasibility check](AGENTS.md#6-ponytail-how-we-decide-what-to-write). Document what works on the free tier, what requires paid access and what remains unverified.
+Read [STATE.md](docs/STATE.md) and the [development plan](docs/PLAN.md) first. Before implementing a feature, check feasibility against the official Swytchcode docs and the pinned CLI: free-tier quotas, paid dependencies, licensing, security and the end-to-end workflow. Document what works on the free tier, what requires paid access and what remains unverified.
 
-We follow [Ponytail](https://github.com/DietrichGebert/ponytail): be lazy about the solution, never about reading. The full ladder is in [AGENTS.md](AGENTS.md).
+We follow [Ponytail](https://github.com/DietrichGebert/ponytail): be lazy about the solution, never about reading. Before writing code, stop at the first step that holds:
+
+1. Does this need to exist?
+2. Is it already in this codebase?
+3. Does the standard library do it?
+4. Is it a native platform feature (the browser, the OS keychain, Google's server-side copy)?
+5. Does an installed dependency do it?
+6. Can it be one line?
+7. Only then, the minimum that works, plus one small test if it has logic.
+
+Never cut: validation at trust boundaries, data-loss handling, security, accessibility.
 
 | Never | Always |
 |---|---|
@@ -66,7 +76,7 @@ npx @tauri-apps/cli@2.13.0 dev -c app/src-tauri/tauri.conf.json   # desktop app
 
 ## Pull request checklist
 
-- [ ] Follow [Ponytail and public attribution rules](AGENTS.md#public-attribution). Verify project-authored commits use the [maintainer identity](AGENTS.md#3-hard-rules) (or `TTox.Tech <contact@ttox.tech>`), with a verified maintainer signature. Preserve external authorship.
+- [ ] Project-authored commits use the maintainer identity (`MrCh0p808 <204815940+MrCh0p808@users.noreply.github.com>` or `TTox.Tech <contact@ttox.tech>`) and carry a verified maintainer signature. External contributors keep their own authorship.
 - [ ] Check the branch name, title, description, commit messages and trailers for assistant credits, chat links and session identifiers. Remove them before publishing.
 - [ ] `cargo clippy --workspace -- -D warnings`
 - [ ] `cargo test --workspace`

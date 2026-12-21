@@ -4,7 +4,11 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
+<<<<<<< HEAD
 22 December 2026. `main` is at dad96ff: B1 to B10 and the Swytchcode call savings are merged. B10 (accessibility checks, strings file, Tauri API as a module, signed releases and images run by digest, F-150 to F-152) landed last.
+=======
+22 December 2026. `main` is at dad96ff: B1 to B10 and the Swytchcode call savings (PRs 70 to 78) are merged, CI green on all 30 checks, including image signing and publishing. Contributor rules live in one file, [CONTRIBUTING.md](../CONTRIBUTING.md). Next: gate R (the real pilot), then the open rows in the [plan](PLAN.md).
+>>>>>>> 6793e17 (docs: keep contributor rules in CONTRIBUTING.md only)
 
 The daily limit test now runs in the foreground under GNU timeout (F-146). A local terminal probe confirmed that it can read the answer. Live copy behaviour remains unverified.
 
