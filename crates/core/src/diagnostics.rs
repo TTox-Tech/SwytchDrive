@@ -42,6 +42,7 @@ pub fn collect(data: &Path, swy_version: Option<&str>) -> Value {
         })),
         "waiting": { "move_request": r.move_request, "policy_request": r.policy_request, "question": r.question },
         "busy": r.busy.is_some(),
+        "swytchcode_calls_this_month": r.swytchcode_calls,
         "background": r.background.iter().map(|b| json!({"kind": b["kind"], "state": b["state"], "elapsed_s": b["elapsed_s"], "error": b["error"].is_string()})).collect::<Vec<_>>(),
         "audit_log": match audit {
             Ok(i) => json!({ "lines": i.lines, "intact": i.intact(), "breaks": i.breaks.len(), "before_chain": i.before_chain, "unreadable": i.unreadable }),
