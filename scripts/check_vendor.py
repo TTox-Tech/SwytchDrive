@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the JavaScript copied into app/ui/js/vendor against its pinned source.
+"""Check the JavaScript copied into app/ui/js/vendor and tests/vendor against its pinned source.
 
 Each vendored package folder holds SOURCE (npm name@version) and SHA256SUMS. Without
 arguments this checks every file against SHA256SUMS and that nothing unlisted sits in the
@@ -16,7 +16,7 @@ import tarfile
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-VENDOR = ROOT / "app" / "ui" / "js" / "vendor"
+VENDORS = [ROOT / "app" / "ui" / "js" / "vendor", ROOT / "tests" / "vendor"]
 
 
 def sums(folder):
@@ -62,7 +62,7 @@ def main():
     ap.add_argument("--fetch", action="store_true", help="also compare with the package on npm")
     args = ap.parse_args()
     failed = False
-    for folder in sorted(p for p in VENDOR.iterdir() if p.is_dir()):
+    for folder in sorted(p for v in VENDORS for p in v.iterdir() if p.is_dir()):
         errors = check(folder, args.fetch)
         for e in errors:
             print(f"{folder.name}: {e}", file=sys.stderr)
