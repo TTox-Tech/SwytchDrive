@@ -17,6 +17,7 @@ pub mod drive;
 pub mod endpoints;
 pub mod errors;
 pub mod job;
+pub mod keys;
 pub mod mcp;
 pub mod methods;
 pub mod objects_gate;
@@ -68,13 +69,13 @@ impl Ctx {
 
     /// The last read-only scan of A, encrypted at rest.
     pub fn save_scan(&self, items: &[drive::Item]) -> Result<()> {
-        std::fs::write(self.data_dir.join("scan.sdv"), vault::lock(&serde_json::to_vec(items)?)?)?;
+        std::fs::write(self.data_dir.join("scan.sdv"), vault::lock_for("scan", &serde_json::to_vec(items)?)?)?;
         Ok(())
     }
 
     pub fn load_scan(&self) -> Result<Vec<drive::Item>> {
         let data = std::fs::read(self.data_dir.join("scan.sdv")).context("No scan yet. Scan account A first.")?;
-        Ok(serde_json::from_slice(&vault::unlock(&data)?)?)
+        Ok(serde_json::from_slice(&vault::unlock_for("scan", &data)?)?)
     }
 
     /// The Swytchcode workspace this device's project uses, if one is set.

@@ -4,6 +4,9 @@ use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::Path};
 
+/// What the presets file is bound to when encrypted (see `vault::lock_for`).
+const PURPOSE: &str = "drive-pairs";
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pair {
@@ -38,7 +41,7 @@ impl Book {
             }
             Err(e) => return Err(e.into()),
         };
-        let book: Self = serde_json::from_slice(&vault::unlock(&bytes)?)?;
+        let book: Self = serde_json::from_slice(&vault::unlock_for(PURPOSE, &bytes)?)?;
         ensure!(book.workspace == workspace, "Different workspace");
         Ok(book)
     }
@@ -95,7 +98,7 @@ impl Book {
         let mut book = Self::read(dir, workspace)?;
         ensure!(book.revision == revision, "Stale revision");
         book.put(index, pair)?;
-        let data = vault::lock(&serde_json::to_vec(&book)?)?;
+        let data = vault::lock_for(PURPOSE, &serde_json::to_vec(&book)?)?;
         let tmp = dir.join(format!("pairs-{}.tmp", new_id()));
         let mut file = fs::File::create_new(&tmp)?;
         file.write_all(&data)?;

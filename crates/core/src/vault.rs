@@ -1,18 +1,21 @@
 //! Local secrets and encryption.
 //!
 //! * At rest: the move manifest (file names, ids, emails) is sealed with XChaCha20-Poly1305
-//!   under a 256-bit key kept in the OS keychain (Secret Service / Windows Credential Manager /
-//!   macOS Keychain). 256-bit symmetric keys stay strong against quantum attacks.
+//!   under a random 256-bit data key kept in the OS keychain (Secret Service / Windows
+//!   Credential Manager / macOS Keychain). 256-bit symmetric keys stay strong against quantum
+//!   attacks. Each file (format `SDV2`) names its key by id and is bound to its purpose (what
+//!   it is and, for job rows, which job and row) as associated data, so a file or a row can't be
+//!   swapped for another. `rotate` makes a new data key; retired keys stay readable.
 //! * Leaving this machine: `seal`/`open` use a hybrid post-quantum KEM, X25519 + ML-KEM-768
 //!   (FIPS 203), combined with HKDF-SHA256. Both would have to break to read the data, so a
 //!   recorded file can't be "harvested now, decrypted later".
-//! * Headless machines without a keychain: set SWYTCHDRIVE_PASSPHRASE; the key is derived with
-//!   Argon2id instead, and secrets (tokens, agent keys) become sealed 0600 files under
-//!   $SWYTCHDRIVE_HOME/secrets.
+//! * Headless machines without a keychain: set SWYTCHDRIVE_PASSPHRASE; secrets (tokens, agent
+//!   keys and the data key itself) become 0600 files under $SWYTCHDRIVE_HOME/secrets, sealed
+//!   with a key derived from the passphrase with Argon2id.
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use chacha20poly1305::{aead::Aead, KeyInit, XChaCha20Poly1305, XNonce};
+use chacha20poly1305::{aead::{Aead, Payload}, KeyInit, XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use ml_kem::{ml_kem_768, Decapsulate, Encapsulate, Kem, KeyExport, MlKem768};
 use rand_core::{OsRng, RngCore};
@@ -20,7 +23,11 @@ use sha2::Sha256;
 use zeroize::Zeroizing;
 
 const SERVICE: &str = "swytchdrive";
-const MAGIC_LOCAL: &[u8; 4] = b"SDV1";
+const MAGIC_LOCAL: &[u8; 4] = b"SDV1"; // before purpose binding; still read, and used for secret files
+const MAGIC_V2: &[u8; 4] = b"SDV2"; // "SDV2" || key id (8) || nonce (24) || ciphertext; AAD = magic || key id || purpose
+const KID_LEN: usize = 8;
+const DATA_KEY: &str = "state-key";
+const RETIRED_LIST: &str = "state-key-retired"; // retired key ids, oldest first, comma separated
 const MAGIC_SEAL: &[u8; 4] = b"SDS1";
 const EK_LEN: usize = 1184; // ML-KEM-768 encapsulation key
 const CT_LEN: usize = 1088; // ML-KEM-768 ciphertext
@@ -48,6 +55,10 @@ fn secret_file(name: &str) -> Result<std::path::PathBuf> {
     }
     let base = match std::env::var_os("SWYTCHDRIVE_HOME") {
         Some(h) => std::path::PathBuf::from(h),
+        // Tests never touch the real data folder's secrets.
+        #[cfg(test)]
+        None => std::env::temp_dir().join(format!("sd-test-secrets-{}", std::process::id())),
+        #[cfg(not(test))]
         None => directories::ProjectDirs::from("tech", "TTox", "SwytchDrive").ok_or_else(|| anyhow!("no home folder"))?.data_dir().to_path_buf(),
     };
     Ok(base.join("secrets").join(name))
@@ -56,7 +67,7 @@ fn secret_file(name: &str) -> Result<std::path::PathBuf> {
 pub fn secret_get(name: &str) -> Result<Option<String>> {
     if passphrase().is_some() {
         return match std::fs::read(secret_file(name)?) {
-            Ok(b) => Ok(Some(String::from_utf8(unlock(&b)?)?)),
+            Ok(b) => Ok(Some(String::from_utf8(unlock_v1(&b)?)?)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),
         };
@@ -82,7 +93,7 @@ pub fn secret_set(name: &str, value: &str) -> Result<()> {
             o.mode(0o600);
         }
         use std::io::Write;
-        return o.open(path)?.write_all(&lock(value.as_bytes())?).map_err(Into::into);
+        return o.open(path)?.write_all(&lock_v1(value.as_bytes())?).map_err(Into::into);
     }
     keyring::Entry::new(SERVICE, name)?.set_password(value).map_err(|e| anyhow!("keychain: {e}"))
 }
@@ -126,43 +137,164 @@ fn process_salt() -> [u8; 16] {
     *SALT.get_or_init(rand_bytes::<16>)
 }
 
-fn keychain_key() -> Result<Key> {
-    // One keychain round-trip per process, not one per save.
-    static KEY: std::sync::OnceLock<Key> = std::sync::OnceLock::new();
-    if let Some(k) = KEY.get() {
-        return Ok(k.clone());
-    }
-    let k = keychain_key_uncached()?;
-    Ok(KEY.get_or_init(|| k).clone())
+/// The data key's id: 8 bytes of SHA-256 over a label and the key. Says which key a file
+/// needs without saying anything about the key.
+fn key_id(key: &[u8; 32]) -> [u8; KID_LEN] {
+    let mut h = <Sha256 as sha2::Digest>::new();
+    sha2::Digest::update(&mut h, b"swytchdrive state key id v1");
+    sha2::Digest::update(&mut h, key);
+    let d = sha2::Digest::finalize(h);
+    d[..KID_LEN].try_into().expect("8 of 32 bytes")
 }
 
-fn keychain_key_uncached() -> Result<Key> {
-    if let Some(b) = secret_get("state-key")? {
-        let v = B64.decode(b)?;
-        let mut k = Zeroizing::new([0u8; 32]);
-        k.copy_from_slice(v.get(..32).ok_or_else(|| anyhow!("bad state key"))?);
-        return Ok(k);
-    }
-    let k = Zeroizing::new(rand_bytes::<32>());
-    secret_set("state-key", &B64.encode(*k))?;
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn retired_name(kid: &[u8; KID_LEN]) -> String {
+    format!("{DATA_KEY}-{}", hex(kid))
+}
+
+fn decode_key(b64: &str) -> Result<Key> {
+    let v = Zeroizing::new(B64.decode(b64)?);
+    let mut k = Zeroizing::new([0u8; 32]);
+    k.copy_from_slice(v.get(..32).ok_or_else(|| anyhow!("bad state key"))?);
     Ok(k)
 }
 
-fn aead(key: &[u8; 32], plain: &[u8]) -> Result<(Vec<u8>, [u8; 24])> {
+/// Data keys this process has used, by id. The current one is cached so a move that saves
+/// thousands of times asks the keychain once.
+struct Keys {
+    current: Option<[u8; KID_LEN]>,
+    known: std::collections::HashMap<[u8; KID_LEN], Key>,
+}
+
+fn keys() -> &'static std::sync::Mutex<Keys> {
+    static KEYS: std::sync::OnceLock<std::sync::Mutex<Keys>> = std::sync::OnceLock::new();
+    KEYS.get_or_init(|| std::sync::Mutex::new(Keys { current: None, known: Default::default() }))
+}
+
+/// The current data key and its id; made on first use. On a headless machine it is a secret
+/// file sealed with the passphrase key, like every other secret.
+fn current_key() -> Result<(Key, [u8; KID_LEN])> {
+    let mut keys = keys().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(kid) = keys.current {
+        return Ok((keys.known[&kid].clone(), kid));
+    }
+    let key = match secret_get(DATA_KEY).context("no OS keychain; set SWYTCHDRIVE_PASSPHRASE on headless machines")? {
+        Some(b) => decode_key(&b)?,
+        None => {
+            let k = Zeroizing::new(rand_bytes::<32>());
+            secret_set(DATA_KEY, &B64.encode(*k))?;
+            k
+        }
+    };
+    let kid = key_id(&key);
+    keys.known.insert(kid, key.clone());
+    keys.current = Some(kid);
+    Ok((key, kid))
+}
+
+/// The key a file names: the current one, or a retired one kept after `rotate`.
+fn key_by_id(kid: &[u8; KID_LEN]) -> Result<Key> {
+    let (cur, cur_id) = current_key()?;
+    if &cur_id == kid {
+        return Ok(cur);
+    }
+    let mut keys = keys().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(k) = keys.known.get(kid) {
+        return Ok(k.clone());
+    }
+    let b = secret_get(&retired_name(kid))?.ok_or_else(|| anyhow!("this file needs a data key this device no longer has (key {})", hex(kid)))?;
+    let k = decode_key(&b)?;
+    ensure!(&key_id(&k) == kid, "the saved key {} does not match its id", hex(kid));
+    keys.known.insert(*kid, k.clone());
+    Ok(k)
+}
+
+/// Tests that switch homes or passphrases start from a clean key cache.
+#[cfg(test)]
+pub(crate) fn forget_keys() {
+    let mut keys = keys().lock().unwrap_or_else(|e| e.into_inner());
+    keys.current = None;
+    keys.known.clear();
+}
+
+/// The current data key's id, for status lines and diagnostics.
+pub fn key_id_hex() -> Result<String> {
+    Ok(hex(&current_key()?.1))
+}
+
+/// Make a new data key for everything written from now on. The old key is kept first, under
+/// its id, so files and audit lines written with it still open. Returns (old id, new id).
+/// Rewriting files with the new key is `crate::keys::rekey`.
+pub fn rotate() -> Result<(String, String)> {
+    let (old, old_id) = current_key()?;
+    secret_set(&retired_name(&old_id), &B64.encode(*old))?;
+    let mut list = list_retired()?;
+    if !list.contains(&old_id) {
+        list.push(old_id);
+        secret_set(RETIRED_LIST, &list.iter().map(|k| hex(k)).collect::<Vec<_>>().join(","))?;
+    }
+    let new = Zeroizing::new(rand_bytes::<32>());
+    secret_set(DATA_KEY, &B64.encode(*new))?;
+    let new_id = key_id(&new);
+    let mut keys = keys().lock().unwrap_or_else(|e| e.into_inner());
+    keys.known.insert(new_id, new);
+    keys.current = Some(new_id);
+    Ok((hex(&old_id), hex(&new_id)))
+}
+
+fn aead(key: &[u8; 32], plain: &[u8], aad: &[u8]) -> Result<(Vec<u8>, [u8; 24])> {
     let nonce = rand_bytes::<24>();
-    let ct = XChaCha20Poly1305::new(key.into()).encrypt(&XNonce::from(nonce), plain).map_err(|_| anyhow!("encrypt failed"))?;
+    let ct = XChaCha20Poly1305::new(key.into())
+        .encrypt(&XNonce::from(nonce), Payload { msg: plain, aad })
+        .map_err(|_| anyhow!("encrypt failed"))?;
     Ok((ct, nonce))
 }
 
-fn unaead(key: &[u8; 32], nonce: &[u8], ct: &[u8]) -> Result<Vec<u8>> {
+fn unaead(key: &[u8; 32], nonce: &[u8], ct: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     let nonce = XNonce::try_from(nonce).map_err(|_| anyhow!("bad nonce"))?;
     XChaCha20Poly1305::new(key.into())
-        .decrypt(&nonce, ct)
-        .map_err(|_| anyhow!("cannot decrypt: wrong key or the file was changed"))
+        .decrypt(&nonce, Payload { msg: ct, aad })
+        .map_err(|_| anyhow!("cannot decrypt: wrong key, a file from another place, or the file was changed"))
 }
 
-/// Encrypt for this machine.
-pub fn lock(plain: &[u8]) -> Result<Vec<u8>> {
+fn aad(kid: &[u8; KID_LEN], purpose: &str) -> Vec<u8> {
+    [MAGIC_V2.as_slice(), kid, purpose.as_bytes()].concat()
+}
+
+/// Encrypt for this machine, bound to `purpose`: what the data is and where it belongs (for
+/// example `scan` or `job:<id>:row:<n>`). It opens only with the same purpose.
+pub fn lock_for(purpose: &str, plain: &[u8]) -> Result<Vec<u8>> {
+    let (key, kid) = current_key()?;
+    let (ct, nonce) = aead(&key, plain, &aad(&kid, purpose))?;
+    Ok([MAGIC_V2.as_slice(), &kid, &nonce, &ct].concat())
+}
+
+/// Open what `lock_for` wrote with the same purpose. Files from before purpose binding (`SDV1`)
+/// still open; they are rewritten in the new form on their next save.
+pub fn unlock_for(purpose: &str, data: &[u8]) -> Result<Vec<u8>> {
+    match data.get(..4) {
+        Some(m) if m == MAGIC_LOCAL => unlock_v1(data),
+        Some(m) if m == MAGIC_V2 => {
+            ensure!(data.len() >= 4 + KID_LEN + 24 + 16, "truncated");
+            let kid: [u8; KID_LEN] = data[4..4 + KID_LEN].try_into()?;
+            let key = key_by_id(&kid)?;
+            unaead(&key, &data[4 + KID_LEN..4 + KID_LEN + 24], &data[4 + KID_LEN + 24..], &aad(&kid, purpose))
+        }
+        _ => bail!("not a SwytchDrive state file"),
+    }
+}
+
+/// Re-encrypt with the current key, same purpose. Used after `rotate`.
+pub fn rewrap(purpose: &str, data: &[u8]) -> Result<Vec<u8>> {
+    lock_for(purpose, &Zeroizing::new(unlock_for(purpose, data)?))
+}
+
+/// The older format, still used for secret files on headless machines (they hold the data key,
+/// so they can't use it). Kind 1 = the keychain data key, kind 2 = a passphrase-derived key.
+fn lock_v1(plain: &[u8]) -> Result<Vec<u8>> {
     let mut out = MAGIC_LOCAL.to_vec();
     let key = match passphrase() {
         Some(p) => {
@@ -173,21 +305,28 @@ pub fn lock(plain: &[u8]) -> Result<Vec<u8>> {
         }
         _ => {
             out.push(1);
-            keychain_key().context("no OS keychain; set SWYTCHDRIVE_PASSPHRASE on headless machines")?
+            current_key()?.0
         }
     };
-    let (ct, nonce) = aead(&key, plain)?;
+    let (ct, nonce) = aead(&key, plain, b"")?;
     out.extend_from_slice(&nonce);
     out.extend_from_slice(&ct);
     Ok(out)
 }
 
-pub fn unlock(data: &[u8]) -> Result<Vec<u8>> {
+/// Tests that need a file in the older format, as an earlier version wrote it.
+#[cfg(test)]
+pub(crate) fn lock_v1_for_tests(plain: &[u8]) -> Result<Vec<u8>> {
+    lock_v1(plain)
+}
+
+fn unlock_v1(data: &[u8]) -> Result<Vec<u8>> {
     if data.len() < 5 + 24 || &data[..4] != MAGIC_LOCAL {
         bail!("not a SwytchDrive state file");
     }
     let (key, rest) = match data[4] {
-        1 => (keychain_key()?, &data[5..]),
+        // Before rotation existed there was one keychain key; it is the first data key.
+        1 => (first_key()?, &data[5..]),
         2 => {
             let p = std::env::var("SWYTCHDRIVE_PASSPHRASE").map_err(|_| anyhow!("this file needs SWYTCHDRIVE_PASSPHRASE"))?;
             let salt: [u8; 16] = data.get(5..21).ok_or_else(|| anyhow!("truncated"))?.try_into()?;
@@ -198,7 +337,24 @@ pub fn unlock(data: &[u8]) -> Result<Vec<u8>> {
     if rest.len() < 24 {
         bail!("truncated");
     }
-    unaead(&key, &rest[..24], &rest[24..])
+    unaead(&key, &rest[..24], &rest[24..], b"")
+}
+
+/// The data key that `SDV1` kind 1 files were written with: the device's first one. After a
+/// rotation that is the oldest retired key.
+fn first_key() -> Result<Key> {
+    match list_retired()?.first() {
+        Some(kid) => key_by_id(kid),
+        None => Ok(current_key()?.0),
+    }
+}
+
+/// Retired data key ids, oldest first. Kept as a small list next to the keys.
+fn list_retired() -> Result<Vec<[u8; KID_LEN]>> {
+    Ok(secret_get(RETIRED_LIST)?.unwrap_or_default().split(',').filter_map(|h| {
+        let b: Vec<u8> = (0..h.len()).step_by(2).filter_map(|i| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok())).collect();
+        b.try_into().ok()
+    }).collect())
 }
 
 // ---------- post-quantum hybrid seal ----------
@@ -253,7 +409,7 @@ pub fn seal(public: &str, plain: &[u8]) -> Result<Vec<u8>> {
     let kem_ss = Zeroizing::new(kem_ss);
 
     let key = hybrid_key(x_ss.as_bytes(), &kem_ss, eph_pk.as_bytes(), &ct)?;
-    let (body, nonce) = aead(&key, plain)?;
+    let (body, nonce) = aead(&key, plain, b"")?;
     let mut out = MAGIC_SEAL.to_vec();
     out.extend_from_slice(eph_pk.as_bytes());
     out.extend_from_slice(&ct);
@@ -279,7 +435,7 @@ pub fn open(secret_b64: &str, data: &[u8]) -> Result<Vec<u8>> {
     let ct = ml_kem_768::Ciphertext::try_from(ct_bytes).map_err(|_| anyhow!("bad ciphertext"))?;
     let kem_ss = Zeroizing::new(dk.decapsulate(&ct));
     let key = hybrid_key(x_ss.as_bytes(), &kem_ss, &eph, ct_bytes)?;
-    unaead(&key, nonce, body)
+    unaead(&key, nonce, body, b"")
 }
 
 /// New secrets keep the 64-byte FIPS 203 seed. Secrets made before ml-kem 0.3 hold the expanded
@@ -341,38 +497,111 @@ mod tests {
 
         let locked = B64.decode(include_str!("testdata/vault-v1-locked.b64").trim()).unwrap();
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "fixture passphrase");
-        let opened = unlock(&locked);
+        let opened = unlock_for("any", &locked);
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "wrong passphrase");
-        let wrong = unlock(&locked);
+        let wrong = unlock_for("any", &locked);
         std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
         assert_eq!(opened.unwrap(), b"locked before the crypto crate upgrade");
         assert!(wrong.is_err());
     }
 
+    /// A fresh home and passphrase, with a clean key cache; restored on drop.
+    struct Home {
+        _env: std::sync::MutexGuard<'static, ()>,
+        dir: tempfile::TempDir,
+    }
+    impl Home {
+        fn new(pass: &str) -> Self {
+            let env = TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+            let dir = tempfile::tempdir().unwrap();
+            std::env::set_var("SWYTCHDRIVE_HOME", dir.path());
+            std::env::set_var("SWYTCHDRIVE_PASSPHRASE", pass);
+            forget_keys();
+            Home { _env: env, dir }
+        }
+    }
+    impl Drop for Home {
+        fn drop(&mut self) {
+            forget_keys();
+            std::env::remove_var("SWYTCHDRIVE_HOME");
+            std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
+        }
+    }
+
     #[test]
     fn passphrase_lock_round_trip() {
-        let _env = TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
-        let locked = lock(b"state").unwrap();
-        assert_eq!(unlock(&locked).unwrap(), b"state");
+        let home = Home::new("correct horse");
+        let locked = lock_for("scan", b"state").unwrap();
+        assert_eq!(&locked[..4], MAGIC_V2);
+        assert_eq!(unlock_for("scan", &locked).unwrap(), b"state");
 
-        // Same env, so the headless secret store is checked in this test (env is process-wide).
-        let home = std::env::temp_dir().join(format!("sd-secrets-{}", std::process::id()));
-        std::env::set_var("SWYTCHDRIVE_HOME", &home);
+        // The headless secret store holds secrets, and the data key, sealed with the passphrase.
         assert_eq!(secret_get("swytchcode-token").unwrap(), None);
         secret_set("swytchcode-token", "tok").unwrap();
-        let raw = std::fs::read(home.join("secrets/swytchcode-token")).unwrap();
+        let raw = std::fs::read(home.dir.path().join("secrets/swytchcode-token")).unwrap();
         assert!(!raw.windows(3).any(|w| w == b"tok"), "secret must not be stored in clear");
         assert_eq!(secret_get("swytchcode-token").unwrap().as_deref(), Some("tok"));
         assert!(secret_set("../x", "v").is_err());
         secret_delete("swytchcode-token").unwrap();
         assert_eq!(secret_get("swytchcode-token").unwrap(), None);
-        std::fs::remove_dir_all(&home).ok();
-        std::env::remove_var("SWYTCHDRIVE_HOME");
+        assert!(home.dir.path().join("secrets/state-key").exists());
 
+        // Another passphrase can't open the data key, so it can't open the file either.
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "wrong");
-        assert!(unlock(&locked).is_err());
-        std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
+        forget_keys();
+        assert!(unlock_for("scan", &locked).is_err());
+    }
+
+    #[test]
+    fn a_file_opens_only_for_its_own_purpose_and_unchanged() {
+        let _home = Home::new("correct horse");
+        let row = lock_for("job:j1:row:3", b"entry").unwrap();
+        assert_eq!(unlock_for("job:j1:row:3", &row).unwrap(), b"entry");
+        // Moved to another row, another job or another kind of file: refused.
+        for other in ["job:j1:row:4", "job:j2:row:3", "scan", ""] {
+            assert!(unlock_for(other, &row).is_err(), "{other}");
+        }
+        // Any changed byte (key id, nonce or body) is refused.
+        for at in [5, 4 + KID_LEN + 1, row.len() - 1] {
+            let mut bad = row.clone();
+            bad[at] ^= 1;
+            assert!(unlock_for("job:j1:row:3", &bad).is_err(), "byte {at}");
+        }
+        assert!(unlock_for("scan", b"SDV9 not ours").is_err());
+    }
+
+    #[test]
+    fn rotation_makes_a_new_key_and_older_files_still_open() {
+        let _home = Home::new("correct horse");
+        let v1 = lock_v1(b"before purposes").unwrap();
+        let old = lock_for("scan", b"before rotation").unwrap();
+        // An SDV1 file from a keychain machine (kind 1) was sealed with the first data key.
+        let first = current_key().unwrap().0;
+        let (ct, nonce) = aead(&first, b"kind one", b"").unwrap();
+        let kind1 = [MAGIC_LOCAL.as_slice(), &[1], &nonce, &ct].concat();
+
+        let before = key_id_hex().unwrap();
+        let (retired, now) = rotate().unwrap();
+        assert_eq!(retired, before);
+        assert_ne!(now, before);
+        let new = lock_for("scan", b"after rotation").unwrap();
+        assert_eq!(hex(&new[4..4 + KID_LEN]), now);
+
+        // A fresh process (no cache) still opens all of them, and rewrap moves one to the new key.
+        forget_keys();
+        assert_eq!(unlock_for("scan", &old).unwrap(), b"before rotation");
+        assert_eq!(unlock_for("scan", &new).unwrap(), b"after rotation");
+        assert_eq!(unlock_for("anything", &v1).unwrap(), b"before purposes");
+        assert_eq!(unlock_for("anything", &kind1).unwrap(), b"kind one");
+        let moved = rewrap("scan", &old).unwrap();
+        assert_eq!(hex(&moved[4..4 + KID_LEN]), now);
+        assert_eq!(unlock_for("scan", &moved).unwrap(), b"before rotation");
+
+        // A second rotation keeps both earlier keys.
+        rotate().unwrap();
+        forget_keys();
+        assert_eq!(unlock_for("scan", &old).unwrap(), b"before rotation");
+        assert_eq!(unlock_for("anything", &kind1).unwrap(), b"kind one");
+        assert_eq!(list_retired().unwrap().len(), 2);
     }
 }
-
