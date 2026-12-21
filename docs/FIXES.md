@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-118 | 2026-12-21 | Errors were raw text with no code and no next step, worded differently by the CLI, the app and the agent | Gap register v2 |
 | F-117 | 2026-12-21 | The e2e check that Drive IDs never reach the assistant failed when a random job id contained "f1" | e2e on B6b |
 | F-116 | 2026-12-20 | The window could not write a spec, and Agentic showed nothing about what was set up or running | Gap register v2 |
 | F-115 | 2026-12-20 | The container and desktop images stopped building after the spec schema arrived | CI on PR 61 |
@@ -119,6 +120,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-118 · Errors were raw text with no code and no next step, worded differently by the CLI, the app and the agent
+- **Trigger.** Gap register v2, build step B6b.
+- **Cause.** Each surface printed the underlying error string. Common failures (session expired, quota, a key missing, a plan changed since review) gave no fix, and support had nothing short to ask for.
+- **Fix.** `core::errors` holds one catalogue of 28 codes (E-101 to E-402: Swytchcode and Google, plans and moves, specs and config, the assistant), each with a plain fix. The CLI, the app and the agent's tool errors all go through `errors::explain`, which adds one `E-xxx: fix` line to the original message, once. `swytchdrive errors [CODE]` lists or explains them, and `docs/ERRORS.md` is the same table.
+- **Regression check.** `errors::tests::codes_are_unique_and_documented` (every code has a row in docs/ERRORS.md), `errors::tests::real_messages_get_their_code_once`, e2e errors block (a bad spec ends with E-303, `errors E-204`, all codes listed, an unknown code refused).
+- **Lesson.** An error is for the person who reads it. Say what to do next, in the same words everywhere.
 
 ### F-117 · The e2e check that Drive IDs never reach the assistant failed when a random job id contained "f1"
 - **Trigger.** e2e while building B6b.
