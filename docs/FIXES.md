@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-117 | 2026-12-21 | The e2e check that Drive IDs never reach the assistant failed when a random job id contained "f1" | e2e on B6b |
 | F-116 | 2026-12-20 | The window could not write a spec, and Agentic showed nothing about what was set up or running | Gap register v2 |
 | F-115 | 2026-12-20 | The container and desktop images stopped building after the spec schema arrived | CI on PR 61 |
 | F-114 | 2026-12-20 | Switching between Agentic and Manual changed how a plan moves files | Building B6a |
@@ -118,6 +119,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-117 · The e2e check that Drive IDs never reach the assistant failed when a random job id contained "f1"
+- **Trigger.** e2e while building B6b.
+- **Cause.** The check searched the assistant's scan JSON for the fixture IDs `rootA` and `f1` as plain substrings. The job and scan ids are random hex, so about one run in sixteen had "f1" inside an id.
+- **Fix.** The check removes the job and scan ids first and matches whole words only.
+- **Regression check.** tests/e2e.sh assistant scan block.
+- **Lesson.** A "must not contain" check on random data needs word boundaries, or it fails at random.
 
 ### F-116 · The window could not write a spec, and Agentic showed nothing about what was set up or running
 - **Trigger.** Gap register v2, UX-1 and UX-2 (B6a).
