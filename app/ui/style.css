@@ -413,6 +413,7 @@ dl.rows dd > .row input { flex: 1; min-width: 200px; }
 .specscope { display: grid; grid-template-columns: minmax(0, 1fr) auto 150px; align-items: center; gap: 12px; padding: 6px 4px; border-bottom: var(--edge); }
 .specmethods summary { cursor: pointer; }
 .specmethods[open] { display: grid; gap: 8px; }
+.specmethods .specscope { grid-template-columns: minmax(0, 1fr) auto 200px; }
 .specscope .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .specbody textarea { width: 100%; font: 400 14px/20px var(--m); }
 .specsummary { display: grid; gap: 6px; }
