@@ -4,11 +4,11 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
-22 December 2026. `main` is at 28cffea: B1 to B9 and the Swytchcode call savings (PRs 70 to 77) are merged, CI green. B10 (accessibility checks, strings file, Tauri API as a module, signed releases and images run by digest, F-150 to F-152) is in review.
+22 December 2026. `main` is at dad96ff: B1 to B10 and the Swytchcode call savings are merged. B10 (accessibility checks, strings file, Tauri API as a module, signed releases and images run by digest, F-150 to F-152) landed last.
 
 The daily limit test now runs in the foreground under GNU timeout (F-146). A local terminal probe confirmed that it can read the answer. Live copy behaviour remains unverified.
 
-21 December 2026. `main` is at 6b8b40b. Built and on `main`: batches B1 to B8b of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip", a method per folder, delta runs and automatic resume at the daily limit) and the gate R script. Fix log runs to F-152. B8a (post-quantum TLS for our own HTTPS, purpose-bound state, key rotation) and B8b (agent sandbox, tool budget and large-move confirm, Private names) are on main. The Swytchcode call savings (F-131 to F-135, F-145, F-147, PRs 70 to 74) and B8c (policy gate, pinned pack hashes, threat model v2, agent conformance, PR 76) are in review and land in that order. The policy gate passed 13 self-tests and the comparison against main. The focused F-144 test passed for unknown vault versions. CodeQL needs a fresh PR run.
+21 December 2026. `main` is at 6b8b40b. Built and on `main`: batches B1 to B8b of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip", a method per folder, delta runs and automatic resume at the daily limit) and the gate R script. Fix log runs to F-153. B8a (post-quantum TLS for our own HTTPS, purpose-bound state, key rotation) and B8b (agent sandbox, tool budget and large-move confirm, Private names) are on main. The Swytchcode call savings (F-131 to F-135, F-145, F-147, PRs 70 to 74) and B8c (policy gate, pinned pack hashes, threat model v2, agent conformance, PR 76) are in review and land in that order. The policy gate passed 13 self-tests and the comparison against main. The focused F-144 test passed for unknown vault versions. CodeQL needs a fresh PR run.
 
 B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one endpoint, the route and traffic in `objects plan`, F-148 and F-149) is in review and lands after B8c.
 
@@ -33,6 +33,10 @@ B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one e
 **Known open items:** redacted rotating app log (BE-12), endpoints managed in the app (UX-7), object storage plans from a spec (still `swytchdrive objects plan`), Drive's changes feed for delta runs (needs Swytchcode to confirm the catalog methods; rescan is used now), OP-1. Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
+
+## README rewritten, with a demo at the top (F-153)
+
+22 December 2026. The README opens with an 18-second demo GIF, is about a quarter shorter, and matches the code again: Google Cloud Storage and Azure Blob work from the CLI, the agent has 18 tools, the policy packs hold 17 and 3 policies. Its status table separates what passes in tests from what has run for real. The GIF is cut from the product video, uses sample data and still labels GCS and Azure as "next". Verified by checking every relative link and anchor, and the tool and policy counts against `mcp.rs` and the two packs. Nothing in the app changed.
 
 ## Signed releases, images by digest, accessibility checks and the strings file (F-150 to F-152)
 
