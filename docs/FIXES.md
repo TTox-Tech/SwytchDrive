@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-153 | 2026-12-22 | The README said Azure Blob and Google Cloud Storage were not built, listed 15 agent tools instead of 18, and buried the product under detail | Maintainer review |
 | F-152 | 2026-12-22 | The VM pulled the desktop image by a tag anyone with push access could move, and never checked who built it | Gap OPS-3 (build plan B10) |
 | F-151 | 2026-12-22 | Any script in the window could reach the app's commands through the global Tauri object | Gap UX-9 (build plan B10) |
 | F-150 | 2026-12-22 | Wide tables and the activity log scrolled but could not be reached or scrolled with the keyboard | axe in the desktop smoke (UX-8, B10) |
@@ -205,6 +206,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Setup raises `execution_policy.max_response_bytes` to 1 MB in `manifest.json` for the Drive provider's entries only (raise only: a bigger limit or "no limit" someone set stays). Listings then ask for 1,000 files a page, Drive's maximum, and keep 200 when the manifest has no matching entry. Measured with the fake: a scan of 11,000 items went from 56 calls to 12.
 - **Regression check.** `swy::tests::response_limit_is_raised_only_for_this_provider_and_never_lowered`, `drive::tests::pages_follow_the_response_limit`, e2e "setup lets one Drive answer be 1 MB". The fake now writes a manifest entry on `get` and, with `FAKE_REAL_PAGES=1`, pages and cuts answers by bytes like swy.
 - **Lesson.** On a metered gateway the unit of cost is the call, not the byte: size pages to the largest answer the gateway allows, and count calls in tests.
+### F-153 · The README had fallen behind the code
+- **Trigger.** Maintainer review: too long, hard to read, no demo.
+- **Cause.** Batches B8 to B10 added connectors, tools and release signing, but the README tables were edited in some places and not in others, so it contradicted itself on GCS and Azure.
+- **Fix.** Rewritten around what a reader needs first: a demo, why it exists, what works, how to run it. Each fact appears once; detail is folded or linked. `docs/STATE.md` stays the dated record.
+- **Regression check.** Every relative link and anchor resolves; tool and policy counts were read from `crates/core/src/mcp.rs` and the packs.
+- **Lesson.** Put a fact in one table only. Two copies drift apart.
+
 ### F-152 · The VM ran whatever image a tag pointed at
 - **Trigger.** Gap OPS-3 and the Dec 19 audit: `vm-setup.sh` and `swytchdrive-demo` ran `podman pull <image>:<tag>`; nothing published a signature or provenance, so nothing could be checked.
 - **Cause.** The container workflow pushed tags only; the launcher trusted the registry's answer for the tag.
