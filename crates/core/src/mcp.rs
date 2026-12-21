@@ -279,7 +279,7 @@ pub fn tools() -> Value {
         {"name": "scan_source", "description": "Start listing every file and folder in account A (read-only) in the background. Returns a job_id at once; call job_status with it until state is done, which then gives the scan_id and the top level with refs. A big Drive takes minutes: tell the person it is running.", "inputSchema": none},
         {"name": "job_status", "description": "State of a background job from scan_source or verify: running (with items seen so far), done (with its result), failed (with the reason), cancelled or interrupted (start it again). Waits up to 20 s for a running job to finish before answering.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
         {"name": "cancel_job", "description": "Stop a running scan or verify job. Safe: neither changes Drive files.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
-        {"name": "list_folder", "description": "Children of one folder from the saved scan. Omit ref for the top level.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "ref": {"type": "integer", "minimum": 0}}, "required": ["scan_id"], "additionalProperties": false}},
+        {"name": "list_folder", "description": "Children of one folder from the saved scan. Omit ref for the top level. When the person turned on Private names, rows have a kind (folder, image, pdf…) instead of a name: refer to items by ref, kind and size, and never guess names.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "ref": {"type": "integer", "minimum": 0}}, "required": ["scan_id"], "additionalProperties": false}},
         {"name": "preview_copy_all", "description": "Count what copying all of A to B would take after local rules, and whether it fits. Saves nothing.", "inputSchema": none},
         {"name": "draft_copy_plan", "description": "Save a copy plan for 1-200 refs from the saved scan (folders include their contents). Originals stay in A. Starts nothing.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1, "maxItems": MAX_REFS}}, "required": ["scan_id", "refs"], "additionalProperties": false}},
         {"name": "get_spec", "description": "The saved migration spec (what moves, from where to where, conflicts, checks, schedule), its one-line summary and spec_hash. Read-only.", "inputSchema": none},
@@ -389,7 +389,7 @@ fn run_tool(name: &str, args: &Value) -> Result<Value> {
         "list_folder" => {
             let items = ctx.load_scan()?;
             check_scan(&items, args)?;
-            Ok(json!({"rows": rows(&items, args["ref"].as_u64())?}))
+            Ok(json!({"rows": rows(&items, args["ref"].as_u64(), private_names(&ctx))?}))
         }
         "preview_copy_all" => Ok(serde_json::to_value(ctx.preview_all_copies()?)?),
         "draft_copy_plan" => draft(&ctx, args),
@@ -509,8 +509,35 @@ fn check_scan(items: &[Item], args: &Value) -> Result<()> {
     Ok(())
 }
 
+/// Private names (SE-7): the person chose to keep file and folder names from the agent.
+fn private_names(ctx: &Ctx) -> bool {
+    crate::settings::Settings::load(&ctx.data_dir).private_names
+}
+
+/// What a row is, without its name: enough for the agent to reason about a folder of photos.
+fn kind(i: &Item) -> &'static str {
+    let m = i.mime.as_str();
+    if i.is_folder() {
+        "folder"
+    } else if m.starts_with("application/vnd.google-apps.") {
+        "google_doc"
+    } else if m.starts_with("image/") {
+        "image"
+    } else if m.starts_with("video/") {
+        "video"
+    } else if m.starts_with("audio/") {
+        "audio"
+    } else if m == "application/pdf" {
+        "pdf"
+    } else if m.starts_with("text/") {
+        "text"
+    } else {
+        "file"
+    }
+}
+
 /// Refs are positions in the saved scan, so Drive IDs never leave the machine.
-fn rows(items: &[Item], parent: Option<u64>) -> Result<Vec<Value>> {
+fn rows(items: &[Item], parent: Option<u64>, private: bool) -> Result<Vec<Value>> {
     let parent_id = match parent {
         Some(r) => {
             let item = items.get(r as usize).context("Unknown ref.")?;
@@ -528,7 +555,10 @@ fn rows(items: &[Item], parent: Option<u64>) -> Result<Vec<Value>> {
             None => !i.parents.iter().any(|x| ids.contains(x.as_str())),
         })
         .take(MAX_ROWS)
-        .map(|(n, i)| json!({"ref": n, "name": i.name, "folder": i.is_folder(), "bytes": i.bytes, "owned_by_source": i.owned_by_me}))
+        .map(|(n, i)| match private {
+            true => json!({"ref": n, "kind": kind(i), "folder": i.is_folder(), "bytes": i.bytes, "owned_by_source": i.owned_by_me}),
+            false => json!({"ref": n, "name": i.name, "folder": i.is_folder(), "bytes": i.bytes, "owned_by_source": i.owned_by_me}),
+        })
         .collect())
 }
 
@@ -554,7 +584,7 @@ fn job_status(ctx: &Ctx, id: &str) -> Result<Value> {
         // The scan itself is saved encrypted; names go to the agent only here, as before.
         let items = ctx.load_scan()?;
         if v["result"]["scan_id"].as_str() == Some(scan_id(&items).as_str()) {
-            v["top_level"] = json!(rows(&items, None)?);
+            v["top_level"] = json!(rows(&items, None, private_names(ctx))?);
         } else {
             v["note"] = json!("A newer scan replaced this one. Call scan_source again.");
         }
@@ -783,10 +813,16 @@ mod tests {
             modified: None,
         };
         let items = vec![item("root", vec!["drive".into()], true), item("a", vec!["root".into()], false)];
-        assert_eq!(rows(&items, None).unwrap().len(), 1);
-        assert_eq!(rows(&items, Some(0)).unwrap()[0]["ref"], 1);
-        assert!(rows(&items, Some(1)).is_err());
-        assert!(rows(&items, Some(9)).is_err());
+        assert_eq!(rows(&items, None, false).unwrap().len(), 1);
+        assert_eq!(rows(&items, Some(0), false).unwrap()[0]["ref"], 1);
+        assert_eq!(rows(&items, None, false).unwrap()[0]["name"], "root");
+        // Private names: refs, kinds and sizes only.
+        let private = rows(&items, Some(0), true).unwrap();
+        assert_eq!(private[0]["ref"], 1);
+        assert!(private[0].get("name").is_none() && !private[0].to_string().contains("\"a\""), "{}", private[0]);
+        assert_eq!(rows(&items, None, true).unwrap()[0]["kind"], "folder");
+        assert!(rows(&items, Some(1), false).is_err());
+        assert!(rows(&items, Some(9), false).is_err());
         assert!(check_scan(&items, &json!({"scan_id": "stale"})).is_err());
         assert!(check_scan(&items, &json!({"scan_id": scan_id(&items)})).is_ok());
     }

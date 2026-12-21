@@ -666,6 +666,10 @@ async fn agent_pick(which: String, ask: String, scope: Vec<String>, state: State
     let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first")?;
     let items = {
         let c = ctx()?;
+        // The selection helper works on names; with Private names on it is off (SE-7).
+        if swytchdrive_core::settings::Settings::load(&c.data_dir).private_names {
+            return Err("Private names is on, so the agent cannot pick by name. Check items in Scan, or turn it off in Settings › Agent.".into());
+        }
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         let source = c.drive().account(Role::Source).map_err(e)?;
         let inventory = state.scan.lock().unwrap();
@@ -1557,7 +1561,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, specs::spec_current, specs::spec_save, specs::plan_from_spec,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, specs::spec_current, specs::spec_save, specs::plan_from_spec,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, audit_integrity, data_key, rotate_data_key, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
