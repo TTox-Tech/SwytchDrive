@@ -43,8 +43,9 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | B9 more connectors | BE-10 GCS and Azure, BE-11 server-side copy inside one endpoint with carried checksums and the route and traffic in `objects plan` (F-148, F-149), AR-7 call count and the question for Swytchcode. Split out: BE-11b | #77 | Merged 21 Dec |
 | B10 ship | UX-9 Tauri API as a pinned module with `withGlobalTauri` off (F-151) and `strings.js` for the shell, Console, notifications, key cards and forms; UX-8 axe WCAG 2.2 AA pass on every screen (F-150) and the Orca checklist; OPS-2 draft release on tags with SHA256SUMS, cosign, SBOM and provenance; OPS-3 images signed and run by digest (F-152). Split out: UX-9b, OPS-2b | #78 | Merged 21 Dec |
 | Copy calls (AR-7, part) | One share per fully copied folder, read shares taken back after the copy (F-157, F-158) | next | Draft |
+| BE-12 app log | Redacted rotating app log, `swytchdrive logs`, tail in diagnostics (F-159) | next | Draft |
 
-Still open from B4: BE-12's redacted rotating app log. Still open from B5: UX-7 (endpoints managed in the app) and object storage plans built from a spec (today `swytchdrive objects plan`).
+Still open from B5: UX-7 (endpoints managed in the app) and object storage plans built from a spec (today `swytchdrive objects plan`).
 
 ## Next up
 
@@ -91,7 +92,7 @@ Read against main on 20 December 2026 and kept current through the Build status 
 | BE-10 | Medium | GCS and Azure Blob connectors (engine plan build order step 3) | Done in B9: endpoints, stores, account form and key card, emulator tests in CI (F-148) | Workload identity first, emulator tests (fake-gcs-server, Azurite) in CI | B9 |
 | BE-11 | Medium | Server-side copy within a provider, multipart with checkpointed parts, provider checksums (engine plan §5) | Done in B9 for one endpoint: S3, GCS and Azure copy server-side, verify compares the carried MD5, `objects plan` shows the route and bytes (F-149) | Planner picks the cheapest verifiable path and shows egress cost | B9 |
 | BE-11b | Medium | Server-side copy between two buckets of one account; resume a large object from its last finished part | OpenDAL 0.60 copies only inside one operator and does not expose a resumable multipart upload; an interrupted object restarts from part 1 | Own signed CopyObject / rewrite / Copy Blob calls with the destination identity granted read on the source, parts recorded in the plan file | Later |
-| BE-12 | High | Local logs that redact emails and tokens (desktop plan security table) | No logging in core or app (0 `tracing` calls) | Rotating redacted log in the data folder, “Export diagnostics” in Settings › Device, OpenTelemetry for the worker later | B4 |
+| BE-12 | High | Local logs that redact emails and tokens (desktop plan security table) | Done 22 Dec (F-159): redacted rotating log in `<data>/logs`, tail in diagnostics | Rotating redacted log in the data folder, “Export diagnostics” in Settings › Device, OpenTelemetry for the worker later | B4 |
 
 ### Security
 
