@@ -240,6 +240,7 @@ mod tests {
             note: None,
             tries: 0,
             copied_at: None,
+            revoked: false,
         }
     }
 

@@ -269,6 +269,23 @@ impl<'a> Drive<'a> {
         Ok(s(&v, "id"))
     }
 
+    /// Take back read access A gave B for a copy (F-158). Google answers 204 with no body.
+    pub fn unshare(&self, file: &str, permission_id: &str) -> std::result::Result<(), SwyError> {
+        self.exec(
+            &self.m.permissions_delete,
+            Role::Source,
+            Call { inputs: vec![("fileId", file.into()), ("permissionId", permission_id.into())], ..Default::default() },
+        )
+        .map(|_| ())
+        .or_else(|e| match e {
+            // 204 No Content: only a delete may answer with nothing.
+            SwyError::Other(err) if err.to_string() == crate::swy::EMPTY_ANSWER => Ok(()),
+            // Already gone (removed by hand in Drive): the goal is met.
+            SwyError::Http(404, _) => Ok(()),
+            e => Err(e),
+        })
+    }
+
     /// B accepts ownership of a file A offered.
     pub fn accept_ownership(&self, file: &str, permission_id: &str) -> std::result::Result<(), SwyError> {
         self.exec(

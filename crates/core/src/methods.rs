@@ -21,6 +21,9 @@ pub struct Methods {
     pub permissions_create: String,
     pub permissions_list: String,
     pub permissions_update: String,
+    /// Removes the read access a copy gave B (F-158). Optional: when the catalog lacks it,
+    /// moves still run and B keeps that access.
+    pub permissions_delete: String,
     /// Gmail, used only for a mail move. Set under `[mail]` in methods.toml.
     pub mail: MailMethods,
 }
@@ -71,6 +74,7 @@ impl Default for Methods {
             permissions_create: "drive.file.permissions.create".into(),
             permissions_list: "drive.file.permissions.get".into(),
             permissions_update: "drive.file.permissions.update".into(),
+            permissions_delete: "drive.file.permissions.delete".into(),
             mail: MailMethods::default(),
         }
     }
@@ -99,6 +103,11 @@ impl Methods {
         ]
     }
 
+    /// Methods enabled when the catalog has them; nothing fails without them.
+    pub fn optional(&self) -> Vec<&str> {
+        vec![&self.permissions_delete]
+    }
+
     /// The policy pack with the default method ids swapped for the configured ones, so a fix
     /// in `methods.toml` reaches the allowlist too. Only quoted ids are replaced.
     pub fn policies(&self, base: &str) -> String {
@@ -106,7 +115,7 @@ impl Methods {
         // Policy targets refer to the method namespace, not the OAuth provider.
         let namespace = self.about_get.split('.').next().unwrap_or_default();
         let mut out = base.replace("\"drive.*\"", &format!("\"{}.*\"", namespace));
-        for (from, to) in d.all().into_iter().zip(self.all()) {
+        for (from, to) in d.all().into_iter().chain(d.optional()).zip(self.all().into_iter().chain(self.optional())) {
             out = out.replace(&format!("\"{from}\""), &format!("\"{to}\""));
         }
         out = out.replace(&format!("\"{}.*\"", d.mail.provider), &format!("\"{}.*\"", self.mail.provider));
@@ -146,7 +155,8 @@ mod tests {
         let m = Methods::default();
         assert_eq!(m.provider, "google-drive");
         let pack: serde_json::Value = serde_json::from_str(&m.policies(crate::POLICIES)).unwrap();
-        assert_eq!(pack["lists"]["drive_methods"], serde_json::json!(m.all()));
+        let allowed: Vec<&str> = m.all().into_iter().chain(m.optional()).collect();
+        assert_eq!(pack["lists"]["drive_methods"], serde_json::json!(allowed));
         assert_eq!(pack["policies"][0]["target"][0], "drive.*");
         assert_eq!(m.permissions_list, "drive.file.permissions.get");
     }

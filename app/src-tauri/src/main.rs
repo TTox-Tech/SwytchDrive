@@ -168,7 +168,7 @@ async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
                 return Err("Workspace selection failed. Recheck the local project.".into());
             }
         }
-        c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
+        c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &c.methods.optional(), &pack)
             .map_err(|_| "Project setup failed. Check access, network, provider methods and workspace rules.")?;
         c.swy.validate_drive_policy(&c.methods).map_err(e)?;
         if !ready(&c) {
@@ -297,7 +297,7 @@ async fn change_workspace(name: String) -> R<()> {
             return Err("Workspace selection failed. Recheck the local project.".into());
         }
         let pack = c.methods.policies(swytchdrive_core::POLICIES);
-        c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &pack)
+        c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &c.methods.optional(), &pack)
             .map_err(|_| "Workspace changed, but setup there failed. Open Setup and press Continue.")?;
         Ok(())
     })

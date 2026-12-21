@@ -1030,6 +1030,10 @@ fn run(cli: Cli) -> Result<()> {
             if p.awaiting_b > 0 {
                 println!("WAITING   {} ownership requests need B. Review them with `swytchdrive approve`.", p.awaiting_b);
             }
+            let open = job.open_shares();
+            if open > 0 && p.done == p.total {
+                println!("ACCESS    B can still read {open} of A's originals through this move's shares. Run `swytchdrive setup` (it enables removing them if Swytchcode offers it), then `swytchdrive move` again.");
+            }
         }
         Cmd::Approve => {
             let mut job = Job::load(&ctx.data_dir)?.context("no move yet")?;
