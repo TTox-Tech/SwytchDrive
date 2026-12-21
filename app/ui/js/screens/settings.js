@@ -26,7 +26,6 @@ const rows = (...items) => el("div", { className: "box" }, el("dl", { className:
 const item = (label, ...value) => el("div", {}, el("dt", {}, label), el("dd", {}, ...value));
 
 export default {
-  hint: "Changes apply to this device only. Policies are enforced by Swytchcode.",
   async render(main, opts = {}) {
     if (opts.tab) section = ALIAS[opts.tab] ?? (SECTIONS.has(opts.tab) ? opts.tab : section);
     const rerender = () => go("settings", { focus: false });
@@ -229,7 +228,7 @@ export default {
       const rules = await call("rules").catch(() => []);
       if (!rules.length) { body.append(notice("Cannot display the bundled policies.", "error", button("Check account", () => { section = "account"; rerender(); }))); return; }
       body.append(el("div", { className: "box" },
-        el("div", { className: "boxhead" }, el("span", { className: "quiet small" }, `${rules.length} bundled policies, installed at setup. Workspace policies may differ.`), button("Open Policy Studio", () => go("studio"), { flat: true })),
+        el("div", { className: "boxhead" }, el("span", { className: "quiet small" }, `${rules.length} bundled policies, installed at setup. Workspace policies may differ.`), button("Open Policies", () => go("studio"), { flat: true })),
         ...rules.map(r => el("div", { className: "rule" },
           el("div", {}, chip(EFFECT[r.effect] ?? "info", r.effect)),
           el("div", {}, el("p", {}, r.text || r.id), el("code", {}, `${r.id} · ${r.targets.join(", ")}`))))));

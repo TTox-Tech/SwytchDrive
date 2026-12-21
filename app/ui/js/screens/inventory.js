@@ -141,13 +141,12 @@ function rows(nodes, depth, chain, rerender) {
 }
 
 export default {
-  hint: "Reads file and folder names, sizes and owners from A. Nothing is changed.",
   async render(main, opts = {}) {
     const rerender = () => go("inventory", { focus: false });
     if (!S.scan) { undo = last = null; drafts = []; current = 0; kids.clear(); open.clear(); query = ""; }
     const demo = button("Try sample folders", () => go("rehearsal"));
     if (!S.accounts.source) {
-      main.append(head("Scan", chip("info", "Read only"), null, demo), notice("Connect account A first.", "", button("Open Connect", () => go("accounts"))));
+      main.append(head("Scan", chip("info", "Read only"), null, demo), notice("Connect account A first.", "", button("Open Connect", () => go("connect"))));
       return;
     }
     const scanBtn = button(S.scan ? "Scan again" : "Scan account A", async ev => busy(ev.currentTarget, () => scan(main)));

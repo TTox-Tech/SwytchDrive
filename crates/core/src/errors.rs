@@ -24,7 +24,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry { code: "E-104", matches: &["not signed in", "http 401", "unauthorized", "timed out waiting for the swytchcode sign-in"], title: "Not signed in",
         fix: "Sign in again: Settings > Connections > Swytchcode, or `swytchdrive login`." },
     Entry { code: "E-105", matches: &["blocked by swytchcode policy"], title: "Blocked by a policy",
-        fix: "A rule in the policy pack refused this call. Check Policy Studio; nothing was changed." },
+        fix: "A rule in the policy pack refused this call. Check Policies; nothing was changed." },
     Entry { code: "E-106", matches: &["waiting for approval"], title: "Held for approval",
         fix: "Approve or deny it in Approvals (or Telegram, if on). It runs only after an Approve." },
     Entry { code: "E-107", matches: &["http 403"], title: "Google refused access",

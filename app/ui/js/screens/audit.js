@@ -8,7 +8,6 @@ let filter = "all", query = "", offset = 0, view = "calls", dec = "all", coff = 
 const TOOL = { transfer: "drive.permissions (ownership)", copy: "drive.files.copy", skip: "policy.evaluate" };
 
 export default {
-  hint: "Read from this device's encrypted job journal.",
   async render(main) {
     const rerender = () => go("log", { focus: false });
     const tabs = el("div", { className: "tabset", role: "group", ariaLabel: "View" },
@@ -27,7 +26,7 @@ export default {
         out.textContent = `Saved ${n(r.count)} redacted events to ${r.path}`;
       } catch { out.textContent = "Couldn't write the export. Check the local data folder in Settings."; }
     }), { primary: true, disabled: !v });
-    main.append(head("Audit log", v ? el("span", { className: "mono tag" }, `SD-${v.id.slice(0, 6).toUpperCase()}`) : null, null, exp), tabs, out);
+    main.append(head("Log", v ? el("span", { className: "mono tag" }, `SD-${v.id.slice(0, 6).toUpperCase()}`) : null, null, exp), tabs, out);
     if (!v) { main.append(notice("No calls recorded for this move.", "")); return; }
 
     const search = el("input", { type: "search", placeholder: "Search item or ID", value: query, ariaLabel: "Search item or ID" });
@@ -73,7 +72,7 @@ async function renderCalls(main, tabs, rerender) {
       out.dataset.state = i.breaks.length ? "bad" : "ok";
     } catch (e) { out.textContent = String(e); }
   }), { disabled: !v?.total });
-  main.append(head("Audit log", v ? el("span", { className: "mono tag" }, `${n(v.total)} calls`) : null, null, check, exp("jsonl"), exp("csv")), tabs, out);
+  main.append(head("Log", v ? el("span", { className: "mono tag" }, `${n(v.total)} calls`) : null, null, check, exp("jsonl"), exp("csv")), tabs, out);
   if (!v?.total) { main.append(notice("No calls recorded yet. Every Swytchcode call is logged here, with its policy decision.", "")); return; }
   const pick = el("select", { ariaLabel: "Decision" }, ...[["all", "All decisions"], ["ALLOW", "Allowed"], ["BLOCK", "Blocked"], ["REQUIRES APPROVAL", "Requires approval"], ["UNAVAILABLE", "Unavailable"]].map(([val, label]) => el("option", { value: val, selected: dec === val }, label)));
   pick.onchange = () => { dec = pick.value; coff = 0; rerender(); };

@@ -2,7 +2,8 @@
 import { openPairs } from "./pairs.js";
 import { signInLink, connectionProblem, el, button, chip, call, quiet, busy, head, meter, notice } from "../ui.js";
 import { S } from "../state.js";
-import { go } from "../app.js";
+import { go, currentScreen } from "../app.js";
+import { t } from "../strings.js";
 
 const SIDES = { source: ["A / SOURCE", "Connect the account you're moving from."], dest: ["B / DESTINATION", "Connect a different account for the destination."] };
 let cancelled = {};
@@ -72,15 +73,16 @@ function panel(side, rerender) {
 }
 
 export default {
-  hint: "Connecting only signs in. Scanning won't change either account.",
   async render(main) {
-    const rerender = () => go("accounts", { focus: false });
-    main.replaceChildren(el("p", { role: "status" }, "Checking Google accounts…"));
+    // The first step of a move, and a place of its own in the menu.
+    const step = currentScreen() === "connect", title = t(step ? "nav.connect" : "place.accounts");
+    const rerender = () => go(step ? "connect" : "accounts", { focus: false });
+    main.replaceChildren(head(title), el("p", { role: "status" }, "Checking Google accounts…"));
     const got = await quiet("accounts").catch(() => null);
     if (!main.isConnected) return;
     main.replaceChildren();
     if (!got) {
-      main.append(notice("Account check failed. Check Swytchcode login and setup.", "error"), button("Retry", rerender));
+      main.append(head(title), notice("Account check failed. Check Swytchcode login and setup.", "error"), button("Retry", rerender));
       return;
     }
     if (S.accounts.source?.email !== got.source?.email || S.accounts.dest?.email !== got.dest?.email) {
@@ -95,7 +97,7 @@ export default {
     const scan = button("Scan account A", () => go("inventory", { rescan: !S.scan }), { primary: !!ready, disabled: !a });
     const panels = ["source", "dest"].map(side => panel(side, rerender));
     const presets = button("Drive presets", () => openPairs(main, panels.map(p => p.email)));
-    main.append(head("Connect", ready ? chip("ok", "Both connected") : chip("pending", !a && !b ? "Connect A and B" : !a ? "Connect A" : !b ? "Connect B" : "Choose different accounts"), [el("b", {}, "A"), "source", el("span", {}, "→"), el("b", {}, "B"), "destination"], presets, scan));
+    main.append(head(title, ready ? chip("ok", "Both connected") : chip("pending", !a && !b ? "Connect A and B" : !a ? "Connect A" : !b ? "Connect B" : "Choose different accounts"), [el("b", {}, "A"), "source", el("span", {}, "→"), el("b", {}, "B"), "destination"], presets, scan));
     main.append(el("div", { className: "accounts" }, ...panels.map(p => p.view)));
 
     const capacity = el("div", { className: "box" }, el("div", { className: "boxhead" }, el("h2", {}, "Capacity check"),

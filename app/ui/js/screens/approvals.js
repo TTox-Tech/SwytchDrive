@@ -6,7 +6,6 @@ import { go } from "../app.js";
 let tab = "ownership", pickedGroup = null, lastReport = null;
 
 export default {
-  hint: "No keyboard shortcut can approve. Changed calls need a new review.",
   async render(main, opts = {}) {
     if (opts.tab) tab = opts.tab;
     const rerender = () => go("approvals", { focus: false });
@@ -20,7 +19,7 @@ export default {
     const reviewIds = new Set((rv?.rows ?? []).map(r => r.item));
     const held = (v?.rows ?? []).filter(r => !reviewIds.has(r.id));
     S.approvalsWaiting = v?.matched ?? 0;
-    main.append(head("Approvals", held.length || rv ? chip("pending", "Requires approval") : chip("ok", "Nothing waiting"), null, button("Audit log", () => go("log"))));
+    main.append(head("Approvals", held.length || rv ? chip("pending", "Requires approval") : chip("ok", "Nothing waiting")));
     main.append(el("div", { className: "tabset", role: "group", ariaLabel: "Phase" },
       ...[["ownership", `Ownership / ${n(v?.matched ?? 0)}`], ["cleanup", `Cleanup / ${n(ci?.enabled ? ci.groups.reduce((t, g) => t + g.files.length, 0) : 0)}`]].map(([id, label]) => {
         const b = el("button", { type: "button", ariaPressed: String(tab === id) }, label);

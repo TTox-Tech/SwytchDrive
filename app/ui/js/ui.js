@@ -44,26 +44,8 @@ export function signInLink(url) {
 
 // Square line icons, 24 grid, drawn with paths only.
 const PATHS = {
-  studio: "M4 4H20V20H4Z M4 10H20 M10 10V20 M14 15L16 17L19 13",
-  shield: "M12 2L21 6V12Q21 18 12 22Q3 18 3 12V6Z M8 12L11 15L16 9",
-  rail: "M3 4H21V20H3Z M9 4V20",
-  power: "M3 4H21V20H3Z M7 9L10 12L7 15 M13 15H17",
-  accounts: "M5 21V17L8 14H16L19 17V21 M8 3H16V10H8Z",
-  inventory: "M3 4H21V20H3Z M3 13H21 M7 17H9 M15 17H17",
-  plan: "M4 3H20V21H4Z M8 8H9 M13 8H16 M8 12H9 M13 12H16 M8 16H9 M13 16H16",
-  move: "M3 8H20L16 4 M21 16H4L8 20",
-  verify: "M3 4H16 M3 4V20H19V14 M8 11L12 15L21 6",
-  approvals: "M5 3H19 M5 21H19 M7 3V7L17 17V21 M17 3V7L7 17V21",
-  log: "M4 3H20V21H4Z M8 8H16 M8 12H16 M8 16H12",
-  settings: "M3 6H7 M12 6H21 M7 4H12V8H7Z M3 17H13 M18 17H21 M13 15H18V19H13Z",
-  mail: "M3 5H21V19H3Z M3 5L12 13L21 5",
-  lock: "M5 10H19V21H5Z M8 10V4H16V10 M12 14V17",
-  cube: "M12 2L21 7V17L12 22L3 17V7Z M3 7L12 12L21 7 M12 12V22",
-  keys: "M2 5H22V19H2Z M6 10H7M11 10H12M16 10H17M8 15H16",
   check: "M4 12L9 17L20 6",
   block: "M5 5L19 19 M19 5L5 19",
-  wait: "M6 3H18 M6 21H18 M7 3V7L12 12L17 7V3 M7 21V17L12 12L17 17V21",
-  info: "M12 3V3.01 M12 8V21 M9 21H15",
   right: "M9 5L16 12L9 19",
   down: "M5 9L12 16L19 9",
   close: "M5 5L19 19 M19 5L5 19",
@@ -78,10 +60,9 @@ export function icon(name, size = 18) {
   return s;
 }
 
-/** Status chip: icon plus label, never color alone. kind: ok | bad | pending | info | quiet */
+/** Status chip: a dot plus its label, never color alone. kind: ok | bad | pending | info | quiet */
 export function chip(kind, label) {
-  const glyph = { ok: "check", bad: "block", pending: "wait", info: "info", quiet: "info" }[kind];
-  return el("span", { className: `state ${kind}` }, icon(glyph, 15), label);
+  return el("span", { className: `state ${kind}` }, el("span", { className: "dot", ariaHidden: "true" }), label);
 }
 
 export function button(label, onclick, { primary = false, flat = false, disabled = false, ico, title } = {}) {
@@ -149,10 +130,14 @@ export async function quiet(cmd, args) {
   }
 }
 
+// The shell adds its part to every screen head: a shared title, the view switch, step links or tabs.
+let addToHead = () => ({});
+export const setFrame = fn => { addToHead = fn; };
 export function head(title, stateChip, loc, ...actions) {
-  return el("div", { className: "head" },
-    el("div", {}, el("div", { className: "titleline" }, el("h1", { id: "screen-title" }, title), stateChip), loc ? el("div", { className: "loc" }, ...[].concat(loc).map(x => typeof x === "string" ? el("span", {}, x) : x)) : null),
-    el("div", { className: "actions" }, ...actions));
+  const { place, end, under } = addToHead();
+  return el("header", {}, el("div", { className: "head" },
+    el("div", {}, el("div", { className: "titleline" }, el("h1", { id: "screen-title" }, place ?? title), stateChip), loc ? el("div", { className: "loc" }, ...[].concat(loc).map(x => typeof x === "string" ? el("span", {}, x) : x)) : null),
+    el("div", { className: "actions" }, ...actions, end)), under);
 }
 
 export function metrics(list) {

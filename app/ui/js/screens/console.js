@@ -9,7 +9,6 @@ import { wizard, statusPanel } from "./specwizard.js";
 import { t } from "../strings.js";
 
 export default {
-  get hint() { return t("console.hint"); },
   async render(main) {
     if (!chatOn()) {
       main.append(head(t("console.title"), null, t("console.manual")));
@@ -24,6 +23,6 @@ export default {
       button(t("console.resume"), () => go("move"), { primary: true })));
     const box = el("section", { className: "console", ariaLabel: t("console.conversation") });
     main.append(statusPanel(), box);
-    mountChat(box, { roomy: true });
+    mountChat(box);
   },
 };

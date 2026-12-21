@@ -110,12 +110,11 @@ export function gmailAddon() {
 }
 
 export default {
-  hint: "Read-only on A. B only receives imports; nothing is sent, deleted or changed.",
   async render(main) {
     const back = button("Back to Scan", () => go("inventory"), { flat: true });
     if (!S.accounts.source) {
       main.append(head("Gmail", chip("quiet", "Google source only"), null, back),
-        notice("Gmail is part of a Google source. Connect a Google account as A first.", "", button("Open Connect", () => go("accounts"))));
+        notice("Gmail is part of a Google source. Connect a Google account as A first.", "", button("Open Connect", () => go("connect"))));
       return;
     }
     if (!boxes) boxes = await quiet("mail_accounts").catch(() => ({ source: null, dest: null }));

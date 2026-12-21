@@ -1,5 +1,5 @@
-// SwytchDrive desktop shell: rail, top bar, keyboard, first-run gate. Screens live in their own files.
-import { $, $$, el, icon, quiet, say, dialog } from "./ui.js";
+// SwytchDrive desktop shell: menu, step links, keyboard, first-run gate. Screens live in their own files.
+import { $, $$, el, quiet, say, dialog, setFrame } from "./ui.js";
 import { S, setMode } from "./state.js";
 import { studio, security, rehearsal } from "./screens/studio.js";
 import power from "./screens/power.js";
@@ -14,19 +14,23 @@ import audit from "./screens/audit.js";
 import settings from "./screens/settings.js";
 import mail from "./screens/mail.js";
 import consoleScreen from "./screens/console.js";
-import { openAssistant, syncAssistant } from "./screens/assistant.js";
 import { offerFreshStart } from "./fresh.js";
 import { chatOn, autoStartHermes } from "./gateway.js";
 import { t, applyStrings } from "./strings.js";
 
-const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
-const NAV = [
-  ["shell.groupMigration", [["console", "cube"], ["accounts", "accounts"], ["inventory", "inventory"], ["plan", "plan"], ["move", "move"], ["verify", "verify"]]],
-  ["shell.groupGovernance", [["approvals", "approvals"], ["log", "log"], ["studio", "studio"], ["security", "shield"], ["power", "power"]]],
-];
-const ORDER = ["accounts", "inventory", "plan", "move", "verify", "approvals", "log", "settings"];
-// Screens without a rail entry light up the step they belong to. Gmail is part of a Google source.
-const PARENT = { mail: "inventory" };
+const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, accounts, connect: accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
+// Five places. A place with several screens lists them under its title: steps on Console, tabs elsewhere.
+const STEPS = ["connect", "inventory", "plan", "move", "verify"];
+const PLACES = {
+  console: ["console", ...STEPS],
+  accounts: ["accounts"],
+  policies: ["studio", "security"],
+  activity: ["log", "approvals", "power"],
+  settings: ["settings"],
+};
+// Screens that belong to another one: Gmail is part of a Google source, sample folders part of the rules.
+const PARENT = { mail: "inventory", rehearsal: "studio" };
+const placeOf = name => Object.keys(PLACES).find(p => PLACES[p].includes(PARENT[name] ?? name));
 let current = null;
 
 export async function go(name, opts = {}) {
@@ -36,15 +40,13 @@ export async function go(name, opts = {}) {
   // The screen lives in the address, so a reload (F5, Ctrl+R) comes back here instead of guessing.
   const route = `#/${name}`;
   if (location.hash !== route) history.replaceState(null, "", route);
-  syncAssistant(name === "setup", name === "console");
   $("#app").classList.toggle("gate", name === "setup");
-  const lit = PARENT[name] ?? name;
-  $$("[data-go]").forEach(b => (b.dataset.go === lit ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
+  const place = placeOf(name);
+  $$("#nav button").forEach(b => (b.dataset.place === place ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   // Each render gets its own box. If another go() starts before this one finishes, this box is
   // already detached, so a slow render can't add a second copy of a screen.
   const main = $("#main"), box = el("div", { className: "screen" });
   main.replaceChildren(box);
-  $("#hint").textContent = screen.hint ?? "";
   await screen.render(box, opts);
   if (!box.isConnected) return;
   refreshChrome();
@@ -53,88 +55,69 @@ export async function go(name, opts = {}) {
 }
 export const currentScreen = () => current;
 
-/** Agentic or Manual, in the header. Hidden without an assistant: then there is only Manual. */
-function syncViewSwitch() {
-  const box = $("#view-switch");
-  const hasAgent = !!{ hermes: 1, openclaw: 1 }[S.assistant];
-  box.hidden = !hasAgent;
-  box.replaceChildren(...["agentic", "manual"].map(v => {
-    const b = el("button", { type: "button", ariaPressed: String(S.view === v), title: t(`view.${v}Title`) }, t(`view.${v}`));
-    b.onclick = () => { if (S.view !== v) setMode(v); };
-    return b;
-  }));
+/** Agentic or Manual. Missing without an assistant: then there is only Manual. */
+function viewSwitch() {
+  if (!{ hermes: 1, openclaw: 1 }[S.assistant]) return null;
+  return el("div", { className: "seg", id: "view-switch", role: "group", ariaLabel: t("shell.view") }, ["agentic", "manual"].map(v =>
+    el("button", { type: "button", ariaPressed: String(S.view === v), title: t(`view.${v}Title`), onclick: () => {
+      if (S.view === v) return;
+      setMode(v);
+      // The chat lives on Console, so Agentic opens it from any step.
+      if (v === "agentic" && current !== "console") go("console");
+    } }, t(`view.${v}`))));
 }
 
-/** Rail counters and the job id in the top bar. Called after anything changes the job. */
+/** Links to the screens of a place, the open one underlined. */
+function links(names, id, label) {
+  const lit = PARENT[current] ?? current;
+  return el("nav", { className: "links", id, ariaLabel: label }, names.map(name =>
+    el("button", { type: "button", "data-go": name, ariaCurrent: name === lit ? "page" : null }, t(`nav.${name}`), name === "approvals" ? held() : null)));
+}
+const held = () => el("span", { className: "count", title: t("shell.held") }, S.approvalsWaiting ? String(S.approvalsWaiting) : "");
+
+setFrame(() => {
+  const place = placeOf(current), screens = PLACES[place] ?? [];
+  // In Agentic the chat runs the steps, so Console itself shows no links.
+  if (place === "console") return { end: viewSwitch(), under: current === "console" && chatOn() ? null : links(STEPS, "steps", t("shell.steps")) };
+  // A screen with its own title, such as sample folders, is not a tab.
+  if (screens.length < 2 || !screens.includes(current)) return {};
+  return { place: t(`place.${place}`), under: links(screens, "tabs", t("shell.sections")) };
+});
+
+/** Counts on the menu and the tabs. Called after anything changes the job. */
 export function refreshChrome() {
-  $("#job-id").textContent = S.job?.id ? `SD-${S.job.id.slice(0, 6).toUpperCase()}` : t("shell.noPlan");
-  const c = $("#approvals-count");
-  c.textContent = S.approvalsWaiting ? String(S.approvalsWaiting) : "";
-  c.title = S.approvalsWaiting ? t("shell.held") : "";
-  // Connect, Scan, Plan, Move, Verify: the rail and the pills use the same words. done steps get a check, the first open one is current.
-  const p = S.job?.progress;
-  const copied = !!p?.total && p.done >= p.total;
-  const done = [!!(S.accounts.source && S.accounts.dest), !!S.scan || !!S.job, !!(S.plan || S.job), copied, false];
-  const now = done.indexOf(false);
-  $("#steps").replaceChildren(...["accounts", "inventory", "plan", "move", "verify"].map((to, i) => [to, t(`nav.${to}`)]).map(([to, label], i) =>
-    el("li", {}, el("button", { type: "button", className: "flat", onclick: () => go(to), ariaCurrent: i === now ? "step" : null, title: t("step.state", { label, state: t(done[i] ? "step.done" : i === now ? "step.next" : "step.later") }) },
-      done[i] ? icon("check", 14) : el("span", { className: "dot", ariaHidden: "true" }), label))));
+  $$(".count").forEach(c => c.replaceWith(held()));
 }
 
 function buildChrome() {
   applyStrings();
-  const nav = $("#nav");
-  const toggle = $("#toggle-nav");
-  toggle.append(icon("rail"));
-  const narrow = matchMedia("(max-width: 960px)");
-  const syncRail = () => {
-    const compact = localStorage.getItem("rail") === "compact" || narrow.matches;
-    $("#app").classList.toggle("compact", compact);
-    toggle.hidden = narrow.matches;
-    toggle.setAttribute("aria-expanded", String(!compact));
-  };
-  toggle.onclick = () => {
-    localStorage.setItem("rail", $("#app").classList.contains("compact") ? "full" : "compact");
-    syncRail();
-  };
-  narrow.onchange = syncRail;
-  syncRail();
-  for (const [section, items] of NAV) {
-    nav.append(el("div", { className: "sect" }, t(section)));
-    for (const [id, ico] of items) {
-      const key = ORDER.indexOf(id) + 1, label = t(`nav.${id}`);
-      const b = el("button", { type: "button", "data-go": id, ariaLabel: label, title: key ? t("nav.withKey", { label, key }) : label }, icon(ico, 19), el("span", { className: "navcap" }, label));
-      if (id === "approvals") b.append(el("span", { className: "count", id: "approvals-count" }));
-      nav.append(b);
-    }
-  }
-  $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, t("shell.settings")));
-  // Console is the chat in Agentic and the spec wizard in Manual; the header switch picks.
-  const syncChat = () => { syncViewSwitch(); };
-  syncChat();
-  window.addEventListener("assistant-change", () => { syncChat(); current === "console" ? go("console", { focus: false }) : syncAssistant(current === "setup"); });
-  document.addEventListener("click", ev => {
-    const b = ev.target.closest("[data-go]");
-    if (b && !$("#app").classList.contains("gate")) go(b.dataset.go, { tab: b.dataset.tab });
+  $("#nav").append(...Object.keys(PLACES).map((place, i) => {
+    const label = t(`place.${place}`);
+    return el("button", { type: "button", "data-place": place, title: t("nav.withKey", { label, key: i + 1 }) }, label, place === "activity" ? held() : null);
+  }));
+  window.addEventListener("assistant-change", () => {
+    if (current === "console") return go("console", { focus: false });
+    const box = $("#view-switch"), next = viewSwitch();
+    if (box && next) box.replaceWith(next); else box?.remove();
   });
-  $("#open-assistant").onclick = () => openAssistant();
+  document.addEventListener("click", ev => {
+    const b = ev.target.closest("[data-go], [data-place]");
+    if (b && !$("#app").classList.contains("gate")) go(b.dataset.go ?? PLACES[b.dataset.place][0], { tab: b.dataset.tab });
+  });
 }
 
 // Listed under Settings › Device and behind "?". Approve and Start never have a key.
-export const SHORTCUTS = [["Alt+0", "console"], ["Alt+1 … Alt+8", "screens"], ["Alt+J", "agent"], ["Alt+P", "pause"], ["Alt+R", "retry"], ["Escape", "escape"], ["?", "list"]].map(([k, v]) => [k, t(`shortcuts.${v}`)]);
+export const SHORTCUTS = [["Alt+1 … Alt+4", "places"], ["Alt+5", "settings"], ["Alt+P", "pause"], ["Alt+R", "retry"], ["Escape", "escape"], ["?", "list"]].map(([k, v]) => [k, t(`shortcuts.${v}`)]);
 function showShortcuts() {
   dialog({ title: t("shortcuts.title"), body: [el("div", { className: "shortcuts" }, ...SHORTCUTS.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])), el("p", { className: "quiet small" }, t("shortcuts.never"))] });
 }
 
 document.addEventListener("keydown", ev => {
   if ($("#app").classList.contains("gate")) return;
-  if (ev.key === "Escape" && chatOn() && !$("#drawer").hidden && !$("dialog[open]")) openAssistant();
   const typing = ev.target.closest("input, textarea, select");
   if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
     const k = ev.key.toLowerCase();
-    if (/^[1-9]$/.test(k)) { ev.preventDefault(); go(ORDER[Number(k) - 1]); }
-    else if (k === "0") { ev.preventDefault(); go("console"); }
-    else if (k === "j") { ev.preventDefault(); if (chatOn()) openAssistant(); }
+    if (/^[1-5]$/.test(k)) { ev.preventDefault(); go(Object.values(PLACES)[k - 1][0]); }
     else if (k === "p" && current === "move") { ev.preventDefault(); $("#pause-resume")?.click(); }
     else if (k === "r" && current === "move") { ev.preventDefault(); $("#retry-failed")?.click(); }
     return;
@@ -163,7 +146,7 @@ async function start() {
   // nobody started is not "unfinished" (F-94). A reload returns to the screen it was on.
   const resumable = !!S.job?.resumable;
   // Manual starts at Connect (the wizard needs connected accounts); Agentic at the chat.
-  const home = chatOn() ? "console" : "accounts";
+  const home = chatOn() ? "console" : "connect";
   const back = Object.hasOwn(SCREENS, routed) && routed !== "setup" ? routed : null;
   await go(back ?? (resumable ? "move" : home));
   welcomeBack(resumable);
@@ -182,7 +165,7 @@ async function welcomeBack(unfinished) {
   refreshChrome();
   offerFreshStart({ title: t("fresh.welcome"), unfinished, onDone: (fresh, signedOut) => {
     if (signedOut) go("setup");
-    else if (fresh) go("accounts");
+    else if (fresh) go("connect");
   } });
 }
 window.addEventListener("unhandledrejection", e => { e.preventDefault(); if (!$("#live").textContent) say(String(e.reason), true); });
