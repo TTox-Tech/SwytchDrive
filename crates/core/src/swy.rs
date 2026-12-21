@@ -283,6 +283,10 @@ impl Swy {
     pub fn exec(&self, tool: &str, tenant: &str, call: &Call) -> std::result::Result<Value, SwyError> {
         let started = std::time::Instant::now();
         let r = self.exec_raw(tool, tenant, call);
+        // Billed by Swytchcode: every call that got an answer from the provider (F-134).
+        if matches!(r, Ok(_) | Err(SwyError::Http(..)) | Err(SwyError::Truncated)) {
+            crate::usage::record(self.audit_dir.as_deref());
+        }
         if let Some(dir) = &self.audit_dir {
             let (decision, result, code) = match &r {
                 Ok(_) => ("ALLOW", "Succeeded", None),

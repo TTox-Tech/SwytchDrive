@@ -36,6 +36,7 @@ pub mod summary;
 pub mod sandbox;
 pub mod swy;
 pub mod tls;
+pub mod usage;
 pub mod vault;
 
 use anyhow::{anyhow, Context, Result};
