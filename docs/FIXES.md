@@ -12,6 +12,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-132 | 2026-12-21 | Every scan listed all of A again, even one made a minute earlier, and each listing is billed | Swytchcode monthly limit used up before the real pilot |
 | F-131 | 2026-12-21 | A scan of 10,000 files cost 56 billed Swytchcode calls, and every rescan the same again | Swytchcode monthly limit used up before the real pilot |
 | F-128 | 2026-12-21 | CI test job failed on main because the runner's Microsoft apt source answered 403 | CI on main |
+| F-144 | 2026-12-21 | Vault format test flagged as a fixed nonce | CodeQL on #76 |
 | F-143 | 2026-12-21 | The threat model still described v0.1 and left out the agent's tools, object storage, chats, Telegram and the VM browser view | Gap OPS-4 (build plan B8c) |
 | F-142 | 2026-12-21 | Nothing tested a real agent's behaviour; an agent counted as supported once it could connect | Gap OPS-5 (build plan B8c) |
 | F-141 | 2026-12-21 | A pull request could loosen the policy pack without any check noticing | Gap SE-5 (build plan B8c) |
@@ -22,6 +23,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-136 | 2026-12-21 | The agent ran with the person's full rights and its tool server needed the passphrase and data folder | Gap SE-3 (build plan B8b) |
 | F-130 | 2026-12-21 | Local state used one key forever, and a sealed row or file could be swapped for another without the decryption failing | Gap SE-2 (build plan B8a) |
 | F-129 | 2026-12-21 | Telegram approvals and remote agent gateways negotiated only classical TLS key exchange | Gap SE-1 (build plan B8a) |
+| F-128 | 2026-12-21 | CI test job failed on main because the runner's Microsoft apt source answered 403 | CI on main |
 | F-127 | 2026-12-21 | A move paused at Google's daily copy limit stayed paused until someone came back and pressed Resume | Build plan B7a row |
 | F-126 | 2026-12-21 | A spec could ask for delta runs, but Drive refused them, so keeping B in step meant copying everything again | Build plan B7b |
 | F-125 | 2026-12-21 | A crash during a mail import could leave a whole email in the clear on disk | Build plan B7b |
@@ -205,6 +207,20 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Every CI step that runs `apt-get update` removes `/etc/apt/sources.list.d/microsoft-prod.*` first. Packages come only from Ubuntu's archive, which was already the case.
 - **Regression check.** The CI jobs themselves.
 - **Lesson.** Don't let a package source you don't use decide whether the build runs.
+### F-146 · The daily limit test could stop at the terminal prompt
+- **Trigger.** The wait test printed the prompt but never reached E-212.
+- **Cause.** GNU timeout put the command outside the foreground process group. Reading the terminal suspended it.
+- **Fix.** Keep the command in the foreground under the same six-second deadline.
+- **Regression check.** A script PTY probe failed to read the answer without --foreground and succeeded with it. The existing test requires E-212, the wait message and exactly one copy.
+- **Lesson.** A timed interactive command still needs foreground access to its terminal.
+
+### F-144 · Vault format test flagged as a fixed nonce
+- **Trigger.** CodeQL annotated the version byte in the unknown-format test on #76.
+- **Cause.** The test wrote a literal into a buffer that also holds a nonce. Any error satisfied the assertion.
+- **Fix.** Invert the version byte of a newly sealed row and require the specific header rejection. Production code is unchanged.
+- **Regression check.** `a_file_opens_only_for_its_own_purpose_and_unchanged` and CodeQL.
+- **Lesson.** Check which validation step rejects a malformed record.
+
 ### F-143 · The threat model still described v0.1 and left out the agent's tools, object storage, chats, Telegram and the VM browser view
 - **Trigger.** Gap OPS-4: scope line "v0.1, Google Drive".
 - **Cause.** Boundaries were added in code (MCP tools, object storage, saved chats, Telegram, noVNC) without rows in the threat model.
@@ -274,6 +290,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** `tls.rs`: one shared rustls client config on aws-lc-rs, whose default groups put X25519MLKEM768 first, with the webpki root store. `approve.rs` and `agent.rs` build their ureq agents from it. No new crypto crate: rustls, aws-lc-rs and webpki-roots were already in `Cargo.lock`. ureq 3 was not taken because it has no per-read timeout, which the agent's stream needs to notice a stalled gateway.
 - **Regression check.** `tls::tests::a_request_negotiates_x25519mlkem768`: a local rustls server that accepts only X25519MLKEM768 answers a request made with our config (test CA and key in `testdata/`, trusted nowhere else). `tls::tests::the_default_setup_offers_the_post_quantum_hybrid_first`.
 - **Lesson.** Check every client in the binary, not just the main one: the default of the smallest dependency decides what goes on the wire.
+
+### F-128 · CI test job failed on main because the runner's Microsoft apt source answered 403
+- **Trigger.** `test` on main 544aec6: `apt-get update` failed with "packages.microsoft.com … 403 Forbidden … is no longer signed" (exit 100). Every other job passed with the same packages.
+- **Cause.** GitHub's Ubuntu runners ship a `microsoft-prod` apt source. We install nothing from it, but one failing source fails the whole `apt-get update`.
+- **Fix.** Every CI step that runs `apt-get update` removes `/etc/apt/sources.list.d/microsoft-prod.*` first. Packages come only from Ubuntu's archive, which was already the case.
+- **Regression check.** The CI jobs themselves.
+- **Lesson.** Don't let a package source you don't use decide whether the build runs.
+
 ### F-127 · A move paused at Google's daily copy limit stayed paused until someone came back and pressed Resume
 - **Trigger.** Build plan B7a row ("time left and automatic pause and resume across days") and B6b row ("resumed from item N").
 - **Cause.** F-122 stopped the run before the limit and printed the resume time as text only, so neither the app nor the CLI could act on it, and a resumed run did not say where it picked up.
