@@ -185,12 +185,12 @@ impl Job {
         let tx = c.transaction()?;
         let mut head = serde_json::to_value(self)?;
         head.as_object_mut().map(|o| o.remove("entries"));
-        tx.execute("INSERT OR REPLACE INTO head (one, job) VALUES (1, ?1)", [crate::vault::lock(&serde_json::to_vec(&head)?)?])?;
+        tx.execute("INSERT OR REPLACE INTO head (one, job) VALUES (1, ?1)", [crate::vault::lock_for(HEAD_PURPOSE, &serde_json::to_vec(&head)?)?])?;
         tx.execute("DELETE FROM entries", [])?;
         {
             let mut put = tx.prepare("INSERT INTO entries (i, e) VALUES (?1, ?2)")?;
             for (i, e) in self.entries.iter().enumerate() {
-                put.execute(rusqlite::params![i as i64, crate::vault::lock(&serde_json::to_vec(e)?)?])?;
+                put.execute(rusqlite::params![i as i64, crate::vault::lock_for(&self.row_purpose(i), &serde_json::to_vec(e)?)?])?;
             }
         }
         tx.commit()?;
@@ -198,11 +198,17 @@ impl Job {
         Ok(())
     }
 
+    /// What row `i` is bound to when encrypted: this job and this position, so a row can't be
+    /// moved to another place or another plan without failing to open.
+    fn row_purpose(&self, i: usize) -> String {
+        format!("job:{}:row:{i}", self.id)
+    }
+
     /// Record one entry's new state: one sealed row, committed before we go on.
     fn journal(&self, dir: &Path, i: usize) -> Result<()> {
         Self::db(dir)?.execute(
             "INSERT OR REPLACE INTO entries (i, e) VALUES (?1, ?2)",
-            rusqlite::params![i as i64, crate::vault::lock(&serde_json::to_vec(&self.entries[i])?)?],
+            rusqlite::params![i as i64, crate::vault::lock_for(&self.row_purpose(i), &serde_json::to_vec(&self.entries[i])?)?],
         )?;
         Ok(())
     }
@@ -217,7 +223,7 @@ impl Job {
         let c = Self::db(dir)?;
         let head: Option<Vec<u8>> = c.query_row("SELECT job FROM head WHERE one = 1", [], |r| r.get(0)).optional()?;
         let Some(head) = head else { return Ok(None) };
-        let mut head: serde_json::Value = serde_json::from_slice(&crate::vault::unlock(&head)?)?;
+        let mut head: serde_json::Value = serde_json::from_slice(&crate::vault::unlock_for(HEAD_PURPOSE, &head)?)?;
         head["entries"] = serde_json::Value::Array(vec![]);
         let mut job: Job = serde_json::from_value(head)?;
         let mut rows = c.prepare("SELECT i, e FROM entries ORDER BY i")?;
@@ -225,7 +231,9 @@ impl Job {
         while let Some(r) = rows.next()? {
             let (i, e): (i64, Vec<u8>) = (r.get(0)?, r.get(1)?);
             ensure!(i as usize == job.entries.len(), "The saved plan is missing item {}. Plan again.", job.entries.len());
-            job.entries.push(serde_json::from_slice(&crate::vault::unlock(&e)?)?);
+            let row = crate::vault::unlock_for(&job.row_purpose(job.entries.len()), &e)
+                .with_context(|| format!("Saved plan item {} does not belong to this plan or was changed. Plan again.", job.entries.len() + 1))?;
+            job.entries.push(serde_json::from_slice(&row)?);
         }
         Ok(Some(job))
     }
@@ -237,13 +245,13 @@ impl Job {
         if !p.exists() {
             return Ok(None);
         }
-        let mut job: Job = serde_json::from_slice(&crate::vault::unlock(&std::fs::read(p)?)?)?;
+        let mut job: Job = serde_json::from_slice(&crate::vault::unlock_for(LEGACY, &std::fs::read(p)?)?)?;
         if let Ok(text) = std::fs::read_to_string(dir.join(LEGACY_JOURNAL)) {
             for line in text.lines() {
                 // A line cut by a crash fails to decode or decrypt: it and anything after it are
                 // dropped, and that entry resumes from its previous state.
                 let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(line) else { break };
-                let Ok(plain) = crate::vault::unlock(&raw) else { break };
+                let Ok(plain) = crate::vault::unlock_for(LEGACY_JOURNAL, &raw) else { break };
                 let Ok(rec) = serde_json::from_slice::<serde_json::Value>(&plain) else { break };
                 let (Some(i), Ok(e)) = (rec["i"].as_u64(), serde_json::from_value::<Entry>(rec["e"].clone())) else { break };
                 if let Some(slot) = job.entries.get_mut(i as usize) {
@@ -579,6 +587,8 @@ const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_millis(250
 const DB: &str = "job.db";
 const LEGACY: &str = "job.sdv";
 const LEGACY_JOURNAL: &str = "job.log";
+/// What the job.db head row is bound to when encrypted (see `vault::lock_for`).
+const HEAD_PURPOSE: &str = "job-head";
 
 /// Where this entry goes in B. `None` while its folder is planned but not made yet (its create
 /// failed or is waiting for approval): filing it under the root instead would scramble the tree.
@@ -874,9 +884,9 @@ mod tests {
         let plan = Plan { mode: crate::plan::Mode::Transfer, items: items.to_vec() };
         let mut job = Job::new(&plan, "a@x", "b@x");
         // An earlier version's files: a sealed snapshot and a journal with a line cut by a crash.
-        std::fs::write(dir.path().join(LEGACY), crate::vault::lock(&serde_json::to_vec(&job).unwrap()).unwrap()).unwrap();
+        std::fs::write(dir.path().join(LEGACY), crate::vault::lock_v1_for_tests(&serde_json::to_vec(&job).unwrap()).unwrap()).unwrap();
         let line = |i: usize, e: &Entry| base64::engine::general_purpose::STANDARD
-            .encode(crate::vault::lock(&serde_json::to_vec(&serde_json::json!({"i": i, "e": e})).unwrap()).unwrap());
+            .encode(crate::vault::lock_v1_for_tests(&serde_json::to_vec(&serde_json::json!({"i": i, "e": e})).unwrap()).unwrap());
         job.entries[0].status = Status::Placed;
         job.entries[1].status = Status::Placed;
         let journal = format!("{}\nAAAA\n{}\n", line(0, &job.entries[0]), line(1, &job.entries[1]));
