@@ -45,8 +45,9 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | Copy calls (AR-7, part) | One share per fully copied folder, read shares taken back after the copy (F-157, F-158) | next | Draft |
 | BE-12 app log | Redacted rotating app log, `swytchdrive logs`, tail in diagnostics (F-159) | next | Draft |
 | UX-7 endpoints in the app | Settings › Storage endpoints: test, approve, keys, forget; `objects endpoints`, `objects forget` (F-160) | next | Draft |
+| AR-5 object plans from the spec | Endpoint to endpoint specs plan from `plan --spec`, the agent's `plan_from_spec` and the wizard (F-161) | next | Draft |
 
-Still open from B5: object storage plans built from a spec (today `swytchdrive objects plan`).
+Still open from B5: starting, pausing and verifying an object copy from the window (today `swytchdrive objects copy` and `objects verify`), and excludes or several prefixes in one object plan.
 
 ## Next up
 
