@@ -672,6 +672,8 @@ struct PlanView {
     skipped: Vec<String>,
     needed: String,
     free: Option<String>,
+    /// What B has left once this plan is done.
+    free_after: Option<String>,
     margin: String,
     fits: bool,
     copy_size: String,
@@ -697,6 +699,7 @@ fn plan_view(job: String, p: &Plan, fit: &swytchdrive_core::plan::Fit) -> PlanVi
         unchanged: p.count(|x| matches!(x, Action::Skip(r) if r == swytchdrive_core::draft::UNCHANGED)),
         needed: human_bytes(fit.needed),
         free: fit.free.map(human_bytes),
+        free_after: fit.free.map(|f| human_bytes(f.saturating_sub(fit.needed))),
         margin: human_bytes(fit.margin),
         fits: fit.fits,
         copy_size: human_bytes(fit.copy),
