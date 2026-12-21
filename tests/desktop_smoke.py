@@ -615,6 +615,10 @@ with sync_playwright() as pl:
     page.get_by_role("heading", name="Rules", exact=True).wait_for()
     assert wiz.get_by_role("radio", name="Copy").is_checked()
     assert wiz.get_by_role("radio", name="Read back").is_disabled()  # Drive has no read-back verify
+    wiz.get_by_text("A different method for some folders", exact=True).click()
+    wiz.get_by_label("Method for Photos").select_option("transfer")
+    wiz.get_by_label("Method for Old <b>tmp</b>").select_option("copy")
+    wiz.get_by_label("Method for Old <b>tmp</b>").select_option("")  # back to the plan's method: dropped
     wiz.get_by_role("button", name="Next", exact=True).click()
     page.get_by_role("heading", name="Review", exact=True).wait_for()
     wiz.get_by_label("Name").fill("Photos to B")
@@ -622,7 +626,7 @@ with sync_playwright() as pl:
     page.get_by_text("Photos to B: copy 1 selected from Google Drive a@example.org to Google Drive b@example.org", exact=False).wait_for()
     assert page.evaluate("window.savedSpec") == {"version": 1, "name": "Photos to B", "source": {"kind": "google_drive", "account": "a@example.org"},
         "destination": {"kind": "google_drive", "account": "b@example.org"}, "scope": {"include": ["F1"], "exclude": []}, "method": "copy",
-        "conflicts": "keep_both", "verify": "checksum", "schedule": {"kind": "once"}}
+        "conflicts": "keep_both", "verify": "checksum", "schedule": {"kind": "once"}, "methods": {"F1": "transfer"}}
     wiz.get_by_role("button", name="Build plan", exact=True).click()
     page.wait_for_function("location.hash==='#/plan'")
     page.get_by_text("From spec", exact=True).wait_for()

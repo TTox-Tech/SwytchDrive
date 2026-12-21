@@ -22,6 +22,12 @@
       "description": "include and exclude together hold at most 200 entries."
     },
     "method": { "enum": ["copy", "transfer"], "default": "copy" },
+    "methods": {
+      "type": "object",
+      "description": "Drive to Drive only: a folder id with its own method. Everything inside follows it; the nearest folder wins. At most 200.",
+      "propertyNames": { "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+      "additionalProperties": { "enum": ["copy", "transfer"] }
+    },
     "conflicts": { "enum": ["keep_both", "skip"], "default": "keep_both", "description": "keep_both copies again beside what is there; skip leaves out an item the destination already has (Drive: a copy an earlier SwytchDrive move made, found by its private tag). Nothing is ever overwritten or deleted." },
     "verify": { "enum": ["size", "checksum", "read_back"], "default": "checksum" },
     "schedule": {
