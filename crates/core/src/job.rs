@@ -333,12 +333,77 @@ impl Job {
     /// Source file ids this job may still write to: every planned transfer or copy not yet done.
     /// Swytchcode blocks writes to any other file id while the job runs (`sd-only-planned-files`).
     pub fn allowed_ids(&self) -> Vec<&str> {
+        let shares = self.folder_shares();
         self.entries
             .iter()
-            .filter(|e| matches!(e.action, Action::Transfer | Action::Copy))
-            .filter(|e| !matches!(e.status, Status::Verified | Status::Skipped))
-            .map(|e| e.item.id.as_str())
+            .enumerate()
+            .filter(|(i, e)| matches!(e.action, Action::Transfer | Action::Copy) || shares.contains(i))
+            .filter(|(_, e)| e.action == Action::Folder || !matches!(e.status, Status::Verified | Status::Skipped))
+            .map(|(_, e)| e.item.id.as_str())
             .collect()
+    }
+
+    /// Folders shared with B once instead of sharing every file inside them (F-157). A folder
+    /// qualifies when A owns it and every item under it is copied and owned by A (no skip, no
+    /// transfer, nothing someone else owns), and it holds at least two files, so B never gains
+    /// read access to anything outside the plan and one call replaces two or more. Only the
+    /// topmost such folders. `SWYTCHDRIVE_SHARE_EACH_FILE=1` turns this off.
+    pub(crate) fn folder_shares(&self) -> Vec<usize> {
+        if std::env::var("SWYTCHDRIVE_SHARE_EACH_FILE").is_ok_and(|v| v == "1") {
+            return Vec::new();
+        }
+        let idx: HashMap<&str, usize> = self.entries.iter().enumerate().map(|(i, e)| (e.item.id.as_str(), i)).collect();
+        let mut kids: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (i, e) in self.entries.iter().enumerate() {
+            for p in &e.item.parents {
+                if let Some(&f) = idx.get(p.as_str()) {
+                    kids.entry(f).or_default().push(i);
+                }
+            }
+        }
+        // Plan order puts a folder before what is inside it, so walking it backwards settles
+        // children first. A child not settled yet (a second parent) counts against the folder.
+        let mut files_under: HashMap<usize, usize> = HashMap::new();
+        for i in (0..self.entries.len()).rev() {
+            let e = &self.entries[i];
+            if e.action != Action::Folder || !e.item.owned_by_me {
+                continue;
+            }
+            let mut n = 0;
+            let ok = kids.get(&i).into_iter().flatten().all(|&k| {
+                let c = &self.entries[k];
+                match c.action {
+                    Action::Copy if c.item.owned_by_me && !c.item.is_folder() => {
+                        n += 1;
+                        true
+                    }
+                    Action::Folder => files_under.get(&k).map(|m| n += m).is_some(),
+                    _ => false,
+                }
+            });
+            if ok {
+                files_under.insert(i, n);
+            }
+        }
+        let worth = |i: &usize| files_under.get(i).is_some_and(|&n| n >= 2);
+        (0..self.entries.len())
+            .filter(worth)
+            .filter(|&i| !self.entries[i].item.parents.iter().any(|p| idx.get(p.as_str()).is_some_and(worth)))
+            .collect()
+    }
+
+    /// Entries B can already read through a shared folder: the folder's share succeeded and
+    /// the entry sits somewhere under it.
+    fn covered(&self, shares: &[usize]) -> HashSet<usize> {
+        let idx: HashMap<&str, usize> = self.entries.iter().enumerate().map(|(i, e)| (e.item.id.as_str(), i)).collect();
+        let mut out: HashSet<usize> = shares.iter().copied().filter(|&i| self.entries[i].permission_id.is_some()).collect();
+        // Parents come first in plan order, so one forward pass reaches every depth.
+        for (i, e) in self.entries.iter().enumerate() {
+            if e.item.parents.iter().any(|p| idx.get(p.as_str()).is_some_and(|f| out.contains(f))) {
+                out.insert(i);
+            }
+        }
+        out
     }
 
     pub(crate) fn validate_accounts(&self, d: &Drive) -> Result<()> {
@@ -425,6 +490,25 @@ impl Job {
             }
         }
 
+        // Share whole folders once where that opens nothing outside the plan (F-157). A failed
+        // share costs nothing more: the files inside fall back to one share each.
+        let shares = self.folder_shares();
+        let copies_left = self.entries.iter().any(|e| e.action == Action::Copy && open(e));
+        for &i in shares.iter().filter(|_| copies_left) {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let e = &self.entries[i];
+            if e.permission_id.is_some() || e.dest_id.is_none() {
+                continue;
+            }
+            if let Ok(id) = d.share_with(&e.item.id, &self.dest_email, "reader", false) {
+                self.entries[i].permission_id = Some(id);
+                self.journal(dir, i)?;
+            }
+        }
+        let covered = self.covered(&shares);
+
         // The spec said "skip" for conflicts: copies B already has from an earlier move stay out.
         if self.skip_existing {
             let have = d.copied_by_other_jobs(&self.id)?;
@@ -449,7 +533,7 @@ impl Job {
                 continue;
             }
             match parent_of(e, &folders, &planned, &root) {
-                Some(parent) => todo.push((i, parent)),
+                Some(parent) => todo.push((i, parent, covered.contains(&i))),
                 None => e.note = Some(WAITING_FOR_FOLDER.into()),
             }
         }
@@ -474,8 +558,8 @@ impl Job {
                         if stop.load(Ordering::Relaxed) || halt.load(Ordering::Relaxed) {
                             break;
                         }
-                        let Some((i, parent)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
-                        let i = *i;
+                        let Some((i, parent, covered)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                        let (i, covered) = (*i, *covered);
                         let claimed = {
                             let mut g = shared.lock().unwrap();
                             let (job, report, last, budget) = &mut *g;
@@ -497,7 +581,7 @@ impl Job {
                             Ok(e) => e,
                             Err(err) => break fail(err),
                         };
-                        let r = step_entry(&mut e, d, parent, &dest, &job_id, &accepted);
+                        let r = step_entry(&mut e, d, parent, &dest, &job_id, &accepted, covered);
                         settle(&mut e, r);
                         let mut g = shared.lock().unwrap();
                         let (job, _, _, budget) = &mut *g;
@@ -541,7 +625,7 @@ impl Job {
         let (dest, job_id) = (self.dest_email.clone(), self.id.clone());
         let accepted = self.accepted.clone();
         let e = &mut self.entries[i];
-        let r = step_entry(e, d, parent, &dest, &job_id, &accepted);
+        let r = step_entry(e, d, parent, &dest, &job_id, &accepted, false);
         settle(e, r);
         self.journal(dir, i)
     }
@@ -737,7 +821,8 @@ fn settle(e: &mut Entry, r: std::result::Result<(), SwyError>) {
 }
 
 /// Advance one entry as far as it can go. Each sub-step is recorded, so a retry resumes there.
-fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, accepted: &[String]) -> std::result::Result<(), SwyError> {
+/// `covered`: B can already read this file through a folder shared with it (F-157).
+fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, accepted: &[String], covered: bool) -> std::result::Result<(), SwyError> {
     if e.status == Status::Failed || e.status == Status::Waiting {
         // retry from the last good point
         e.status = if e.dest_id.is_some() { Status::Moved } else if e.permission_id.is_some() { Status::Shared } else { Status::Pending };
@@ -785,7 +870,7 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
         }
         Action::Copy => {
             if e.status == Status::Pending {
-                if e.item.owned_by_me {
+                if e.item.owned_by_me && !covered {
                     e.permission_id = Some(d.share_with(&e.item.id, dest, "reader", false)?);
                 }
                 e.status = Status::Shared;
@@ -795,7 +880,15 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
                 let earlier = if e.tries > 1 { d.find_copy(&e.item.id, job_id)? } else { None };
                 e.dest_id = Some(match earlier {
                     Some(id) => id,
-                    None => d.copy_into(&e.item.id, &e.item.name, parent, job_id)?,
+                    None => match d.copy_into(&e.item.id, &e.item.name, parent, job_id) {
+                        // Google can take a moment to pass a new folder share down to the files
+                        // in it. Share this one file and copy again rather than fail it.
+                        Err(SwyError::Http(403 | 404, _)) if covered && e.permission_id.is_none() && e.item.owned_by_me => {
+                            e.permission_id = Some(d.share_with(&e.item.id, dest, "reader", false)?);
+                            d.copy_into(&e.item.id, &e.item.name, parent, job_id)?
+                        }
+                        r => r?,
+                    },
                 });
                 e.status = Status::Placed;
             }
@@ -853,6 +946,45 @@ mod tests {
         job.entries[4].status = Status::Verified;
         assert_eq!(job.allowed_ids(), vec!["a", "b"]);
     }
+    #[test]
+    fn a_folder_is_shared_once_only_when_everything_under_it_is_copied() {
+        let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::remove_var("SWYTCHDRIVE_SHARE_EACH_FILE");
+        let at = |id: &str, mime: &str, parent: &str| Item { parents: if parent.is_empty() { vec![] } else { vec![parent.into()] }, ..item(id, mime) };
+        let folder = crate::drive::FOLDER;
+        let mut items = vec![
+            // R: two files and a subfolder with two more. Shared once.
+            at("R", folder, ""), at("r1", "text/plain", "R"), at("r2", "text/plain", "R"),
+            at("S", folder, "R"), at("s1", "text/plain", "S"), at("s2", "text/plain", "S"),
+            // T: one file, so a folder share saves nothing.
+            at("T", folder, ""), at("t1", "text/plain", "T"),
+            // U: a shortcut is skipped, so B must not read U.
+            at("U", folder, ""), at("u1", "text/plain", "U"), at("u2", "application/vnd.google-apps.shortcut", "U"),
+            // V: someone else owns v2.
+            at("V", folder, ""), at("v1", "text/plain", "V"), at("v2", "text/plain", "V"),
+            // W: X inside is transferred, not copied; X itself has only transfers.
+            at("W", folder, ""), at("w1", "text/plain", "W"), at("X", folder, "W"), at("x1", "text/plain", "X"), at("x2", "text/plain", "X"),
+        ];
+        items.iter_mut().find(|i| i.id == "v2").unwrap().owned_by_me = false;
+        let per = HashMap::from([("X".to_string(), crate::plan::Mode::Transfer)]);
+        let plan = Plan::build_with(&items, &[], crate::plan::Mode::Copy, &per);
+        let mut job = Job::new(&plan, "a@x", "b@x");
+        let ids = |v: &[usize], job: &Job| v.iter().map(|&i| job.entries[i].item.id.clone()).collect::<Vec<_>>();
+        let shares = job.folder_shares();
+        assert_eq!(ids(&shares, &job), vec!["R"]);
+        assert!(job.allowed_ids().contains(&"R"), "the policy list must open the folder for its share");
+        // Nothing is covered until the share answered.
+        assert!(job.covered(&shares).is_empty());
+        let r = job.entries.iter().position(|e| e.item.id == "R").unwrap();
+        job.entries[r].permission_id = Some("p".into());
+        let mut got = ids(&job.covered(&shares).into_iter().collect::<Vec<_>>(), &job);
+        got.sort();
+        assert_eq!(got, vec!["R", "S", "r1", "r2", "s1", "s2"]);
+        std::env::set_var("SWYTCHDRIVE_SHARE_EACH_FILE", "1");
+        assert!(job.folder_shares().is_empty());
+        std::env::remove_var("SWYTCHDRIVE_SHARE_EACH_FILE");
+    }
+
     #[test]
     fn b_accepts_only_the_exact_list_it_reviewed() {
         let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
