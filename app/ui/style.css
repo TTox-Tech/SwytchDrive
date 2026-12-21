@@ -179,7 +179,7 @@ dialog.wide { width: min(950px, 96vw); }
 .dialogfoot { bottom: 0; justify-content: flex-end; border-top: var(--edge); }
 .content { padding: 20px 24px; display: grid; gap: 16px; overflow-wrap: anywhere; }
 .inset { padding: 16px; border: var(--edge); background: var(--g); }
-.thread { flex: 1; overflow: auto; padding: 16px 22px; display: grid; gap: 14px; align-content: start; }
+.thread { flex: 1; min-height: 0; overflow: auto; padding: 16px 22px; display: grid; gap: 14px; align-content: start; }
 .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.you { color: var(--q); font: 14px var(--m); }
 .composer { border-top: var(--edge); padding: 12px 22px; display: grid; gap: 8px; }
@@ -298,9 +298,9 @@ dialog { border-radius: 14px; border-color: var(--l); box-shadow: var(--lift); }
 .inset.ask .changes { font-family: var(--m); font-size: 13px; }
 .inset.ask .warn { color: var(--warn); }
 .inset .actions { gap: 8px; }
-.console { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; min-height: calc(100dvh - 260px); border: var(--edge); border-radius: var(--r-lg); background: var(--g); overflow: clip; }
-.console.withchats { max-width: 1180px; display: grid; grid-template-columns: minmax(220px, 290px) 1fr; flex-direction: row; }
-.chatpane { display: flex; flex-direction: column; min-width: 0; }
+.console { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; height: calc(100dvh - 260px); min-height: 420px; border: var(--edge); border-radius: var(--r-lg); background: var(--g); overflow: clip; }
+.console.withchats { max-width: 1180px; display: grid; grid-template-columns: minmax(220px, 290px) 1fr; flex-direction: row; grid-template-rows: minmax(0, 1fr); }
+.chatpane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .chats { border-right: var(--edge); background: var(--p); display: flex; flex-direction: column; min-height: 0; max-height: calc(100dvh - 200px); position: sticky; top: 0; }
 .chats .chatshead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 8px 14px; border-bottom: var(--edge); }
 .chats ul { list-style: none; margin: 0; padding: 6px; overflow-y: auto; display: grid; gap: 2px; align-content: start; }
@@ -334,7 +334,7 @@ dialog { border-radius: 14px; border-color: var(--l); box-shadow: var(--lift); }
 .health { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; color: var(--q); }
 .health .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; }
 .health[data-state="running"] .dot { background: var(--ok); }
-@media (max-width: 960px) { .console.withchats { grid-template-columns: 1fr; } .chats { position: static; max-height: 220px; border-right: 0; border-bottom: var(--edge); } }
+@media (max-width: 960px) { .console.withchats { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); } .chats { position: static; max-height: 220px; border-right: 0; border-bottom: var(--edge); } }
 .thread.roomy { padding: 24px; gap: 18px; }
 .composer.roomy { position: sticky; bottom: 0; background: var(--p); padding: 14px 18px; }
 .composer.roomy textarea { min-height: 64px; font-size: 16px; background: var(--g); }
