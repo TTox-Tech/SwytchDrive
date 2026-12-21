@@ -12,7 +12,7 @@ Target: WCAG 2.2 level AA for the desktop window, keyboard only and with a scree
 
 `tests/desktop_smoke.py` runs [axe-core](https://github.com/dequelabs/axe-core) 4.14.1 (copied into `tests/vendor/axe-core`, checked against npm by `scripts/check_vendor.py`) with the `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` rules on:
 
-- every screen in the rail plus Settings, in the Agentic and the Manual view;
+- every screen, in the Agentic and the Manual view;
 - at 1280 px wide and at 640 px wide, which is what a 1280 px window shows at 200% zoom;
 - the keyboard shortcuts dialog.
 
@@ -26,9 +26,9 @@ Run before every release tag, on the Linux build (WebKitGTK), with [Orca](https:
 
 **Keyboard only (unplug the mouse)**
 
-- [ ] Tab reaches every control on Console, Connect, Scan, Plan, Move, Verify, Approvals, Audit log and Settings, in reading order, with a visible focus ring.
+- [ ] Tab reaches every control on Console, Connect, Scan, Plan, Move, Verify, Accounts, Policies, Activity and Settings, in reading order, with a visible focus ring.
 - [ ] "Skip to workspace" is the first Tab stop and moves focus to the screen.
-- [ ] Alt+0 to Alt+8, Alt+J, Alt+P, Alt+R, `?` and Escape do what the shortcuts dialog says.
+- [ ] Alt+1 to Alt+5, Alt+P, Alt+R, `?` and Escape do what the shortcuts dialog says.
 - [ ] No shortcut approves or starts a move; Approve and Start need Enter or Space on the button.
 - [ ] A dialog traps focus while open and returns focus to the control that opened it.
 - [ ] Wide tables (Plan, Move ledger, Audit log) take focus and scroll with the arrow keys.

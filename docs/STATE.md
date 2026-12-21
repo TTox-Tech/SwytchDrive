@@ -5,6 +5,13 @@ Update this page in every PR that changes what works or what we know. Newest fir
 ## Where we are
 
 22 December 2026. `main` holds B1 to B10, the README and logo refresh (F-153 to F-157) and the Swytchcode call savings (PRs 70 to 74). CI was green on all 30 checks after B10 landed, including image signing and publishing. Contributor rules live in one file, [CONTRIBUTING.md](../CONTRIBUTING.md). Next: gate R (the real pilot), then the open rows in the [plan](PLAN.md).
+22 December 2026, window redesign, part 1 (F-172). The window has a five-item menu, step links on Console and tabs in Policies and Activity. The side chat panel, top bar and status bar are gone. Verified with the desktop smoke test (Chromium, mocked IPC) and axe. Not verified in the native WebKitGTK window. The screens inside each place keep their old content until parts 2 to 4.
+
+<<<<<<< HEAD
+22 December 2026. `main` is at dad96ff: B1 to B10 and the Swytchcode call savings are merged. B10 (accessibility checks, strings file, Tauri API as a module, signed releases and images run by digest, F-150 to F-152) landed last.
+=======
+22 December 2026. `main` is at dad96ff: B1 to B10 and the Swytchcode call savings (PRs 70 to 78) are merged, CI green on all 30 checks, including image signing and publishing. Contributor rules live in one file, [CONTRIBUTING.md](../CONTRIBUTING.md). Next: gate R (the real pilot), then the open rows in the [plan](PLAN.md).
+>>>>>>> 6793e17 (docs: keep contributor rules in CONTRIBUTING.md only)
 
 The daily limit test now runs in the foreground under GNU timeout (F-146). A local terminal probe confirmed that it can read the answer. Live copy behaviour remains unverified.
 
