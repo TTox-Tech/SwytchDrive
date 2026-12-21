@@ -36,6 +36,8 @@ pub const FILE: &str = "calls.log";
 
 /// What `prev` holds for the first line of a new log.
 pub const GENESIS: &str = "genesis";
+/// What each audit line is bound to when encrypted (see `vault::lock_for`).
+const PURPOSE: &str = "audit";
 
 fn line_hash(line: &str) -> String {
     use sha2::{Digest, Sha256};
@@ -71,7 +73,7 @@ pub fn append(dir: &Path, ev: &Event) -> Result<()> {
     f.lock()?;
     let prev = last_line(&mut f)?.map_or_else(|| GENESIS.to_owned(), |l| line_hash(&l));
     let ev = Event { prev: Some(prev), ..ev.clone() };
-    let line = base64::engine::general_purpose::STANDARD.encode(crate::vault::lock(&serde_json::to_vec(&ev)?)?);
+    let line = base64::engine::general_purpose::STANDARD.encode(crate::vault::lock_for(PURPOSE, &serde_json::to_vec(&ev)?)?);
     f.write_all(line.as_bytes())?;
     f.write_all(b"\n")?;
     f.sync_data()?;
@@ -85,7 +87,7 @@ pub fn read(dir: &Path) -> Result<Vec<Event>> {
     Ok(text
         .lines()
         .filter_map(|l| base64::engine::general_purpose::STANDARD.decode(l).ok())
-        .filter_map(|raw| crate::vault::unlock(&raw).ok())
+        .filter_map(|raw| crate::vault::unlock_for(PURPOSE, &raw).ok())
         .filter_map(|plain| serde_json::from_slice(&plain).ok())
         .collect())
 }
@@ -123,7 +125,7 @@ pub fn verify(dir: &Path) -> Result<Integrity> {
     for (i, line) in text.lines().enumerate() {
         out.lines += 1;
         let ev: Option<Event> = base64::engine::general_purpose::STANDARD.decode(line).ok()
-            .and_then(|raw| crate::vault::unlock(&raw).ok())
+            .and_then(|raw| crate::vault::unlock_for(PURPOSE, &raw).ok())
             .and_then(|plain| serde_json::from_slice(&plain).ok());
         match ev {
             None => out.unreadable += 1,
@@ -265,7 +267,7 @@ mod tests {
         let ev = |t: &str| Event { at: now(), actor: "A".into(), tool: t.into(), target: None, decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 1, prev: None };
         // A log from before the chain: two old lines, then new ones chain onto them.
         use base64::Engine;
-        let old = |e: &Event| base64::engine::general_purpose::STANDARD.encode(crate::vault::lock(&serde_json::to_vec(e).unwrap()).unwrap());
+        let old = |e: &Event| base64::engine::general_purpose::STANDARD.encode(crate::vault::lock_v1_for_tests(&serde_json::to_vec(e).unwrap()).unwrap());
         std::fs::write(dir.path().join(FILE), format!("{}\n{}\n", old(&ev("old1")), old(&ev("old2")))).unwrap();
         for t in ["a", "b", "c", "d"] {
             append(dir.path(), &ev(t)).unwrap();

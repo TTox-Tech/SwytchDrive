@@ -100,7 +100,7 @@ impl Store {
     pub fn load(&self, id: &str) -> Result<Chat> {
         let path = self.path(id)?;
         let bytes = std::fs::read(&path).map_err(|_| anyhow::anyhow!("unknown chat"))?;
-        let chat: Chat = serde_json::from_slice(&vault::unlock(&bytes)?)?;
+        let chat: Chat = serde_json::from_slice(&vault::unlock_for(&format!("chat:{id}"), &bytes)?)?;
         if chat.id != id {
             bail!("chat file does not match its name");
         }
@@ -114,7 +114,7 @@ impl Store {
         }
         chat.updated = crate::audit::now();
         let tmp = path.with_extension("sdv.tmp");
-        std::fs::write(&tmp, vault::lock(&serde_json::to_vec(chat)?)?)?;
+        std::fs::write(&tmp, vault::lock_for(&format!("chat:{}", chat.id), &serde_json::to_vec(chat)?)?)?;
         std::fs::rename(tmp, &path)?;
         std::fs::write(self.dir.join("last"), &chat.id)?;
         Ok(())

@@ -12,6 +12,9 @@ use std::{
     path::Path,
 };
 
+/// What the rules library is bound to when encrypted (see `vault::lock_for`).
+const PURPOSE: &str = "studio";
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
@@ -67,7 +70,7 @@ impl Library {
         if !path.try_exists()? {
             return Ok(Self::default());
         }
-        let data: Self = serde_json::from_slice(&vault::unlock(&fs::read(path)?)?)?;
+        let data: Self = serde_json::from_slice(&vault::unlock_for(PURPOSE, &fs::read(path)?)?)?;
         ensure!(
             data.active.len() <= 64
                 && data.versions.len() <= 20
@@ -126,7 +129,7 @@ impl Library {
         self.versions.truncate(20);
         let tmp = dir.join(format!("studio-{}.tmp", crate::job::new_id()));
         let mut f = fs::File::create_new(&tmp)?;
-        std::io::Write::write_all(&mut f, &vault::lock(&serde_json::to_vec(self)?)?)?;
+        std::io::Write::write_all(&mut f, &vault::lock_for(PURPOSE, &serde_json::to_vec(self)?)?)?;
         f.sync_all()?;
         drop(f);
         fs::rename(tmp, dir.join("studio.sdv"))?;

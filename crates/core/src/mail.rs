@@ -11,6 +11,10 @@ use crate::swy::{Call, Swy, SwyError};
 use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+/// What the mail job and its journal lines are bound to when encrypted (see `vault::lock_for`).
+const JOB_PURPOSE: &str = "mail-job";
+const JOURNAL_PURPOSE: &str = "mail-journal";
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -220,7 +224,7 @@ impl MailJob {
 
     pub fn save(&self, dir: &Path) -> Result<()> {
         let tmp = dir.join("mail.sdv.tmp");
-        std::fs::write(&tmp, crate::vault::lock(&serde_json::to_vec(self)?)?)?;
+        std::fs::write(&tmp, crate::vault::lock_for(JOB_PURPOSE, &serde_json::to_vec(self)?)?)?;
         std::fs::rename(tmp, Self::path(dir))?;
         let j = Self::journal_path(dir);
         if j.exists() {
@@ -233,7 +237,7 @@ impl MailJob {
         use base64::Engine;
         use std::io::Write;
         let rec = serde_json::to_vec(&json!({ "i": i, "e": &self.entries[i], "labels": &self.labels }))?;
-        let line = base64::engine::general_purpose::STANDARD.encode(crate::vault::lock(&rec)?);
+        let line = base64::engine::general_purpose::STANDARD.encode(crate::vault::lock_for(JOURNAL_PURPOSE, &rec)?);
         let mut f = std::fs::OpenOptions::new().create(true).append(true).open(Self::journal_path(dir))?;
         f.write_all(line.as_bytes())?;
         f.write_all(b"\n")?;
@@ -247,11 +251,11 @@ impl MailJob {
         if !p.exists() {
             return Ok(None);
         }
-        let mut job: MailJob = serde_json::from_slice(&crate::vault::unlock(&std::fs::read(p)?)?)?;
+        let mut job: MailJob = serde_json::from_slice(&crate::vault::unlock_for(JOB_PURPOSE, &std::fs::read(p)?)?)?;
         if let Ok(text) = std::fs::read_to_string(Self::journal_path(dir)) {
             for line in text.lines() {
                 let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(line) else { break };
-                let Ok(plain) = crate::vault::unlock(&raw) else { break };
+                let Ok(plain) = crate::vault::unlock_for(JOURNAL_PURPOSE, &raw) else { break };
                 let Ok(rec) = serde_json::from_slice::<Value>(&plain) else { break };
                 let (Some(i), Ok(e)) = (rec["i"].as_u64(), serde_json::from_value::<MailEntry>(rec["e"].clone())) else { break };
                 if let Some(slot) = job.entries.get_mut(i as usize) {
