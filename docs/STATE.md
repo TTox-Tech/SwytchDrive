@@ -34,9 +34,13 @@ B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one e
 | A real `swy` timeout, and real `swy` wording for disconnecting a tenant that was never connected | VM | 19 to 20 Dec |
 | Freeze fix (F-88, F-89) retested on the VM | VM | 19 Dec |
 
-**Known open items:** object storage plans from a spec (still `swytchdrive objects plan`), Drive's changes feed for delta runs (needs Swytchcode to confirm the catalog methods; rescan is used now), OP-1. Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
+**Known open items:** starting an object storage copy from the window (plans come from the spec since F-161; the copy is still `swytchdrive objects copy`), Drive's changes feed for delta runs (needs Swytchcode to confirm the catalog methods; rescan is used now), OP-1. Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
+
+## Object storage plans from the spec (F-161)
+
+22 December 2026. A spec from one storage endpoint to another now plans like a Drive spec: `swytchdrive plan --spec`, the agent's `plan_from_spec` and the wizard's Build plan list both sides into `<data>/objects-plans/` and show the counts, route, skipped objects, the plan hash and the `objects copy … --approve` command. One prefix per plan, used on both sides; excludes and several prefixes are refused with a reason; `max_items` is enforced; nothing in either bucket changes. The agent hears counts and the route, never object keys, and can't start the copy. Verified with a Rust test on two local endpoints, e2e and the browser suite with mocked IPC. Not yet verified: real S3, GCS or Azure endpoints and the native window. Not built: starting, pausing and verifying the object copy from the window.
 
 ## Storage endpoints in Settings (F-160)
 

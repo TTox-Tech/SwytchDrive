@@ -22,7 +22,7 @@ SwytchDrive copies objects between storage systems companies run: Amazon S3, Clo
 | 0. Once | `swytchdrive objects setup`, then `swytchdrive objects allow <dest.toml>` (or Settings › Storage endpoints › Approve as destination) for each approved destination | Local Swytchcode project only |
 | 1. Describe each side | an endpoint file (no secrets) | No |
 | 2. List | `swytchdrive objects ls` | No |
-| 3. Plan | `swytchdrive objects plan` streams both listings into a new plan file (SQLite), skips keys that already exist at the destination, prints a plan hash | No |
+| 3. Plan | `swytchdrive objects plan` streams both listings into a new plan file (SQLite), skips keys that already exist at the destination, prints a plan hash. A saved endpoint to endpoint spec does the same from `swytchdrive plan --spec`, the wizard's Build plan or the agent's `plan_from_spec`, into `<data>/objects-plans/` (one prefix per plan, F-161) | No |
 | 4. Approve and copy | `swytchdrive objects copy <plan> --approve <hash>` asks Swytchcode before each batch, then streams each object, SHA-256 while reading | Writes new objects only |
 | 5. Verify | `swytchdrive objects verify <plan>` re-reads every streamed object from the destination, or compares the service's checksum for a server-side copy | No |
 

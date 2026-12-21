@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-161 | 2026-12-22 | A spec between two storage endpoints could be saved but not planned; the window sent people to a terminal | Gap AR-5, open since B5 |
 | F-160 | 2026-12-22 | A saved storage endpoint could only be approved, tested or removed from a terminal | Gap UX-7 |
 | F-159 | 2026-12-22 | When something failed there was no local record of it to send in a bug report | Gap BE-12, open since B4 |
 | F-158 | 2026-12-22 | After a copy, B kept read access to every original in A for good | Maintainer decision during the gap audit |
@@ -164,6 +165,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-161 · A storage spec could be saved but not planned
+- **Trigger.** Gap AR-5, left open in B5: the wizard and the agent could save a spec from one storage endpoint to another, but `plan --spec`, the agent's `plan_from_spec` and the window all refused it and pointed at `swytchdrive objects plan`, where the person had to type the endpoints and prefixes again.
+- **Cause.** `draft::from_spec` only knew Drive; object plans lived only behind the CLI's own flags.
+- **Fix.** `core::objects_plan::from_spec` turns an endpoint to endpoint spec into an object plan under `<data>/objects-plans/<spec fingerprint>.db` (folder 0700): one key prefix, used on both sides; `max_items` enforced; listing only. It writes to a temp file and renames, so a refused or failed plan leaves nothing, and the same spec replaces its own plan (a new listing skips what earlier runs copied). Excludes and more than one prefix are refused with a plain reason rather than widened. Conflicts: an object already at the destination is never overwritten (listed as skipped); a spec saying keep both gets a note that only Drive keeps both. `plan --spec` prints the counts, route, skips, hash and the `objects copy … --approve` command; the agent's `plan_from_spec` returns counts and the route only (no object keys) and says the person starts the copy; the wizard's Build plan shows the same and the command to copy. Starting an object copy from the window is still not built.
+- **Regression check.** `objects_plan::tests::plans_one_prefix_between_endpoints_and_refuses_what_it_cannot_express`, e2e "plan --spec builds an object storage plan between endpoints, writes nothing, refuses what one plan can't express", the browser suite's "an endpoint spec builds its object storage plan in the window". Screenshot: spec-objects-plan.png.
+- **Lesson.** If one input format feeds two engines, every entry point has to route both, or the format promises more than the product does.
 
 ### F-160 · Storage endpoints needed a terminal
 - **Trigger.** Gap UX-7: the account form saved an endpoint, then told the person to run `swytchdrive objects allow …`; testing, adding keys later and removing one had no screen either.
