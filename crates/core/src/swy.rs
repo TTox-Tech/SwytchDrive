@@ -98,9 +98,11 @@ fn entry_matches(key: &str, provider: &str, methods: &[&str]) -> bool {
     head == provider || methods.iter().any(|m| m.split('.').next() == Some(head))
 }
 
-pub const LIST_FILES: &[&str] = &["lists/dest_accounts.txt", JOB_FILES, CLEANUP_FILES];
+pub const LIST_FILES: &[&str] = &["lists/dest_accounts.txt", JOB_FILES, CLEANUP_FILES, REVOKE_PERMISSIONS];
 /// The file ids the approved plan may write to. Empty when no job is running.
 pub const JOB_FILES: &str = "lists/job_files.txt";
+/// Permission ids a finished copy may remove from A's files, open only while it does (F-158).
+pub const REVOKE_PERMISSIONS: &str = "lists/revoke_permissions.txt";
 /// The one source file an approved cleanup is trashing right now. Empty otherwise.
 pub const CLEANUP_FILES: &str = "lists/cleanup_files.txt";
 
@@ -410,10 +412,11 @@ impl Swy {
     }
 
     /// Set up SwytchDrive's private Swytchcode project once (idempotent).
-    pub fn ensure_project(&self, provider: &str, methods: &[&str], policies: &str) -> Result<()> {
+    pub fn ensure_project(&self, provider: &str, methods: &[&str], optional: &[&str], policies: &str) -> Result<()> {
         self.check_existing_pack(policies)?;
         self.init_project()?;
         self.enable(provider, methods)?;
+        self.enable_optional(optional);
         self.raise_response_limit(provider, methods)?;
         // swy reads .swytchcode/integrations/policies.json; list files resolve next to it.
         let pol = self.policy_file("policies.json");
@@ -514,6 +517,16 @@ impl Swy {
             return Err(anyhow!("Local policy validation failed. Check swy policy validate before continuing."));
         }
         Ok(())
+    }
+
+    /// Enable methods SwytchDrive can do without. One the catalog lacks stays off; callers
+    /// check `missing_methods` before using it.
+    pub fn enable_optional(&self, methods: &[&str]) {
+        for id in methods {
+            let mut c = self.command();
+            c.args(["add", "method", id]);
+            let _ = output_within(c, RUN_TIMEOUT, None);
+        }
     }
 
     /// Fetch a provider and enable the methods we call. swy exec only runs methods listed in
@@ -662,7 +675,13 @@ impl Drop for BodyFile {
 }
 
 /// swy --json wraps the provider response. Accept the common shapes.
+/// What `parse_response` says about an answer with no body at all.
+pub const EMPTY_ANSWER: &str = "swy returned an empty answer";
+
 fn parse_response(stdout: &str) -> Result<Value> {
+    if stdout.trim().is_empty() {
+        return Err(anyhow!(EMPTY_ANSWER));
+    }
     let v: Value = serde_json::from_str(stdout.trim()).context("swy returned non-JSON output")?;
     for key in ["data", "body", "response", "result"] {
         if let Some(inner) = v.get(key) {
