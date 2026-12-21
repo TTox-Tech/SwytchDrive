@@ -86,6 +86,18 @@ impl std::fmt::Display for SwyError {
 impl std::error::Error for SwyError {}
 
 /// List files the policy pack reads (paths relative to the policies.json folder).
+/// swy's default `max_response_bytes`.
+pub const DEFAULT_RESPONSE_LIMIT: u64 = 100 * 1024;
+/// The answer size SwytchDrive asks for: a 1,000-file Drive page is about 400 KB.
+pub const RESPONSE_LIMIT: i64 = 1024 * 1024;
+
+/// A manifest.json entry for this provider: keyed by its slug, or by the namespace of one of
+/// the method ids SwytchDrive calls (`drive.file.list` -> `drive`).
+fn entry_matches(key: &str, provider: &str, methods: &[&str]) -> bool {
+    let head = key.split(['.', '@']).next().unwrap_or(key);
+    head == provider || methods.iter().any(|m| m.split('.').next() == Some(head))
+}
+
 pub const LIST_FILES: &[&str] = &["lists/dest_accounts.txt", JOB_FILES, CLEANUP_FILES];
 /// The file ids the approved plan may write to. Empty when no job is running.
 pub const JOB_FILES: &str = "lists/job_files.txt";
@@ -398,6 +410,7 @@ impl Swy {
         self.check_existing_pack(policies)?;
         self.init_project()?;
         self.enable(provider, methods)?;
+        self.raise_response_limit(provider, methods)?;
         // swy reads .swytchcode/integrations/policies.json; list files resolve next to it.
         let pol = self.policy_file("policies.json");
         std::fs::create_dir_all(self.policy_file("lists"))?;
@@ -418,6 +431,55 @@ impl Swy {
             }
         }
         Ok(())
+    }
+
+    /// Let one answer of `provider` be up to [`RESPONSE_LIMIT`] bytes (manifest.json
+    /// `execution_policy.max_response_bytes`, 100 KB by default). Swytchcode bills every call,
+    /// so a Drive listing of 1,000 files per page costs a fifth of the calls of 200 (F-131).
+    /// Raises only: a bigger limit, or none (0 or less), that someone set stays. Returns how many
+    /// manifest entries matched; none is fine (the listing then keeps small pages).
+    pub fn raise_response_limit(&self, provider: &str, methods: &[&str]) -> Result<usize> {
+        let file = self.policy_file("manifest.json");
+        let mut root: Value = match std::fs::read(&file) {
+            Ok(b) => serde_json::from_slice(&b).with_context(|| format!("parsing {}", file.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(e.into()),
+        };
+        let Some(entries) = root.as_object_mut() else { return Ok(0) };
+        let mut matched = 0;
+        for (key, entry) in entries.iter_mut().filter(|(k, _)| entry_matches(k, provider, methods)) {
+            let Some(entry) = entry.as_object_mut() else { continue };
+            matched += 1;
+            let policy = entry.entry("execution_policy").or_insert_with(|| Value::Object(Default::default()));
+            let Some(policy) = policy.as_object_mut() else {
+                anyhow::bail!("{} has an execution_policy for {key} that is not an object", file.display());
+            };
+            let now = policy.get("max_response_bytes").and_then(Value::as_i64);
+            if now.is_none_or(|n| n > 0 && n < RESPONSE_LIMIT) {
+                policy.insert("max_response_bytes".into(), RESPONSE_LIMIT.into());
+            }
+        }
+        if matched > 0 {
+            let tmp = file.with_extension("json.tmp");
+            std::fs::write(&tmp, serde_json::to_vec_pretty(&root)?)?;
+            std::fs::rename(tmp, &file)?;
+        }
+        Ok(matched)
+    }
+
+    /// The smallest answer size swy allows for `provider` (100 KB when nothing is set, `None`
+    /// when no limit applies).
+    pub fn response_limit(&self, provider: &str, methods: &[&str]) -> Option<u64> {
+        let bytes = std::fs::read(self.policy_file("manifest.json")).unwrap_or_default();
+        let root: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        let mut limits = root.as_object().into_iter().flatten()
+            .filter(|(k, _)| entry_matches(k, provider, methods))
+            .map(|(_, v)| v["execution_policy"]["max_response_bytes"].as_i64().unwrap_or(DEFAULT_RESPONSE_LIMIT as i64))
+            .peekable();
+        if limits.peek().is_none() {
+            return Some(DEFAULT_RESPONSE_LIMIT);
+        }
+        limits.map(|n| if n <= 0 { None } else { Some(n as u64) }).min_by_key(|n| n.unwrap_or(u64::MAX)).flatten()
     }
 
     pub fn missing_methods<'a>(&self, methods: &[&'a str]) -> Vec<&'a str> {
@@ -632,6 +694,32 @@ fn first_message(stdout: &str, stderr: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn response_limit_is_raised_only_for_this_provider_and_never_lowered() {
+        let dir = std::env::temp_dir().join(format!("sd-limit-{}", std::process::id()));
+        let swy = Swy { bin: "swy".into(), project: dir.clone(), token: None, audit_dir: None, env: vec![] };
+        let file = swy.policy_file("manifest.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let methods = ["drive.file.list", "gmail.users.messages.get"];
+        assert_eq!(swy.raise_response_limit("google-drive", &methods).unwrap(), 0, "no manifest yet is fine");
+        assert_eq!(swy.response_limit("google-drive", &methods), Some(DEFAULT_RESPONSE_LIMIT));
+        std::fs::write(&file, r#"{"google-drive.drive@v3": {"version": "v3"},
+            "gmail.gmail": {"execution_policy": {"max_response_bytes": 5000000, "max_retries": 2}},
+            "stripe.stripe": {"execution_policy": {"max_response_bytes": 1000}}}"#).unwrap();
+        assert_eq!(swy.response_limit("google-drive", &methods), Some(DEFAULT_RESPONSE_LIMIT));
+        assert_eq!(swy.raise_response_limit("google-drive", &methods).unwrap(), 2);
+        let v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(v["google-drive.drive@v3"]["execution_policy"]["max_response_bytes"], RESPONSE_LIMIT);
+        assert_eq!(v["google-drive.drive@v3"]["version"], "v3");
+        assert_eq!(v["gmail.gmail"]["execution_policy"], serde_json::json!({"max_response_bytes": 5000000, "max_retries": 2}), "a bigger limit stays");
+        assert_eq!(v["stripe.stripe"]["execution_policy"]["max_response_bytes"], 1000, "other providers untouched");
+        assert_eq!(swy.response_limit("google-drive", &methods), Some(RESPONSE_LIMIT as u64));
+        std::fs::write(&file, r#"{"drive.files": {"execution_policy": {"max_response_bytes": 0}}}"#).unwrap();
+        swy.raise_response_limit("google-drive", &methods).unwrap();
+        assert_eq!(swy.response_limit("google-drive", &methods), None, "0 means no limit and stays so");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     use super::*;
 
     #[cfg(unix)]
