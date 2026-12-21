@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-145 | 2026-12-21 | Cached scan replies need the current Private names setting | Integration of #72 with B8b |
 | F-133 | 2026-12-21 | "Scan for changes" on the status panel only opened the Scan screen when a scan was already loaded | Dry run audit |
 | F-132 | 2026-12-21 | Every scan listed all of A again, even one made a minute earlier, and each listing is billed | Swytchcode monthly limit used up before the real pilot |
 | F-131 | 2026-12-21 | A scan of 10,000 files cost 56 billed Swytchcode calls, and every rescan the same again | Swytchcode monthly limit used up before the real pilot |
@@ -140,6 +141,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-145 · Reused scans need the current Private names setting
+- **Trigger.** Building #72 on B8b failed with E0061 in the cached scan reply.
+- **Cause.** The branch predated the privacy argument for folder rows.
+- **Fix.** Read the setting at reply time just as a fresh scan does.
+- **Regression check.** The red team switches Private names on after a scan and requires a reused reply with kinds and no names.
+- **Lesson.** A saved scan may predate the current privacy choice.
 
 ### F-133 · "Scan for changes" on the status panel only opened the Scan screen when a scan was already loaded
 - **Trigger.** Dry run audit of the delta flow in the desktop window.
