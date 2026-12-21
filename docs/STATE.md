@@ -4,7 +4,7 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
-21 December 2026. `main` is at the merge of B7a (8a444e0), every commit signed. Built and on `main`: batches B1 to B7a of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip" and a method per folder) and the gate R script. B7b (delta runs, crash-left email bodies, automatic resume at the daily limit) is in review. Fix log runs to F-127.
+21 December 2026. `main` is at the merge of B7b (d5ec6b6), every commit signed. Built and on `main`: batches B1 to B7b of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip", a method per folder, delta runs and automatic resume at the daily limit) and the gate R script. Fix log runs to F-127.
 
 **Next:** gate R (the real pilot run on the laptop and the VM), then B8 (crypto and agent safety). See [PLAN.md](PLAN.md#build-status).
 

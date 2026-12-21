@@ -32,7 +32,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | B6a one console | UX-1 Manual spec wizard, UX-2 Agentic status panel with time left, header switch (F-114, F-115, F-116) | #63 | Merged 21 Dec |
 | B6b errors and run screen | EH-1, UX-4 (F-117 to F-119) | #65 | Merged 21 Dec |
 | B7a Drive parity, part 1 | AR-8, BE-4, BE-6, BE-7 (F-120 to F-124); BE-5 was already in the Approvals screen and `swytchdrive approve` | #66 | Merged 21 Dec |
-| B7b Drive parity, part 2 | BE-8 (delta by rescan, not the changes feed), EH-2, B7a's automatic resume across days and "resumed from item N" (F-125 to F-127) | this PR | In review |
+| B7b Drive parity, part 2 | BE-8 (delta by rescan, not the changes feed), EH-2, B7a's automatic resume across days and "resumed from item N" (F-125 to F-127) | #67 | Merged 21 Dec |
 | B8 crypto and agent safety | SE-1, SE-2, SE-3, SE-5, SE-6, SE-7, OPS-4, OPS-5 | | Planned |
 | B9 more connectors | BE-10, BE-11, AR-7 | | Planned |
 | B10 ship | OPS-2, OPS-3, UX-8, UX-9 | | Planned |
