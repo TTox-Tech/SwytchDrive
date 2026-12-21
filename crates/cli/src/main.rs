@@ -81,7 +81,12 @@ enum Cmd {
         spec: bool,
     },
     /// Run (or resume) the move. Ctrl-C stops safely after the current file.
-    Move,
+    Move {
+        /// At Google's 750 GB a day copy limit, wait for the window to reopen and go on
+        /// instead of stopping. Ctrl-C still stops.
+        #[arg(long)]
+        wait: bool,
+    },
     /// Check the destination against the plan.
     Verify,
     /// Review the ownership requests waiting for B and accept them as B.
@@ -898,7 +903,7 @@ fn run(cli: Cli) -> Result<()> {
             p.save(&ctx, None)?;
             println!("No account data changed. To start, run swytchdrive move.");
         }
-        Cmd::Move => {
+        Cmd::Move { wait } => {
             let mut job = Job::load(&ctx.data_dir)?.context("no plan; run `swytchdrive plan` first")?;
             if let Some(tg) = approve::Telegram::load()? {
                 let p = job.progress();
@@ -924,9 +929,30 @@ fn run(cli: Cli) -> Result<()> {
                 eprintln!("\nstopping after the current file...");
                 s2.store(true, Ordering::Relaxed);
             })?;
-            job.run(&ctx.drive(), &ctx.data_dir, &stop, |p| {
-                eprint!("\r{}/{} done, {} failed, {} waiting  {:<60.60}", p.done, p.total, p.failed, p.waiting, p.current);
-            })?;
+            let p = job.progress();
+            if p.done > 0 && p.done < p.total {
+                eprintln!("Resuming from item {} of {}.", p.done + 1, p.total);
+            }
+            loop {
+                let r = job.run(&ctx.drive(), &ctx.data_dir, &stop, |p| {
+                    eprint!("\r{}/{} done, {} failed, {} waiting  {:<60.60}", p.done, p.total, p.failed, p.waiting, p.current);
+                });
+                let Err(err) = r else { break };
+                let Some(limit) = err.downcast_ref::<swytchdrive_core::job::DailyLimit>().filter(|_| wait) else {
+                    return Err(err);
+                };
+                eprintln!("\n{limit}\nWaiting for it (Ctrl-C stops; `swytchdrive move` resumes later too)...");
+                // Sleep in short steps so Ctrl-C is answered at once; a minute of slack
+                // keeps the first copy after the wait from landing on the window's edge.
+                let until = limit.until + 60;
+                while !stop.load(Ordering::Relaxed) && std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) < until {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                }
+                if stop.load(Ordering::Relaxed) {
+                    return Err(err);
+                }
+                eprintln!("Going on with the move.");
+            }
             eprintln!();
             let p = job.progress();
             for e in job.entries.iter().filter(|e| e.note.is_some() && !matches!(e.action, Action::Skip(_))).take(20) {

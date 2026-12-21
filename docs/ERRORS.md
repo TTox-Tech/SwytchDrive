@@ -26,7 +26,7 @@ Every error a person is likely to meet carries a code and the fix, in the CLI, t
 | E-209 | Policy pack changed | Settings > Policies: back up the old rules and use this version's, or `swytchdrive setup --replace-pack`. |
 | E-210 | Audit log can't be written | Writes are paused to keep the record whole. Check free disk space and the data folder's permissions. |
 | E-211 | Scope over the item limit | Narrow the spec's scope or raise its item limit, then build the plan again. |
-| E-212 | Google's daily copy limit | Google lets one account take in 750 GB of copies a day. Resume after the time shown; nothing is lost. |
+| E-212 | Google's daily copy limit | Google lets one account take in 750 GB of copies a day. Resume after the time shown, or run `swytchdrive move --wait`; the app starts again by itself while it is open. Nothing is lost. |
 | E-301 | Spec changed | The spec was changed elsewhere (agent or CLI). Review it again, then build the plan. |
 | E-302 | No spec yet | Write one in Console (Manual), ask the agent, or `swytchdrive spec --set FILE`. |
 | E-303 | Spec not valid | Check it against docs/schema/migration-spec.v1.json: field names, kinds and values. |
