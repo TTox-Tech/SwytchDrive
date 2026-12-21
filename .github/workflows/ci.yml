@@ -80,9 +80,20 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
       - run: node scripts/fetch-swy.mjs linux-x64
       - run: scripts/validate-policies.sh
+      # SE-5: a change that loosens a rule fails unless policies/CHANGES.md names it with a reason.
+      - name: Policy gate
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          python3 scripts/policy_gate.py --self-test
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            python3 scripts/policy_gate.py "$BASE"
+          else
+            echo "No earlier commit to compare with (new branch or scheduled run)."
+          fi
 
   clippy:
     needs: plan
