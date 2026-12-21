@@ -556,6 +556,8 @@ impl BodyFile {
         use std::io::Write;
         use std::sync::atomic::{AtomicU64, Ordering};
         static N: AtomicU64 = AtomicU64::new(0);
+        static SWEPT: std::sync::Once = std::sync::Once::new();
+        SWEPT.call_once(|| sweep_bodies(dir, exec_timeout() + Duration::from_secs(60)));
         let p = dir.join(format!(".body-{}-{}.json", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
         let mut o = std::fs::OpenOptions::new();
         o.write(true).create_new(true);
@@ -565,6 +567,20 @@ impl BodyFile {
         let f2 = BodyFile(p);
         f.write_all(text.as_bytes())?;
         Ok(f2)
+    }
+}
+
+/// A crash or kill between writing a body and the end of its call leaves the file behind, and
+/// for mail that is a whole email in the clear. Remove other processes' bodies once they are
+/// older than any call could run.
+fn sweep_bodies(dir: &Path, older_than: Duration) {
+    let mine = format!(".body-{}-", std::process::id());
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        let stale = f.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age >= older_than);
+        if name.starts_with(".body-") && name.ends_with(".json") && !name.starts_with(&mine) && stale {
+            let _ = std::fs::remove_file(f.path());
+        }
     }
 }
 
@@ -720,6 +736,21 @@ mod tests {
         drop(f);
         assert!(!p.exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn bodies_left_by_a_crashed_process_are_removed_ours_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let left = dir.path().join(".body-999999999-0.json");
+        let ours = dir.path().join(format!(".body-{}-7.json", std::process::id()));
+        let other = dir.path().join("policies.json");
+        for p in [&left, &ours, &other] {
+            std::fs::write(p, "x").unwrap();
+        }
+        sweep_bodies(dir.path(), Duration::from_secs(3600));
+        assert!(left.exists(), "a fresh body may belong to a call still running");
+        sweep_bodies(dir.path(), Duration::ZERO);
+        assert!(!left.exists() && ours.exists() && other.exists());
     }
 
     #[test]
