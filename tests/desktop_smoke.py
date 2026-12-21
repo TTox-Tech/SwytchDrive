@@ -35,7 +35,7 @@ with sync_playwright() as pl:
         window.checked=true;
         return {workspace:'fixture',production:true,destination_free:1073741824};
       }
-      if(name==='scan') { window.scans=(window.scans||0)+1; return {files:1,size:'1 KB',restricted:0,top:[{id:'F9',name:'Fresh',folder:true,files:1,size:'1 KB'}]}; }
+      if(name==='scan') { window.scans=(window.scans||0)+1; return {files:1,size:'1 KB',restricted:0,top:[{id:'F9',name:'Fresh',folder:true,files:1,size:'1 KB'}], calls:12, month_calls:40}; }
       if(name==='drive_pairs') return window.book ??= {workspace:'demo',revision:'',pairs:[]};
       if(name==='save_drive_pair') {
         if(opts.workspaceName!=='demo' || opts.revision!==book.revision) throw 'stale';
@@ -683,6 +683,7 @@ with sync_playwright() as pl:
     page.evaluate("import('/js/state.js').then(m=>{m.S.scan ??= {files:1,size:'1 KB',restricted:0,top:[]}})")
     panel.get_by_role("button", name="Scan for changes").click()
     page.wait_for_function("window.scans === 1")
+    page.get_by_text("40 billed Swytchcode calls this month from this device.", exact=True).wait_for()
     page.evaluate("import('/js/app.js').then(m=>m.go('console'))")
     page.evaluate("delete window.specStore.next_run")
     print("PASS Manual hides every chat surface; the wizard writes the spec, builds its plan; Agentic's panel shows it")

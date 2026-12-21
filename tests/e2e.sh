@@ -83,7 +83,11 @@ $BIN connect source --email a@example.com >"$T/sent" 2>&1
 if grep -q 'https://' "$T/sent" "$T/failed"; then exit 1; fi
 ok "connect A, reject failed opener and suppress private links"
 $BIN connect dest --email B@Example.com >/dev/null; ok "connect B (email check ignores case)"
-$BIN status > "$T/st.txt"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows plan from limit"
+$BIN status > "$T/st.txt" 2> "$T/st.err"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows plan from limit"
+grep -q "^Swytchcode calls: 2 this run, [0-9]* this month on this device.$" "$T/st.err"
+$BIN ready | python3 -I -c "import json,sys; u=json.load(sys.stdin)['swytchcode_calls']; assert u['calls'] >= 4 and len(u['month']) == 7, u"
+if $BIN ls 2>&1 | grep -q "Swytchcode calls"; then echo "FAIL: a command with no calls reported some"; exit 1; fi
+ok "billed Swytchcode calls are counted per run and per month on this device"
 for list in job_files cleanup_files; do
   path="$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/$list.txt"
   echo synthetic > "$path"
