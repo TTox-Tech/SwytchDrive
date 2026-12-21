@@ -1,6 +1,7 @@
 // Desktop notifications from the webview's own Notification API (no plugin): a move finished,
 // stopped, or needs an approval. Only counts, never file names. Silent while the window has focus.
 import { listen } from "./ui.js";
+import { t, plural } from "./strings.js";
 
 const supported = () => "Notification" in window;
 
@@ -16,14 +17,14 @@ export function notify(title, body) {
 
 let held = 0;
 listen("progress", ({ payload: p }) => {
-  if (p.waiting > held) notify("Approval needed", `${p.waiting} item${p.waiting === 1 ? "" : "s"} held for your approval.`);
+  if (p.waiting > held) notify(t("notify.approval"), plural("notify.held", p.waiting));
   held = p.waiting;
 });
 listen("finished", ({ payload }) => {
   const p = payload.progress;
   held = 0;
-  if (p.total && p.done === p.total) notify("Move finished", `${p.done} of ${p.total} items. Verify the results.`);
-  else notify("Move paused", `${p.done} of ${p.total} items done${p.failed ? `, ${p.failed} failed` : ""}. The checkpoint is saved.`);
+  if (p.total && p.done === p.total) notify(t("notify.finished"), t("notify.finishedBody", p));
+  else notify(t("notify.paused"), t(p.failed ? "notify.pausedFailedBody" : "notify.pausedBody", p));
 });
-listen("paused-until", () => { held = 0; notify("Move paused", "Google's daily copy limit. It starts again by itself while SwytchDrive is open."); });
-listen("failed", () => { held = 0; notify("Move stopped", "Open SwytchDrive to see why. Nothing in A was changed."); });
+listen("paused-until", () => { held = 0; notify(t("notify.paused"), t("notify.dailyLimit")); });
+listen("failed", () => { held = 0; notify(t("notify.stopped"), t("notify.stoppedBody")); });
