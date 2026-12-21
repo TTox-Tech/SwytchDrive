@@ -742,12 +742,12 @@ async fn agent_request() -> R<Option<swytchdrive_core::mcp::MoveRequest>> {
 /// The person's answer to the assistant's request. Approve returns the plan id to pass to
 /// `start_move`, which still asks Telegram when it is set up. Deny just removes the request.
 #[tauri::command]
-async fn agent_request_decide(approve: bool) -> R<Option<String>> {
+async fn agent_request_decide(approve: bool, confirmed_large: Option<bool>) -> R<Option<String>> {
     blocking(move || {
         let c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         if approve {
-            swytchdrive_core::mcp::MoveRequest::approve(&c.data_dir).map(Some).map_err(e)
+            swytchdrive_core::mcp::MoveRequest::approve(&c.data_dir, confirmed_large.unwrap_or(false)).map(Some).map_err(e)
         } else {
             swytchdrive_core::mcp::MoveRequest::clear(&c.data_dir).map(|_| None).map_err(e)
         }
@@ -809,6 +809,8 @@ fn start_move(plan: String, app: tauri::AppHandle, state: State<'_, AppState>) -
                     d => anyhow::bail!("not approved ({d:?}); nothing was moved"),
                 }
             }
+            // The next agent request is compared with this plan (SE-6).
+            swytchdrive_core::agent_guard::remember_started(&c.data_dir, &job)?;
             job.run(&c.drive(), &c.data_dir, &stop, |p| {
                 let _ = app.emit("progress", p);
             })?;

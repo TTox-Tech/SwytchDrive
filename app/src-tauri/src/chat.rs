@@ -134,6 +134,8 @@ pub async fn agent_chat(app: tauri::AppHandle, which: String, chat: Option<Strin
         let key = vault::secret_get(a.key_name()).map_err(e)?.ok_or("add the agent's API key first (step 3)")?;
         // Keys never reach the hosted model or the saved chat; the key card is the way in.
         let (text, keys_removed) = swytchdrive_core::redact::redact(&text);
+        // Each message from the person gives the agent a fresh tool budget (SE-6).
+        swytchdrive_core::agent_guard::new_turn();
         let c = ctx()?;
         let s = store(&c)?;
         let (id, history) = {

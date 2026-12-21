@@ -204,12 +204,23 @@ impl AskRequest {
 }
 
 /// A move the assistant asked for. Only a person can turn it into a running job.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct MoveRequest {
     pub job_id: String,
     pub fingerprint: String,
     pub summary: String,
     pub at: String,
+    /// Items and bytes the plan still has to move.
+    #[serde(default)]
+    pub items_left: u64,
+    #[serde(default)]
+    pub bytes_left: u64,
+    /// Over 10 GB or 10,000 items: Approve needs a second confirmation.
+    #[serde(default)]
+    pub large: bool,
+    /// Against the last plan the person started; None for a first plan or a resume.
+    #[serde(default)]
+    pub changes: Option<crate::agent_guard::PlanChanges>,
 }
 
 impl MoveRequest {
@@ -235,9 +246,11 @@ impl MoveRequest {
         }
     }
 
-    /// The person's Approve. Valid only for the exact saved job the assistant asked about.
-    pub fn approve(dir: &Path) -> Result<String> {
+    /// The person's Approve. Valid only for the exact saved job the assistant asked about, and
+    /// for a large move only with the second confirmation.
+    pub fn approve(dir: &Path, confirmed_large: bool) -> Result<String> {
         let req = Self::load(dir)?.context("No move request is waiting.")?;
+        ensure!(!req.large || confirmed_large, "This is a large move. Confirm it a second time to start it.");
         let job = Job::load(dir)?.context("No saved plan.")?;
         Self::clear(dir)?;
         ensure!(
@@ -343,6 +356,15 @@ fn handle(line: &str, call: Call) -> Option<Value> {
 }
 
 fn call(name: &str, args: &Value) -> Result<Value> {
+    crate::agent_guard::take(name)?;
+    let result = run_tool(name, args);
+    if result.is_ok() {
+        crate::agent_guard::wrote(name);
+    }
+    result
+}
+
+fn run_tool(name: &str, args: &Value) -> Result<Value> {
     let ctx = Ctx::open()?;
     match name {
         "list_setups" => list_setups(&ctx),
@@ -662,7 +684,12 @@ fn request_move(ctx: &Ctx, plan_id: &str) -> Result<Value> {
     let job = Job::load(&ctx.data_dir)?.context("No saved plan. Draft one first.")?;
     ensure!(job.id == plan_id, "That plan is no longer the saved plan. Check status.");
     let p = job.progress();
+    let (items_left, bytes_left) = crate::agent_guard::left(&job);
     let req = MoveRequest {
+        items_left,
+        bytes_left,
+        large: crate::agent_guard::is_large(items_left, bytes_left),
+        changes: crate::agent_guard::changes_since_started(&ctx.data_dir, &job),
         job_id: job.id.clone(),
         fingerprint: crate::approve::fingerprint(&job),
         summary: format!(
@@ -718,7 +745,7 @@ mod tests {
         std::fs::write(dir.path().join(ASK), serde_json::to_vec(&ask).unwrap()).unwrap();
         assert!(AskRequest::load(dir.path()).unwrap().is_none(), "a stale form is not shown");
         assert!(!dir.path().join(ASK).exists(), "and is removed");
-        let mv = MoveRequest { job_id: "j".into(), fingerprint: "f".into(), summary: String::new(), at: old };
+        let mv = MoveRequest { job_id: "j".into(), fingerprint: "f".into(), summary: String::new(), at: old, ..Default::default() };
         std::fs::write(dir.path().join(REQUEST), serde_json::to_vec(&mv).unwrap()).unwrap();
         assert!(MoveRequest::load(dir.path()).unwrap().is_none());
         std::fs::write(dir.path().join(REQUEST), serde_json::to_vec(&MoveRequest { at: crate::audit::now(), ..mv }).unwrap()).unwrap();
@@ -771,16 +798,21 @@ mod tests {
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
         let dir = std::env::temp_dir().join(format!("sd-mcp-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(MoveRequest::approve(&dir).is_err());
+        assert!(MoveRequest::approve(&dir, false).is_err());
         let plan = Plan::build(&[], &[], Mode::Copy);
         let job = Job::new(&plan, "a", "b");
         job.save(&dir).unwrap();
-        let req = MoveRequest { job_id: job.id.clone(), fingerprint: crate::approve::fingerprint(&job), summary: String::new(), at: crate::audit::now() };
+        let req = MoveRequest { job_id: job.id.clone(), fingerprint: crate::approve::fingerprint(&job), summary: String::new(), at: crate::audit::now(), ..Default::default() };
         std::fs::write(dir.join(REQUEST), serde_json::to_vec(&req).unwrap()).unwrap();
-        assert_eq!(MoveRequest::approve(&dir).unwrap(), job.id);
+        assert_eq!(MoveRequest::approve(&dir, false).unwrap(), job.id);
+        // A large move needs the second confirmation, and a refused Approve keeps the card.
+        std::fs::write(dir.join(REQUEST), serde_json::to_vec(&MoveRequest { large: true, ..req.clone() }).unwrap()).unwrap();
+        assert!(MoveRequest::approve(&dir, false).unwrap_err().to_string().contains("second time"));
+        assert!(MoveRequest::load(&dir).unwrap().is_some());
+        assert_eq!(MoveRequest::approve(&dir, true).unwrap(), job.id);
         assert!(MoveRequest::load(&dir).unwrap().is_none());
         std::fs::write(dir.join(REQUEST), serde_json::to_vec(&MoveRequest { fingerprint: "old".into(), ..req }).unwrap()).unwrap();
-        assert!(MoveRequest::approve(&dir).is_err());
+        assert!(MoveRequest::approve(&dir, false).is_err());
         assert!(MoveRequest::load(&dir).unwrap().is_none());
         std::fs::remove_dir_all(dir).unwrap();
         match previous {
