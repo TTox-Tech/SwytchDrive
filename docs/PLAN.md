@@ -46,6 +46,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | BE-12 app log | Redacted rotating app log, `swytchdrive logs`, tail in diagnostics (F-159) | next | Draft |
 | UX-7 endpoints in the app | Settings › Storage endpoints: test, approve, keys, forget; `objects endpoints`, `objects forget` (F-160) | next | Draft |
 | AR-5 object plans from the spec | Endpoint to endpoint specs plan from `plan --spec`, the agent's `plan_from_spec` and the wizard (F-161) | next | Draft |
+| OPS-3 cosign on the VM | `vm-setup.sh` fetches a pinned, hash-checked cosign so the image signature is always checked (F-162) | next | Draft |
 
 Still open from B5: starting, pausing and verifying an object copy from the window (today `swytchdrive objects copy` and `objects verify`), and excludes or several prefixes in one object plan.
 

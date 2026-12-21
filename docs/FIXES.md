@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-162 | 2026-12-22 | The VM ran the desktop image without checking its signature, because nothing installed cosign | Gap audit (OPS-3 follow-up) |
 | F-161 | 2026-12-22 | A spec between two storage endpoints could be saved but not planned; the window sent people to a terminal | Gap AR-5, open since B5 |
 | F-160 | 2026-12-22 | A saved storage endpoint could only be approved, tested or removed from a terminal | Gap UX-7 |
 | F-159 | 2026-12-22 | When something failed there was no local record of it to send in a bug report | Gap BE-12, open since B4 |
@@ -165,6 +166,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-162 · The image signature was only checked where cosign happened to be installed
+- **Trigger.** Gap audit, 22 Dec: F-152 signs both images and `vm-setup.sh` checks the signature, but only when `cosign` is on PATH. The demo VM has none, so every update said "Signature not checked" and ran the registry's digest.
+- **Cause.** Installing cosign was left to the person, and the docs only mentioned it.
+- **Fix.** `vm-setup.sh` (and `swytchdrive-demo --pin`, which calls it) fetches cosign v3.1.5 for amd64 or arm64 into `~/.local/lib/swytchdrive/cosign` when none is on PATH: HTTPS only, the SHA-256 pinned from the same `sigstore/cosign-installer` v4.1.4 step CI signs with, written to a temp file and renamed only when the hash matches. The stored copy is hashed again before each use; a changed file is not used. A cosign already on PATH wins. `SWYTCHDRIVE_COSIGN_INSTALL=0` turns the download off; `SWYTCHDRIVE_REQUIRE_SIGNED=1` still refuses an unchecked image.
+- **Regression check.** `tests/vm_update.sh` "a missing cosign is fetched at a pinned version and SHA-256, a wrong or changed file is never used" (wrong hash refused and nothing left, good hash installed and used, reused without a download, a tampered copy ignored, the pin equals CI's installer).
+- **Lesson.** A security check that depends on an optional tool is optional. Ship the tool, pinned, or make its absence loud.
 
 ### F-161 · A storage spec could be saved but not planned
 - **Trigger.** Gap AR-5, left open in B5: the wizard and the agent could save a spec from one storage endpoint to another, but `plan --spec`, the agent's `plan_from_spec` and the window all refused it and pointed at `swytchdrive objects plan`, where the person had to type the endpoints and prefixes again.
