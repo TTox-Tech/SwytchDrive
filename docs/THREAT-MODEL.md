@@ -1,6 +1,6 @@
 # Security threat model
 
-Method: STRIDE per trust boundary, ranked by likelihood × impact. Scope (version 2, 21 December 2026): the desktop app, the CLI and the container demo; Google Drive and Gmail through Swytchcode; object storage (S3, R2, OCI, S3-compatible, local) from the CLI; the agent (Hermes today) with its MCP tools; saved chats; Telegram approvals; the VM browser view. Reporting a vulnerability: [SECURITY.md](../SECURITY.md).
+Method: STRIDE per trust boundary, ranked by likelihood × impact. Scope (version 2, 21 December 2026): the desktop app, the CLI and the container demo; Google Drive and Gmail through Swytchcode; object storage (S3, R2, OCI, S3-compatible, Google Cloud Storage, Azure Blob, local) from the CLI and the account form; the agent (Hermes today) with its MCP tools; saved chats; Telegram approvals; the VM browser view. Reporting a vulnerability: [SECURITY.md](../SECURITY.md).
 
 ## Pilot boundaries
 
@@ -75,7 +75,7 @@ approving. Unknown forms require manual review. Do not forward arbitrary browser
 | TB4 | Rust ↔ assistant | HTTP on loopback |
 | TB5 | Rust ↔ disk and keyring | Files, OS keyring API |
 | TB6 | Agent gateway ↔ app's tool server | Unix socket in a 0700 folder (peer uid checked), reached by the `mcp --socket` bridge; the gateway runs under bubblewrap where available |
-| TB7 | CLI ↔ object storage | HTTPS (rustls on aws-lc-rs) through OpenDAL; each batch first passes a governed intent through `swy exec` to a loopback listener that hands out a one-time grant |
+| TB7 | CLI ↔ object storage | HTTPS (rustls on aws-lc-rs) through OpenDAL to S3-compatible, GCS and Azure Blob endpoints; keys, SAS tokens, service account keys or the machine's own cloud identity (ambient, opt-in per endpoint); copies inside one endpoint run server-side; each batch first passes a governed intent through `swy exec` to a loopback listener that hands out a one-time grant |
 | TB8 | App ↔ saved chats | `chats/<id>.sdv` files, SDV2 with the chat id as associated data |
 | TB9 | Person's browser ↔ VM desktop | noVNC on the VM's 127.0.0.1:6080 inside the SSH tunnel, VNC password |
 | TB10 | App ↔ Telegram | HTTPS to the person's own bot (post-quantum hybrid key exchange offered first) |
@@ -100,9 +100,9 @@ approving. Unknown forms require manual review. Do not forward arbitrary browser
 | T14 | TB6 | Information disclosure / Elevation | The agent (or a plugin it loads) reads the data folder, `~/.swytchcode` or the keyring | Tools served by the app over a private socket; the gateway gets no SwytchDrive variables, Swytchcode token or session bus; bubblewrap hides those folders, checked by a probe; Settings › Agent shows the state (F-136) | Low with bubblewrap, **Medium** without (container images, Windows, macOS) |
 | T15 | TB6 | Denial of service | The agent loops on tools | 40 calls and 8 successful changes per message from the person (F-137) | Low |
 | T16 | TB4 | Information disclosure | File names reach the model provider | Disclosed in Setup and Settings; Private names keeps them on the machine (F-138) | Low |
-| T17 | TB7 | Tampering | A bucket serves changed bytes, or a write is swallowed | Reads pinned by ETag If-Match; SHA-256 verify after copy; never overwrite, never delete | Low |
+| T17 | TB7 | Tampering | A bucket serves changed bytes, or a write is swallowed | Reads pinned by ETag If-Match; SHA-256 verify after a streamed copy; a server-side copy keeps the provider's content MD5 (or single-part ETag) and is re-checked on verify, pins the source version where the provider allows and writes only if the key does not exist (F-149); never overwrite, never delete | Low |
 | T18 | TB7 | Elevation | A copy reaches a destination nobody approved | Destination must be on the approved list (person's choice); plan hash approval; one-time grant per batch from the loopback listener | Low |
-| T19 | TB7 / TB5 | Information disclosure | Storage keys leak into a file, log or the chat | Endpoint files hold no keys; keys in the keychain; a key typed into the chat is removed before sending (F-113, SE-4) | Low |
+| T19 | TB7 / TB5 | Information disclosure | Storage keys leak into a file, log or the chat | Endpoint files hold no keys; keys, GCS service account keys and Azure keys or SAS tokens in the keychain, checked for shape where typed (F-148); a key typed into the chat is removed before sending (F-113, SE-4) | Low |
 | T20 | TB8 | Tampering | A chat file is swapped for another to change what the agent "said" | SDV2 binds each chat to its id; a swapped file fails to open (F-130) | Low |
 | T21 | TB9 | Information disclosure / Spoofing | Another account on the VM watches or drives the desktop | Loopback only, inside SSH, VNC password; websockify forwards only to the container's VNC port | **Medium** (shared VM accounts) |
 | T22 | TB10 | Spoofing | A stranger taps Approve on the bot | Chat bound once with a one-time code shown locally; each request has a nonce and the plan fingerprint and a deadline | Low |

@@ -97,6 +97,7 @@ For a native Drive retest, run `cargo build --workspace --locked`, then `target/
 | Unit (Rust) | See cargo test | full CI | Plan order, fit margin, crypto round-trip and tamper, agent id filtering, output parsing |
 | End-to-end (CLI + fakes) | 43 checks | full CI | The whole move, crash recovery, policy blocks, encryption at rest |
 | Migration safety | 6 checks | full CI | Simulated refusals before provider calls |
+| Object storage | 9 integration tests | full CI (`objects-s3` job) | S3 (s3s-fs), Google Cloud Storage (fake-gcs-server 1.56.1) and Azure Blob (Azurite 3.38.0, image pinned by digest): streamed and server-side copies, clash refusal, stale-plan rerun, verify |
 | Policy pack | 26 shipped, 31 per extended scenario | validation script | Empty lists and isolated approvals |
 | UI walkthrough | Chromium + manual | full CI + before release | Account races, verification counts and manual walkthrough |
 | Real-account acceptance | 0 (blocked: needs real accounts) | before v1.0 | Swytchcode method ids, Google behaviour |

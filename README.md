@@ -196,7 +196,7 @@ Current details live in [docs/STATE.md](docs/STATE.md) and the [fix log](docs/FI
 | Hermes agent with tools | Yes | Unit tests, red-team suite, MCP e2e | Chat replies yes; tool calls and live streaming on the VM pending |
 | OpenClaw | Yes (chat, selection) | Unit tests | Gateway reached; no readiness claim |
 | Gmail import | Yes | Yes | No |
-| Object storage (S3, R2, OCI, S3-compatible, local) | Yes, CLI | Local disk and s3s-fs test server | No real bucket yet |
+| Object storage (S3, R2, OCI, S3-compatible, Google Cloud Storage, Azure Blob, local) | Yes, CLI | Local disk, s3s-fs, fake-gcs-server and Azurite test servers | No real bucket yet |
 | Governed object copies | Yes | Rule pack against swy 2.28.3 | Signed-in run pending |
 | Telegram approvals | Yes | Fake Telegram | No |
 | Encryption (vault, sealed reports) | Yes | Unit tests | Yes |
