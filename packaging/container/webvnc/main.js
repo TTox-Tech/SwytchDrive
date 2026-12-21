@@ -34,3 +34,32 @@ $("copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText($("clipText").value); }
   catch { say("Press Ctrl+C to copy the selected text."); }
 });
+
+// Paste from this computer. noVNC sends Ctrl+V as plain keys, which would paste whatever the
+// server last had. Instead let the browser raise its own paste event, hand over that text, then
+// press Ctrl+V in the app. The clipboard is read only on this key press, never watched.
+let ctrlHeld = false;
+const ours = e => rfb && !e.target.closest?.("form, #clip");
+for (const type of ["keydown", "keyup"]) window.addEventListener(type, e => {
+  ctrlHeld = e.ctrlKey;
+  if (type === "keydown" && ours(e) && (e.ctrlKey || e.metaKey) && !e.altKey && e.code === "KeyV") e.stopImmediatePropagation();
+}, true);
+window.addEventListener("blur", () => { ctrlHeld = false; });
+document.addEventListener("paste", e => {
+  const text = e.clipboardData.getData("text/plain");
+  if (!ours(e) || !text) return;
+  e.preventDefault();
+  rfb.clipboardPasteFrom(text);
+  setTimeout(() => {
+    const key = (sym, code, down) => rfb.sendKey(sym, code, down);
+    // Cmd+V on a Mac arrives as Super. Let go of it, or the app sees Super+Ctrl+V.
+    key(0xffeb, "MetaLeft", false);
+    key(0xffec, "MetaRight", false);
+    // Keep a Ctrl that is still held down, so Ctrl+V then Ctrl+A works.
+    const held = ctrlHeld;
+    if (!held) key(0xffe3, "ControlLeft", true);
+    key(0x76, "KeyV", true);
+    key(0x76, "KeyV", false);
+    if (!held) key(0xffe3, "ControlLeft", false);
+  }, 60);
+});

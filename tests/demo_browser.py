@@ -44,3 +44,12 @@ for signum in (signal.SIGINT, signal.SIGTSTP, signal.SIGTERM, signal.SIGHUP):
         assert demo["run_viewer"](["sleep", "30"]) == 130, signum
 assert demo["run_viewer"](["true"]) == 0
 print("PASS Ctrl+C, Ctrl+Z, hangup and kill close the viewer")
+
+# Paste needs the viewer to send this computer's clipboard. It can be switched off.
+for setting, sent in ((None, "1"), ("on", "1"), ("off", "0")):
+    os.environ.pop("SWYTCHDRIVE_CLIPBOARD", None)
+    if setting:
+        os.environ["SWYTCHDRIVE_CLIPBOARD"] = setting
+    argv = demo["viewer_argv"]("vncviewer", "/run/x")
+    assert f"-SendClipboard={sent}" in argv and "-SendPrimary=0" in argv and argv[-1] == "/run/x/vnc", argv
+print("PASS clipboard is sent by default, never the mouse selection, and can be switched off")
