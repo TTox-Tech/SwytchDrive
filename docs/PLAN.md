@@ -15,7 +15,7 @@ Where SwytchDrive is going and the order we build it in. Read [STATE.md](STATE.m
 
 Three things carry the product. Every batch serves one of them; anything else waits.
 
-1. **One migration spec, any source to any destination.** One `MigrationSpec` (source, destination, scope, method, conflicts, verify level, schedule) that the Agentic chat, the Manual wizard and the CLI all write. Endpoints (Google Drive, S3, R2, OCI, S3-compatible, local; GCS and Azure later) replace fixed accounts A and B.
+1. **One migration spec, any source to any destination.** One `MigrationSpec` (source, destination, scope, method, conflicts, verify level, schedule) that the Agentic chat, the Manual wizard and the CLI all write. Endpoints (Google Drive, S3, R2, OCI, S3-compatible, GCS, Azure Blob, local) replace fixed accounts A and B.
 2. **Long work runs as background jobs.** Scan, plan, move and verify have job ids, progress and cancel; nothing long runs inside one chat call.
 3. **Nothing counts as done until the real run passes.** Real Swytchcode, real Google, a real agent, on the 1 vCPU demo VM. The end goal is a 200 GB Drive move that finishes with every item verified or listed as failed with a reason, and a signed report that opens.
 
@@ -40,7 +40,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | Call counter (AR-7, part) | Per-run and monthly billed call counts (F-134, F-147) | #73 | In review |
 | Preview reuse (AR-7, part) | Copy preview and `preflight --folder` list A at most once (F-135) | #74 | In review |
 | B8c gates and threat model | SE-5 policy gate in CI and pinned pack hashes, OPS-4 threat model v2, OPS-5 agent conformance suite and header regression test (F-141 to F-144, F-146) | #76 (after #74) | In review |
-| B9 more connectors | BE-10, BE-11, AR-7 | | Next |
+| B9 more connectors | BE-10 GCS and Azure, BE-11 server-side copy inside one endpoint with carried checksums and the route and traffic in `objects plan` (F-148, F-149), AR-7 call count and the question for Swytchcode. Split out: BE-11b | this PR (after #76) | In review |
 | B10 ship | OPS-2, OPS-3, UX-8, UX-9 | | Planned |
 
 Still open from B4: BE-12's redacted rotating app log. Still open from B5: UX-7 (endpoints managed in the app) and object storage plans built from a spec (today `swytchdrive objects plan`).
@@ -87,8 +87,9 @@ Read against main on 20 December 2026 and kept current through the Build status 
 | BE-7 | Medium | Conflict rules when B already has the name: skip, rename, keep both (Dec 19 review) | Not built | Default “keep both”, per-plan choice, counted in the report | B7 |
 | BE-8 | Medium | Delta re-run and cutover: bulk, then changes only, then final pass (engine plan §6) | Not built (no delta code) | Drive changes token, object listing diff, cutover report | B7 |
 | BE-9 | Medium | One-page final report, signed (desktop plan “Check”, engine plan cutover report) | Sealed reports are encrypted, not signed (`vault.rs:240`); no one-page report | PDF/HTML report: counts, checksums matched, skipped with reasons; ML-DSA + Ed25519 signature | B4 |
-| BE-10 | Medium | GCS and Azure Blob connectors (engine plan build order step 3) | Shown as “not yet” in the account picker (`accountfield.js:22`) | Workload identity first, emulator tests (fake-gcs-server, Azurite) in CI | B9 |
-| BE-11 | Medium | Server-side copy within a provider, multipart with checkpointed parts, provider checksums (engine plan §5) | STATE: server-side copy not done, OpenDAL copies only inside one bucket | Planner picks the cheapest verifiable path and shows egress cost | B9 |
+| BE-10 | Medium | GCS and Azure Blob connectors (engine plan build order step 3) | Done in B9: endpoints, stores, account form and key card, emulator tests in CI (F-148) | Workload identity first, emulator tests (fake-gcs-server, Azurite) in CI | B9 |
+| BE-11 | Medium | Server-side copy within a provider, multipart with checkpointed parts, provider checksums (engine plan §5) | Done in B9 for one endpoint: S3, GCS and Azure copy server-side, verify compares the carried MD5, `objects plan` shows the route and bytes (F-149) | Planner picks the cheapest verifiable path and shows egress cost | B9 |
+| BE-11b | Medium | Server-side copy between two buckets of one account; resume a large object from its last finished part | OpenDAL 0.60 copies only inside one operator and does not expose a resumable multipart upload; an interrupted object restarts from part 1 | Own signed CopyObject / rewrite / Copy Blob calls with the destination identity granted read on the source, parts recorded in the plan file | Later |
 | BE-12 | High | Local logs that redact emails and tokens (desktop plan security table) | No logging in core or app (0 `tracing` calls) | Rotating redacted log in the data folder, “Export diagnostics” in Settings › Device, OpenTelemetry for the worker later | B4 |
 
 ### Security
@@ -161,6 +162,21 @@ Original order and scope of every batch. B1 to B6a are built; where a shipped ba
 | B10 Ship | Release workflow (SBOM, SLSA, cosign, updater), VM pulls by digest, axe in smoke + Orca checklist, strings file, `withGlobalTauri` off | OPS-2, OPS-3, UX-8, UX-9 | M, 2 days | B6 |
 
 Open question for the Swytchcode team (the maintainer asks, not the agent): can `swy` run many calls in one process (AR-7)?
+
+**AR-7 count (B9, from the code on main at 6b8b40b).** Billed Swytchcode commands and `swy` process starts for 1,000 Drive files in 20 folders, no retries:
+
+| Step | Calls | Note |
+|---|---|---|
+| Scan | 5 (1 with #70) | `files.list` at 200 per page; #70 moves to 1,000 |
+| Account checks | 2 | `about.get` per side |
+| Folders | 20 | one `files.create` per folder |
+| Copy | 1,000 | one `files.copy` per file; `find_copy` only on a retry |
+| Verify | 1,000 | one `files.get` per copied file |
+| Total | about 2,027 (2,023 with #70) | each one a separate `swy` process and one billed command |
+
+Verify is half of it. Verify can list the destination folders with `md5Checksum,size` instead of getting each file: about 20 to 25 calls instead of 1,000, with no new Swytchcode method. That is the next AR-7 change, after #70 to #74 land (they touch the same code). The rest needs Swytchcode: the question below is ready for the maintainer to send.
+
+> Can one `swy` process run several calls (a batch file, a long-running mode, or Drive's own batch endpoint), and is each call inside it billed as one command? A 1,000-file Drive copy makes about 2,000 calls today, one process each.
 
 ## Done criteria
 

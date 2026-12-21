@@ -1,8 +1,8 @@
 # Object storage (preview)
 
-SwytchDrive copies objects between storage systems companies run: Amazon S3, Cloudflare R2, Oracle OCI Object Storage, other S3-compatible servers and local disk. This is the first step from a Drive-only tool to a migration engine. Google Cloud Storage and Azure Blob come next on the same code.
+SwytchDrive copies objects between storage systems companies run: Amazon S3, Cloudflare R2, Oracle OCI Object Storage, other S3-compatible servers, Google Cloud Storage, Azure Blob Storage and local disk. This is the first step from a Drive-only tool to a migration engine.
 
-**Status, 16 December 2026: preview, CLI only.** Copy only: no overwrite, no delete. Every copy batch is checked by a Swytchcode policy before its bytes move ([governance](#governance)). Not yet in the desktop app and not offered to the assistant. Tested against local disk and an S3-compatible test server, not yet against AWS, R2 or OCI accounts.
+**Status, 16 December 2026: preview, CLI only.** Copy only: no overwrite, no delete. Every copy batch is checked by a Swytchcode policy before its bytes move ([governance](#governance)). Not yet in the desktop app and not offered to the assistant. Tested against local disk and three local test servers (S3-compatible, fake-gcs-server for Google Cloud Storage, Azurite for Azure Blob), not yet against real AWS, R2, OCI, GCS or Azure accounts. Endpoints can be added from the desktop app's account form; copies still run from the CLI.
 
 ## Contents
 
@@ -24,9 +24,20 @@ SwytchDrive copies objects between storage systems companies run: Amazon S3, Clo
 | 2. List | `swytchdrive objects ls` | No |
 | 3. Plan | `swytchdrive objects plan` streams both listings into a new plan file (SQLite), skips keys that already exist at the destination, prints a plan hash | No |
 | 4. Approve and copy | `swytchdrive objects copy <plan> --approve <hash>` asks Swytchcode before each batch, then streams each object, SHA-256 while reading | Writes new objects only |
-| 5. Verify | `swytchdrive objects verify <plan>` re-reads every copied object from the destination | No |
+| 5. Verify | `swytchdrive objects verify <plan>` re-reads every streamed object from the destination, or compares the service's checksum for a server-side copy | No |
 
-The code lives in `crates/objects` (`swytchdrive-objects`) and is built on [Apache OpenDAL](https://opendal.apache.org/) 0.60 with only the `s3` and `fs` services compiled in. Bytes pass through the machine running the command. Provider-side copy and transfer services are planned, see the [engine plan](ROADMAP.md#object-storage-engine).
+The code lives in `crates/objects` (`swytchdrive-objects`) and is built on [Apache OpenDAL](https://opendal.apache.org/) 0.60 with only the `s3`, `gcs`, `azblob` and `fs` services compiled in.
+
+### Route: server-side or streamed
+
+`objects plan` prints the route and what it moves before anyone approves:
+
+| Route | When | Bytes through this machine | Verify |
+|---|---|---|---|
+| Server-side | Source and destination are the **same endpoint** (same file, same keys), another prefix, and the service can copy (S3 CopyObject and UploadPartCopy, GCS rewrite, Azure Copy Blob) | None | Compares the service's MD5 carried over by the copy (GCS, Azure, single-part S3 ETag); where none is kept, both copies are read back and hashed once at copy time |
+| Streamed | Everything else, including two endpoints on the same bucket with different keys, and anything to or from local disk | Read from source, written to destination, read again by verify | SHA-256 of the bytes read during the copy, compared with a re-read |
+
+Two endpoints never copy server-side even on one provider: the destination's keys would need read access to the source, which is exactly what separate endpoints keep apart. Copying between two buckets of one account server-side is not supported by OpenDAL 0.60 and is planned (BE-11b). Each streamed line names how the provider bills reads ("R2 charges no egress", "billed as data transfer out unless this machine runs in the same region"); SwytchDrive prints no prices, because list prices change.
 
 ## Endpoint files
 
@@ -38,7 +49,37 @@ TOML, one per side. The `name` (a-z, 0-9, `-`, up to 32 characters) decides wher
 | `r2` | `bucket`, `account_id` (32 hex) | `https://<account_id>.r2.cloudflarestorage.com`, region `auto` |
 | `oci` | `bucket`, `namespace`, `region` | `https://<namespace>.compat.objectstorage.<region>.oci.customer-oci.com`; keys are an OCI Customer Secret Key |
 | `other` | `bucket`, `endpoint` | region `us-east-1` unless given |
+| `kind = "gcs"` | `bucket` (GCS naming rules: no `goog` prefix, no `google`) | `https://storage.googleapis.com`; optional `endpoint` only for Private Service Connect or a local emulator; optional `storage_class` (`STANDARD`, `NEARLINE`, `COLDLINE`, `ARCHIVE`) |
+| `kind = "azure"` | `account` (3-24 lowercase letters and digits), `container` | `https://<account>.blob.core.windows.net`; optional `endpoint` for sovereign clouds, a private endpoint or Azurite; `sas = true` to use a SAS token instead of the account key |
 | local | `root` (absolute path) | |
+
+Secrets per type, keychain first (`swytchdrive objects keys <name>` or the app's key card), then the environment:
+
+| Type | Secret | Variable | Without a saved secret |
+|---|---|---|---|
+| S3, R2, OCI, other | access key pair | `SWYTCHDRIVE_<NAME>_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, optional `_SESSION_TOKEN` | AWS only, with `ambient_credentials = true`: this machine's AWS identity |
+| GCS | service account key file (JSON) | `SWYTCHDRIVE_<NAME>_GCS_CREDENTIALS` (JSON or its base64), or a short-lived `SWYTCHDRIVE_<NAME>_GCS_TOKEN` | With `ambient_credentials = true`: workload identity, an attached service account or `gcloud` application default credentials |
+| Azure | account key, or SAS token with `sas = true` | `SWYTCHDRIVE_<NAME>_AZURE_ACCOUNT_KEY` or `SWYTCHDRIVE_<NAME>_AZURE_SAS_TOKEN` | With `ambient_credentials = true`: Microsoft Entra workload identity, managed identity or `az login` |
+
+When a secret is given, machine credentials and config files are not read, so a source and a destination in one shell never pick up each other's identity. The app's account form offers this machine's identity first for GCS, as the safest default for a worker in the customer's cloud.
+
+```toml
+# gcs-archive.toml: a bucket reached with the worker's own Google identity
+name = "gcs-archive"
+kind = "gcs"
+bucket = "acme-archive-eu"
+ambient_credentials = true
+storage_class = "NEARLINE"
+```
+
+```toml
+# azure-media.toml: a container reached with a SAS token from the keychain
+name = "azure-media"
+kind = "azure"
+account = "acmemedia"
+container = "media"
+sas = true
+```
 
 ```toml
 # r2-media.toml
@@ -146,9 +187,9 @@ Each batch is one Swytchcode command against the plan's monthly quota. Anonymous
 
 | Risk | What happens |
 |---|---|
-| Overwriting data at the destination | The plan skips existing keys and reports a different-size object under the same name separately. Before each write the object is checked again, and S3 writes also send `If-None-Match: *`. A differing object found later is left untouched and reported as failed. |
+| Overwriting data at the destination | The plan skips existing keys and reports a different-size object under the same name separately. Before each write the object is checked again, and writes also ask the service to refuse an existing object (S3 `If-None-Match: *`, GCS `ifGenerationMatch=0`, Azure `If-None-Match: *`), server-side copies included. A differing object found later is left untouched and reported as failed. |
 | Lost state after a finished write | On retry, an existing destination object is accepted only if its bytes hash the same as the source. |
-| Source changed after planning | The size is checked before reading; a changed object fails and needs a new plan. Where the service supports it (S3), the read is pinned to the ETag seen at that check, so an object replaced mid-copy fails instead of mixing two versions. |
+| Source changed after planning | The size is checked before reading; a changed object fails and needs a new plan. Where the service supports it (S3), the read is pinned to the ETag seen at that check, so an object replaced mid-copy fails instead of mixing two versions. A server-side copy names the version it measured where the service has versions (GCS generations, S3 and Azure version ids); otherwise the copy is accepted only if the carried MD5 matches the source as measured, or the source's ETag is unchanged after both copies hash the same. |
 | Losing object headers | Content-Type, Cache-Control, Content-Disposition, Content-Encoding, Content-Language and user metadata are copied with each object between object stores. Copies to local disk keep only the bytes. Object tags, ACLs and legal holds are not copied yet. |
 | Hostile or odd object keys | Keys with `..`, `.`, empty segments, a leading `/`, backslashes or control characters, or longer than 1,024 bytes are skipped. Keys are printed escaped. |
 | A changed or hand-edited plan | The hash is recomputed from the rows before every copy and verify; any edit changes it or fails a row check (prefix mapping, order, size). An unfinished plan (listing stopped) can't be opened. |
@@ -167,7 +208,9 @@ Each batch is one Swytchcode command against the plan's monthly quota. Anonymous
 - Listing 100 million keys is still sequential per side; ranged parallel listing and inventory-report import are planned.
 - Metadata (content type, tags, storage class) is not carried yet. Versions: latest only.
 - `If-None-Match` support varies across S3-compatible servers, which is why the explicit check runs first. Not yet confirmed on OCI.
-- Not yet run against real AWS, R2 or OCI buckets.
+- Not yet run against real AWS, R2, OCI, GCS or Azure accounts. Azure Copy Blob can finish asynchronously across accounts; inside one account it is expected to finish before it answers, and SwytchDrive checks the landed size and checksum either way (unverified on real Azure).
+- A large object interrupted mid-upload starts again from its first part on the next run; parts are not checkpointed (OpenDAL 0.60 does not expose a resumable multipart upload). Planned as BE-11b.
+- Object tags, ACLs, object lock and legal holds are not copied. GCS custom metadata and Azure metadata travel like S3 user metadata.
 
 ## Testing
 
@@ -182,7 +225,21 @@ SWYTCHDRIVE_TEST_S3_ACCESS_KEY_ID=testkey SWYTCHDRIVE_TEST_S3_SECRET_ACCESS_KEY=
   cargo test -p swytchdrive-objects
 ```
 
-CI runs the same in the `objects-s3` job.
+The same test file covers Google Cloud Storage and Azure Blob against local emulators:
+
+```bash
+GOBIN=/tmp/tools go install github.com/fsouza/fake-gcs-server@v1.56.1
+mkdir -p /tmp/gcs/test-bucket
+/tmp/tools/fake-gcs-server -scheme http -host 127.0.0.1 -port 4443 -backend memory -data /tmp/gcs -public-host 127.0.0.1:4443 &
+docker run -d -p 127.0.0.1:10000:10000 mcr.microsoft.com/azure-storage/azurite@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec \
+  azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --skipApiVersionCheck --disableTelemetry
+python3 tests/azurite_container.py http://127.0.0.1:10000/devstoreaccount1 test-container
+SWYTCHDRIVE_TEST_GCS_ENDPOINT=http://127.0.0.1:4443 SWYTCHDRIVE_TEST_GCS_BUCKET=test-bucket \
+SWYTCHDRIVE_TEST_AZURE_ENDPOINT=http://127.0.0.1:10000/devstoreaccount1 SWYTCHDRIVE_TEST_AZURE_CONTAINER=test-container \
+  cargo test -p swytchdrive-objects
+```
+
+Each service runs the same suite: seed from disk, a server-side copy inside the bucket (verified, re-run without rewriting, a clash left untouched), a streamed copy back to disk, and a streamed copy between two endpoints on one bucket. CI runs all three in the `objects-s3` job (name kept because it is a required check).
 
 The rule pack is checked against the pinned `swy` with `swy exec --explain`, which evaluates policies without making a call:
 
@@ -194,9 +251,13 @@ SWYTCHDRIVE_TEST_REAL_SWY=$PWD/app/src-tauri/binaries/swy-x86_64-unknown-linux-g
 
 ## Sources
 
-Checked 16 December 2026.
+Checked 16 December 2026; GCS and Azure rows 21 December 2026.
 
 - [Apache OpenDAL](https://opendal.apache.org/), crate 0.60.0, Apache-2.0
+- OpenDAL 0.60 `services-gcs` and `services-azblob` source: credential order, copy (GCS rewrite, Azure Copy Blob and Put Block From URL), conditional writes
+- [Cloud Storage bucket naming](https://cloud.google.com/storage/docs/buckets#naming) and [storage classes](https://cloud.google.com/storage/docs/storage-classes)
+- [Azure container naming](https://learn.microsoft.com/rest/api/storageservices/naming-and-referencing-containers--blobs--and-metadata) and [storage account names](https://learn.microsoft.com/azure/storage/common/storage-account-overview#storage-account-name)
+- [fake-gcs-server](https://github.com/fsouza/fake-gcs-server) v1.56.1 (BSD-2-Clause) and [Azurite](https://github.com/Azure/Azurite) 3.38.0 (MIT), test only
 - [OCI Amazon S3 Compatibility API](https://docs.oracle.com/iaas/Content/Object/Tasks/s3compatibleapi.htm): endpoint format, Customer Secret Keys, SigV4 only
 - [Cloudflare R2 Super Slurper](https://developers.cloudflare.com/r2/data-migration/super-slurper/): ETags can differ after migration, so verification uses our own SHA-256
 - [Amazon S3 object integrity](https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity.html)

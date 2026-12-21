@@ -4,6 +4,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-149 | 2026-12-21 | A copy inside one bucket streamed every byte through this machine and the plan never said what a copy would move | Gap BE-11 (build plan B9) |
+| F-148 | 2026-12-21 | Google Cloud Storage and Azure Blob were shown as "not yet" and could not be used at all | Gap BE-10 (build plan B9) |
 | F-147 | 2026-12-21 | Rotation status includes the monthly counter | E2E on #73 with B8a |
 | F-145 | 2026-12-21 | Cached scan replies need the current Private names setting | Integration of #72 with B8b |
 | F-135 | 2026-12-21 | The agent's "copy everything" preview listed all of A on every call, and preflight with a folder could list it twice | Dry run call count |
@@ -200,6 +202,19 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Setup raises `execution_policy.max_response_bytes` to 1 MB in `manifest.json` for the Drive provider's entries only (raise only: a bigger limit or "no limit" someone set stays). Listings then ask for 1,000 files a page, Drive's maximum, and keep 200 when the manifest has no matching entry. Measured with the fake: a scan of 11,000 items went from 56 calls to 12.
 - **Regression check.** `swy::tests::response_limit_is_raised_only_for_this_provider_and_never_lowered`, `drive::tests::pages_follow_the_response_limit`, e2e "setup lets one Drive answer be 1 MB". The fake now writes a manifest entry on `get` and, with `FAKE_REAL_PAGES=1`, pages and cuts answers by bytes like swy.
 - **Lesson.** On a metered gateway the unit of cost is the call, not the byte: size pages to the largest answer the gateway allows, and count calls in tests.
+### F-149 · A copy inside one bucket streamed every byte through this machine
+- **Trigger.** Gap BE-11: reorganising a bucket (`photos/` to `archive/photos/`) downloaded and re-uploaded every object, and `objects plan` gave no idea of the traffic.
+- **Cause.** Every copy went through `Store::copy_to`, which reads and writes; the services' own copy (S3 CopyObject and UploadPartCopy, GCS rewrite, Azure Copy Blob) was never used.
+- **Fix.** `Store::route` picks server-side when both stores are the same endpoint and the service can copy; `copy_inside` checks the size, refuses an existing destination, names the measured source version where there is one, and records the MD5 the copy carried over (`md5:` or single-part `etag:`), or hashes both copies when the service kept none, after checking the source did not change. `verify` compares that checksum without reading. `objects plan` prints the route and the bytes read, written and read back, with how each provider bills reads. While building it, OpenDAL's copy `if_match` turned out to be a condition on the destination, not the source (Azurite refused it), so it is not used. Azure skips block copy (Put Block From URL needs a source URL grant a shared key does not give).
+- **Regression check.** `cloud_suite` in `crates/objects/tests/copy.rs` (route, server-side copy, verify, stale re-run, clash left untouched) on GCS and Azure emulators, the server-side section of `s3_compatible_server`, `only_a_real_content_hash_counts_as_a_carried_checksum`.
+- **Lesson.** Read what a library's condition applies to before using it as a safety check; a test against a strict emulator found it.
+
+### F-148 · Google Cloud Storage and Azure Blob could not be used
+- **Trigger.** Gap BE-10: the account picker showed both as "not yet" and endpoint files had no way to describe them.
+- **Cause.** Only OpenDAL's `s3` and `fs` services were compiled in, and endpoints knew only S3 and local disk.
+- **Fix.** `kind = "gcs"` and `kind = "azure"` endpoints with their naming rules, `services-gcs` and `services-azblob`, one secret per endpoint (service account key file, account key or SAS token) in the keychain or the environment, or this machine's own identity with `ambient_credentials`. When a secret is given, machine credentials and config files are not read. The app's account form and key card take them, and `objects keys` reads a key file from stdin. CI starts fake-gcs-server and a digest-pinned Azurite next to the S3 test server.
+- **Regression check.** `gcs_and_azure_follow_their_naming_rules`, `gcs_keys_are_taken_as_json_or_base64_and_nothing_else`, `single_secrets_are_checked_where_they_are_typed`, `google_cloud_storage_emulator`, `azure_blob_emulator`, and the GCS and Azure steps of the desktop smoke.
+- **Lesson.** A new connector is mostly the edges: names, secrets, identity order and the form. The byte path was already generic.
 
 ### F-146 · The daily limit test could stop at the terminal prompt
 - **Trigger.** The wait test printed the prompt but never reached E-212.
