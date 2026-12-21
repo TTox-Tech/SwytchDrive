@@ -4,9 +4,9 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
-21 December 2026. `main` is at the merge of PR 63 (977e9fe), every commit signed. Built and on `main`: batches B1 to B6a of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel) and the gate R script. Fix log runs to F-116.
+21 December 2026. `main` is at the merge of B7a (8a444e0), every commit signed. Built and on `main`: batches B1 to B7a of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip" and a method per folder) and the gate R script. B7b (delta runs, crash-left email bodies, automatic resume at the daily limit) is in review. Fix log runs to F-127.
 
-**Next:** B6b (error catalogue and run screen), then B7a and B7b. See [PLAN.md](PLAN.md#next-up).
+**Next:** gate R (the real pilot run on the laptop and the VM), then B8 (crypto and agent safety). See [PLAN.md](PLAN.md#build-status).
 
 **Pinned versions:** Swytchcode CLI `swy` 2.28.5 (`scripts/fetch-swy.mjs`), Hermes v0.21.5 in the desktop image, Tauri CLI 2.13.
 
@@ -23,9 +23,13 @@ Update this page in every PR that changes what works or what we know. Newest fir
 | A real `swy` timeout, and real `swy` wording for disconnecting a tenant that was never connected | VM | 19 to 20 Dec |
 | Freeze fix (F-88, F-89) retested on the VM | VM | 19 Dec |
 
-**Known open items:** redacted rotating app log (BE-12), endpoints managed in the app (UX-7), object storage plans from a spec (still `swytchdrive objects plan`), Drive conflicts "skip" and delta runs (B7). Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
+**Known open items:** redacted rotating app log (BE-12), endpoints managed in the app (UX-7), object storage plans from a spec (still `swytchdrive objects plan`), Drive's changes feed for delta runs (needs Swytchcode to confirm the catalog methods; rescan is used now), OP-1. Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
+
+## Automatic resume at the daily copy limit (F-127)
+
+21 December 2026. When a move pauses at Google's 750 GB a day copy limit, the Move screen shows when it goes on (local time) and starts again by itself then while the app stays open, with "Don't start by itself" to cancel; `swytchdrive move --wait` waits and goes on in a terminal. A resumed run names the item it picked up from. Nothing runs after the app or terminal closes. Verified with a Rust test, e2e (the wait and Ctrl-C) and the browser suite. Not yet verified: a real overnight wait on the VM.
 
 ## A method per folder in the spec (F-124)
 
