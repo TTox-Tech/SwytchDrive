@@ -1126,4 +1126,34 @@ with sync_playwright() as pl:
     assert page.evaluate("window.started") is None
     assert not errors, errors
     print("PASS daily copy limit pause starts again by itself, can be cancelled, and a resume names its item")
+    # UX-8: axe-core (pinned in tests/vendor) checks WCAG 2.2 A and AA on every screen, in the
+    # Agentic and Manual views, at 1280 px and at 640 px (what 200% zoom gives a 1280 px window),
+    # and on the shortcuts dialog. Any violation fails the run.
+    axe = Path("tests/vendor/axe-core/axe.min.js").read_text()
+    def a11y(where):
+        if not page.evaluate("!!window.axe"):
+            page.add_script_tag(content=axe)
+        found = page.evaluate("""axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}})
+          .then(r => r.violations.map(v => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`))""")
+        return [f"{where}: {v}" for v in found]
+    found = []
+    for width in (1280, 640):
+        page.set_viewport_size({"width": width, "height": 800})
+        for view in ("agentic", "manual"):
+            page.evaluate(f"import('/js/state.js').then(m => m.setMode('{view}'))")
+            for screen in ["console", "accounts", "inventory", "plan", "move", "verify", "approvals", "log", "studio", "security", "power", "settings"]:
+                page.evaluate(f"import('/js/app.js').then(a => a.go('{screen}'))")
+                page.locator("#main h1").first.wait_for()
+                found += a11y(f"{screen} {view} {width}px")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.locator("#main").focus()
+    page.keyboard.press("?")
+    page.get_by_role("heading", name="Keyboard shortcuts").wait_for()
+    found += a11y("shortcuts dialog")
+    page.keyboard.press("Escape")
+    for f in sorted(set(found)):
+        print("A11Y", f)
+    assert not found, f"{len(found)} accessibility violations"
+    assert not errors, errors
+    print("PASS axe WCAG 2.2 AA: every screen in both views at 1280 and 640 px, and the shortcuts dialog")
     browser.close()
