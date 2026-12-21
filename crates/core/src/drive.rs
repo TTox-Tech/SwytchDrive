@@ -213,6 +213,16 @@ impl<'a> Drive<'a> {
         Ok(found.into_iter().map(|f| (s(&f, "id"), f)).collect())
     }
 
+    /// Source ids B already holds a copy of from another SwytchDrive job (the spec's conflict
+    /// rule "skip"): one listing of B's own files, reading only our private tags.
+    pub fn copied_by_other_jobs(&self, job: &str) -> Result<std::collections::HashSet<String>> {
+        let found = self.list_all(Role::Dest, "'me' in owners and trashed = false", "id,appProperties", |_| {})?;
+        Ok(found.iter()
+            .filter(|f| f["appProperties"][JOB_TAG].as_str().is_some_and(|j| j != job))
+            .filter_map(|f| f["appProperties"][SRC_TAG].as_str().map(String::from))
+            .collect())
+    }
+
     /// `src` is the source folder this one stands for, so a retry can find it with `find_copy`.
     pub fn create_folder(&self, role: Role, name: &str, parent: Option<&str>, src: Option<&str>, job: &str) -> std::result::Result<String, SwyError> {
         let app = match src {

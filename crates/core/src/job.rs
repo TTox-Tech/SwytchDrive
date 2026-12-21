@@ -70,6 +70,10 @@ pub struct Job {
     /// Source ids the user chose to keep in A. They are not offered for cleanup again.
     #[serde(default)]
     pub kept: Vec<String>,
+    /// The spec's conflict rule "skip": a file B already has a copy of from an earlier
+    /// SwytchDrive move is left out instead of copied again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_existing: bool,
     /// Fingerprint of the migration spec this plan was built from. Approve binds to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec: Option<String>,
@@ -123,7 +127,7 @@ impl Job {
                 copied_at: None,
             })
             .collect();
-        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], spec: None }
+        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, spec: None }
     }
 
     /// The saved job: a SQLite file whose rows are each sealed with the vault, so file names,
@@ -381,6 +385,22 @@ impl Job {
             }
         }
 
+        // The spec said "skip" for conflicts: copies B already has from an earlier move stay out.
+        if self.skip_existing {
+            let have = d.copied_by_other_jobs(&self.id)?;
+            let mut changed = false;
+            for e in self.entries.iter_mut().filter(|e| e.action == Action::Copy && e.dest_id.is_none() && open(e)) {
+                if have.contains(&e.item.id) {
+                    e.status = Status::Skipped;
+                    e.note = Some(ALREADY_IN_B.into());
+                    changed = true;
+                }
+            }
+            if changed {
+                self.save(dir)?;
+            }
+        }
+
         // Phase 2: files, by a few workers. Each file is independent once its folder exists.
         let mut todo = Vec::new();
         for i in 0..self.entries.len() {
@@ -521,6 +541,7 @@ impl Job {
 
 /// Stands in for a source id on the job's root folder in B, so a retry can find it.
 const ROOT_TAG: &str = "root";
+const ALREADY_IN_B: &str = "B already has a copy from an earlier move (spec conflicts: skip)";
 
 /// Full snapshots this often; the journal covers the steps in between.
 const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_millis(250);

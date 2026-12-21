@@ -16,6 +16,8 @@ pub struct Prepared {
     pub source: AccountInfo,
     pub dest: AccountInfo,
     pub fit: Fit,
+    /// The spec's conflict rule "skip" (see `Job::skip_existing`).
+    pub skip_existing: bool,
     revision: String,
 }
 
@@ -31,7 +33,7 @@ pub fn prepare(ctx: &Ctx, mut plan: Plan, items: &[Item]) -> Result<Prepared> {
     let (source, dest) = (d.account(Role::Source)?, d.account(Role::Dest)?);
     ensure!(!dest.email.trim().is_empty() && !source.email.eq_ignore_ascii_case(&dest.email), "Source and destination are the same account.");
     let fit = plan.fit(&dest);
-    Ok(Prepared { plan, source, dest, fit, revision: library.revision })
+    Ok(Prepared { plan, source, dest, fit, skip_existing: false, revision: library.revision })
 }
 
 impl Prepared {
@@ -46,6 +48,7 @@ impl Prepared {
         let mut job = Job::new(&self.plan, &self.source.email, &self.dest.email);
         job.rule_revision = self.revision.clone();
         job.spec = spec;
+        job.skip_existing = self.skip_existing;
         job.save(&ctx.data_dir)?;
         crate::mcp::MoveRequest::clear(&ctx.data_dir)?;
         Ok(job)
@@ -82,7 +85,6 @@ fn drive_parts(spec: &MigrationSpec) -> Result<(&str, &str)> {
     let (Place::GoogleDrive { account: a }, Place::GoogleDrive { account: b }) = (&spec.source, &spec.destination) else {
         bail!("This plans Google Drive to Google Drive. For object storage use `swytchdrive objects plan`.");
     };
-    ensure!(spec.conflicts == Conflicts::KeepBoth, "Conflicts \"skip\" for Drive is not built yet; use keep_both (copies sit in a new folder in B, nothing is replaced).");
     ensure!(spec.schedule == Schedule::Once, "Delta runs for Drive are not built yet; use schedule once.");
     Ok((a, b))
 }
@@ -106,7 +108,8 @@ pub fn from_spec(ctx: &Ctx, spec: &MigrationSpec) -> Result<(Job, Prepared)> {
         let n = plan.count(|x| matches!(x, Action::Copy | Action::Transfer)) as u64;
         ensure!(n <= max, "The scope holds {n} items, over the spec's max_items {max}. Narrow the scope or raise the cap.");
     }
-    let prepared = prepare(ctx, plan, &items)?;
+    let mut prepared = prepare(ctx, plan, &items)?;
+    prepared.skip_existing = spec.conflicts == Conflicts::Skip;
     ensure!(prepared.source.email.eq_ignore_ascii_case(a), "The connected source is {}, the spec says {a}. Connect the right account.", prepared.source.email);
     ensure!(prepared.dest.email.eq_ignore_ascii_case(b), "The connected destination is {}, the spec says {b}. Connect the right account.", prepared.dest.email);
     let job = prepared.save(ctx, Some(spec.fingerprint()))?;
@@ -145,7 +148,7 @@ mod tests {
         let base = r#"{"version":1,"name":"t","source":{"kind":"google_drive","account":"a@x.io"},"destination":{"kind":"google_drive","account":"b@x.io"}"#;
         let p = |extra: &str| MigrationSpec::parse(&format!("{base}{extra}}}")).unwrap();
         assert!(drive_parts(&p("")).is_ok());
-        assert!(drive_parts(&p(r#","conflicts":"skip""#)).unwrap_err().to_string().contains("not built yet"));
+        assert!(drive_parts(&p(r#","conflicts":"skip""#)).is_ok(), "skip leaves out what an earlier move copied");
         assert!(drive_parts(&p(r#","schedule":{"kind":"delta","every_hours":6}"#)).unwrap_err().to_string().contains("not built yet"));
         let objects = MigrationSpec::parse(include_str!("../../../docs/schema/examples/s3-to-r2-delta.json")).unwrap();
         assert!(drive_parts(&objects).unwrap_err().to_string().contains("objects plan"));
