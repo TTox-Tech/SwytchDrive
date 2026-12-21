@@ -275,6 +275,7 @@ export function statusPanel() {
   box.paint = async refetch => {
     if (refetch) v = await quiet("spec_current").catch(() => null);
     if (!box.isConnected) return;
+    box.hidden = !v;  // nothing to say without a spec
     const p = S.progress ?? S.job?.progress;
     const jobId = S.job?.id ? `SD-${S.job.id.slice(0, 6).toUpperCase()}` : null;
     const left = eta();
@@ -283,7 +284,7 @@ export function statusPanel() {
     // replaceChildren turns null into the text "null", so drop empty slots first (F-140).
     box.replaceChildren(...[
       el("div", {}, el("span", { className: "label" }, "Spec"),
-        v ? el("span", {}, v.spec.name) : el("span", { className: "quiet" }, "None yet. Tell the agent what to move, or switch to Manual."),
+        v ? el("span", {}, v.spec.name) : null,
         v ? el("span", { className: "quiet small mono", title: v.summary }, ` · ${v.hash.slice(0, 12)}`) : null),
       el("div", {}, el("span", { className: "label" }, "Plan"),
         jobId ? el("span", { className: "mono" }, jobId) : el("span", { className: "quiet" }, "Not built"),

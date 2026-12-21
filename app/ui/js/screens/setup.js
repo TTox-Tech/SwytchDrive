@@ -1,91 +1,189 @@
-// 1. First run: two questions only. Which Swytchcode account, and which assistant (and how you
-// work with it). Workspace, device details, Start/Stop and the Drive app live in Settings.
-// Google accounts and storage pairs are set up inside the app, by chat or on Connect.
-import { el, button, call, quiet, busy } from "../ui.js";
-import { S, setAssistant } from "../state.js";
-import { gatewayCheck, agenticMode, privateNamesSwitch, seesLine } from "../gateway.js";
-import { swytchcodeAccount } from "../account.js";
+// First run, one question per step: sign in to Swytchcode, then choose how you want to work.
+// Workspace, device details and the agent's own controls live in Settings. Google accounts and
+// storage are connected inside the app, by chat or on Connect.
+import { el, button, call, quiet, busy, dialog } from "../ui.js";
+import { S, setAssistant, setMode } from "../state.js";
+import { gatewayCheck, autoStartHermes, chatOn, privateNamesSwitch, seesLine } from "../gateway.js";
 import { go } from "../app.js";
+import { t } from "../strings.js";
+
+const AGENTS = { hermes: "Hermes", openclaw: "OpenClaw" };
+const signedIn = d => !!(d?.session || d?.token || d?.environment);
+// These come from the app in plain words. Anything else could carry details, so it is not shown.
+const SAFE = /^(Workspace selection failed|Check the API key format|Project setup failed|Check the project workspace|Tenant status failed|Unlock credential storage|Device busy)\./;
 
 export default {
   async render(main) {
-    const status = el("p", { role: "status", className: "small" });
-    const account = swytchcodeAccount(status);
-    const key = account.key;
+    let visit = 0;  // a sign-in still waiting stops when the person moves to another step
+    const show = (title, text, ...body) => {
+      visit++;
+      const page = el("div", { className: "setup" }, el("img", { className: "lockup", src: "img/lockup.svg", alt: "SwytchDrive" }),
+        el("h1", { id: "screen-title" }, t(title)), text ? el("p", { className: "quiet" }, text) : null, ...body);
+      main.replaceChildren(page);
+      document.title = `${t(title)} · SwytchDrive`;
+      return page;
+    };
+    const foot = (...kids) => el("p", { className: "quiet small foot" }, ...kids);
+    const link = (key, onclick) => el("button", { type: "button", className: "link", onclick }, t(key));
+    const refresh = async () => { S.doctor = await quiet("doctor").catch(() => S.doctor ?? {}); };
 
-    const agentKey = el("input", { type: "password", autocomplete: "off", ariaLabel: "Assistant gateway key", placeholder: "Gateway key" });
-    const gateway = gatewayCheck(agentKey, { inSetup: true });
-    const radios = [["none", "None", "Screens only"], ["hermes", "Hermes", "Recommended"], ["openclaw", "OpenClaw", ""]].map(([v, label, sub]) =>
-      el("label", {}, el("input", { type: "radio", name: "assistant", value: v, checked: S.assistant === v }), label, sub ? el("small", { className: "quiet" }, ` · ${sub}`) : ""));
-    // SE-7: say plainly what the agent's model sees, and offer to keep names private.
-    const sees = el("p", { className: "small", id: "agent-sees" });
-    const privacy = el("div", {}, sees, privateNamesSwitch(() => (sees.textContent = seesLine())));
-    const syncAgent = () => {
-      const v = radios.map(l => l.firstChild).find(r => r.checked).value;
-      gateway.select(v);
-      sees.textContent = seesLine();
-      privacy.hidden = v === "none";
-      return v;
-    };
-    radios.forEach(l => (l.firstChild.onchange = syncAgent));
-    syncAgent();
+    const first = () => !S.doctor?.cli ? noCli() : S.doctor.locked ? locked() : signedIn(S.doctor) ? prepare(null) : signIn();
 
-    // The installed rules come from another SwytchDrive version (or were edited). Offer one
-    // explicit way out: keep a backup, install this version's pack, run setup again with the
-    // same answers (a pasted key stays in this closure only, never back in the page).
-    const offerReplace = retry => {
-      const replace = button("Back up old rules and use this version's", async ev => busy(ev.currentTarget, async () => {
-        try {
-          const backup = await quiet("replace_policy_pack");
-          status.replaceChildren(backup ? `Old rules saved as backups/${backup}. Finishing setup…` : "Finishing setup…");
-        } catch (err) { status.textContent = String(err); return; }
-        await retry();
-      }), { primary: true });
-      status.replaceChildren(
-        el("p", {}, "The installed policy pack is from another SwytchDrive version, or it was edited. Setup will not overwrite it on its own."),
-        el("div", { className: "row" }, replace));
+    const noCli = () => show("setup.cliTitle", t("setup.cliText"), el("code", {}, "npm i -g swytchcode"),
+      button(t("setup.cliAgain"), ev => busy(ev.currentTarget, async () => { await refresh(); first(); }), { primary: true }));
+
+    const locked = () => {
+      const out = el("p", { role: "status", className: "small bad" });
+      show("setup.lockTitle", t("setup.lockText"),
+        button(t("setup.lockAgain"), ev => busy(ev.currentTarget, async () => {
+          await refresh();
+          // Everything saved can be read again, so the app opens as it does on any start.
+          if (S.doctor.locked) out.textContent = t("setup.lockStill"); else location.reload();
+        }), { primary: true }), out, foot(t("setup.lockNote")),
+        el("details", { className: "small quiet" }, el("summary", {}, t("setup.lockNone")), el("p", {}, t("setup.lockNoneText"))));
     };
-    // Saves the assistant choice; Agentic opens the chat (Hermes starts in the background), Manual opens Connect.
-    const finish = async v => {
-      if (v !== "none" && agentKey.value.trim()) await call("save_agent_key", { which: v, key: agentKey.value });
-      agentKey.value = "";
-      setAssistant(v);
-      gateway.ensureRunning();
-      go(v !== "none" && agenticMode() ? "console" : "accounts");
-    };
-    const runSetup = async token => {
-      try {
-        status.textContent = "Installing methods and policies, then checking access…";
-        await quiet("setup", { token, workspaceName: null });
-        await account.refresh();
-        if (!S.doctor.configured || !(S.doctor.token || S.doctor.environment || (!token && S.doctor.session))) {
-          status.textContent = "Setup incomplete. Check the Swytchcode account above.";
+
+    const signIn = () => show("setup.signTitle", t("setup.signText"),
+      button(t("setup.browser"), ev => busy(ev.currentTarget, waitForBrowser), { primary: true }),
+      button(t("setup.useKey"), apiKey), foot(t("setup.step1")));
+
+    const waitForBrowser = async () => {
+      let pending;
+      const mine = visit;
+      try { pending = await quiet("swytchcode_login"); } catch { return failed(); }
+      if (mine !== visit) return;
+      if (!pending) { await refresh(); return first(); }
+      const url = pending.manual;
+      const copied = el("span", { role: "status" });
+      // A link comes back only when no browser could be reached: then it is the way in, not a footnote.
+      const field = url ? el("input", { value: url, readOnly: true, spellcheck: false, ariaLabel: t("setup.link"), onfocus: ev => ev.target.select() }) : null;
+      const copy = async () => {
+        field.focus();
+        try { await navigator.clipboard.writeText(url); copied.textContent = t("setup.linkCopied"); }
+        catch { copied.textContent = t("setup.linkByHand"); }
+      };
+      show("setup.waitTitle", t(url ? "setup.waitLink" : "setup.waitText"),
+        el("p", { className: "state pending" }, el("span", { className: "dot", ariaHidden: "true" }), t("setup.waiting")),
+        field, url ? button(t("setup.copyLink"), copy, { primary: true }) : button(t("setup.openAgain"), ev => busy(ev.currentTarget, waitForBrowser)),
+        button(t("setup.cancel"), signIn, { flat: true }), copied);
+      const now = visit, until = Date.now() + 10 * 60 * 1000;
+      const poll = async () => {
+        if (now !== visit || !main.isConnected) return;
+        if (Date.now() > until) return failed();
+        if (await quiet("swytchcode_session").catch(() => null)) {
+          await refresh();
+          if (now === visit) first();
           return;
         }
-        await finish(syncAgent());
+        setTimeout(poll, 3000);
+      };
+      setTimeout(poll, 3000);
+    };
+    const failed = () => show("setup.failTitle", t("setup.failText"),
+      button(t("setup.again"), ev => busy(ev.currentTarget, waitForBrowser), { primary: true }), button(t("setup.useKey"), apiKey));
+
+    const apiKey = (problem = "") => {
+      const key = el("input", { id: "sc-key", type: "password", autocomplete: "off", spellcheck: false });
+      const out = el("p", { role: "status", className: "small bad" }, typeof problem === "string" ? problem : "");
+      const next = button(t("setup.continue"), ev => busy(ev.currentTarget, async () => {
+        const token = key.value.trim();
+        if (!token) { out.textContent = t("setup.keyEmpty"); key.setAttribute("aria-invalid", "true"); key.focus(); return; }
+        key.value = "";
+        await prepare(token);
+      }), { primary: true });
+      key.onkeydown = ev => { if (ev.key === "Enter") next.click(); };
+      show("setup.keyTitle", t("setup.keyText"),
+        el("label", { className: "field" }, el("span", {}, t("setup.key")), key, el("small", {}, t("setup.keySaved"))), out,
+        next, button(t("setup.back"), signIn, { flat: true }));
+      key.focus();
+    };
+
+    // Installs the methods and the policy once. A pasted key stays in this closure only.
+    const prepare = async token => {
+      if (S.doctor?.configured && !token) return mode();
+      show("setup.prepTitle", t("setup.prepText"), el("p", { className: "state pending", role: "status" }, el("span", { className: "dot", ariaHidden: "true" }), t("setup.prepWait")));
+      try {
+        await quiet("setup", { token, workspaceName: null });
+        await refresh();
+        if (!S.doctor.configured || !signedIn(S.doctor)) throw t("setup.incomplete");
+        mode();
       } catch (e) {
-        if (String(e).startsWith("Policy pack differs.")) return offerReplace(() => runSetup(token));
-        status.textContent = /^(Workspace selection failed|Check the API key format|Project setup failed|Check the project workspace|Tenant status failed|Unlock credential storage|Device busy)\./.test(String(e))
-          ? String(e) : "Setup could not finish. Check access and credential storage, then check again.";
+        const why = String(e);
+        if (why.startsWith("Policy pack differs.")) return rules(token);
+        const text = SAFE.test(why) || why === t("setup.incomplete") ? why : t("setup.prepFailed");
+        if (token) return apiKey(text);
+        show("setup.prepFailTitle", text, button(t("setup.again"), () => prepare(null), { primary: true }), button(t("setup.otherAccount"), signOut, { flat: true }));
       }
     };
-    const save = button("Continue", async ev => busy(ev.currentTarget, async () => {
-      key.removeAttribute("aria-invalid");
-      if (!S.doctor?.cli) { status.textContent = "Swytchcode CLI wasn't found. Install it and check again."; return; }
-      if (!key.value.trim() && !S.doctor?.token && !S.doctor?.environment && !S.doctor?.session) { status.textContent = "Sign in with your browser, or paste a Swytchcode API key."; key.setAttribute("aria-invalid", "true"); key.focus(); return; }
-      if (S.doctor.configured && !key.value.trim()) return finish(syncAgent());
-      const token = key.value.trim() || null;
-      key.value = "";
-      await runSetup(token);
-    }), { primary: true });
+    // The installed policy is from another version, or was edited. It is never replaced silently.
+    const rules = token => {
+      const out = el("p", { role: "status", className: "small" });
+      show("setup.rulesTitle", t("setup.rulesText"),
+        button(t("setup.rulesUse"), ev => busy(ev.currentTarget, async () => {
+          try { await quiet("replace_policy_pack"); } catch (e) { out.textContent = String(e); return; }
+          await prepare(token);
+        }), { primary: true }), out, foot(t("setup.rulesNote")));
+    };
 
-    main.append(el("div", { className: "setup" },
-      el("div", { className: "identity" }, el("img", { src: "img/lockup.svg", alt: "SwytchDrive", width: 200 })),
-      el("div", {}, el("span", { className: "label" }, "Setup"), el("h1", { id: "screen-title" }, "Set up SwytchDrive")),
-      el("section", { className: "field" }, el("span", { className: "label" }, "1 · Swytchcode account"), account.view),
-      el("fieldset", {}, el("legend", {}, "2 · Assistant"), el("div", { className: "radios" }, ...radios),
-        el("small", {}, "Install and sign in to the assistant's own CLI once; SwytchDrive finds it. It never deletes."), gateway.field, privacy),
-      el("div", { className: "row" }, el("p", { className: "grow quiet small" }, "Google accounts and storage come next, inside the app. Change any of this later in Settings."), save),
-      status));
+    const signOut = () => {
+      const out = el("p", { role: "status", className: "small bad" });
+      const d = dialog({ title: t("setup.outTitle"), body: [el("p", {}, t("setup.outText", { who: S.doctor?.session ?? t("setup.thisAccount") })), out],
+        actions: [button(t("setup.cancel"), () => d.close()), button(t("setup.out"), ev => busy(ev.currentTarget, async () => {
+          try {
+            if (S.doctor?.session) await quiet("swytchcode_logout");
+            if (S.doctor?.token) await quiet("clear_token");
+            await refresh();
+            d.close();
+            signedIn(S.doctor) ? first() : signIn();
+          } catch (e) { out.textContent = String(e); }
+        }), { primary: true })] });
+    };
+
+    const mode = async () => {
+      const which = el("select", { ariaLabel: t("setup.agent") });
+      for (const [id, name] of Object.entries(AGENTS)) which.append(el("option", { value: id, selected: S.assistant === id }, name));
+      const radio = (value, title, text, ...more) => el("div", { className: "option" },
+        el("label", {}, el("input", { type: "radio", name: "work", value, checked: (value === "agentic") === (S.view !== "manual") }),
+          el("span", {}, el("strong", {}, t(title)), el("small", {}, t(text)))), ...more);
+      const sees = el("p", { className: "small quiet", id: "agent-sees" }, seesLine());
+      const agentic = radio("agentic", "setup.withAgent", "setup.withAgentText",
+        el("div", { className: "more" }, el("label", { className: "row" }, el("span", { className: "quiet small" }, t("setup.agent")), which),
+          el("details", {}, el("summary", {}, t("setup.sees")), sees, privateNamesSwitch(() => (sees.textContent = seesLine())))));
+      const page = show("setup.modeTitle", t("setup.modeText"), el("div", { className: "options", role: "radiogroup", ariaLabel: t("setup.modeTitle") }, agentic, radio("manual", "setup.manual", "setup.manualText")),
+        button(t("setup.open"), ev => busy(ev.currentTarget, async () => {
+          const manual = page.querySelector("[name=work]:checked").value === "manual";
+          setMode(manual ? "manual" : "agentic");
+          if (manual || await ready(which.value)) return finish(which.value);
+          connect(which.value);
+        }), { primary: true }),
+        foot(t("setup.step2"), " ", S.doctor?.session ? t("setup.signedInAs", { who: S.doctor.session }) : t("setup.signedInKey"), " ", link("setup.notYou", signOut)));
+      // Say which agent is already on this computer.
+      for (const o of which.options) quiet("assistant_cli", { which: o.value }).then(([found]) => {
+        o.textContent = t(found ? "setup.found" : "setup.notFound", { name: AGENTS[o.value] });
+      }).catch(() => {});
+    };
+    const ready = async which => {
+      if (which !== "hermes") return quiet("agent_key_status", { which }).catch(() => false);
+      const h = await quiet("hermes_status").catch(() => null);
+      return !!h?.installed && !!(h.gemini || h.signed_in);
+    };
+    const connect = which => {
+      const key = el("input", { type: "password", autocomplete: "off", ariaLabel: "Assistant gateway key" });
+      const gateway = gatewayCheck(key, { inSetup: true });
+      gateway.select(which);
+      show(which === "hermes" ? "setup.hermesTitle" : "setup.openclawTitle", t(which === "hermes" ? "setup.hermesText" : "setup.openclawText"), gateway.field,
+        button(t("setup.open"), ev => busy(ev.currentTarget, async () => {
+          if (key.value.trim()) await call("save_agent_key", { which, key: key.value });
+          key.value = "";
+          finish(which);
+        }), { primary: true }), button(t("setup.back"), mode, { flat: true }), foot(t("setup.later")));
+    };
+    const finish = which => {
+      setAssistant(which);
+      autoStartHermes();
+      go(chatOn() ? "console" : "connect");
+    };
+
+    await first();
   },
 };
