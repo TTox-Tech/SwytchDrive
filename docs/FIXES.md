@@ -146,6 +146,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
 ### F-147 · Comparing status across rotation failed with call accounting
 - **Trigger.** The key rotation test stopped at the status comparison after integrating #73.
 - **Cause.** Each status reads both accounts, so the second monthly total is two higher.
@@ -159,6 +160,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Read the setting at reply time just as a fresh scan does.
 - **Regression check.** The red team switches Private names on after a scan and requires a reused reply with kinds and no names.
 - **Lesson.** A saved scan may predate the current privacy choice.
+
 ### F-135 · The agent's "copy everything" preview listed all of A on every call, and preflight with a folder could list it twice
 - **Trigger.** Call count of the dry run: `preview_copy_all` (and `preflight --folder`) cost a full scan each time.
 - **Cause.** `inspect_drive` scanned A for the folder summary and again for the copy preview, and never looked at the saved scan.
