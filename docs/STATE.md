@@ -30,9 +30,13 @@ B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one e
 | A real `swy` timeout, and real `swy` wording for disconnecting a tenant that was never connected | VM | 19 to 20 Dec |
 | Freeze fix (F-88, F-89) retested on the VM | VM | 19 Dec |
 
-**Known open items:** redacted rotating app log (BE-12), endpoints managed in the app (UX-7), object storage plans from a spec (still `swytchdrive objects plan`), Drive's changes feed for delta runs (needs Swytchcode to confirm the catalog methods; rescan is used now), OP-1. Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
+**Known open items:** endpoints managed in the app (UX-7), object storage plans from a spec (still `swytchdrive objects plan`), Drive's changes feed for delta runs (needs Swytchcode to confirm the catalog methods; rescan is used now), OP-1. Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
+
+## Redacted app log (F-159)
+
+22 December 2026. SwytchDrive keeps a local log at `<data>/logs/swytchdrive.log` (0600, rotated at 1 MiB, three older files): failed and slow Swytchcode calls, move and verify results, refused agent tools, failed commands and panics, each with its error code. Emails, keys, tokens, long ids and the home folder are removed before a line is written. `swytchdrive logs` shows the tail and diagnostics include the last 200 lines. Closes BE-12. Verified with two Rust tests and e2e after the full suite (mode, content, no account, file name, passphrase or home path). Not yet verified: the log on the VM and on a real move, and the app writing to it from the native window.
 
 ## One share per folder, and B's access taken back after a copy (F-157, F-158)
 

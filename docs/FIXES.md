@@ -5,6 +5,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | # | Date | Area | Found by |
 |---|---|---|---|
 | F-157 | 2026-12-22 | README and STATE were merged with conflict markers in them | Review of `main` after #83 |
+| F-159 | 2026-12-22 | When something failed there was no local record of it to send in a bug report | Gap BE-12, open since B4 |
 | F-158 | 2026-12-22 | After a copy, B kept read access to every original in A for good | Maintainer decision during the gap audit |
 | F-157 | 2026-12-22 | A copy cost two billed Swytchcode calls per file: one share and one copy | Gap audit after the monthly limit ran out |
 | F-156 | 2026-12-22 | The README logo was static and said nothing about what the app does | Maintainer request |
@@ -163,6 +164,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-159 · No local log of what failed
+- **Trigger.** Gap BE-12 (High), left open in B4: core and the app wrote no log at all, so a failed call, a refused agent tool or a crash left nothing a person could send in a bug report except a screenshot.
+- **Cause.** Diagnostics showed state, not history, and nothing wrote events anywhere.
+- **Fix.** `core::applog` appends one line per event to `<data>/logs/swytchdrive.log` (0600, folder 0700), rotated at 1 MiB with three older files, shared safely by the CLI, the app, the agent's tool server and background jobs (file lock). It records failed and slow (10 s and up) Swytchcode calls, move start and end with counts, verify results, refused agent tools, failed commands and panics, each with its error code. Lines are redacted before they are written: email addresses, key and token shapes (through `redact`), opaque ids of 24 characters and more (Drive file ids) and the home folder. `swytchdrive logs [-n N] [--path]` shows it; diagnostics carry the last 200 lines. `SWYTCHDRIVE_LOG=off` turns it off.
+- **Regression check.** `applog::tests::lines_lose_addresses_keys_ids_and_the_home_folder`, `applog::tests::the_log_rotates_and_keeps_three_older_files`, e2e "app log: 0600, rotating, redacted…" after the whole suite has run (no account, file name, passphrase or home path in the log or in diagnostics).
+- **Lesson.** Redact at write time, not at export: a log that is clean on disk can be shared without a second step anyone can forget.
 
 ### F-158 · B kept read access to A's originals after a copy
 - **Trigger.** Gap audit, 22 Dec: a copy shares each file (or, since F-157, its folder) with B as reader so B can copy it, and nothing ever took that share back. The maintainer chose to remove it.
