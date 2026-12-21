@@ -160,7 +160,10 @@ export default {
 
     const picked = [...S.picked].map(id => S.nodes.get(id)).filter(Boolean);
     const files = picked.reduce((s, x) => s + x.files - x.restricted, 0);
-    main.append(metrics([["Scanned", n(S.scan.files)], ["Size", S.scan.size], ["Restricted", n(S.scan.restricted)], ["Scan", "Complete"]]));
+    main.append(metrics([["Scanned", n(S.scan.files)], ["Size", S.scan.size], ["Restricted", n(S.scan.restricted)],
+      // Each listing is a billed Swytchcode call; a reused scan made none.
+      ["Swytchcode calls", S.scan.calls ? n(S.scan.calls) : "None, reused"]]));
+    if (S.scan.month_calls) main.append(el("p", { className: "quiet" }, `${n(S.scan.month_calls)} billed Swytchcode calls this month from this device.`));
 
     const search = el("input", { type: "search", placeholder: "Search top-level names", value: query, ariaLabel: "Search top-level names" });
     search.oninput = () => { query = search.value.trim().toLowerCase(); go("inventory", { focus: false, search: search.value }); };
