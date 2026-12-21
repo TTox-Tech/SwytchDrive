@@ -3,6 +3,7 @@ import hashlib
 import os
 import re
 import select
+import shlex
 import signal
 import subprocess
 import sys
@@ -10,19 +11,35 @@ import threading
 import time
 from urllib.parse import parse_qsl, urlsplit
 
-# Keep the FIFO open while this SSH channel has stdin. No URLs in SSH arguments.
+# Keep the FIFO open while this SSH channel has stdin. No URLs in SSH arguments. The newest
+# client takes over, like the VNC server does, and clears what a killed one left behind: a FIFO
+# with no reader would swallow links.
 REMOTE = """podman exec -i swytchdrive-desktop sh -ec '
 umask 077
 dir=/tmp/swytchdrive-browser
+if [ -d "$dir" ]; then
+  for pid in $(cat "$dir/pids" 2>/dev/null); do
+    if grep -qs swytchdrive-browser "/proc/$pid/cmdline" || [ "$(readlink "/proc/$pid/fd/0")" = "$dir/requests" ]; then
+      kill -9 "$pid" 2>/dev/null || true
+    fi
+  done
+  rm -f "$dir/pids" "$dir/requests"
+  rmdir "$dir"
+fi
 mkdir "$dir"
 mkfifo "$dir/requests"
 exec 3<>"$dir/requests"
 cat <&3 &
 reader=$!
-trap "kill $reader 2>/dev/null || true; unlink $dir/requests; rmdir $dir" EXIT
+echo "$$ $reader" >"$dir/pids"
+trap "kill $reader 2>/dev/null || true; rm -f $dir/pids $dir/requests; rmdir $dir" EXIT
+trap "exit 0" HUP INT TERM
 printf "ready\\n"
 read -r done || true
 '"""
+
+# The one page Hermes' ChatGPT sign-in uses. The code itself is only shown in the app.
+OPENAI_DEVICE = "https://auth.openai.com/codex/device"
 
 
 def validated_state(url):
@@ -43,35 +60,92 @@ def validated_state(url):
     return params["state"]
 
 
+def device_page(url):
+    """Sign-in pages that hold no single-use state: Swytchcode's device login and OpenAI's."""
+    return url == OPENAI_DEVICE or bool(
+        re.fullmatch(r"https://(?!auth\.)(?:[a-z0-9-]+\.)*swytchcode\.com(?:[/?][!-~]{0,2000})?", url)
+        and "#" not in url and "\\" not in url)
+
+
 def relay(stream, launch):
-    seen = set()
+    seen = {}
+    opened = 0
     last = float("-inf")
     while line := stream.readline(4097):
         if len(line) > 4096 or not line.endswith(b"\n"):
             return
         url = line[:-1].decode("ascii", errors="replace")
         state = validated_state(url)
-        if not state:
+        if not state and not device_page(url):
             print("Browser request rejected. Check the sign-in provider.", flush=True)
             continue
-        key = hashlib.sha256(state.encode("ascii")).digest()
+        key = hashlib.sha256((state or url).encode("ascii")).digest()
         now = time.monotonic()
-        if key in seen:
+        # A Google link works once. A device page may be asked for again, but not in a loop.
+        if key in seen and (state or now - seen[key] < 30):
             print("Duplicate sign-in blocked. Do not reopen the link.", flush=True)
             continue
         if now - last < 3:
             print("Browser request too soon. Wait and reconnect.", flush=True)
             continue
-        seen.add(key)
-        last = now
+        seen[key] = last = now
+        opened += 1
         try:
             launch(url)
-            print(f"Sign-in request {len(seen)} sent to desktop. Do not paste or reload it.", flush=True)
+            print(f"Sign-in request {opened} opened in your browser. Do not paste or reload it.", flush=True)
         except Exception:
             print("Browser launch uncertain. Check open tabs before retrying.", file=sys.stderr)
 
 
-def open_uri(url):
+NEW_WINDOW = re.compile(r"firefox|librewolf|waterfox|zen|chrom|brave|vivaldi|edge|opera", re.I)
+
+
+def default_browser():
+    """The default browser's command when it is one that knows --new-window, else None."""
+    name = subprocess.run(["xdg-settings", "get", "default-web-browser"], capture_output=True,
+                          text=True, timeout=5).stdout.strip()
+    if not re.fullmatch(r"[\w.@+-]+\.desktop", name) or not NEW_WINDOW.search(name):
+        return None
+    home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    shared = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    for folder in [home, *shared.split(":")]:
+        try:
+            with open(os.path.join(folder, "applications", name), encoding="utf-8") as entry:
+                lines = entry.read().splitlines()
+        except OSError:
+            continue
+        # The first Exec is the main entry's. Drop field codes (%u) and flatpak's @@ marks.
+        command = next((line[5:] for line in lines if line.startswith("Exec=")), "")
+        return [word for word in shlex.split(command) if not re.fullmatch(r"%\w|@@u?", word)] or None
+    return None
+
+
+def open_url(url):
+    """Open a checked sign-in page on this computer, in a new window when the browser can."""
+    if sys.platform == "darwin":
+        subprocess.run(["open", url], check=True, timeout=10, **QUIET)
+        return
+    try:
+        browser = default_browser()
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        browser = None
+    if browser:
+        try:
+            subprocess.Popen([*browser, "--new-window", url], start_new_session=True, **QUIET)
+            return
+        except OSError:
+            pass
+    try:
+        portal(url)
+    except Exception:
+        subprocess.run(["xdg-open", url], check=True, timeout=10, **QUIET)
+
+
+# Browsers print the addresses they open. Nothing of theirs reaches this terminal.
+QUIET = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+
+
+def portal(url):
     from gi.repository import Gio, GLib
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     bus.call_sync("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
@@ -113,6 +187,16 @@ class Interrupted(Exception):
     pass
 
 
+def wait_for_key():
+    """Browser view: nothing to run here, so hold the tunnel until a key or a closed terminal."""
+    catch_stop_keys()
+    try:
+        input("Press Enter, Ctrl+C or Ctrl+Z to close the tunnel. The app keeps running on the server. ")
+    except (Interrupted, EOFError):
+        print("\nClosing the tunnel. The app keeps running on the server.", flush=True)
+    return 0
+
+
 STOP_NAMES = {signal.SIGINT: "Ctrl+C", signal.SIGTSTP: "Ctrl+Z",
               signal.SIGTERM: "Stop request", signal.SIGHUP: "Terminal closed"}
 
@@ -124,11 +208,10 @@ def catch_stop_keys():
         signal.signal(signum, stop)
 
 
-def main(directory, viewer, host="swytch-vm", handoff="on"):
+def main(directory, viewer, host="swytch-vm", *_):
+    """viewer "-" means the browser view is open and only the sign-in handoff runs here."""
     catch_stop_keys()
-    if handoff == "off":
-        print("Browser handoff unavailable. Copy the sign-in link manually.", flush=True)
-        return run_viewer(viewer_argv(viewer, directory))
+    show = wait_for_key if viewer == "-" else lambda: run_viewer(viewer_argv(viewer, directory))
     if not host[:1].isalnum() or not all(c.isalnum() or c in "._@-" for c in host):
         print("Invalid SSH host alias.", file=sys.stderr)
         return 2
@@ -137,11 +220,11 @@ def main(directory, viewer, host="swytch-vm", handoff="on"):
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         if select.select([channel.stdout], [], [], 8)[0] and channel.stdout.readline(16) == b"ready\n":
-            print("Drive browser handoff ready. Approve only sign-ins you started.", flush=True)
-            threading.Thread(target=relay, args=(channel.stdout, open_uri), daemon=True).start()
+            print("Sign-in pages will open in this computer's browser. Approve only sign-ins you started.", flush=True)
+            threading.Thread(target=relay, args=(channel.stdout, open_url), daemon=True).start()
         else:
-            print("Browser handoff unavailable. Use manual sign-in.", file=sys.stderr)
-        return run_viewer(viewer_argv(viewer, directory))
+            print("Sign-in pages cannot open by themselves. Copy the link the app shows.", file=sys.stderr)
+        return show()
     finally:
         channel.stdin.close()
         try:

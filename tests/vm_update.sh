@@ -53,7 +53,15 @@ grep -q '^rename .* swytchdrive-desktop-previous' "$TRACE"
 if check broken --update; then exit 1; fi
 grep -q '^start swytchdrive-desktop$' "$TRACE"
 echo "PASS check, unchanged, lock refusal, replacement, failed launch recovery"
+# The first demo run installs the opener from this checkout and mounts it, which needs a new container.
+opener="$HOME/.local/lib/swytchdrive/demo-xdg-open"
 check current --demo
+cmp scripts/demo-xdg-open "$opener"
+grep -Fq -- "-v $opener:/usr/local/bin/xdg-open:ro" "$TRACE"
+export MOUNTED="$opener"
+echo old > "$opener"
+check current --demo
+cmp scripts/demo-xdg-open "$opener"
 [[ $(grep -E '^(stop|start) ' "$TRACE") == $'stop swytchdrive-desktop\nstart swytchdrive-desktop' ]]
 if BUSY=1 check current --demo; then exit 1; fi
 ! grep '^stop ' "$TRACE" || exit 1
@@ -66,7 +74,9 @@ echo "PASS demo restart, busy writer, non-loopback refusal and image replacement
 # Simulate the SSH side with the same Podman stub. No real repository or credentials.
 export HOME="$T/home" SSH_CONNECTION=fixture SHELL=/bin/bash TARGET=current
 mkdir -p "$HOME/SwytchDrive/scripts" "$HOME/.local/lib/swytchdrive"
-cp scripts/vm-setup.sh "$HOME/SwytchDrive/scripts/"
+export MOUNTED="$HOME/.local/lib/swytchdrive/demo-xdg-open"
+cp scripts/demo-xdg-open "$MOUNTED"
+cp scripts/vm-setup.sh scripts/demo-xdg-open "$HOME/SwytchDrive/scripts/"
 cp scripts/vm-setup.sh "$HOME/.local/lib/swytchdrive/"
 sed 's|^source /etc/os-release$|ID=ubuntu; PRETTY_NAME=Ubuntu|' scripts/swytchdrive-demo > "$T/demo"
 cat > "$T/git" <<'STUB'
@@ -104,7 +114,7 @@ echo "PASS dirty checkout, pinned image, preflight, VNC handoff and browser link
 
 opener="$HOME/.local/lib/swytchdrive/demo-xdg-open"
 cp scripts/demo-xdg-open "$opener"
-check current --demo
+MOUNTED= check current --demo
 grep -Fq -- "-v $opener:/usr/local/bin/xdg-open:ro" "$TRACE"
 MOUNTED="$opener" check current --demo
 grep -q '^start swytchdrive-desktop$' "$TRACE"

@@ -52,6 +52,14 @@ case "$mode" in
   *) echo "Usage: bash vm-setup.sh [--status|--check|--update|--demo|--rollback]" >&2; exit 2 ;;
 esac
 
+# The opener passes sign-in links to the client. Keep the mounted copy at this checkout's version.
+opener=$HOME/.local/lib/swytchdrive/demo-xdg-open
+refresh_opener() {
+  local fresh
+  fresh=$(dirname -- "$0")/demo-xdg-open
+  [[ ! -r $fresh ]] || cmp -s -- "$fresh" "$opener" || install -Dm755 -- "$fresh" "$opener"
+}
+
 browser_mount=()
 launch() {
   podman run -d --name "$NAME" -p 127.0.0.1:5901:5901 -p 127.0.0.1:6080:6080 \
@@ -98,7 +106,7 @@ if type -P podman >/dev/null && podman container exists "$NAME"; then
   replace=0
   if [[ ${target#sha256:} != "${current#sha256:}" ]]; then replace=1; fi
   if [[ $mode == --demo ]]; then
-    opener=$HOME/.local/lib/swytchdrive/demo-xdg-open
+    refresh_opener
     if [[ -x $opener ]]; then
       browser_mount=(-v "$opener:/usr/local/bin/xdg-open:ro")
       mounted=$(podman inspect --format '{{range .Mounts}}{{if eq .Destination "/usr/local/bin/xdg-open"}}{{.Source}}{{end}}{{end}}' "$NAME")
@@ -175,7 +183,7 @@ if [[ $mode == --demo ]]; then
   [[ $confirmation == "$SWYTCHDRIVE_PASSPHRASE" ]] || { echo "Passphrases differ."; exit 1; }
   unset confirmation
   export SWYTCHDRIVE_PASSPHRASE
-  opener=$HOME/.local/lib/swytchdrive/demo-xdg-open
+  refresh_opener
   if [[ -x $opener ]]; then browser_mount=(-v "$opener:/usr/local/bin/xdg-open:ro"); fi
   podman volume create swytchdrive >/dev/null
   launch "$IMAGE"
