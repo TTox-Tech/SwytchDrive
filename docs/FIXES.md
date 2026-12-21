@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-147 | 2026-12-21 | Rotation status includes the monthly counter | E2E on #73 with B8a |
 | F-145 | 2026-12-21 | Cached scan replies need the current Private names setting | Integration of #72 with B8b |
 | F-134 | 2026-12-21 | Nothing showed how many billed Swytchcode calls a run made, so the monthly limit ran out unseen | Swytchcode monthly limit used up before the real pilot |
 | F-133 | 2026-12-21 | "Scan for changes" on the status panel only opened the Scan screen when a scan was already loaded | Dry run audit |
@@ -143,12 +144,21 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+
+### F-147 · Comparing status across rotation failed with call accounting
+- **Trigger.** The key rotation test stopped at the status comparison after integrating #73.
+- **Cause.** Each status reads both accounts, so the second monthly total is two higher.
+- **Fix.** Require the exact two-call increment, the two calls per run and identical remaining output.
+- **Regression check.** The fake-provider rotation case passed with the counter enabled.
+- **Lesson.** Verify changing counters separately from stable state.
+
 ### F-145 · Reused scans need the current Private names setting
 - **Trigger.** Building #72 on B8b failed with E0061 in the cached scan reply.
 - **Cause.** The branch predated the privacy argument for folder rows.
 - **Fix.** Read the setting at reply time just as a fresh scan does.
 - **Regression check.** The red team switches Private names on after a scan and requires a reused reply with kinds and no names.
 - **Lesson.** A saved scan may predate the current privacy choice.
+
 ### F-134 · Nothing showed how many billed Swytchcode calls a run made, so the monthly limit ran out unseen
 - **Trigger.** The maintainer found the Swytchcode monthly limit used up with no warning from SwytchDrive.
 - **Cause.** Calls were written to the audit log one by one, but never counted, and Swytchcode's dashboard lags by up to 15 minutes.

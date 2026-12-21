@@ -27,9 +27,9 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
 
-## Billed Swytchcode call counter (F-134)
+## Billed Swytchcode call counter (F-134, F-147)
 
-21 December 2026. Every command that calls Swytchcode ends with "Swytchcode calls: N this run, M this month on this device"; `ready` and diagnostics carry the month's count; the Scan screen shows the calls a scan made and the month's total. Verified with a Rust test, e2e and the browser suite. Not yet verified: how close this device's count is to Swytchcode's dashboard (other devices, swy's own background checks and its rules on what is billed can differ).
+21 December 2026. Every command that calls Swytchcode ends with "Swytchcode calls: N this run, M this month on this device"; `ready` and diagnostics carry the month's count; the Scan screen shows the calls a scan made and the month's total. Verified with a Rust test, e2e (including exactly two more calls for a second `status` after `keys rotate`, F-147) and the browser suite. Not yet verified: how close this device's count is to Swytchcode's dashboard (other devices, swy's own background checks and its rules on what is billed can differ).
 
 ## A recent scan is reused instead of listing A again (F-132, F-133)
 
