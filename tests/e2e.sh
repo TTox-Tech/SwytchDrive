@@ -456,6 +456,10 @@ ok "daily copy limit: the plan names the days, the move pauses at 750 GB with E-
   $BIN spec --set "$T/skip-spec.json" >/dev/null && $BIN plan --spec >/dev/null && move_yes >/dev/null
   [ "$(copies)" = 2 ] || { echo "FAIL: copies $(copies)"; exit 1; }  # a.jpg copied, b.jpg left out (3 = two folders and a.jpg)
   $BIN verify > "$T/skip-verify.txt"; grep -q "^3 of 3 items verified" "$T/skip-verify.txt" || { cat "$T/skip-verify.txt"; exit 1; }
+  # A folder with its own method: 2024 transfers, the rest of Photos copies.
+  python3 -I -c "import json,sys; s=json.load(open(sys.argv[1])); s['methods']={'G':'transfer'}; s['conflicts']='keep_both'; json.dump(s, open(sys.argv[1],'w'))" "$T/skip-spec.json"
+  $BIN spec --set "$T/skip-spec.json" > "$T/methods-spec.txt"; grep -q "1 folder with its own method" "$T/methods-spec.txt"
+  $BIN plan --spec > "$T/methods-plan.txt"; grep -qE "^Photos +Transfer and copy " "$T/methods-plan.txt" || { cat "$T/methods-plan.txt"; exit 1; }
 )
-ok "spec conflicts skip: a second move leaves out the file an earlier move copied"
+ok "spec conflicts skip leaves out what an earlier move copied; a folder's own method from the spec reaches the plan"
 echo "all e2e tests passed"

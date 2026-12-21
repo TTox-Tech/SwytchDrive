@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-124 | 2026-12-21 | A spec could set one method for the whole move, though the Plan screen allowed one per folder | Build plan B7a |
 | F-123 | 2026-12-21 | A spec with conflicts "skip" was refused for Drive, so moving a folder again copied everything again | Build plan B7a |
 | F-122 | 2026-12-21 | A big copy ran into Google's 750 GB a day limit with no warning, and Google's refusals looked like ordinary rate limits | Build plan B7a |
 | F-121 | 2026-12-21 | The Drive job rewrote its whole sealed file every 500 items | B7a budget test |
@@ -125,6 +126,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-124 · A spec could set one method for the whole move, though the Plan screen allowed one per folder
+- **Trigger.** Build plan B7a (per-folder method).
+- **Cause.** Plans built from Scan could give a folder its own method (`--method <id>=…`), but the spec had only `method`, so the wizard, the agent's `draft_spec` and `plan --spec` could not say "transfer Photos, copy the rest", and the spec Approve binds to was less exact than the screens.
+- **Fix.** The spec has an optional `methods` map (Drive folder id to copy or transfer), Drive to Drive only, at most 200, checked as Drive ids; it is left out when empty, so older specs keep their hash. `plan --spec` builds with the nearest folder's method and refuses a folder that isn't in the scan. The summary says how many folders have their own method. The wizard's Rules step lists the top folders under "A different method for some folders". The JSON Schema (and so the agent's tool) has the field.
+- **Regression check.** `spec::tests::a_folder_can_have_its_own_method_and_older_specs_keep_their_hash`, refused cases in `unknown_fields_and_unsafe_rules_are_refused`, the schema test, e2e (2024 transfers inside a copied Photos), desktop smoke (wizard saves `methods`, "As above" drops a folder).
+- **Lesson.** The thing a person approves should be able to say everything the screens can.
 
 ### F-123 · A spec with conflicts "skip" was refused for Drive, so moving a folder again copied everything again
 - **Trigger.** Build plan B7a (conflict rule from the spec).

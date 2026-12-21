@@ -2,6 +2,10 @@
 
 Update this page when something starts or stops working. Last update: 2026-12-21.
 
+## A method per folder in the spec (F-124)
+
+21 December 2026. A Drive spec can give folders their own method (`methods`); the wizard, the agent's spec tool and `plan --spec` use it. Verified with Rust tests, e2e and the browser suite.
+
 ## Spec conflicts "skip" for Drive (F-123)
 
 21 December 2026. A Drive spec with conflicts "skip" leaves out files B already has a copy of from an earlier SwytchDrive move (one listing of B per run). Verified with e2e (fake Google). Not yet verified: the listing's cost on a real B with many files.
