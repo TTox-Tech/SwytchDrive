@@ -6,11 +6,13 @@ import { S, setAssistant } from "../state.js";
 import { gatewayCheck, privateNamesSwitch, seesLine } from "../gateway.js";
 import { offerFreshStart } from "../fresh.js";
 import { go, SHORTCUTS } from "../app.js";
+import { t, plural } from "../strings.js";
+import { keyInputs, secretInput } from "../keycard.js";
 
 // [id, label, one-line summary]. Grouped so the list reads like the app: who you are, the agent,
 // the rules, then this device.
 const GROUPS = [
-  ["Accounts", [["account", "Swytchcode account", "Sign-in, API key and workspace"], ["google", "Google accounts", "Signed-in accounts and the workspace Drive app"]]],
+  ["Accounts", [["account", "Swytchcode account", "Sign-in, API key and workspace"], ["google", "Google accounts", "Signed-in accounts and the workspace Drive app"], ["storage", t("storage.label"), t("storage.sub")]]],
   ["Agent & governance", [["agent", "Agent", "Provider, mode and what it may see"], ["policies", "Policies", "Rules every Swytchcode call is checked against"], ["approvals", "Approvals", "Where held moves are approved"]]],
   ["This device", [["data", "Data & privacy", "Local records and encryption"], ["device", "Device", "Runtime, Swytchcode CLI and shortcuts"]]],
 ];
@@ -106,6 +108,95 @@ export default {
               operator.replaceChildren(url ? signInLink(url) : el("p", {}, "Sent to your browser. Complete the authorization there."));
             } catch (err) { operator.textContent = connectionProblem(err); }
           })), operator))), out);
+    }
+
+    if (section === "storage") {
+      // UX-7: endpoints are managed here, not with terminal commands.
+      const said = el("p", { role: "status", className: "quiet small", id: "storage-said" });
+      const list = await quiet("list_endpoints").catch(() => []);
+      if (!list.length) { body.append(notice(t("storage.none")), said); return; }
+      const keys = e => !e.key_vars?.length ? t("storage.keysNone") : e.keys_saved ? t("storage.keysSaved") : t("storage.keysMissing");
+      const where = e => [e.bucket, e.region].filter(Boolean).join(" · ") || "—";
+      const actions = e => {
+        const box = el("div", { className: "row" });
+        const test = button(t("storage.test"), ev => busy(ev.currentTarget, async () => {
+          said.textContent = t("storage.testing", { name: e.name });
+          try {
+            const r = await call("endpoint_test", { name: e.name });
+            said.textContent = plural("storage.tested", r.listed, { name: e.name, n: r.listed, more: r.more ? "+" : "", read: r.read_ok ? t("storage.readOk") : t("storage.readNone") });
+          } catch (err) { said.textContent = String(err); }
+        }));
+        const dest = button(e.approved ? t("storage.unapprove") : t("storage.approve"), ev => busy(ev.currentTarget, async () => {
+          const approve = !e.approved;
+          try {
+            await call("endpoint_destination", { name: e.name, approved: approve });
+            sessionStorage.setItem("storage-said", t(approve ? "storage.nowApproved" : "storage.nowUnapproved", { name: e.name }));
+            rerender();
+          } catch (err) { said.textContent = String(err); }
+        }));
+        const forget = button(t("storage.forget"), () => {
+          // Asked in place, no dialog: the row turns into the question.
+          box.replaceChildren(el("span", { className: "small" }, t("storage.forgetConfirm", { name: e.name })),
+            button(t("storage.forgetYes", { name: e.name }), ev => busy(ev.currentTarget, async () => {
+              try {
+                await call("endpoint_remove", { name: e.name });
+                sessionStorage.setItem("storage-said", t("storage.forgotten", { name: e.name }));
+                rerender();
+              } catch (err) { said.textContent = String(err); box.replaceChildren(test, dest, forget); }
+            })),
+            button(t("storage.cancel"), () => box.replaceChildren(test, dest, forget), { flat: true }));
+          box.querySelector("button")?.focus();
+        }, { flat: true });
+        box.append(test, dest, forget);
+        if (e.key_vars?.length) box.append(keysButton(e));
+        return box;
+      };
+      // Keys for an endpoint: typed here straight into the keychain (SE-4), or forgotten.
+      const keysButton = e => button(e.keys_saved ? t("storage.replaceKeys") : t("storage.addKeys"), ev => {
+        const card = ev.currentTarget.closest("article");
+        if (card.querySelector(".keyform")) return;
+        const single = e.key_vars.length === 1;
+        const sas = e.key_vars[0]?.endsWith("_SAS_TOKEN");
+        const form = single
+          ? (e.kind === "gcs" ? secretInput(t("keys.gcsLabel"), t("keys.gcsHint"), { multiline: true })
+            : sas ? secretInput(t("keys.sasLabel"), t("keys.sasHint")) : secretInput(t("keys.azureKeyLabel"), t("keys.azureKeyHint")))
+          : keyInputs();
+        const msg = el("p", { role: "status", className: "small" });
+        const close = () => wrap.remove();
+        const wrap = el("div", { className: "keyform" }, el("p", { className: "small" }, t("keys.for", { name: e.name })), ...form.view, msg,
+          el("div", { className: "row" },
+            button(t("storage.saveKeys"), ev2 => busy(ev2.currentTarget, async () => {
+              const v = form.value(), bad = form.check();
+              if (bad || !v) { msg.textContent = bad ?? t("storage.keysEmpty"); return; }
+              try {
+                await call("save_endpoint_keys", { name: e.name, keyId: v.keyId, secret: v.secret });
+                form.clear();
+                sessionStorage.setItem("storage-said", t("storage.keysStored", { name: e.name }));
+                rerender();
+              } catch (err) { form.clear(); msg.textContent = String(err); }
+            }), { primary: true }),
+            ...(e.keys_saved ? [button(t("storage.forgetKeys"), ev2 => busy(ev2.currentTarget, async () => {
+              try {
+                await call("forget_endpoint_keys", { name: e.name });
+                sessionStorage.setItem("storage-said", t("storage.keysForgotten", { name: e.name }));
+                rerender();
+              } catch (err) { msg.textContent = String(err); }
+            }))] : []),
+            button(t("storage.cancel"), close, { flat: true })));
+        card.append(wrap);
+        wrap.querySelector("input, textarea")?.focus();
+      });
+      // One card per endpoint: a table with three buttons a row did not fit beside the chat.
+      body.append(el("div", { className: "endpoints" }, ...list.map(e => el("article", { className: "box", ariaLabel: e.name },
+        el("div", { className: "row" },
+          el("b", { className: "grow" }, e.name),
+          el("span", { className: "quiet small mono" }, `${e.kind} · ${where(e)}`)),
+        el("div", { className: "row small" },
+          el("span", {}, `${t("storage.colKeys")}: ${keys(e)}`),
+          e.approved ? chip("ok", t("storage.approved")) : chip("quiet", t("storage.notApproved"))),
+        actions(e)))), el("p", { className: "quiet small" }, t("storage.explain")), said);
+      said.textContent = sessionStorage.getItem("storage-said") ?? "";
+      sessionStorage.removeItem("storage-said");
     }
 
     if (section === "agent") {

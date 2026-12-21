@@ -260,7 +260,7 @@ export function accountField(side, saved) {
       card.clear();
       notes.push("keys saved in the keychain");
     } else if (r.keys) notes.push(`keys from ${res.saved.key_vars.join(" and ")}`);
-    if (res.approved === false) notes.push(`not yet an approved destination: run swytchdrive objects allow ${res.saved.path}`);
+    if (res.approved === false) notes.push("not yet an approved destination: approve it in Settings › Storage endpoints");
     return `${typeName(type.value)} · ${res.saved.name} (${r.summary}), saved${notes.length ? `; ${notes.join("; ")}` : ""}`;
   };
   return { view, submit };
