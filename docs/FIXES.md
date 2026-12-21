@@ -11,6 +11,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-159 | 2026-12-22 | When something failed there was no local record of it to send in a bug report | Gap BE-12, open since B4 |
 | F-158 | 2026-12-22 | After a copy, B kept read access to every original in A for good | Maintainer decision during the gap audit |
 | F-157 | 2026-12-22 | A copy cost two billed Swytchcode calls per file: one share and one copy | Gap audit after the monthly limit ran out |
+| F-170 | 2026-12-22 | Text copied on your own computer could not be pasted into the app on the VM | Maintainer report |
 | F-156 | 2026-12-22 | The README logo was static and said nothing about what the app does | Maintainer request |
 | F-155 | 2026-12-22 | A large notice and sample-data captions broke up the README | Maintainer review of #80 |
 | F-154 | 2026-12-22 | The README showed the product in one clip at the top; the sections below it had nothing to look at | Maintainer review of #79 |
@@ -209,6 +210,11 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** When A owns a folder and everything under it, every item is copied (nothing skipped, transferred or owned by someone else) and it holds at least two files, A shares the folder once and the files inside skip their own share. Only the topmost such folders are shared, so B gains read access to nothing outside the plan. A copy refused with 403 or 404 while Google passes the folder share down falls back to a share of that file and copies again. `SWYTCHDRIVE_SHARE_EACH_FILE=1` keeps one share per file. A 10,000-file copy in a few folders now takes about 10,000 copy calls plus one per folder.
 - **Regression check.** `job::tests::a_folder_is_shared_once_only_when_everything_under_it_is_copied` (skipped shortcut, someone else's file, a transferred subfolder and a one-file folder all keep per-file shares); e2e counts two shares for three files and a fallback share under `FAKE_SHARE_LAG=1`. The fake Drive now lets a file inherit its folders' shares.
 - **Lesson.** Count calls per item, not per run: the per-file cost is what a big move multiplies.
+### F-170 · Paste from your own computer did nothing
+- **Cause.** The launcher started TigerVNC with `-SendClipboard=0`, and the browser view had code for text leaving the app but none for text going in.
+- **Fix.** The viewer now sends this computer's clipboard, never the mouse selection. `SWYTCHDRIVE_CLIPBOARD=off` keeps it on this computer. In the browser view, Ctrl+V or Cmd+V hands over that one text and then presses Ctrl+V in the app.
+- **Regression check.** `tests/webvnc_page.py` (new, in the browser job), `tests/demo_browser.py` and `tests/vm_update.sh`. By hand: the page against a real Xvnc through websockify 0.13.0, where a field on the remote desktop received the pasted text.
+- **Lesson.** A safe default that blocks a basic action needs a reason the user can see and a switch.
 
 ### F-147 · Comparing status across rotation failed with call accounting
 - **Trigger.** The key rotation test stopped at the status comparison after integrating #73.
