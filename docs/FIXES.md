@@ -4,6 +4,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-116 | 2026-12-20 | The window could not write a spec, and Agentic showed nothing about what was set up or running | Gap register v2 |
+| F-115 | 2026-12-20 | The container and desktop images stopped building after the spec schema arrived | CI on PR 61 |
+| F-114 | 2026-12-20 | Switching between Agentic and Manual changed how a plan moves files | Building B6a |
+| F-113 | 2026-12-20 | Storage keys could only come from environment variables, and a key typed into the chat went straight to the agent | Gap register v2 |
 | F-112 | 2026-12-20 | A spec could be saved but nothing built a plan from it, and the agent could only pick a list of folders | Gap register v2 |
 | F-111 | 2026-12-20 | The pilot script passed a move that left a file failed | e2e on PR 61 |
 | F-110 | 2026-12-20 | Each screen, the agent and the CLI described a move in their own way, so nothing could say exactly what a person approved | Gap register v2 |
@@ -135,6 +139,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** The view lives in `S.view`; `S.mode` is only the plan method and starts as copy.
 - **Regression check.** Desktop smoke: after load the method is copy and the view agentic, and switching to Manual leaves the method as copy.
 - **Lesson.** One name, one meaning. A field that two features share is a bug waiting for the second feature.
+
 ### F-113 · Storage keys could only come from environment variables, and a key typed into the chat went straight to the agent
 - **Trigger.** Gap register v2, SE-4 (B5c).
 - **Cause.** Saved endpoints held no keys on purpose, but the only other place for them was `SWYTCHDRIVE_<NAME>_ACCESS_KEY_ID` in the environment, which a desktop user can't set. Nothing stopped a person pasting a key into the agent chat, and the agent was told to send people to Settings for keys.
