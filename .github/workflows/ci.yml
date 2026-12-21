@@ -273,3 +273,78 @@ jobs:
           name: ci-passed-${{ needs.plan.outputs.tree }}
           path: tree.txt
           retention-days: 30
+
+  # OPS-2: a version tag (v1.2.3) whose every check passed becomes a draft GitHub release:
+  # the installers and CLI binaries from `build`, SHA256SUMS, a CycloneDX SBOM, SLSA build
+  # provenance and an SBOM attestation for every file (GitHub's Sigstore-backed attestations),
+  # and a keyless cosign signature on SHA256SUMS. The maintainer reviews and publishes it.
+  release:
+    needs: [plan, policies, clippy, test, e2e, scripts, objects-s3, browser, build]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write       # create the draft release
+      id-token: write       # Sigstore keyless signing
+      attestations: write   # provenance and SBOM attestations
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Tag matches the app version
+        env: { TAG: "${{ github.ref_name }}" }
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("app/src-tauri/tauri.conf.json"))["version"])')
+          test "$TAG" = "v$version" || { echo "::error::Tag $TAG does not match app version $version"; exit 1; }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: swytchdrive-*, path: artifacts }
+      - name: Collect release files
+        env: { TAG: "${{ github.ref_name }}" }
+        run: |
+          mkdir dist
+          for dir in artifacts/swytchdrive-*; do
+            plat=${dir#artifacts/swytchdrive-}
+            for bin in swytchdrive swytchdrive.exe; do
+              f=$(find "$dir" -maxdepth 1 -name "$bin" -type f)
+              [ -z "$f" ] || cp "$f" "dist/swytchdrive-$TAG-$plat${bin#swytchdrive}"
+            done
+            find "$dir" -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.msi' -o -name '*-setup.exe' \) -exec cp {} dist/ \;
+          done
+          ls -l dist
+          test "$(ls dist | wc -l)" -ge 8
+          (cd dist && sha256sum -- * > SHA256SUMS)
+      - run: node scripts/fetch-swy.mjs linux-x64
+      - name: SBOM (CycloneDX) of the source tree, lock files and the bundled swy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: cyclonedx
+          output: dist/swytchdrive-${{ github.ref_name }}.cdx.json
+          skip-dirs: artifacts,dist
+      - name: Build provenance (SLSA) for every release file
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-checksums: dist/SHA256SUMS }
+      - name: SBOM attestation for every release file
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-checksums: dist/SHA256SUMS
+          sbom-path: dist/swytchdrive-${{ github.ref_name }}.cdx.json
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign SHA256SUMS (keyless)
+        run: cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<NOTES
+          Check a download before you install it:
+
+              sha256sum --check --ignore-missing SHA256SUMS
+              gh attestation verify <file> -R ${GITHUB_REPOSITORY}
+              cosign verify-blob --bundle SHA256SUMS.sigstore.json \\
+                --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/ci.yml@refs/tags/$TAG" \\
+                --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+
+          The SBOM is swytchdrive-$TAG.cdx.json. See docs/RELEASE.md.
+          NOTES
+          gh release create "$TAG" dist/* --draft --verify-tag --title "SwytchDrive $TAG" --notes-file notes.md -R "$GITHUB_REPOSITORY"
