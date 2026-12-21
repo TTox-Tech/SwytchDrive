@@ -17,11 +17,12 @@ import consoleScreen from "./screens/console.js";
 import { openAssistant, syncAssistant } from "./screens/assistant.js";
 import { offerFreshStart } from "./fresh.js";
 import { chatOn, autoStartHermes } from "./gateway.js";
+import { t, applyStrings } from "./strings.js";
 
 const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 const NAV = [
-  ["Migration", [["console", "Console", "cube"], ["accounts", "Connect", "accounts"], ["inventory", "Scan", "inventory"], ["plan", "Plan", "plan"], ["move", "Move", "move"], ["verify", "Verify", "verify"]]],
-  ["Governance", [["approvals", "Approvals", "approvals"], ["log", "Audit log", "log"], ["studio", "Policy Studio", "studio"], ["security", "Security Center", "shield"], ["power", "Power Play", "power"]]],
+  ["shell.groupMigration", [["console", "cube"], ["accounts", "accounts"], ["inventory", "inventory"], ["plan", "plan"], ["move", "move"], ["verify", "verify"]]],
+  ["shell.groupGovernance", [["approvals", "approvals"], ["log", "log"], ["studio", "studio"], ["security", "shield"], ["power", "power"]]],
 ];
 const ORDER = ["accounts", "inventory", "plan", "move", "verify", "approvals", "log", "settings"];
 // Screens without a rail entry light up the step they belong to. Gmail is part of a Google source.
@@ -57,8 +58,8 @@ function syncViewSwitch() {
   const box = $("#view-switch");
   const hasAgent = !!{ hermes: 1, openclaw: 1 }[S.assistant];
   box.hidden = !hasAgent;
-  box.replaceChildren(...[["agentic", "Agentic"], ["manual", "Manual"]].map(([v, label]) => {
-    const b = el("button", { type: "button", ariaPressed: String(S.view === v), title: v === "agentic" ? "Chat with the agent; every move waits for your Approve" : "No chat: the spec wizard and the screens" }, label);
+  box.replaceChildren(...["agentic", "manual"].map(v => {
+    const b = el("button", { type: "button", ariaPressed: String(S.view === v), title: t(`view.${v}Title`) }, t(`view.${v}`));
     b.onclick = () => { if (S.view !== v) setMode(v); };
     return b;
   }));
@@ -66,21 +67,22 @@ function syncViewSwitch() {
 
 /** Rail counters and the job id in the top bar. Called after anything changes the job. */
 export function refreshChrome() {
-  $("#job-id").textContent = S.job?.id ? `SD-${S.job.id.slice(0, 6).toUpperCase()}` : "No plan yet";
+  $("#job-id").textContent = S.job?.id ? `SD-${S.job.id.slice(0, 6).toUpperCase()}` : t("shell.noPlan");
   const c = $("#approvals-count");
   c.textContent = S.approvalsWaiting ? String(S.approvalsWaiting) : "";
-  c.title = S.approvalsWaiting ? "Items held for approval" : "";
+  c.title = S.approvalsWaiting ? t("shell.held") : "";
   // Connect, Scan, Plan, Move, Verify: the rail and the pills use the same words. done steps get a check, the first open one is current.
   const p = S.job?.progress;
   const copied = !!p?.total && p.done >= p.total;
   const done = [!!(S.accounts.source && S.accounts.dest), !!S.scan || !!S.job, !!(S.plan || S.job), copied, false];
   const now = done.indexOf(false);
-  $("#steps").replaceChildren(...[["accounts", "Connect"], ["inventory", "Scan"], ["plan", "Plan"], ["move", "Move"], ["verify", "Verify"]].map(([to, label], i) =>
-    el("li", {}, el("button", { type: "button", className: "flat", onclick: () => go(to), ariaCurrent: i === now ? "step" : null, title: `${label} · ${done[i] ? "done" : i === now ? "next" : "later"}` },
+  $("#steps").replaceChildren(...["accounts", "inventory", "plan", "move", "verify"].map((to, i) => [to, t(`nav.${to}`)]).map(([to, label], i) =>
+    el("li", {}, el("button", { type: "button", className: "flat", onclick: () => go(to), ariaCurrent: i === now ? "step" : null, title: t("step.state", { label, state: t(done[i] ? "step.done" : i === now ? "step.next" : "step.later") }) },
       done[i] ? icon("check", 14) : el("span", { className: "dot", ariaHidden: "true" }), label))));
 }
 
 function buildChrome() {
+  applyStrings();
   const nav = $("#nav");
   const toggle = $("#toggle-nav");
   toggle.append(icon("rail"));
@@ -98,15 +100,15 @@ function buildChrome() {
   narrow.onchange = syncRail;
   syncRail();
   for (const [section, items] of NAV) {
-    nav.append(el("div", { className: "sect" }, section));
-    for (const [id, label, ico] of items) {
-      const key = ORDER.indexOf(id) + 1;
-      const b = el("button", { type: "button", "data-go": id, ariaLabel: label, title: key ? `${label} · Alt+${key}` : label }, icon(ico, 19), el("span", { className: "navcap" }, label));
+    nav.append(el("div", { className: "sect" }, t(section)));
+    for (const [id, ico] of items) {
+      const key = ORDER.indexOf(id) + 1, label = t(`nav.${id}`);
+      const b = el("button", { type: "button", "data-go": id, ariaLabel: label, title: key ? t("nav.withKey", { label, key }) : label }, icon(ico, 19), el("span", { className: "navcap" }, label));
       if (id === "approvals") b.append(el("span", { className: "count", id: "approvals-count" }));
       nav.append(b);
     }
   }
-  $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, "Settings"));
+  $("#nav-settings").append(icon("settings"), el("span", { className: "navcap" }, t("shell.settings")));
   // Console is the chat in Agentic and the spec wizard in Manual; the header switch picks.
   const syncChat = () => { syncViewSwitch(); };
   syncChat();
@@ -119,9 +121,9 @@ function buildChrome() {
 }
 
 // Listed under Settings › Device and behind "?". Approve and Start never have a key.
-export const SHORTCUTS = [["Alt+0", "Console"], ["Alt+1 … Alt+8", "Connect, Scan, Plan, Move, Verify, Approvals, Audit log, Settings"], ["Alt+J", "Show or hide the agent panel"], ["Alt+P", "Pause or resume the move"], ["Alt+R", "Retry failed items on Move"], ["Escape", "Close a dialog or the agent panel"], ["?", "This list"]];
+export const SHORTCUTS = [["Alt+0", "console"], ["Alt+1 … Alt+8", "screens"], ["Alt+J", "agent"], ["Alt+P", "pause"], ["Alt+R", "retry"], ["Escape", "escape"], ["?", "list"]].map(([k, v]) => [k, t(`shortcuts.${v}`)]);
 function showShortcuts() {
-  dialog({ title: "Keyboard shortcuts", body: [el("div", { className: "shortcuts" }, ...SHORTCUTS.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])), el("p", { className: "quiet small" }, "No shortcut approves or starts anything. Those always need a click on a reviewed dialog.")] });
+  dialog({ title: t("shortcuts.title"), body: [el("div", { className: "shortcuts" }, ...SHORTCUTS.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])), el("p", { className: "quiet small" }, t("shortcuts.never"))] });
 }
 
 document.addEventListener("keydown", ev => {
@@ -178,7 +180,7 @@ async function welcomeBack(unfinished) {
   if (!got?.source && !got?.dest) return;
   S.accounts = got;
   refreshChrome();
-  offerFreshStart({ title: "Welcome back", unfinished, onDone: (fresh, signedOut) => {
+  offerFreshStart({ title: t("fresh.welcome"), unfinished, onDone: (fresh, signedOut) => {
     if (signedOut) go("setup");
     else if (fresh) go("accounts");
   } });

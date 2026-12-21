@@ -4,6 +4,7 @@
 import { el, button, quiet, busy } from "./ui.js";
 import { accountField } from "./accountfield.js";
 import { keyInputs, secretInput } from "./keycard.js";
+import { t } from "./strings.js";
 
 const EMAIL = /^[^@\s]+@[^@\s]+$/;
 let seq = 0;
@@ -17,17 +18,17 @@ function control(f, id) {
     return { view: box, value: () => box.querySelector("input:checked")?.value ?? "", required: true };
   }
   if (f.kind === "choice") {
-    const sel = el("select", { ariaLabelledby: id }, el("option", { value: "", disabled: true, selected: true }, "Choose one"), ...f.options.map(o => el("option", { value: o }, o)));
+    const sel = el("select", { ariaLabelledby: id }, el("option", { value: "", disabled: true, selected: true }, t("ask.chooseOne")), ...f.options.map(o => el("option", { value: o }, o)));
     return { view: sel, value: () => sel.value ?? "", required: true };
   }
   if (f.kind === "multi") {
     const box = el("div", { className: "pills", role: "group", ariaLabelledby: id });
     f.options.forEach(o => box.append(el("label", {}, el("input", { type: "checkbox", value: o }), el("span", {}, o))));
-    return { view: box, value: () => [...box.querySelectorAll("input:checked")].map(i => i.value).join(", ") || "None" };
+    return { view: box, value: () => [...box.querySelectorAll("input:checked")].map(i => i.value).join(", ") || t("ask.none") };
   }
   if (f.kind === "toggle") {
     const input = el("input", { type: "checkbox", role: "switch", ariaLabelledby: id });
-    return { view: el("label", { className: "switch" }, input, el("span", {}, "Yes")), value: () => (input.checked ? "Yes" : "No") };
+    return { view: el("label", { className: "switch" }, input, el("span", {}, t("ask.yes"))), value: () => (input.checked ? t("ask.yes") : t("ask.no")) };
   }
   const input = el("input", { type: f.kind === "text" ? "text" : "email", maxLength: 254, autocomplete: "off", spellcheck: false, ariaLabelledby: id });
   return { view: input, value: () => input.value.trim(), input };
@@ -42,7 +43,7 @@ export function askForm(req, { name, onAnswer, onDismiss }) {
     const id = `ask-${++seq}`;
     const side = { source_account: "source", dest_account: "dest" }[f.kind];
     if (side) {
-      const slot = el("div", { className: "askgroup" }, el("small", { className: "quiet" }, "Checking what is already set up…"));
+      const slot = el("div", { className: "askgroup" }, el("small", { className: "quiet" }, t("ask.checking")));
       const c = { account: null };
       saved.then(list => { c.account = accountField(side, list); slot.replaceChildren(c.account.view); });
       return { f, c, view: el("div", { className: "askfield" }, el("span", { className: "label", id }, f.label), slot) };
@@ -56,16 +57,16 @@ export function askForm(req, { name, onAnswer, onDismiss }) {
       const box = el("div", { className: "askgroup" }, ...c.card.view);
       saved.then(list => {
         const e = list.find(x => x.name === c.endpoint);
-        if (e?.kind === "gcs") c.card = secretInput("Service account key (JSON)", "Paste the whole key file.", { multiline: true });
-        else if (e?.kind === "azure") c.card = e.key_vars?.[0]?.endsWith("_SAS_TOKEN") ? secretInput("Shared access signature", "From the container's Shared access tokens.") : secretInput("Storage account key", "Storage account → Access keys.");
+        if (e?.kind === "gcs") c.card = secretInput(t("keys.gcsLabel"), t("keys.gcsHint"), { multiline: true });
+        else if (e?.kind === "azure") c.card = e.key_vars?.[0]?.endsWith("_SAS_TOKEN") ? secretInput(t("keys.sasLabel"), t("keys.sasHint")) : secretInput(t("keys.azureKeyLabel"), t("keys.azureKeyHint"));
         box.replaceChildren(...c.card.view);
       });
-      return { f, c, view: el("div", { className: "askfield keycard" }, el("span", { className: "label", id }, `Keys for ${f.options[0]}`), box) };
+      return { f, c, view: el("div", { className: "askfield keycard" }, el("span", { className: "label", id }, t("keys.for", { name: f.options[0] })), box) };
     }
     const c = control(f, id);
     return { f, c, view: el("div", { className: "askfield" }, el("span", { className: "label", id }, f.label), c.view) };
   });
-  const submit = button("Send answer", ev => busy(ev.currentTarget, async () => {
+  const submit = button(t("ask.send"), ev => busy(ev.currentTarget, async () => {
     for (const { f, c } of fields) {
       if (c.input && (!c.value() || (c.input.type === "email" && !EMAIL.test(c.value())))) {
         out.textContent = `${f.label}: type a valid ${c.input.type === "email" ? "email" : "answer"}.`;
@@ -74,7 +75,7 @@ export function askForm(req, { name, onAnswer, onDismiss }) {
       }
       c.input?.removeAttribute("aria-invalid");
       if (c.required && !c.value()) { out.textContent = `${f.label}: choose one.`; return; }
-      if (c.card && (c.card.check() || !c.card.value())) { out.textContent = c.card.check() ?? `Keys for ${c.endpoint}: fill them in, or skip.`; return; }
+      if (c.card && (c.card.check() || !c.card.value())) { out.textContent = c.card.check() ?? t("keys.fillOrSkip", { name: c.endpoint }); return; }
     }
     const lines = [];
     try {
@@ -85,7 +86,7 @@ export function askForm(req, { name, onAnswer, onDismiss }) {
           c.card.clear();
           lines.push(`${f.label}: saved in this computer's keychain`);
         } else if ("account" in c) {
-          if (!c.account) throw new Error("Still checking what is set up. Try again in a moment.");
+          if (!c.account) throw new Error(t("ask.stillChecking"));
           lines.push(`${f.label}: ${await c.account.submit(out)}`);
         } else lines.push(`${f.label}: ${c.value()}`);
       }
@@ -95,7 +96,7 @@ export function askForm(req, { name, onAnswer, onDismiss }) {
   }), { primary: true });
   const form = el("form", { className: "askform", ariaLabel: `${name} asks` },
     el("p", { className: "q" }, req.question), ...fields.map(x => x.view),
-    el("div", { className: "actions" }, submit, button("Skip", () => onDismiss(), { flat: true })), out);
+    el("div", { className: "actions" }, submit, button(t("ask.skip"), () => onDismiss(), { flat: true })), out);
   // An old error goes away as soon as the person changes something.
   form.addEventListener("input", () => { if (!out.querySelector("a, input, button")) out.textContent = ""; });
   form.addEventListener("change", () => { if (!out.querySelector("a, input, button")) out.textContent = ""; });
