@@ -101,6 +101,7 @@ grep -q "Ctrl+Z is ignored here" "$T/out"
 SWYTCHDRIVE_VIEW=vnc script -qec "bash $T/demo" "$T/out" </dev/null >/dev/null
 ! grep -q 'localhost:6080' "$T/out" || exit 1
 if SWYTCHDRIVE_VIEW='browser:1;x' script -qec "bash $T/demo" /dev/null </dev/null >/dev/null; then exit 1; fi
+if SWYTCHDRIVE_CLIPBOARD=maybe bash "$T/demo" --check; then exit 1; fi
 echo "PASS dirty checkout, pinned image, preflight, VNC handoff and browser link"
 
 opener="$HOME/.local/lib/swytchdrive/demo-xdg-open"

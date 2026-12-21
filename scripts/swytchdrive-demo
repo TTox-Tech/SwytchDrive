@@ -15,6 +15,9 @@ esac
 # Your SSH host alias for the server (from ~/.ssh/config). Override with SWYTCHDRIVE_VM.
 host=${SWYTCHDRIVE_VM:-swytch-vm}
 [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || { echo "SWYTCHDRIVE_VM must be an SSH host alias." >&2; exit 2; }
+# off keeps this computer's clipboard out of the VNC viewer. Then nothing can be pasted into the app.
+case ${SWYTCHDRIVE_CLIPBOARD:=on} in on) clip=1 ;; off) clip=0 ;; *) echo "SWYTCHDRIVE_CLIPBOARD must be on or off." >&2; exit 2 ;; esac
+export SWYTCHDRIVE_CLIPBOARD
 ID='' PRETTY_NAME=$(uname -s)
 if [[ -r /etc/os-release ]]; then
 source /etc/os-release
@@ -73,7 +76,7 @@ if [[ -z ${SSH_CONNECTION:-} || $ID != ubuntu ]]; then
     /usr/bin/python3 -I "$helper" "$dir" "$viewer" "$host" "$handoff" || true
   else
     echo "Browser handoff unavailable. Copy the sign-in link manually."
-    "$viewer" -SendClipboard=0 -SendPrimary=0 -AcceptClipboard=1 "$dir/vnc" & pid=$!
+    "$viewer" -SendClipboard="$clip" -SendPrimary=0 -AcceptClipboard=1 "$dir/vnc" & pid=$!
     trap 'printf "\nClosing the viewer.\n"; kill -TERM "$pid" 2>/dev/null; kill -CONT "$pid" 2>/dev/null; wait "$pid"; exit 130' INT TSTP HUP TERM
     wait "$pid" || true
   fi
@@ -131,7 +134,7 @@ if grep -q -- 'demo-xdg-open' scripts/vm-setup.sh; then updater=scripts/vm-setup
 if [[ $mode == --check ]]; then exec bash "$updater" --check; fi
 bash "$updater" --demo
 [[ $(podman inspect --format '{{.Image}}' "$name") == "$target" && $(podman port "$name" 5901/tcp) == 127.0.0.1:5901 ]] || { echo "Unexpected desktop image or port."; exit 1; }
-# Only the remote-to-viewer clipboard is needed for sign-in links.
+# Carries copied text between the app and the viewer.
 podman exec -d "$name" tigervncconfig -nowin
 printf 'Desktop %s ready. VNC password: ' "${rev:0:12}"
 podman exec "$name" cat /data/.vnc/password.txt
