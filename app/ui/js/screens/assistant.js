@@ -1,12 +1,16 @@
 // The assistant chat on Console. It proposes, the person applies. Replies are plain text (textContent).
-import { icon, el, button, quiet, n, plural, dialog, busy, listen } from "../ui.js";
+import { icon, el, button, quiet, n, plural as counted, dialog, busy, listen, shellParts } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
 import { agenticMode, chatOn } from "../gateway.js";
 import { askForm } from "../askform.js";
+import { startApproved, pauseMove, resumeMove } from "./move.js";
+import { statusPanel } from "./specwizard.js";
+import { eta } from "../eta.js";
+import { t, plural } from "../strings.js";
 
 /** Decimal units, like Drive's storage page. */
-const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : plural(b, "byte");
+const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : counted(b, "byte");
 
 const NAMES = { hermes: "Hermes", openclaw: "OpenClaw" };
 
@@ -57,6 +61,12 @@ listen("chat-live", ({ payload: p }) => {
 const H = { state: null };
 quiet("readiness").then(r => { H.state ??= r.agent; paintAll(); }).catch(() => {});
 listen("agent-health", ({ payload }) => { H.state = payload; if (payload === "running" && C.offline) C.offline = false; paintAll(); });
+// Counts arrive several times a second while a move runs: only its card is redrawn for them.
+const movePainters = new Set();
+for (const name of ["progress", "finished", "failed", "paused-until"]) listen(name, () => queueMicrotask(() => {
+  if (name !== "progress") return paintAll();
+  for (const p of [...movePainters]) p();
+}));
 const watchers = new Set();
 listen("agent-files", () => { for (const w of [...watchers]) w(); });
 /** Start Hermes from the chat and wait up to 45 s for its port. */
@@ -95,12 +105,12 @@ export async function loadChat(id) {
   const key = C.key;
   const chat = await quiet("chat_open", { id }).catch(() => null);
   if (key !== C.key || C.busy) return;
-  Object.assign(C, { chatId: chat?.id ?? null, history: asHistory(chat), loaded: true, review: null, proposal: null, limited: false, offline: false, status: "" });
+  Object.assign(C, { listing: false, chatId: chat?.id ?? null, history: asHistory(chat), loaded: true, review: null, proposal: null, limited: false, offline: false, status: "" });
   await refreshChats();
 }
-function newChat() {
+export function newChat() {
   if (C.busy) return;
-  Object.assign(C, { chatId: null, history: [], review: null, proposal: null, limited: false, offline: false, status: "" });
+  Object.assign(C, { listing: false, chatId: null, history: [], review: null, proposal: null, limited: false, offline: false, status: "" });
   paintAll();
 }
 /** Something the app said or did in this chat. work=true puts it on the chat's timeline. */
@@ -120,7 +130,7 @@ export function mountChat(host) {
   const name = NAMES[S.assistant];
   const agentic = S.assistant === "hermes" && agenticMode();
   const thread = el("div", { className: "thread", role: "log", ariaLive: "polite" });
-  const ask = el("textarea", { maxLength: 4000, placeholder: name ? (agentic ? "Ask, or say what to move…" : "Message, e.g. move only my Photos folder first") : "No assistant selected", disabled: !name, ariaLabel: "Message the assistant" });
+  const ask = el("textarea", { maxLength: 4000, rows: 1, disabled: !name, ariaLabel: "Message the assistant" });
   const status = el("p", { role: "status", className: "small quiet row" }, el("span", {}),
     button("Stop", () => {
       // Closes the stream, which ends the assistant's run. A step that already ran stays done.
@@ -128,17 +138,17 @@ export function mountChat(host) {
       C.turn++; C.busy = false; C.since = 0; C.live = null;
       note("Stopped. Nothing new was approved; check Move and Approvals for anything already requested.");
       C.status = ""; paintAll(); ask.focus();
-    }, { flat: true }));
+    }));
   statuses.add(status);
   // Agent health (UX-3): one dot above the message box, from the app's own check.
   const health = el("p", { className: "health small" });
   const paintHealth = () => {
     const st = agentic ? H.state : null;
-    health.hidden = !name || !st || st === "off";
+    health.hidden = C.busy || !name || !st || st === "off";
     if (health.hidden) return;
     health.dataset.state = st;
     health.replaceChildren(el("span", { className: "dot", ariaHidden: "true" }),
-      el("span", {}, st === "running" ? "Agent ready" : "Agent not running"),
+      el("span", {}, t(st === "running" ? "chat.ready" : "chat.stopped", { name })),
       st === "stopped" && S.assistant === "hermes" ? el("button", { type: "button", className: "flat link", onclick: ev => busy(ev.currentTarget, () => startAgent(name)) }, "Start") : "");
   };
   // ask_person: a short form docked right above the message box. Answering sends a message.
@@ -157,15 +167,76 @@ export function mountChat(host) {
       },
       onDismiss: async () => { await quiet("agent_ask_clear").catch(() => {}); C.ask = null; paintAll(); ask.focus(); } })] : []));
   };
-  const who = el("span", { className: "who" }, el("span", { className: "avatar", ariaHidden: "true" }, (name || "A")[0]), name || "Agent");
-  const say = text => el("div", { className: "msg" }, who.cloneNode(true), el("p", {}, text));
-  const card = (cls, label, ...kids) => el("div", { className: `inset ${cls}` }, el("span", { className: "label" }, label), ...kids);
+  // The side of the page shows who is speaking; a screen reader hears it.
+  const say = text => el("div", { className: "msg" }, el("span", { className: "sr" }, name), el("p", {}, text));
+  /** A card in the conversation: title, content, then its buttons in a row of their own. */
+  const card = (label, ...kids) => el("div", { className: "box card" }, el("h2", {}, label), ...kids);
+
+  // The move this chat started, kept as one element so a click on Pause is never lost to a repaint.
+  const moveCard = el("section", { className: "box card", ariaLabel: t("chat.move") });
+  const paintMove = () => {
+    if (!thread.isConnected) { movePainters.delete(paintMove); return; }
+    const p = S.progress ?? S.job?.progress;
+    moveCard.hidden = !p?.total || !(S.running || S.job?.resumable || (C.moved && C.moved === C.chatId));
+    if (moveCard.hidden) return;
+    const pct = Math.floor((p.done / p.total) * 100), finished = !S.running && p.done >= p.total;
+    const key = `${S.running} ${finished}`;
+    if (moveCard.dataset.key !== key) {
+      moveCard.dataset.key = key;
+      moveCard.replaceChildren(
+        el("div", { className: "moveline" }, el("h2", {}), el("span", { className: "quiet num" }), el("span", { className: "quiet left" })),
+        el("div", { className: "track", role: "progressbar", ariaLabel: t("chat.move"), "aria-valuemin": 0, "aria-valuemax": 100 }, el("div", { className: "fill" })),
+        el("p", { className: "small quiet" }),
+        el("div", { className: "actions" },
+          S.running ? button(t("chat.pause"), ev => busy(ev.currentTarget, pauseMove))
+            : finished ? button(t("chat.verify"), () => go("verify"), { primary: true })
+              : button(t("chat.resume"), ev => busy(ev.currentTarget, async () => { await resumeMove(); paintAll(); }), { primary: true }),
+          button(t("chat.details"), () => go("move"), { flat: true })));
+    }
+    const [line, bar, note] = moveCard.children, [title, count, left] = line.children;
+    title.textContent = t(finished ? "chat.finished" : S.running ? "chat.copied" : "chat.paused", { pct });
+    count.textContent = t("chat.items", { done: n(p.done), total: n(p.total) });
+    left.textContent = S.running ? eta() ?? "" : "";
+    bar.setAttribute("aria-valuenow", pct);
+    bar.firstChild.style.width = `${pct}%`;
+    note.textContent = [p.waiting ? plural("chat.held", p.waiting) : "", p.failed ? plural("chat.failed", p.failed) : ""].filter(Boolean).join(" ");
+    note.hidden = !note.textContent;
+  };
+
+  // Title and state of the open chat.
+  const { end } = shellParts();
+  const title = el("h1", { id: "screen-title" }), state = el("span", { className: "quiet small" });
+  const chatsButton = button(t("chat.chats"), () => { C.listing = !C.listing; paintAll(); if (C.listing) search.focus(); }, { flat: true });
+  const top = el("header", { className: "chattop" }, title, state, el("div", { className: "actions" }, chatsButton, end));
+  const chatState = () => {
+    const p = S.progress;
+    if (C.request && S.accounts.source && S.accounts.dest) return t("chat.stateApprove");
+    if (C.policy) return t("chat.stateDecide");
+    if (C.ask) return t("chat.stateAsk");
+    if (C.limited) return t("chat.stateLimit");
+    if (C.offline) return t("chat.stateOffline");
+    if (C.busy) return t("chat.stateBusy");
+    if (S.running) return t("chat.stateCopying");
+    return C.moved && C.moved === C.chatId && p?.total && p.done >= p.total ? t("chat.stateDone") : "";
+  };
+  const paintTop = () => {
+    title.textContent = C.listing ? t("chat.chats") : C.chats.find(c => c.id === C.chatId)?.title ?? t("chat.new");
+    state.textContent = C.listing ? "" : chatState();
+    chatsButton.setAttribute("aria-pressed", String(!!C.listing));
+    side.hidden = !C.listing;
+    for (const part of [thread, askSlot, composer]) part.hidden = !!C.listing;
+    ask.placeholder = !name ? "" : t(C.ask ? "chat.hintAsk" : S.running ? "chat.hintMove" : C.history.length ? "chat.hintReply" : "chat.hintNew");
+  };
   const paint = () => {
     thread.replaceChildren();
+    paintTop();
     paintAsk();
     paintHealth();
     status.firstChild.textContent = C.status + waited() + (C.queued ? ` · Your answer is queued and sends when ${name || "the agent"} finishes.` : "");
     status.lastChild.hidden = !C.busy;
+    status.hidden = !C.busy && !C.status && !C.queued;
+    sendButton.hidden = pickButton.hidden = C.busy;
+    pickButton.hidden ||= !S.scan;
     ask.disabled = !name || C.busy;
     if (!C.busy && C.queued && name) {
       const text = C.queued;
@@ -177,35 +248,30 @@ export function mountChat(host) {
       thread.append(el("p", {}, "Ask about a move or propose a file selection."), button("Set up an agent", () => go("settings", { tab: "agent" })));
       return;
     }
-    if (!C.history.length && !C.proposal) thread.append(
-      el("p", { className: "quiet" }, "Chat shares messages, check results and job counts. Proposals share names and sizes for checked items, or the full scan if none are checked (up to 200)."),
-      el("div", { className: "starters" }, ...[...(agentic ? [["Plan a move", "Check both accounts, scan A and draft a copy plan for one folder I name. Then ask me to approve."]] : []),
-        ...(name === "Hermes" ? [["Check both accounts", "Check my Drive accounts and available space."],
-        ["Preview all copies", "Preview copying everything from Drive A to B."]] : []),
-        ["Explain my plan", "Explain my job counts and any pending decisions."],
-        ["Review risks", "What should I check before approving a copy or transfer?"],
-        ["Troubleshoot", "Explain likely causes of the failed count. Separate assumptions from facts."]].map(([label, prompt]) =>
-        button(label, () => { ask.value = prompt; ask.focus(); }, { flat: true })),
-      button("Draft a policy", () => go("studio", { tab: "Assistant" }), { flat: true })));
+    const fresh = C.loaded && !C.history.length && !C.proposal;
+    thread.classList.toggle("fresh", fresh);
+    if (fresh) thread.append(el("div", { className: "starters" },
+      el("h2", {}, t("chat.what")), el("p", { className: "quiet" }, t(agentic ? "chat.nothing" : "chat.youStart")),
+      el("ul", {}, ...["copy", "storage", "changed", "rule", "space"].map(k =>
+        el("li", {}, button(t(`starter.${k}`), () => { ask.value = t(`starter.${k}Ask`); ask.focus(); }, { flat: true }))))));
     if (!C.loaded) thread.append(el("p", { className: "quiet small" }, "Opening your last chat…"));
     for (const [w, text, kind, tool] of (C.review ? C.history.slice(0, -1) : C.history)) thread.append(
-      kind === "work" ? el("p", { className: "work small" }, icon("check", 14), el("span", {}, text),
-        workButton(tool))
-        : w === "user" ? el("p", { className: "msg you" }, text) : say(text));
+      kind === "work" ? el("p", { className: "work small" }, el("span", {}, text), workButton(tool))
+        : w === "user" ? el("div", { className: "msg you" }, el("span", { className: "sr" }, t("chat.you")), el("p", {}, text)) : say(text));
     if (C.busy && C.live) {
       const L = C.live;
       const steps = [...L.steps.values()];
       const thinking = L.thinking ? el("details", { className: "thinking", open: L.open, ontoggle: ev => { L.open = ev.currentTarget.open; } },
         el("summary", {}, "Thinking"), el("p", {}, L.thinking)) : "";
-      thread.append(el("div", { className: "msg live", ariaBusy: "true" }, who.cloneNode(true),
+      thread.append(el("div", { className: "msg live", ariaBusy: "true" }, el("span", { className: "sr" }, name),
         steps.length ? el("ul", { className: "steps" }, ...steps.map(st => el("li", { className: st.status },
-          st.status === "running" ? el("span", { className: "spin", ariaHidden: "true" }) : icon(st.status === "failed" ? "block" : "check", 14),
+          el("span", { className: "dot", ariaHidden: "true" }),
           el("span", {}, st.label), st.status === "running" ? el("small", {}, ` ${Math.round((Date.now() - st.since) / 1000)} s`) : ""))) : "",
         thinking,
         L.text ? el("p", {}, L.text) : !steps.length && !L.thinking ? el("p", { className: "quiet" }, L.note || `${name} is working on it…`) : ""));
     }
     if (C.review) {
-      thread.append(card("", "SwytchDrive · Read-only result",
+      thread.append(card("SwytchDrive · Read-only result",
         el("p", {}, C.review.details),
         el("small", {}, "No Drive changes. No approval granted."),
         el("div", { className: "actions" },
@@ -213,7 +279,7 @@ export function mountChat(host) {
           button("Safety check", () => go("security")))));
     }
     if (C.limited) {
-      thread.append(card("", "Model usage limit",
+      thread.append(card("Model usage limit",
         el("p", {}, "Your model provider refused more requests for now (HTTP 429). Your plan and files are unchanged."),
         el("p", {}, "Wait for the limit to reset, or add a second model in a terminal: ", el("code", {}, "hermes fallback add"),
           " (or switch with ", el("code", {}, "hermes model"), "). Then restart the agent in Settings."),
@@ -221,21 +287,22 @@ export function mountChat(host) {
     }
     if (C.offline) {
       const start = button(`Start ${name}`, ev => busy(ev.currentTarget, () => startAgent(name)), { primary: true, disabled: S.assistant !== "hermes" });
-      thread.append(card("", `${name} isn't running`,
-        el("p", {}, "Nothing answers on its local port, so your message was not sent. It is back in the box."),
+      thread.append(card(t("chat.stopped", { name }),
+        el("p", {}, t("chat.notSent")),
         el("div", { className: "actions" }, start, button("Assistant settings", () => go("settings", { tab: "assistant" }), { flat: true }))));
     }
     // The request names the accounts of its plan. With either one signed out it can't run.
     if (C.request && S.accounts.source && S.accounts.dest) {
       const r = C.request, ch = r.changes;
-      const box = card("ask", `${name} asks to move · plan ${r.fingerprint}`,
-        el("p", { className: "lead" }, r.summary),
-        r.items_left ? el("p", {}, `Left to move: ${plural(r.items_left, "item")}, ${size(r.bytes_left)}.`) : null,
+      const box = card(r.summary, el("dl", {}, ...[
+        ["chat.from", S.accounts.source.email], ["chat.to", [S.accounts.dest.email, S.accounts.dest.free && t("chat.free", { free: S.accounts.dest.free })].filter(Boolean).join(", ")],
+        r.items_left ? ["chat.toMove", `${counted(r.items_left, "item")}, ${size(r.bytes_left)}`] : null,
+        ["chat.plan", r.fingerprint]].filter(Boolean).map(([k, v]) => el("div", {}, el("dt", {}, t(k)), el("dd", {}, v)))),
         ch ? el("p", { className: "changes" }, (ch.added || ch.removed)
-          ? `Since the plan you last started (${ch.previous}): ${plural(ch.added, "item")} added (${size(ch.added_bytes)}), ${plural(ch.removed, "item")} removed (${size(ch.removed_bytes)}).`
+          ? `Since the plan you last started (${ch.previous}): ${counted(ch.added, "item")} added (${size(ch.added_bytes)}), ${counted(ch.removed, "item")} removed (${size(ch.removed_bytes)}).`
           : `Same items as the plan you last started (${ch.previous}), with different settings.`) : null,
         r.large ? el("p", { className: "warn" }, "Large move: over 10 GB or 10,000 items. Approve asks you to confirm once more.") : null,
-        el("small", {}, "Nothing moves until you approve. Approve covers only this exact plan; Telegram also asks if it is on. The policy pack still checks every call."),
+        el("small", {}, t("chat.approveNote")),
         el("div", { className: "actions" },
           button("Approve and start", ev => r.large ? confirmLarge(ev.currentTarget, r) : decide(ev.currentTarget, true), { primary: true, disabled: S.running }),
           button("Deny", ev => decide(ev.currentTarget, false)),
@@ -244,18 +311,18 @@ export function mountChat(host) {
       thread.append(box);
     }
     if (C.policy) {
-      const box = card("ask", `${name} proposes policies · ${C.policy.name}`,
+      const box = card(C.policy.name,
         el("ul", {}, ...C.policy.lines.map(line => el("li", {}, line))),
-        el("small", {}, "These only add restrictions to future plans. Nothing is active until you activate it. The Swytchcode policy pack still checks every call."),
+        el("small", {}, t("chat.policyNote")),
         el("div", { className: "actions" },
-          button("Activate policies", ev => decidePolicy(ev.currentTarget, true), { primary: true, disabled: S.running }),
+          button(t("chat.policyOn"), ev => decidePolicy(ev.currentTarget, true), { primary: true, disabled: S.running }),
           button("Deny", ev => decidePolicy(ev.currentTarget, false)),
           button("Open Policies", () => go("studio", { tab: "Policies" }), { flat: true })));
       box.setAttribute("aria-label", "Policy proposal");
       thread.append(box);
     }
     if (C.proposal) {
-      thread.append(card("", "Proposed selection",
+      thread.append(card("Proposed selection",
         el("p", {}, `${n(C.proposal.length)} items from the scan match. Applying replaces your checked items. Review folder contents and overrides before starting.`),
         el("div", { className: "actions" },
           button("Dismiss", () => { C.proposal = null; paintAll(); }),
@@ -267,17 +334,19 @@ export function mountChat(host) {
           }
           S.picked = new Set(C.proposal); S.plan = null; C.proposal = null; go("plan"); }, { primary: true, disabled: S.running }))));
     }
+    thread.append(moveCard);
+    paintMove();
     thread.scrollTop = thread.scrollHeight;
   };
 
   // Second confirmation for a large move (SE-6). The backend refuses it without this.
   const confirmLarge = (btn, r) => {
     const d = dialog({ title: "Start a large move?", body: [
-      el("p", {}, `This moves ${plural(r.items_left, "item")} (${size(r.bytes_left)}) into B. It can take days and uses B's storage.`),
+      el("p", {}, `This moves ${counted(r.items_left, "item")} (${size(r.bytes_left)}) into B. It can take days and uses B's storage.`),
       el("p", {}, `Plan ${r.fingerprint}. Originals stay in A.`),
     ], actions: [
       button("Cancel", () => d.close()),
-      button(`Yes, move ${plural(r.items_left, "item")}`, () => { d.close(); decide(btn, true, true); }, { primary: true }),
+      button(`Yes, move ${counted(r.items_left, "item")}`, () => { d.close(); decide(btn, true, true); }, { primary: true }),
     ] });
   };
   const decide = (btn, approve, confirmedLarge = false) => busy(btn, async () => {
@@ -287,8 +356,9 @@ export function mountChat(host) {
       C.request = null;
       note(approve ? `Approved the move · plan ${fingerprint}. Starting it.` : "Denied the move request. Nothing moved.", true);
       paintAll();
-      if (plan) { S.job = null; go("move", { start: true, plan }); }
+      if (plan) { await startApproved(plan); C.moved = C.chatId; paintAll(); }
     } catch (e) {
+      if (!C.request) { C.status = t("chat.notStarted"); paintAll(); return; }  // approved, but the start failed
       C.request = null;
       C.status = String(e).includes("plan changed") ? "The plan changed after the request. Review it on Plan; nothing moved." : "Could not record your answer. Nothing moved.";
       paintAll();
@@ -409,8 +479,8 @@ export function mountChat(host) {
   };
   ask.onkeydown = ev => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); send("chat"); } };
 
-  // Console: saved chats sit left of the conversation, newest first, each with the work done in it.
-  const side = el("aside", { className: "chats", ariaLabel: "Saved chats" });
+  // Saved chats, newest first, each with the last thing done in it. They take the place of the conversation.
+  const side = el("section", { className: "chats", ariaLabel: "Saved chats" });
   const when = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" }); };
   const removeChat = c => {
     const d = dialog({ title: "Remove this chat?", body: [
@@ -445,33 +515,31 @@ export function mountChat(host) {
     return el("li", { className: current ? "current" : "" },
       el("button", { type: "button", className: "flat open", ariaCurrent: current ? "true" : null, disabled: C.busy, onclick: () => loadChat(c.id), title: c.title },
         el("span", { className: "title" }, c.title),
-        el("small", {}, [when(c.updated), c.messages ? plural(c.messages, "message") : "", c.work ? `${c.work} done` : ""].filter(Boolean).join(" · ")),
-        c.last_work ? el("small", { className: "last" }, c.last_work) : ""),
+        el("small", {}, c.last_work || (c.messages ? counted(c.messages, "message") : "")), el("small", { className: "when" }, when(c.updated))),
       el("span", { className: "rowacts" },
         el("button", { type: "button", className: "flat", ariaLabel: `Rename chat: ${c.title}`, title: "Rename", disabled: C.busy, onclick: () => { C.renaming = c.id; paintAll(); } }, icon("edit", 14)),
         el("button", { type: "button", className: "flat", ariaLabel: `Remove chat: ${c.title}`, title: "Remove from this device", disabled: C.busy, onclick: () => removeChat(c) }, icon("close", 14))));
   };
   const list = el("ul", {});
   const empty = el("p", { className: "quiet small" });
-  side.append(
-    el("div", { className: "chatshead" }, el("span", { className: "label" }, "Chats"),
-      button("New chat", () => { newChat(); ask.focus(); }, { flat: true, ico: "edit" })),
-    el("div", { className: "chatsearch" }, search), list, empty);
+  const create = button(t("chat.new"), () => { newChat(); ask.focus(); }, { primary: true });
+  side.append(el("div", { className: "chatshead" }, search, create), list, empty);
   const paintSide = () => {
-    side.querySelector(".chatshead button").disabled = C.busy;
+    create.disabled = C.busy;
     // Don't repaint the list under an open rename box (it would lose what is typed).
     if (C.renaming && list.querySelector(".renaming")) return;
     list.replaceChildren(...C.chats.map(row));
     empty.hidden = !!C.chats.length;
     empty.textContent = C.query ? "No chat matches." : "Your chats are saved here, per Swytchcode account.";
   };
-  const pane = el("div", { className: "chatpane" });
-  host.append(side, pane);
-  pane.append(thread);
-  if (name) pane.append(el("div", { className: "composer" }, health, askSlot, ask, status,
-      el("div", { className: "actions" }, button("Send", () => send("chat"), { disabled: !name }), button("Propose selection", () => send("pick"), { disabled: !name }))));
+  const sendButton = button(t("chat.send"), () => send("chat"), { disabled: !name });
+  const pickButton = button(t("chat.suggest"), () => send("pick"), { disabled: !name, flat: true, title: t("chat.suggestTitle") });
+  const composer = el("div", { className: "composer" }, ask, el("div", { className: "composerfoot" }, health, status, el("div", { className: "actions" }, pickButton, sendButton)));
+  host.classList.add("chat");
+  host.append(top, statusPanel(), thread, askSlot, composer, side);
   const tracked = () => { if (!thread.isConnected) { painters.delete(tracked); return; } paint(); paintSide(); };
   painters.add(tracked);
+  movePainters.add(paintMove);
   paint();
   paintSide();
   return { ask };

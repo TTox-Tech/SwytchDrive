@@ -233,7 +233,7 @@ export function gatewayCheck(key, { inSetup = false } = {}) {
       account.replaceChildren();
       field.hidden = !endpoints[value];
       const isHermes = value === "hermes";
-      mode.hidden = !endpoints[value];
+      mode.hidden = inSetup || !endpoints[value];  // Setup already asked
       gemini.hidden = lifecycle.hidden = !isHermes;
       // Setup asks only which assistant and how you work. Start/Stop and checks live in Settings.
       advanced.hidden = inSetup;
