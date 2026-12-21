@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-128 | 2026-12-21 | CI test job failed on main because the runner's Microsoft apt source answered 403 | CI on main |
 | F-143 | 2026-12-21 | The threat model still described v0.1 and left out the agent's tools, object storage, chats, Telegram and the VM browser view | Gap OPS-4 (build plan B8c) |
 | F-142 | 2026-12-21 | Nothing tested a real agent's behaviour; an agent counted as supported once it could connect | Gap OPS-5 (build plan B8c) |
 | F-141 | 2026-12-21 | A pull request could loosen the policy pack without any check noticing | Gap SE-5 (build plan B8c) |
@@ -140,6 +141,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 ---
 
+### F-128 · CI test job failed on main because the runner's Microsoft apt source answered 403
+- **Trigger.** `test` on main 544aec6: `apt-get update` failed with "packages.microsoft.com … 403 Forbidden … is no longer signed" (exit 100). Every other job passed with the same packages.
+- **Cause.** GitHub's Ubuntu runners ship a `microsoft-prod` apt source. We install nothing from it, but one failing source fails the whole `apt-get update`.
+- **Fix.** Every CI step that runs `apt-get update` removes `/etc/apt/sources.list.d/microsoft-prod.*` first. Packages come only from Ubuntu's archive, which was already the case.
+- **Regression check.** The CI jobs themselves.
+- **Lesson.** Don't let a package source you don't use decide whether the build runs.
 ### F-143 · The threat model still described v0.1 and left out the agent's tools, object storage, chats, Telegram and the VM browser view
 - **Trigger.** Gap OPS-4: scope line "v0.1, Google Drive".
 - **Cause.** Boundaries were added in code (MCP tools, object storage, saved chats, Telegram, noVNC) without rows in the threat model.
