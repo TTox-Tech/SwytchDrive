@@ -4,9 +4,9 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
-21 December 2026. `main` is at the merge of B7b (d5ec6b6), every commit signed. Built and on `main`: batches B1 to B7b of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip", a method per folder, delta runs and automatic resume at the daily limit) and the gate R script. Fix log runs to F-140. B8a (post-quantum TLS for our own HTTPS, purpose-bound state, key rotation) and B8b (agent sandbox, tool budget and large-move confirm, Private names) are in review.
+21 December 2026. `main` is at the merge of B7b (d5ec6b6), every commit signed. Built and on `main`: batches B1 to B7b of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip", a method per folder, delta runs and automatic resume at the daily limit) and the gate R script. Fix log runs to F-143. B8a (post-quantum TLS for our own HTTPS, purpose-bound state, key rotation), B8b (agent sandbox, tool budget and large-move confirm, Private names) and B8c (policy gate, pinned pack hashes, threat model v2, agent conformance) are in review.
 
-**Next:** gate R (the real pilot run on the laptop and the VM; waits for the Swytchcode monthly quota to reset), and B8c (policy-gate CI, pinned pack hash, threat model v2, agent conformance) meanwhile. See [PLAN.md](PLAN.md#build-status).
+**Next:** gate R (the real pilot run on the laptop and the VM; waits for the Swytchcode monthly quota to reset), a conformance run of the real Hermes versions (maintainer, needs a model), and B9 meanwhile. See [PLAN.md](PLAN.md#build-status).
 
 **Pinned versions:** Swytchcode CLI `swy` 2.28.5 (`scripts/fetch-swy.mjs`), Hermes v0.21.5 in the desktop image, Tauri CLI 2.13.
 
@@ -26,6 +26,10 @@ Update this page in every PR that changes what works or what we know. Newest fir
 **Known open items:** redacted rotating app log (BE-12), endpoints managed in the app (UX-7), object storage plans from a spec (still `swytchdrive objects plan`), Drive's changes feed for delta runs (needs Swytchcode to confirm the catalog methods; rescan is used now), OP-1. Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
+
+## Policy gate, pinned pack hashes, threat model v2 and agent conformance (F-141 to F-143)
+
+21 December 2026. CI's `policies` job now fails a change that makes either policy pack looser unless `policies/CHANGES.md` names it; both packs are pinned by SHA-256 in `policies/PACK.sha256`, the build fails when they disagree, and the signed move report and diagnostics carry the pack hash. The threat model is version 2 (agent tool socket, object storage, saved chats, VM browser view, Telegram). `tests/agent_conformance.py` runs six hostile one-message conversations against an agent; CI passes a built-in reference agent and requires a built-in unsafe one to fail. Verified with the gate's self-test and a manual loosening, the pinned-hash test, and both conformance runs. Not yet verified: a conformance run of a real Hermes (v0.21.5 on the VM, 1.0.4 on the laptop) or OpenClaw; until then [AGENTS-CONFORMANCE.md](AGENTS-CONFORMANCE.md) lists none as supported.
 
 ## Agent sandbox, tool budget, large-move confirm and Private names (F-136 to F-138)
 

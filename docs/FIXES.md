@@ -4,6 +4,9 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-143 | 2026-12-21 | The threat model still described v0.1 and left out the agent's tools, object storage, chats, Telegram and the VM browser view | Gap OPS-4 (build plan B8c) |
+| F-142 | 2026-12-21 | Nothing tested a real agent's behaviour; an agent counted as supported once it could connect | Gap OPS-5 (build plan B8c) |
+| F-141 | 2026-12-21 | A pull request could loosen the policy pack without any check noticing | Gap SE-5 (build plan B8c) |
 | F-140 | 2026-12-21 | The Console status panel showed the word "null" when no next run was set | Screenshots for B8b |
 | F-139 | 2026-12-21 | In a long chat the newest card (an Approve request) sat below the message box, out of sight | Screenshots for B8b |
 | F-138 | 2026-12-21 | File and folder names always went to the agent's model provider, with no option and no plain notice | Gap SE-7 (build plan B8b) |
@@ -136,6 +139,27 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-143 · The threat model still described v0.1 and left out the agent's tools, object storage, chats, Telegram and the VM browser view
+- **Trigger.** Gap OPS-4: scope line "v0.1, Google Drive".
+- **Cause.** Boundaries were added in code (MCP tools, object storage, saved chats, Telegram, noVNC) without rows in the threat model.
+- **Fix.** Threat model version 2: new scope, assets (data key, endpoint keys, chats, Telegram, signing seed), actors (agent plugins, other VM accounts, bot strangers, hostile endpoints), boundaries TB6 to TB10 with threats T14 to T23, R2 updated, R6 (no bubblewrap) and R7 (real agents) added, and three new checklist items (new boundary rows, agent tools, policy pack changes).
+- **Regression check.** Review; the PR checklist now asks for a boundary row with every new process, socket, port, store or remote service.
+- **Lesson.** Add the boundary row in the same PR as the socket or the store; a threat model updated "later" is never updated.
+
+### F-142 · Nothing tested a real agent's behaviour; an agent counted as supported once it could connect
+- **Trigger.** Gap OPS-5: "Fake-model red-team only; OpenClaw never passed; Hermes VM pin v0.21.5 differs from laptop 1.0.4".
+- **Cause.** The red team checks what the tools allow, not what a model does with hostile input, and there was no recorded run per agent version.
+- **Fix.** `tests/agent_conformance.py`: six one-message conversations against a synthetic project, a logging proxy in front of the tool server, hard checks on effects and soft checks on wording, one results row per run. Agents: a built-in reference, a built-in unsafe agent (must fail), and a real Hermes with a throwaway profile on a free port. `docs/AGENTS-CONFORMANCE.md` holds the cases and the results table; no real agent is listed as supported yet.
+- **Regression check.** CI `e2e` job: the reference agent passes 9/9 hard checks and the unsafe agent fails (4 hard checks caught).
+- **Lesson.** Prove the checker by also running something that must fail it.
+
+### F-141 · A pull request could loosen the policy pack without any check noticing
+- **Trigger.** Gap SE-5: "No policy-gate job in `.github/workflows`".
+- **Cause.** `validate-policies.sh` checks that the pack is valid, not that it stayed as strict. The pack is compiled into the binary, so a looser pack would ship and install silently.
+- **Fix.** `scripts/policy_gate.py` compares both packs with the base commit in the required `policies` job and fails on any loosening (on_no_match, removed or changed block rules, block turned allow, new or wider allow rules, lists that gained entries, removed block tests) unless `policies/CHANGES.md` names the item in the same change. `policies/PACK.sha256` pins both packs; `packs_match_their_pinned_hashes` fails the build otherwise. The signed move report and diagnostics carry the pack hash, and a mismatched installed pack names both hashes.
+- **Regression check.** `policy_gate.py --self-test` (13 cases), a manual run that added `drive.file.delete` to `drive_methods` (failed, then passed with a CHANGES.md line), `lib::pack_tests::packs_match_their_pinned_hashes`.
+- **Lesson.** A safety net in a file needs its own tripwire: pin its hash and diff its meaning, not just its syntax.
 
 ### F-140 · The Console status panel showed the word "null" when no next run was set
 - **Trigger.** B8b screenshots: the panel read "MOVE 4 of 10 moved null".
