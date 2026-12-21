@@ -427,3 +427,8 @@ dl.rows dd > .row input { flex: 1; min-width: 200px; }
 /* Settings › Storage endpoints: one card per saved endpoint (UX-7). */
 .endpoints { display: grid; gap: 12px; }
 .endpoints article { display: grid; gap: 10px; padding: 14px 16px; }
+
+/* An object storage plan built from the spec: counts, route and the copy command. */
+.objplan { display: grid; gap: 6px; margin-top: 10px; }
+.objplan pre.cmd { margin: 0; padding: 8px 10px; border-radius: 8px; background: #0f0f0e; overflow-x: auto; white-space: pre-wrap; word-break: break-all; user-select: all; }
+.objplan > button { justify-self: start; }

@@ -41,6 +41,16 @@ const en = {
   "move.sharesLeft.other": "B can still read {n} of A's originals through shares this move made. Run `swytchdrive setup` so Swytchcode can remove them, then resume the move.",
 
   // Settings › Storage endpoints (UX-7). Names, buckets and regions are shown as typed.
+  "specPlan.build": "Build plan",
+  "specPlan.again": "Plan again",
+  "specPlan.counts": "{items} to copy ({size}). {skipped} skipped. Nothing has changed yet.",
+  "specPlan.serverSide": "Route: server-side copy inside the provider. No bytes pass through this machine.",
+  "specPlan.streamed": "Route: streamed through this machine. Reads {read} from the source and writes {write}; verify reads {verify} back.",
+  "specPlan.skip": "Skipped {key}: {why}",
+  "specPlan.hash": "plan {hash}",
+  "specPlan.start": "Approve and start the copy with this command. It checks the hash, so an edited plan needs a new approval.",
+  "specPlan.copyCmd": "Copy command",
+  "specPlan.copied": "Command copied.",
   "storage.label": "Storage endpoints",
   "storage.sub": "Saved buckets and folders, their keys and approval",
   "storage.none": "No saved storage endpoints. Add one where you pick account A or B.",
