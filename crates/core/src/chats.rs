@@ -132,7 +132,9 @@ impl Store {
         if role == "user" && kind.is_none() && chat.messages.iter().all(|m| m.role != "user") {
             let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
             chat.title = if one_line.chars().count() > TITLE_CHARS {
-                one_line.chars().take(TITLE_CHARS - 1).collect::<String>() + "…"
+                // End on a whole word; a single very long word is cut.
+                let cut: String = one_line.chars().take(TITLE_CHARS - 1).collect();
+                cut.rsplit_once(' ').map_or(cut.as_str(), |(words, _)| words).to_owned() + "…"
             } else {
                 one_line
             };
@@ -280,5 +282,8 @@ mod tests {
         assert!(Store::set_title(&mut chat, &"x".repeat(81)).is_err());
         Store::set_title(&mut chat, "  Tax\nfolders  first ").unwrap();
         assert_eq!(chat.title, "Tax folders first");
+        let mut long = Store::new_chat("hermes");
+        Store::push(&mut long, "user", "Copy Photos and Work to my new account and keep the folder structure", None).unwrap();
+        assert_eq!(long.title, "Copy Photos and Work to my new account and keep the folder…", "a long title ends on a whole word");
     }
 }
