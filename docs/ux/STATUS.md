@@ -4,9 +4,9 @@
 
 | Spec part | Desktop | CLI | Missing |
 |---|---|---|---|
-| Window shell: 5-item menu, step links, tabs, Alt+1…5, Alt+P, Alt+R, ?, skip link | Done | n/a | Search and commands (Ctrl+K), new chat (Ctrl+N) |
-| 0 Console | Chat fills the page, move requests approved inline | n/a | Stop generation |
-| 1 First run | Done, browser sign-in or API key | `setup`, `login`, `token` | Assistant endpoint test |
+| Window shell: 5-item menu, step links, tabs, Alt+1…5, Alt+P, Alt+R, ?, skip link | Done | n/a | Search and commands (Ctrl+K) |
+| 0 Console | Chat fills the page; Approve starts the move in the chat, with progress, Pause and Resume | n/a | Stop generation |
+| 1 First run | One question per step: browser sign-in or API key, then agent or Manual | `setup`, `login`, `token` | Assistant endpoint test |
 | 2 Accounts | Ignore stale account responses after navigation. Hide raw sign-in errors. | `connect`, `status` | Storage recheck before start and after quota errors |
 | 3 Inventory | Done (top-level search) | `scan`, `ls` | Type and owner filters, paged tree, pause/resume scan |
 | 4 Plan | Done, method per top folder | `plan`, `--method <id>=copy\|transfer` | Conflicts view, plan versions, time estimate |
