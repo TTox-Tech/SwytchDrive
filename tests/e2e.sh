@@ -326,7 +326,17 @@ ok "local state is encrypted"
 $BIN status > "$T/status-before.txt" 2>&1; k1=$($BIN keys)
 $BIN keys rotate > "$T/rotate.txt"; grep -q "^Rotated: data key " "$T/rotate.txt"
 k2=$($BIN keys); [ "$k1" != "$k2" ]
-$BIN status > "$T/status-after.txt" 2>&1; cmp -s "$T/status-before.txt" "$T/status-after.txt"
+$BIN status > "$T/status-after.txt" 2>&1; python3 -I - "$T/status-before.txt" "$T/status-after.txt" <<'STATUS'
+import pathlib, re, sys
+def snapshot(path):
+    text = pathlib.Path(path).read_text()
+    line = r"^Swytchcode calls: 2 this run, ([0-9]+) this month on this device\.$"
+    total, = re.findall(line, text, re.M)
+    return re.sub(line, "", text, flags=re.M), int(total)
+before, first = snapshot(sys.argv[1])
+after, second = snapshot(sys.argv[2])
+assert before == after and second == first + 2, (first, second)
+STATUS
 $BIN ls >/dev/null; $BIN log --verify > "$T/chain2.out"; grep -q "Chain intact." "$T/chain2.out"
 $BIN report --verify "$T/report.json" > "$T/report2.out"; grep -q "Signatures OK" "$T/report2.out"
 [ "$(head -c4 "$SWYTCHDRIVE_HOME/scan.sdv")" = SDV2 ]
