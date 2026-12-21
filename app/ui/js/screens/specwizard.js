@@ -239,7 +239,7 @@ function nextRun(at) {
   const when = new Date(at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   return el("div", {}, el("span", { className: "label" }, "Changes"),
     el("span", {}, due ? "Due now: scan A, then build the plan again. Only new and changed files go." : `Next check due ${when}`),
-    due ? button("Scan for changes", () => go("inventory", { rescan: true }), { flat: true }) : null);
+    due ? button("Scan for changes", () => go("inventory", { rescan: "fresh" }), { flat: true }) : null);
 }
 
 /** Agentic's status panel: the saved spec, the plan built from it, and the running move. */

@@ -153,7 +153,8 @@ export default {
     const scanBtn = button(S.scan ? "Scan again" : "Scan account A", async ev => busy(ev.currentTarget, () => scan(main)));
     const build = button("Build plan", () => go("plan"), { primary: !!S.scan, disabled: !S.scan || !S.picked.size });
     main.append(head("Scan", chip("info", "Read only"), [el("b", {}, "A"), S.accounts.source.email], demo, scanBtn, build));
-    if (opts.rescan && !S.scan) return scan(main);
+    // "Scan for changes" lists A again even with a scan in hand; other links reuse it.
+    if (opts.rescan === "fresh" || (opts.rescan && !S.scan)) return scan(main);
     const gmail = gmailAddon();
     if (!S.scan) { main.append(notice("No scan yet. Read files and folders from A.", "")); if (gmail) main.append(gmail); return; }
 
