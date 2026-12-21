@@ -352,7 +352,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Lesson.** Check every client in the binary, not just the main one: the default of the smallest dependency decides what goes on the wire.
 
 ### F-128 · CI test job failed on main because the runner's Microsoft apt source answered 403
-- **Trigger.** `test` on main 544aec6: `apt-get update` failed with "packages.microsoft.com … 403 Forbidden … is no longer signed" (exit 100). Every other job passed with the same packages.
+- **Trigger.** `test` on main after B7b merged: `apt-get update` failed with "packages.microsoft.com … 403 Forbidden … is no longer signed" (exit 100). Every other job passed with the same packages.
 - **Cause.** GitHub's Ubuntu runners ship a `microsoft-prod` apt source. We install nothing from it, but one failing source fails the whole `apt-get update`.
 - **Fix.** Every CI step that runs `apt-get update` removes `/etc/apt/sources.list.d/microsoft-prod.*` first. Packages come only from Ubuntu's archive, which was already the case.
 - **Regression check.** The CI jobs themselves.
@@ -1003,7 +1003,7 @@ Detached renders could overwrite the new account state. Only apply results to a 
 ### F-13 · Nine commits on main show "Unverified"
 - **Symptom.** Phase 2 commits had an Unverified badge.
 - **Cause.** They were signed with an SSH key that is not registered on GitHub (`SHA256:32dP45…`; the registered one is `SHA256:RGAC1WB6…`). The PR was also merged with the GitHub button, which added a merge commit.
-- **Fix.** Re-signed everything after `1384365` with the registered key, dropped the merge commit, force-pushed the branches then main. All 104 commits verified, history linear.
+- **Fix.** Re-signed everything after the fresh-server setup script commit with the registered key, dropped the merge commit, force-pushed the branches then main. All 104 commits verified, history linear.
 - **Lesson.** Check the signing key's fingerprint before signing (`ssh-keygen -lf`). Merge only with `--ff-only` from a terminal, never the GitHub button. Run repo commands from inside the clone.
 
 ### F-12 · Setup with an API key can't load SwytchDrive's rules

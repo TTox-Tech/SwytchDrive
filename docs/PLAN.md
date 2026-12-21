@@ -165,7 +165,7 @@ Original order and scope of every batch. B1 to B6a are built; where a shipped ba
 
 Open question for the Swytchcode team (the maintainer asks, not the agent): can `swy` run many calls in one process (AR-7)?
 
-**AR-7 count (B9, from the code on main at 6b8b40b).** Billed Swytchcode commands and `swy` process starts for 1,000 Drive files in 20 folders, no retries:
+**AR-7 count (B9, from the code on main at 21 December, before B9).** Billed Swytchcode commands and `swy` process starts for 1,000 Drive files in 20 folders, no retries:
 
 | Step | Calls | Note |
 |---|---|---|
