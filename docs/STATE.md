@@ -5,6 +5,8 @@ Update this page in every PR that changes what works or what we know. Newest fir
 ## Where we are
 
 22 December 2026. `main` holds B1 to B10, the README and logo refresh (F-153 to F-157) and the Swytchcode call savings (PRs 70 to 74). CI was green on all 30 checks after B10 landed, including image signing and publishing. Contributor rules live in one file, [CONTRIBUTING.md](../CONTRIBUTING.md). Next: gate R (the real pilot), then the open rows in the [plan](PLAN.md).
+22 December 2026, window redesign, part 3 (F-174). Connect, Scan, Plan, Move and Verify are one move page over one saved spec, for Google and storage. The spec wizard is gone. Needs you is a filter on Move, and Clean up opens from Verify. Verified with the desktop smoke test (Chromium, mocked IPC) and axe. Not verified: the native window, a real move started from the new Plan page. Still open: storage copies start from a terminal, Drive to storage cannot run, and the app keeps one move, not a history.
+
 22 December 2026, window redesign, part 2 (F-173). First run is one question per step. The chat fills Console, and an approved move runs inside it. Verified with the desktop smoke test (Chromium, mocked IPC) and axe. Not verified: the native window, a real `swy login`, a real agent.
 
 22 December 2026, window redesign, part 1 (F-172). The window has a five-item menu, step links on Console and tabs in Policies and Activity. The side chat panel, top bar and status bar are gone. Verified with the desktop smoke test (Chromium, mocked IPC) and axe. Not verified in the native WebKitGTK window. The screens inside each place keep their old content until parts 2 to 4.
