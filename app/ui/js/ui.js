@@ -28,7 +28,7 @@ export function el(tag, props = {}, ...kids) {
 // VNC runs the app on a different computer. Copy only on a deliberate click.
 export function signInLink(url) {
   const field = el("input", { value: url, readOnly: true, spellcheck: false, ariaLabel: "Sign-in link", onfocus: e => e.target.select() });
-  const hint = el("p", { className: "quiet small", role: "status" }, "Manual sign-in. No tab was opened. Open this private link once in your own browser.");
+  const hint = el("p", { className: "quiet small", role: "status" }, "The sign-in page did not open by itself. Open this private link once in your own browser.");
   const copy = button("Copy sign-in link", async () => {
     field.focus();
     field.select();
