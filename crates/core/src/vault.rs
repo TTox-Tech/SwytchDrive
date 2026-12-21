@@ -567,7 +567,10 @@ mod tests {
             bad[at] ^= 1;
             assert!(unlock_for("job:j1:row:3", &bad).is_err(), "byte {at}");
         }
-        assert!(unlock_for("scan", b"SDV9 not ours").is_err());
+        // An unknown format is refused (built from a real file, so no constant reaches the cipher).
+        let mut alien = row.clone();
+        alien[3] = b'9';
+        assert!(unlock_for("job:j1:row:3", &alien).is_err());
     }
 
     #[test]
