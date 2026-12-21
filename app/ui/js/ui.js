@@ -1,4 +1,6 @@
 // Shared helpers. Every string from Google, Swytchcode or an assistant goes in with textContent.
+import { invoke } from "./vendor/tauri/core.js";
+import { listen } from "./vendor/tauri/event.js";
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -104,8 +106,7 @@ export function say(text, error = false) {
   liveTimer = setTimeout(() => (live.textContent = ""), 6000);
 }
 
-const { invoke, event } = window.__TAURI__ ? { invoke: window.__TAURI__.core.invoke, event: window.__TAURI__.event } : {};
-export const listen = (name, fn) => event.listen(name, fn);
+export { listen };
 
 // Record fixed operation names and numeric counts only. Never capture IPC data or errors.
 export const activity = [];

@@ -54,7 +54,7 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 
 ## 2. Desktop IPC (Tauri commands)
 
-Called from the UI with `window.__TAURI__.core.invoke(name, args)`. Every command returns `Result<T, String>`. The string is a short message shown to the user.
+Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` module in `app/ui/js/vendor/tauri/` (`withGlobalTauri` is off, so a script cannot reach the API through a global). Every command returns `Result<T, String>`. The string is a short message shown to the user.
 
 | Command | Args | Returns | Notes |
 |---|---|---|---|
