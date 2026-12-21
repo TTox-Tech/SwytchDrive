@@ -173,17 +173,28 @@ with sync_playwright() as pl:
     };
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
     """)
+    places = {"studio": "policies", "security": "policies", "log": "activity", "approvals": "activity", "power": "activity", "accounts": "accounts", "settings": "settings"}
+    def visit(screen):
+        """Open a screen the way a person does: its place in the menu, then its tab or step link."""
+        page.locator(f"#nav [data-place={places.get(screen, 'console')}]").click()
+        page.locator("#main h1").first.wait_for()
+        link = page.locator(f".links [data-go={screen}]")
+        if link.count():
+            link.click()
+        elif screen not in ("accounts", "settings", "console"):  # Agentic: the chat has no step links
+            page.evaluate("name => import('/js/app.js').then(a => a.go(name))", screen)
+        page.wait_for_function("name => location.hash === `#/${name}`", arg=screen)
     page.goto("http://localhost/index.html")
     page.wait_for_function("queue.length===1")
     # UX-9: the shell's static text and labels come from strings.js.
     page.wait_for_function("document.querySelector('.skip').textContent === 'Skip to workspace'")
     assert page.get_attribute("#nav", "aria-label") == "Workspace"
-    assert "Governed by Swytchcode" in page.text_content(".statusbar")
+    assert page.locator("#nav button").all_inner_texts() == ["Console", "Accounts", "Policies", "Activity", "Settings"]
     assert page.evaluate("import('/js/strings.js').then(m => [m.plural('notify.held', 1), m.plural('notify.held', 3), m.t('eta.hours', {h: 2, m: 5})])") == ["1 item held for your approval.", "3 items held for your approval.", "About 2 h 5 min left"]
     print("PASS shell text, labels and plurals come from strings.js")
     # The plan method and the Agentic/Manual view are separate: switching to Manual must not turn copies into transfers.
     assert page.evaluate("import('/js/state.js').then(m=>{const a=[m.S.mode,m.S.view]; m.setMode('manual'); const b=[m.S.mode,m.S.view]; m.setMode('agentic'); return [a,b]})") == [["copy", "agentic"], ["copy", "manual"]]
-    page.locator('[data-go=accounts]').click()
+    visit("accounts")
     page.wait_for_function("queue.length===2")
     page.evaluate("queue[1]({source:{email:'a@example.org',used:0},dest:{email:'b@example.org',used:0}})")
     page.get_by_text("Both connected", exact=True).wait_for()
@@ -216,7 +227,7 @@ with sync_playwright() as pl:
     preset_click("Save preset")
     page.locator("dialog section").filter(has_text="Office").wait_for()
     page.locator("dialog").get_by_role("button", name="Close",exact=True).click()
-    page.locator('[data-go=accounts]').click()
+    visit("accounts")
     page.wait_for_function("queue.length===3")
     page.evaluate("queue[2]({source:null,dest:null})")
     preset_click("Drive presets")
@@ -275,31 +286,23 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Copy sign-in link").click()
     page.get_by_text("Press Ctrl+C", exact=False).wait_for()
     assert page.evaluate("document.activeElement.selectionEnd === document.activeElement.value.length")
-    page.locator('[data-go=verify]').click()
+    visit("verify")
     page.get_by_text("Needs a check", exact=True).wait_for()
     page.get_by_text("photo201", exact=True).wait_for()
     # F-106: Google's own formats have no checksum; Verify says what it checked for them.
     page.get_by_text("2 passed items are Google files", exact=False).wait_for()
     print("PASS session startup, overlapping Accounts reads, OAuth redaction, pending file after 200 verified items")
     # No assistant: no chat anywhere, not even the toggle. Console is the spec wizard and there is no Agentic/Manual switch.
-    assert not page.locator("#open-assistant").is_visible() and not page.locator("#drawer").is_visible()
-    assert page.locator('[data-go=console]').is_visible() and not page.locator("#view-switch").is_visible()
+    visit("console")
+    page.locator(".specwizard").wait_for()
+    assert not page.locator("#view-switch").count() and not page.get_by_label("Message the assistant").count()
     page.evaluate("import('/js/state.js').then(m=>m.setAssistant('hermes'))")
-    page.get_by_role("heading", name="Agent", exact=True).wait_for()
-    assert page.locator("#drawer").get_by_text("Hermes", exact=False).count() == 1  # named once, as the provider
-    assert page.locator('[data-go=console]').is_visible()
-    page.get_by_role("button", name="Collapse", exact=True).click()
-    assert not page.locator("#drawer").is_visible()
-    page.keyboard.press("Alt+j")
-    assert page.locator("#drawer").is_visible()
+    page.get_by_label("Message the assistant").wait_for()
+    assert page.locator("#view-switch").is_visible() and not page.locator("#steps").count()
     page.set_viewport_size({"width":800,"height":600})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.set_viewport_size({"width":1280,"height":800})
-    page.locator("#toggle-nav").click()
-    assert not page.locator("#nav .navcap").first.is_visible()
-    page.locator("#toggle-nav").click()
-    assert page.locator("#nav .navcap").first.is_visible()
-    page.locator('[data-go=power]').click()
+    visit("power")
     page.locator("#activity").get_by_text("doctor", exact=True).first.wait_for()
     page.evaluate("events.progress.forEach(fn=>fn({payload:{done:4,total:10,current:'synthetic-secret'}}))")
     page.locator("#activity").get_by_text("4/10", exact=False).wait_for()
@@ -312,7 +315,8 @@ with sync_playwright() as pl:
     page.get_by_text("Another task is running", exact=False).wait_for()
     assert page.evaluate("window.ran") == "swy whoami"
     assert "synthetic-secret" not in page.locator("#transcript").inner_text()
-    assert "undefined" not in page.locator("#drawer").inner_text()
+    visit("console")
+    assert "undefined" not in page.locator("#main").inner_text()
     page.evaluate("import('/js/state.js').then(m=>{m.S.scan={};m.setAssistant('hermes')})")
     page.evaluate("window.reply='PREVIEW_COPY_ALL'")
     page.get_by_label("Message the assistant").fill("preview all copies")
@@ -323,7 +327,7 @@ with sync_playwright() as pl:
     page.get_by_label("Message the assistant").fill("preview all copies")
     page.get_by_label("Message the assistant").press("Enter")
     page.get_by_role("button", name="Scan all of A", exact=True).click()
-    page.get_by_text("3 eligible files", exact=False).wait_for()
+    page.locator(".thread").get_by_text("3 eligible files", exact=False).wait_for()
     assert page.evaluate("window.previews") == 1
     page.evaluate("window.reply='START_MOVE'")
     page.get_by_label("Message the assistant").fill("show status")
@@ -337,8 +341,7 @@ with sync_playwright() as pl:
     page.get_by_text("Apply to plan", exact=True).click()
     page.get_by_text("The scan changed", exact=False).wait_for()
     assert page.evaluate("import('/js/state.js').then(m=>!m.S.picked.has('stale'))")
-    page.evaluate("import('/js/state.js').then(m=>m.setMode('agentic')).then(()=>import('/js/screens/assistant.js')).then(m=>m.syncAssistant(false))")
-    page.get_by_text("Hermes · you approve every move", exact=True).wait_for()
+    page.evaluate("import('/js/state.js').then(m=>m.setMode('agentic'))")
     ask_request = "window.request={job_id:'plan1',fingerprint:'abc123',summary:'Copy 2 files (Photos) from A to B.',at:'now'}; window.reply='I asked SwytchDrive to move them.'"
     page.evaluate(ask_request)
     page.get_by_label("Message the assistant").fill("move photos")
@@ -355,7 +358,7 @@ with sync_playwright() as pl:
     assert page.evaluate("window.chatArgs.agentic") is True
     assert page.evaluate("window.started") is None
     page.get_by_role("button", name="Deny", exact=True).click()
-    page.get_by_text("Denied the move request. Nothing moved.", exact=True).wait_for()
+    page.locator(".thread").get_by_text("Denied the move request. Nothing moved.", exact=True).wait_for()
     assert page.evaluate("window.decided") == {"approve": False, "confirmedLarge": False} and page.evaluate("window.started") is None
     page.evaluate(ask_request)
     page.get_by_label("Message the assistant").fill("move photos again")
@@ -363,15 +366,15 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Approve and start", exact=True).click()
     page.wait_for_function("window.started")
     assert page.evaluate("window.decided") == {"approve": True, "confirmedLarge": False} and page.evaluate("window.started") == {"plan": "plan1"}
+    visit("console")  # approving opened Move
     page.evaluate("window.reply='LIMIT'")
     page.get_by_label("Message the assistant").fill("status?")
     page.get_by_label("Message the assistant").press("Enter")
     page.get_by_text("Model usage limit", exact=True).wait_for()
     page.get_by_text("hermes fallback add", exact=True).wait_for()
     print("PASS agentic request needs the person's Approve, Deny moves nothing, usage limit hint")
-    page.keyboard.press("Alt+0")
+    page.keyboard.press("Alt+1")
     page.get_by_role("heading", name="Console", exact=True).wait_for()
-    assert not page.locator("#drawer").is_visible() and page.locator("#drawer textarea").count() == 0
     page.get_by_text("Model usage limit", exact=True).wait_for()
     page.evaluate("window.request={job_id:'plan2',fingerprint:'def456',summary:'Copy 3 files (Tax) from A to B.',at:'now'}; window.reply='Asked.'; window.started=null")
     page.get_by_label("Message the assistant").fill("move tax")
@@ -379,14 +382,13 @@ with sync_playwright() as pl:
     page.locator("#main [aria-label='Move request']").get_by_text("asks to move · plan def456", exact=False).wait_for()
     assert page.evaluate("window.started") is None
     page.get_by_role("button", name="Deny", exact=True).click()
-    page.get_by_text("Denied the move request. Nothing moved.", exact=True).last.wait_for()
+    page.locator(".thread").get_by_text("Denied the move request. Nothing moved.", exact=True).last.wait_for()
     sent = page.evaluate("window.chatArgs.history.length")
     # The command palette is gone: Ctrl K opens nothing and the top bar has no jump button.
     page.keyboard.press("Control+k")
-    assert not page.locator("dialog[open]").count() and not page.locator("#open-jump").count()
-    assert page.locator("#open-assistant").inner_text().strip() == "Agent"
+    assert not page.locator("dialog[open]").count()
     assert page.evaluate("window.chatArgs.history.length") == sent and page.evaluate("window.started") is None
-    print("PASS console shares the chat, inline Deny moves nothing, no command palette, agent-neutral panel")
+    print("PASS the chat is kept when you leave Console, inline Deny moves nothing, no command palette")
     # SE-6: a large request shows what changed and asks once more before it starts.
     page.evaluate("import('/js/state.js').then(m=>{window.wasRunning=m.S.running; m.S.running=false})")
     page.evaluate("window.request={job_id:'plan3',fingerprint:'fed789',summary:'Copy 12000 items from A to B.',at:'now',items_left:12000,bytes_left:14200000000,large:true,changes:{previous:'abc123',added:11000,added_bytes:14000000000,removed:2,removed_bytes:3000000}}; window.reply='Asked.'")
@@ -411,7 +413,7 @@ with sync_playwright() as pl:
     print("PASS large agent move shows the plan diff and needs a second confirmation")
     page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source=window.chatAccounts.source; m.S.accounts.dest=window.chatAccounts.dest})")
     # F-89: a slow reply never locks the window. The person can leave, come back and stop waiting.
-    page.keyboard.press("Alt+0")
+    page.keyboard.press("Alt+1")
     page.evaluate("window.reply='HANG'")
     box = page.get_by_label("Message the assistant")
     box.fill("slow question")
@@ -430,9 +432,9 @@ with sync_playwright() as pl:
     page.locator(".thread .live .steps li.completed").wait_for()
     page.get_by_text("Thinking", exact=True).click()
     page.get_by_text("A has two top folders.").wait_for()
-    page.keyboard.press("Alt+5")
+    visit("verify")
     page.get_by_text("Needs a check", exact=True).wait_for()
-    page.keyboard.press("Alt+0")
+    page.keyboard.press("Alt+1")
     page.get_by_role("button", name="Stop", exact=True).click()
     page.wait_for_function("window.stoppedChat")
     page.wait_for_function("!document.querySelector('#main textarea').disabled")
@@ -691,7 +693,7 @@ with sync_playwright() as pl:
     page.locator("#view-switch").get_by_role("button", name="Manual", exact=True).click()
     page.get_by_role("heading", name="Source", exact=True).wait_for()
     assert page.locator("#view-switch").get_by_role("button", name="Manual").get_attribute("aria-pressed") == "true"
-    assert not page.locator("#open-assistant").is_visible() and not page.get_by_label("Message the assistant").count()
+    assert not page.get_by_label("Message the assistant").count()
     wiz = page.locator(".specwizard")
     wiz.get_by_role("button", name="Next", exact=True).click()
     page.get_by_text("Pick where the files are now.", exact=True).wait_for()
@@ -730,7 +732,7 @@ with sync_playwright() as pl:
     page.get_by_text("need at least 3 days. The move pauses at the limit", exact=False).wait_for()
     # Back to Agentic: the status panel above the chat shows the same spec and its plan.
     page.locator("#view-switch").get_by_role("button", name="Agentic", exact=True).click()
-    page.locator('[data-go=console]').click()
+    visit("console")
     panel = page.get_by_role("region", name="Migration status")
     panel.get_by_text("Photos to B", exact=True).wait_for()
     panel.get_by_text("From this spec", exact=True).wait_for()
@@ -794,7 +796,7 @@ with sync_playwright() as pl:
     page.evaluate("window.operatorReady=false")
     page.get_by_role("navigation", name="Settings categories").get_by_role("button", name="Device").click()
     page.get_by_text("setup ready", exact=False).wait_for()
-    page.get_by_text("Show or hide the agent panel", exact=True).wait_for()
+    page.get_by_text("Console, Accounts, Policies, Activity", exact=True).wait_for()
     page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'assistant'}))")
     page.get_by_role("radio", name="Hermes").check()
     page.get_by_text("Advanced", exact=True).first.click()
@@ -828,7 +830,7 @@ with sync_playwright() as pl:
     page.evaluate("import('/js/app.js').then(m=>m.go('mail'))")
     page.get_by_text("Gmail is part of a Google source.", exact=False).wait_for()
     page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source={email:'a@example.org',used:0}})")
-    page.locator('[data-go=inventory]').click()
+    visit("inventory")
     page.get_by_role("button", name="Open Gmail").click()
     page.get_by_text("Connect Gmail A", exact=True).wait_for()
     assert page.locator('[data-go=inventory]').get_attribute("aria-current") == "page"
@@ -843,7 +845,7 @@ with sync_playwright() as pl:
     page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source=window.keptSource})")
     print("PASS device login, tenant, Gmail under a Google source and operator handoffs")
     page.evaluate("window.hermes = {...window.hermes, running: true, sandbox: {state: 'sandboxed'}}")
-    page.locator('#nav-settings').click()
+    visit("settings")
     page.get_by_role("navigation", name="Settings categories").get_by_role("button", name="Agent", exact=True).click()
     page.get_by_text("The agent's model (run by your AI provider) sees", exact=False).wait_for()
     # SE-7: Private names is one switch; the disclosure says what changes.
@@ -872,7 +874,7 @@ with sync_playwright() as pl:
     def click(label):
         page.locator("#main").get_by_role("button", name=label, exact=True).click()
 
-    page.locator('[data-go=studio]').click()
+    visit("studio")
     page.get_by_label("Rule name").fill("<b>Review</b>")
     click("Save version")
     assert page.locator("#main h3").inner_text() == "<b>Review</b>"
@@ -902,7 +904,7 @@ with sync_playwright() as pl:
     click("Test against draft")
     assert page.locator("#main tbody").get_by_text("Excluded").count() == 6
     assert page.get_by_text("Check real inventory").is_enabled()
-    page.locator('[data-go=security]').click()
+    visit("security")
     page.get_by_text("Before a migration").wait_for()
     assert not page.evaluate("Boolean(window.checked)")
     click("Run read-only checks")
@@ -917,7 +919,7 @@ with sync_playwright() as pl:
       S.accounts.source={email:'pilot@example.org'};
       S.scan={top:['Alpha','Beta','Gamma'].map((name,i)=>({id:String(i),name,folder:i===0,files:1,restricted:0,size:'1 MB',reason:i===2?'Blocked':null})), files:3,size:'3 MB',restricted:1};
     }""")
-    page.locator('[data-go=inventory]').click()
+    visit("inventory")
     page.get_by_label("Expand Alpha").click()
     page.get_by_label("Move Child").check()
     click("Select matching roots")
@@ -970,11 +972,9 @@ with sync_playwright() as pl:
         page.set_viewport_size({"width": width, "height": 800})
         rng.shuffle(screens)
         for screen in screens:
-            if rng.getrandbits(1):
-                page.locator("#toggle-nav").click()
-            button = page.locator(f"[data-go={screen}]")
-            button.click()
-            assert button.get_attribute("aria-current") == "page", (width, screen)
+            visit(screen)
+            place = page.locator("#nav [aria-current=page]")
+            assert place.count() == 1 and place.get_attribute("data-place") == places.get(screen, "console"), (width, screen)
             page.locator("#main h1").first.wait_for()
             assert not errors, (width, screen, errors)
     print("PASS navigation seed 1316, 24 transitions across four viewport changes")
@@ -1002,8 +1002,8 @@ with sync_playwright() as pl:
     page.evaluate(f"sessionStorage.clear(); sessionStorage.setItem('fresh-asked','1'); sessionStorage.setItem('fresh-test','1'); sessionStorage.setItem('job-test', {draft!r}); localStorage.setItem('assistant','none')")
     page.goto("http://localhost/index.html")
     page.locator("#main .accounts").wait_for()
-    assert page.evaluate("location.hash") == "#/accounts"
-    page.locator("[data-go=plan]").click()
+    assert page.evaluate("location.hash") == "#/connect"
+    visit("plan")
     page.wait_for_function("location.hash==='#/plan'")
     page.reload()
     page.locator("#main h1").first.wait_for()
@@ -1220,7 +1220,7 @@ with sync_playwright() as pl:
         page.set_viewport_size({"width": width, "height": 800})
         for view in ("agentic", "manual"):
             page.evaluate(f"import('/js/state.js').then(m => m.setMode('{view}'))")
-            for screen in ["console", "accounts", "inventory", "plan", "move", "verify", "approvals", "log", "studio", "security", "power", "settings"]:
+            for screen in ["console", "connect", "accounts", "inventory", "plan", "move", "verify", "approvals", "log", "studio", "security", "power", "settings"]:
                 page.evaluate(f"import('/js/app.js').then(a => a.go('{screen}'))")
                 page.locator("#main h1").first.wait_for()
                 found += a11y(f"{screen} {view} {width}px")
