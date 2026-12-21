@@ -10,6 +10,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-159 | 2026-12-22 | When something failed there was no local record of it to send in a bug report | Gap BE-12, open since B4 |
 | F-158 | 2026-12-22 | After a copy, B kept read access to every original in A for good | Maintainer decision during the gap audit |
 | F-157 | 2026-12-22 | A copy cost two billed Swytchcode calls per file: one share and one copy | Gap audit after the monthly limit ran out |
+| F-172 | 2026-12-22 | Twelve menu items, a top bar, step pills, a side chat and a status bar competed on every screen | Maintainer review |
 | F-171 | 2026-12-22 | Sign-in on the VM asked for a link to be copied into a browser by hand | Maintainer report |
 | F-170 | 2026-12-22 | Text copied on your own computer could not be pasted into the app on the VM | Maintainer report |
 | F-156 | 2026-12-22 | The README logo was static and said nothing about what the app does | Maintainer request |
@@ -210,6 +211,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** When A owns a folder and everything under it, every item is copied (nothing skipped, transferred or owned by someone else) and it holds at least two files, A shares the folder once and the files inside skip their own share. Only the topmost such folders are shared, so B gains read access to nothing outside the plan. A copy refused with 403 or 404 while Google passes the folder share down falls back to a share of that file and copies again. `SWYTCHDRIVE_SHARE_EACH_FILE=1` keeps one share per file. A 10,000-file copy in a few folders now takes about 10,000 copy calls plus one per folder.
 - **Regression check.** `job::tests::a_folder_is_shared_once_only_when_everything_under_it_is_copied` (skipped shortcut, someone else's file, a transferred subfolder and a one-file folder all keep per-file shares); e2e counts two shares for three files and a fallback share under `FAKE_SHARE_LAG=1`. The fake Drive now lets a file inherit its folders' shares.
 - **Lesson.** Count calls per item, not per run: the per-file cost is what a big move multiplies.
+### F-172 · The window showed five kinds of navigation at once
+- **Cause.** Each feature added its own menu entry, header control or strip. The chat existed twice: on Console and in a side panel.
+- **Fix.** Five places in the menu. A place with several screens lists them under its title. The chat is on Console only and keeps running while another screen is open. Smaller type, 32 px controls, sentence-case labels, a dot and a word for status, and one orange action per screen.
+- **Regression check.** `tests/desktop_smoke.py` opens every screen through the menu and its tabs, and runs axe on all of them at 1280 and 640 px.
+- **Lesson.** Adding a screen is not a reason to add a menu item.
+
 ### F-171 · Sign-in pages did not open on the viewer's computer
 - **Cause.** The handoff ran only with TigerVNC, its helper file and PyGObject on the client. The Swytchcode device sign-in never used it, because the client accepted Google links only. A client that was killed left its pipe behind, so the app thought someone was listening and links vanished.
 - **Fix.** The handoff runs for the browser view too and needs only Python. It opens the default browser with `--new-window` when that browser knows the flag, then falls back to the desktop portal, `xdg-open` or `open`. It accepts Swytchcode device pages and OpenAI's one device page as well. The app asks the pipe whether anyone reads it, and a new client clears what a killed one left. With no client at all (plain ssh and a forwarded port), the browser view opens the page itself, or shows an Open button.
