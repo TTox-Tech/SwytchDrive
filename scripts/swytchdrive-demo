@@ -120,7 +120,8 @@ if [[ $mode == --build ]]; then
   git archive "$rev" | tar -x -C "$context"
   podman build --build-arg TARGETARCH="$arch" -f "$context/packaging/container/desktop.Containerfile" -t "$image" "$context"
 else
-  podman pull --arch "$arch" "$image" || { echo "Check registry access or wait for CI. Use --build for a source build."; exit 1; }
+  # OPS-3: verified (when cosign is installed) and pulled by digest, never by tag alone.
+  image=$(bash scripts/vm-setup.sh --pin "$image" "$arch") || { echo "Check registry access or wait for CI. Use --build for a source build."; exit 1; }
 fi
 target=$(podman image inspect --format '{{.Id}}' "$image")
 name=swytchdrive-desktop
