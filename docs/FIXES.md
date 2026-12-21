@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-155 | 2026-12-22 | A large notice and sample-data captions broke up the README | Maintainer review of #80 |
 | F-154 | 2026-12-22 | The README showed the product in one clip at the top; the sections below it had nothing to look at | Maintainer review of #79 |
 | F-153 | 2026-12-22 | The README said Azure Blob and Google Cloud Storage were not built, listed 15 agent tools instead of 18, and buried the product under detail | Maintainer review |
 | F-152 | 2026-12-22 | The VM pulled the desktop image by a tag anyone with push access could move, and never checked who built it | Gap OPS-3 (build plan B10) |
@@ -207,6 +208,11 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Setup raises `execution_policy.max_response_bytes` to 1 MB in `manifest.json` for the Drive provider's entries only (raise only: a bigger limit or "no limit" someone set stays). Listings then ask for 1,000 files a page, Drive's maximum, and keep 200 when the manifest has no matching entry. Measured with the fake: a scan of 11,000 items went from 56 calls to 12.
 - **Regression check.** `swy::tests::response_limit_is_raised_only_for_this_provider_and_never_lowered`, `drive::tests::pages_follow_the_response_limit`, e2e "setup lets one Drive answer be 1 MB". The fake now writes a manifest entry on `get` and, with `FAKE_REAL_PAGES=1`, pages and cuts answers by bytes like swy.
 - **Lesson.** On a metered gateway the unit of cost is the call, not the byte: size pages to the largest answer the gateway allows, and count calls in tests.
+### F-155 · README notices repeated what the page already says
+- **Cause.** The pre-alpha notice repeated the badge and the Status table; the sample-data captions stated the obvious.
+- **Fix.** Removed them. The pre-alpha badge and the Status table, with its "Not yet" rows, stay as the one place that says what has not run for real.
+- **Lesson.** Say a limit once, where the reader looks for it.
+
 ### F-154 · One clip for the whole README
 - **Cause.** A single montage at the top stood in for a video that explains each part on its own.
 - **Fix.** Nine short clips from the same video (800 px, 12 fps, 1 to 3 MB each), one beside the text it explains: resume, object copy, CLI, app, agent, policies, Policy Studio, the three layers, audit log. Screenshots are folded.
