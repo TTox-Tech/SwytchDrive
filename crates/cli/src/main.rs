@@ -996,23 +996,34 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Plan { spec: true, .. } => {
             let spec = swytchdrive_core::spec::load(&ctx.data_dir)?.context("No migration spec saved. Save one with `swytchdrive spec --set FILE`.")?;
             if swytchdrive_core::objects_plan::endpoint_parts(&spec).is_some() {
+                // Counts come from the planner; every string printed is rebuilt here from the spec,
+                // the endpoint files and the plan file, so nothing that touched a key is echoed.
                 let p = swytchdrive_core::objects_plan::from_spec(&ctx.data_dir, &spec)?;
-                for (k, why) in &p.skips {
-                    println!("  skip {}: {}", k.escape_debug(), why.escape_debug());
+                let (a, b) = swytchdrive_core::objects_plan::endpoint_parts(&spec).context("not an endpoint spec")?;
+                let describe = |name: &str| -> Result<String> {
+                    let saved = swytchdrive_core::endpoints::list(&ctx.data_dir).into_iter().find(|e| e.name == name).context("No saved endpoint by that name.")?;
+                    Ok(swytchdrive_objects::Endpoint::load(std::path::Path::new(&saved.path))?.describe())
+                };
+                let path = swytchdrive_core::objects_plan::path(&ctx.data_dir, &spec);
+                let plan = swytchdrive_objects::Plan::open(&path)?;
+                for k in plan.skipped(20)? {
+                    println!("  skip {}: {}", k.src.escape_debug(), k.reason.escape_debug());
                 }
-                println!("From {} {}", p.source, p.prefix);
-                println!("To   {} {}", p.dest, p.prefix);
+                let prefix = spec.scope.include.first().map(String::as_str).unwrap_or("");
+                println!("From {} {prefix}", describe(a)?);
+                println!("To   {} {prefix}", describe(b)?);
                 println!("{} objects, {} to copy. {} skipped. Nothing changed yet.", p.items, human_bytes(p.bytes), p.skipped);
                 if p.route == "streamed" {
                     println!("Route: streamed through this machine (reads {}, writes {}, verify reads {}).", human_bytes(p.source_reads), human_bytes(p.dest_writes), human_bytes(p.verify_reads));
                 } else {
                     println!("Route: server-side copy. No bytes pass through this machine.");
                 }
-                for n in &p.notes {
+                for n in swytchdrive_core::objects_plan::notes(&spec) {
                     println!("Note: {n}");
                 }
-                println!("From spec {}\nPlan hash {}", spec.summary(), p.hash);
-                println!("Copy it with: {}", p.command);
+                let hash = plan.hash()?;
+                println!("From spec {}\nPlan hash {hash}", spec.summary());
+                println!("Copy it with: swytchdrive objects copy {} --approve {hash}", path.display());
                 return Ok(());
             }
             let (job, p) = swytchdrive_core::draft::from_spec(&ctx, &spec)?;
