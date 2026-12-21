@@ -42,6 +42,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | B8c gates and threat model | SE-5 policy gate in CI and pinned pack hashes, OPS-4 threat model v2, OPS-5 agent conformance suite and header regression test (F-141 to F-144, F-146) | #76 | Merged 21 Dec |
 | B9 more connectors | BE-10 GCS and Azure, BE-11 server-side copy inside one endpoint with carried checksums and the route and traffic in `objects plan` (F-148, F-149), AR-7 call count and the question for Swytchcode. Split out: BE-11b | #77 | Merged 21 Dec |
 | B10 ship | UX-9 Tauri API as a pinned module with `withGlobalTauri` off (F-151) and `strings.js` for the shell, Console, notifications, key cards and forms; UX-8 axe WCAG 2.2 AA pass on every screen (F-150) and the Orca checklist; OPS-2 draft release on tags with SHA256SUMS, cosign, SBOM and provenance; OPS-3 images signed and run by digest (F-152). Split out: UX-9b, OPS-2b | #78 | Merged 21 Dec |
+| Copy calls (AR-7, part) | One share per fully copied folder, read shares taken back after the copy (F-157, F-158) | next | Draft |
 
 Still open from B4: BE-12's redacted rotating app log. Still open from B5: UX-7 (endpoints managed in the app) and object storage plans built from a spec (today `swytchdrive objects plan`).
 
@@ -172,11 +173,13 @@ Open question for the Swytchcode team (the maintainer asks, not the agent): can 
 | Scan | 5 (1 with #70) | `files.list` at 200 per page; #70 moves to 1,000 |
 | Account checks | 2 | `about.get` per side |
 | Folders | 20 | one `files.create` per folder |
+| Share | 1,000 (about 20 with F-157) | one `permissions.create` per file; F-157 shares a fully copied folder once |
 | Copy | 1,000 | one `files.copy` per file; `find_copy` only on a retry |
-| Verify | 1,000 | one `files.get` per copied file |
-| Total | about 2,027 (2,023 with #70) | each one a separate `swy` process and one billed command |
+| Take access back | about 20 (F-158) | one `permissions.delete` per share, after every copy landed |
+| Verify | 1 | one listing of everything the job tagged in B (`job_files`), 1,000 files a page; `files.get` only for what it misses |
+| Total | about 1,065 (was about 2,027) | each one a separate `swy` process and one billed command |
 
-Verify is half of it. Verify can list the destination folders with `md5Checksum,size` instead of getting each file: about 20 to 25 calls instead of 1,000, with no new Swytchcode method. That is the next AR-7 change, after #70 to #74 land (they touch the same code). The rest needs Swytchcode: the question below is ready for the maintainer to send.
+Corrected 22 Dec: verify already lists B (the row above said one `files.get` per file); the per-file share was the other half, and F-157 removed it for folders that are copied whole. The rest needs Swytchcode: the question below is ready for the maintainer to send.
 
 > Can one `swy` process run several calls (a batch file, a long-running mode, or Drive's own batch endpoint), and is each call inside it billed as one command? A 1,000-file Drive copy makes about 2,000 calls today, one process each.
 
