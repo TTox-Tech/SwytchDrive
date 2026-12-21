@@ -4,15 +4,11 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
-<<<<<<< HEAD
-22 December 2026. `main` is at dad96ff: B1 to B10 and the Swytchcode call savings are merged. B10 (accessibility checks, strings file, Tauri API as a module, signed releases and images run by digest, F-150 to F-152) landed last.
-=======
-22 December 2026. `main` is at dad96ff: B1 to B10 and the Swytchcode call savings (PRs 70 to 78) are merged, CI green on all 30 checks, including image signing and publishing. Contributor rules live in one file, [CONTRIBUTING.md](../CONTRIBUTING.md). Next: gate R (the real pilot), then the open rows in the [plan](PLAN.md).
->>>>>>> 6793e17 (docs: keep contributor rules in CONTRIBUTING.md only)
+22 December 2026. `main` holds B1 to B10, the README and logo refresh (F-153 to F-157) and the Swytchcode call savings (PRs 70 to 74). CI was green on all 30 checks after B10 landed, including image signing and publishing. Contributor rules live in one file, [CONTRIBUTING.md](../CONTRIBUTING.md). Next: gate R (the real pilot), then the open rows in the [plan](PLAN.md).
 
 The daily limit test now runs in the foreground under GNU timeout (F-146). A local terminal probe confirmed that it can read the answer. Live copy behaviour remains unverified.
 
-21 December 2026. `main` is at 6b8b40b. Built and on `main`: batches B1 to B8b of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip", a method per folder, delta runs and automatic resume at the daily limit) and the gate R script. Fix log runs to F-156. B8a (post-quantum TLS for our own HTTPS, purpose-bound state, key rotation) and B8b (agent sandbox, tool budget and large-move confirm, Private names) are on main. The Swytchcode call savings (F-131 to F-135, F-145, F-147, PRs 70 to 74) and B8c (policy gate, pinned pack hashes, threat model v2, agent conformance, PR 76) are in review and land in that order. The policy gate passed 13 self-tests and the comparison against main. The focused F-144 test passed for unknown vault versions. CodeQL needs a fresh PR run.
+21 December 2026. Built and on `main`: batches B1 to B8b of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip", a method per folder, delta runs and automatic resume at the daily limit) and the gate R script. Fix log runs to F-156. B8a (post-quantum TLS for our own HTTPS, purpose-bound state, key rotation) and B8b (agent sandbox, tool budget and large-move confirm, Private names) are on main. The Swytchcode call savings (F-131 to F-135, F-145, F-147, PRs 70 to 74) and B8c (policy gate, pinned pack hashes, threat model v2, agent conformance, PR 76) are in review and land in that order. The policy gate passed 13 self-tests and the comparison against main. The focused F-144 test passed for unknown vault versions. CodeQL needs a fresh PR run.
 
 B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one endpoint, the route and traffic in `objects plan`, F-148 and F-149) is in review and lands after B8c.
 
@@ -164,7 +160,7 @@ When you finish a batch: move its items out of the table above only once they ar
 
 ## Local review checkpoint
 
-16 December 2026, CachyOS working tree based on c433677. Policy Studio compares installed policy execution fields with the pinned CLI listing after validation. CLI 2.28.3 listed 17 local policies. Empty optional strings and test fixture serialization differ. Effective workspace rules, plan entitlement and remote approval configuration remain unverified. See [approval documentation](https://docs.swytchcode.com/policies/human-approval/) and [plan limits](https://docs.swytchcode.com/guides/plans/). No new Google methods or dependencies.
+16 December 2026, CachyOS working tree based on `main` after PR #14. Policy Studio compares installed policy execution fields with the pinned CLI listing after validation. CLI 2.28.3 listed 17 local policies. Empty optional strings and test fixture serialization differ. Effective workspace rules, plan entitlement and remote approval configuration remain unverified. See [approval documentation](https://docs.swytchcode.com/policies/human-approval/) and [plan limits](https://docs.swytchcode.com/guides/plans/). No new Google methods or dependencies.
 
 The first three local pilot manifest entries passed SHA-256 verification. Read-only Drive metadata matched three unique source paths, 110,042 quota bytes, distinct account emails, local copy eligibility and known destination headroom. This does not verify remote contents. No saved pilot job, Drive changes or agent approval. Hermes 1.0.4 rejected the available 32,768-token model against its 64,000-token minimum. A separate Qwen 0.8B text model with 65,536 context subsequently returned the three expected references in copy mode via the isolated Hermes SDK with zero tools. The first unbounded attempt was stopped. The bounded prompt included the expected references and mode, so this tests structured output only. The model was unloaded. The operator wants ChatGPT-backed Hermes. A local SDK reply cannot establish this login.
 
@@ -268,7 +264,7 @@ F-43 adds provider-specific command detection and a user-confirmed native Linux 
 
 F-42 adds a manual port check for Hermes and OpenClaw. No assistant executable was on PATH and no listener was found on the three candidate ports. An existing Ollama model was listed but never loaded. No assistant was installed or started. A port check cannot confirm identity, credentials, model quality or gateway memory. ZeroClaw remains unpaired.
 
-CachyOS x86_64, debug build on f6e23bd with local changes. Each test started one isolated systemd user service with temporary home and state, CLI replaced by /usr/bin/false and no AI. Systemd MemoryCurrent includes child processes and charged cache. Rounded MiB at 9, 18 and 27 seconds on the setup screen follow.
+CachyOS x86_64, debug build on `main` after PR #12 with local changes. Each test started one isolated systemd user service with temporary home and state, CLI replaced by /usr/bin/false and no AI. Systemd MemoryCurrent includes child processes and charged cache. Rounded MiB at 9, 18 and 27 seconds on the setup screen follow.
 
 | Run | 9 s | 18 s | 27 s | Peak MiB |
 |---|---:|---:|---:|---:|

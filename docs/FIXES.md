@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-157 | 2026-12-22 | README and STATE were merged with conflict markers in them | Review of `main` after #83 |
 | F-156 | 2026-12-22 | The README logo was static and said nothing about what the app does | Maintainer request |
 | F-155 | 2026-12-22 | A large notice and sample-data captions broke up the README | Maintainer review of #80 |
 | F-154 | 2026-12-22 | The README showed the product in one clip at the top; the sections below it had nothing to look at | Maintainer review of #79 |
@@ -209,6 +210,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Setup raises `execution_policy.max_response_bytes` to 1 MB in `manifest.json` for the Drive provider's entries only (raise only: a bigger limit or "no limit" someone set stays). Listings then ask for 1,000 files a page, Drive's maximum, and keep 200 when the manifest has no matching entry. Measured with the fake: a scan of 11,000 items went from 56 calls to 12.
 - **Regression check.** `swy::tests::response_limit_is_raised_only_for_this_provider_and_never_lowered`, `drive::tests::pages_follow_the_response_limit`, e2e "setup lets one Drive answer be 1 MB". The fake now writes a manifest entry on `get` and, with `FAKE_REAL_PAGES=1`, pages and cuts answers by bytes like swy.
 - **Lesson.** On a metered gateway the unit of cost is the call, not the byte: size pages to the largest answer the gateway allows, and count calls in tests.
+### F-157 · Conflict markers reached `main`
+- **Cause.** The script that resolved a rebase conflict stopped on an error, the rebase went on, and the branch was pushed and merged with the markers in `README.md` and `docs/STATE.md`. No check looks at docs for them.
+- **Fix.** Both files resolved. The `scripts` job now fails when any tracked file has a line starting with a conflict marker.
+- **Regression check.** The new step fails on the broken commit and passes on this one.
+- **Lesson.** Check for markers before `git rebase --continue`, and let CI check again.
+
 ### F-156 · Animated logo for the README
 - **Fix.** A transparent SVG drawn from the approved lockup: files queue at a gate, a cursor presses Approve, the gate opens and the name follows. No script and no font. `assets/brand/tools/animate_lockup.py` writes the dark and light versions, and brand rule 8 names it as the one approved animation.
 - **Regression check.** With animation off, the drawing matches the static lockup. Under reduced motion the README serves the static files, because an SVG inside an image may not see that setting.
