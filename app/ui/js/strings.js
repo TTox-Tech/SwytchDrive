@@ -83,6 +83,7 @@ const en = {
   "storage.keysStored": "Keys for {name} saved in this computer's keychain.",
   "storage.keysForgotten": "Keys for {name} removed from the keychain.",
   "storage.explain": "Only approved destinations can receive copies; Swytchcode blocks the rest. Approval is yours alone: the agent cannot change it.",
+  "agent.codePageOpened": "The OpenAI page opened in your browser. Enter this code there:",
 
   // Time left on the Move screen.
   "eta.underMinute": "Under a minute left",
