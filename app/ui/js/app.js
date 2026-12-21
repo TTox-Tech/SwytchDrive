@@ -14,11 +14,12 @@ import audit from "./screens/audit.js";
 import settings from "./screens/settings.js";
 import mail from "./screens/mail.js";
 import consoleScreen from "./screens/console.js";
-import { offerFreshStart } from "./fresh.js";
+import { welcome } from "./fresh.js";
+import { newChat } from "./screens/assistant.js";
 import { chatOn, autoStartHermes } from "./gateway.js";
 import { t, applyStrings } from "./strings.js";
 
-const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, accounts, connect: accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
+const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, welcome, accounts, connect: accounts, inventory, plan, move, verify, approvals, log: audit, settings, mail };
 // Five places. A place with several screens lists them under its title: steps on Console, tabs elsewhere.
 const STEPS = ["connect", "inventory", "plan", "move", "verify"];
 const PLACES = {
@@ -33,6 +34,9 @@ const PARENT = { mail: "inventory", rehearsal: "studio" };
 const placeOf = name => Object.keys(PLACES).find(p => PLACES[p].includes(PARENT[name] ?? name));
 let current = null;
 
+// Pages that come before the app: no menu, no shortcuts.
+const GATES = ["setup", "welcome"];
+
 export async function go(name, opts = {}) {
   const screen = SCREENS[name];
   if (!screen) return;
@@ -40,7 +44,7 @@ export async function go(name, opts = {}) {
   // The screen lives in the address, so a reload (F5, Ctrl+R) comes back here instead of guessing.
   const route = `#/${name}`;
   if (location.hash !== route) history.replaceState(null, "", route);
-  $("#app").classList.toggle("gate", name === "setup");
+  $("#app").classList.toggle("gate", GATES.includes(name));
   const place = placeOf(name);
   $$("#nav button").forEach(b => (b.dataset.place === place ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   // Each render gets its own box. If another go() starts before this one finishes, this box is
@@ -107,7 +111,7 @@ function buildChrome() {
 }
 
 // Listed under Settings › Device and behind "?". Approve and Start never have a key.
-export const SHORTCUTS = [["Alt+1 … Alt+4", "places"], ["Alt+5", "settings"], ["Alt+P", "pause"], ["Alt+R", "retry"], ["Escape", "escape"], ["?", "list"]].map(([k, v]) => [k, t(`shortcuts.${v}`)]);
+export const SHORTCUTS = [["Alt+1 … Alt+4", "places"], ["Alt+5", "settings"], ["Ctrl+N", "newChat"], ["Alt+P", "pause"], ["Alt+R", "retry"], ["Escape", "escape"], ["?", "list"]].map(([k, v]) => [k, t(`shortcuts.${v}`)]);
 function showShortcuts() {
   dialog({ title: t("shortcuts.title"), body: [el("div", { className: "shortcuts" }, ...SHORTCUTS.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])), el("p", { className: "quiet small" }, t("shortcuts.never"))] });
 }
@@ -122,6 +126,11 @@ document.addEventListener("keydown", ev => {
     else if (k === "r" && current === "move") { ev.preventDefault(); $("#retry-failed")?.click(); }
     return;
   }
+  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === "n" && chatOn()) {
+    ev.preventDefault();
+    newChat();
+    return go("console").then(() => $("#main textarea")?.focus());
+  }
   if (ev.key === "?" && !typing && !$("dialog[open]")) { ev.preventDefault(); showShortcuts(); }
 });
 
@@ -130,7 +139,7 @@ async function start() {
   // Read before anything navigates: go() rewrites the address.
   const routed = location.hash.replace(/^#\//, "").split("/")[0];
   S.doctor = await quiet("doctor").catch(() => ({ cli: null, token: false }));
-  if (!S.doctor.cli || !S.doctor.configured || !(S.doctor.token || S.doctor.environment || S.doctor.session)) return go("setup");
+  if (!S.doctor.cli || S.doctor.locked || !S.doctor.configured || !(S.doctor.token || S.doctor.environment || S.doctor.session)) return go("setup");
   try {
     S.job = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 });
     refreshChrome();
@@ -147,26 +156,24 @@ async function start() {
   const resumable = !!S.job?.resumable;
   // Manual starts at Connect (the wizard needs connected accounts); Agentic at the chat.
   const home = chatOn() ? "console" : "connect";
-  const back = Object.hasOwn(SCREENS, routed) && routed !== "setup" ? routed : null;
-  await go(back ?? (resumable ? "move" : home));
-  welcomeBack(resumable);
+  const back = Object.hasOwn(SCREENS, routed) && !GATES.includes(routed) ? routed : null;
+  const open = () => go(back ?? (resumable ? "move" : home));
+  if (!await welcomeBack(open)) await open();
 }
 
 // A new app session that finds Google accounts still connected asks once: keep them or start
 // fresh. Asked once per app start (sessionStorage survives a reload, not a restart).
-async function welcomeBack(unfinished) {
-  try {
-    if (sessionStorage.getItem("fresh-asked")) return;
-    sessionStorage.setItem("fresh-asked", "1");
-  } catch { return; }
+async function welcomeBack(open) {
+  try { if (sessionStorage.getItem("fresh-asked")) return false; } catch { return false; }
   const got = await quiet("accounts").catch(() => null);
-  if (!got?.source && !got?.dest) return;
+  if (!got?.source && !got?.dest) return false;
   S.accounts = got;
-  refreshChrome();
-  offerFreshStart({ title: t("fresh.welcome"), unfinished, onDone: (fresh, signedOut) => {
-    if (signedOut) go("setup");
-    else if (fresh) go("connect");
-  } });
+  const answered = next => { try { sessionStorage.setItem("fresh-asked", "1"); } catch { /* asked again after a reload */ } next(); };
+  await go("welcome", {
+    onKeep: () => answered(open),
+    onFresh: signedOut => answered(() => go(signedOut ? "setup" : chatOn() ? "console" : "connect")),
+  });
+  return true;
 }
 window.addEventListener("unhandledrejection", e => { e.preventDefault(); if (!$("#live").textContent) say(String(e.reason), true); });
 start();

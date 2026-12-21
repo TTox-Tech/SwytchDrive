@@ -107,6 +107,17 @@ async function loadLedger() {
         button("Next", () => { offset += PAGE; loadLedger(); }, { disabled: offset + PAGE >= v.matched }))));
 }
 
+/** Start the plan the person approved in the chat, without leaving it. */
+export async function startApproved(plan) {
+  failure = null;
+  S.progress = null;
+  await call("start_move", { plan });
+  S.running = true;
+  S.job = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 }).catch(() => null);
+}
+export const pauseMove = async () => { await call("stop_move"); say("Pausing after in-flight calls finish…"); };
+export const resumeMove = async () => { failure = null; await call("start_move", { plan: S.job?.id }); S.running = true; };
+
 async function startOrResume(btn) {
   askToNotify();
   const run = async () => {

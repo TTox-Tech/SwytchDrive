@@ -133,6 +133,8 @@ export async function quiet(cmd, args) {
 // The shell adds its part to every screen head: a shared title, the view switch, step links or tabs.
 let addToHead = () => ({});
 export const setFrame = fn => { addToHead = fn; };
+/** What the shell adds, for a screen that draws its own head. */
+export const shellParts = () => addToHead();
 export function head(title, stateChip, loc, ...actions) {
   const { place, end, under } = addToHead();
   return el("header", {}, el("div", { className: "head" },

@@ -91,9 +91,9 @@ export default {
           button("Start fresh", ev => busy(ev.currentTarget, async () => {
             if (guard(out)) return;
             S.accounts = await quiet("accounts").catch(() => S.accounts);
-            offerFreshStart({ onDone: (fresh, signedOut) => {
+            offerFreshStart({ unfinished: !!S.job?.resumable, onDone: signedOut => {
               if (signedOut) go("setup");
-              else if (fresh) out.textContent = "Both Google accounts are signed out. Connect new ones on Connect.";
+              else out.textContent = "Both Google accounts are signed out. Connect new ones on Connect.";
             } });
           }))),
           el("small", {}, "Signs both accounts out of SwytchDrive, for a new person or a new session. Accounts are connected on Connect or in chat.")),
