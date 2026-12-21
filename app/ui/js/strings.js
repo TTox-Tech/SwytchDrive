@@ -36,6 +36,10 @@ const en = {
   "notify.stopped": "Move stopped",
   "notify.stoppedBody": "Open SwytchDrive to see why. Nothing in A was changed.",
 
+  // Move screen: read access left behind after a copy (F-158).
+  "move.sharesLeft.one": "B can still read {n} of A's originals through a share this move made. Run `swytchdrive setup` so Swytchcode can remove it, then resume the move.",
+  "move.sharesLeft.other": "B can still read {n} of A's originals through shares this move made. Run `swytchdrive setup` so Swytchcode can remove them, then resume the move.",
+
   // Time left on the Move screen.
   "eta.underMinute": "Under a minute left",
   "eta.minutes": "About {m} min left",

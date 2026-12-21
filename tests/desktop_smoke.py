@@ -1126,6 +1126,16 @@ with sync_playwright() as pl:
     assert page.evaluate("window.started") is None
     assert not errors, errors
     print("PASS daily copy limit pause starts again by itself, can be cancelled, and a resume names its item")
+    # F-158: a finished copy whose shares could not be taken back says so on the Move screen.
+    page.evaluate("""import('/js/state.js').then(m=>{m.S.running=false; m.S.progress={done:5,total:5,failed:0,waiting:0,shares_left:2};
+      return import('/js/app.js').then(a=>a.go('move'))})""")
+    page.get_by_text("B can still read 2 of A's originals through shares this move made.", exact=False).wait_for()
+    page.evaluate("""import('/js/state.js').then(m=>{m.S.progress={done:5,total:5,failed:0,waiting:0,shares_left:0};
+      return import('/js/app.js').then(a=>a.go('move'))})""")
+    page.get_by_text("Transfer finished. Verify the results before you rely on B.", exact=True).wait_for()
+    assert page.get_by_text("B can still read", exact=False).count() == 0
+    assert not errors, errors
+    print("PASS a finished copy names the read shares it could not take back")
     # UX-8: axe-core (pinned in tests/vendor) checks WCAG 2.2 A and AA on every screen, in the
     # Agentic and Manual views, at 1280 px and at 640 px (what 200% zoom gives a 1280 px window),
     # and on the shortcuts dialog. Any violation fails the run.
