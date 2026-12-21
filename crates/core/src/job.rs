@@ -362,6 +362,8 @@ impl Job {
         *self = saved;
         crate::studio::Library::load(dir)?.check_revision(&self.rule_revision)?;
         d.swy.validate_drive_policy(d.m)?;
+        // A transfer changes owners in A: the next scan lists A again (F-132).
+        crate::mark_scan_stale(dir);
         self.validate_accounts(d)?;
         d.swy.set_list(JOB_FILES, &self.allowed_ids())?;
         // A pause asked for by the assistant (or any other process) arrives as a file.
