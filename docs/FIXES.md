@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-170 | 2026-12-22 | Text copied on your own computer could not be pasted into the app on the VM | Maintainer report |
 | F-156 | 2026-12-22 | The README logo was static and said nothing about what the app does | Maintainer request |
 | F-155 | 2026-12-22 | A large notice and sample-data captions broke up the README | Maintainer review of #80 |
 | F-154 | 2026-12-22 | The README showed the product in one clip at the top; the sections below it had nothing to look at | Maintainer review of #79 |
@@ -160,6 +161,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-170 · Paste from your own computer did nothing
+- **Cause.** The launcher started TigerVNC with `-SendClipboard=0`, and the browser view had code for text leaving the app but none for text going in.
+- **Fix.** The viewer now sends this computer's clipboard, never the mouse selection. `SWYTCHDRIVE_CLIPBOARD=off` keeps it on this computer. In the browser view, Ctrl+V or Cmd+V hands over that one text and then presses Ctrl+V in the app.
+- **Regression check.** `tests/webvnc_page.py` (new, in the browser job), `tests/demo_browser.py` and `tests/vm_update.sh`. By hand: the page against a real Xvnc through websockify 0.13.0, where a field on the remote desktop received the pasted text.
+- **Lesson.** A safe default that blocks a basic action needs a reason the user can see and a switch.
 
 ### F-147 · Comparing status across rotation failed with call accounting
 - **Trigger.** The key rotation test stopped at the status comparison after integrating #73.

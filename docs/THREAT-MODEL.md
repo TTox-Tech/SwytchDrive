@@ -23,6 +23,14 @@ This authenticates the transport, not a human click or the OAuth state. A compro
 VM could still trigger an allowed sign-in page. Verify the account and request before
 approving. Unknown forms require manual review. Do not forward arbitrary browser URLs.
 
+### Clipboard on the VM view
+
+Paste needs this computer's clipboard to reach the VM. In the browser view one text crosses, on
+the paste key press only. TigerVNC sends the clipboard when its window has focus, so a password
+copied elsewhere can reach the VM's X display, where every program in that container can read it.
+The container runs only SwytchDrive and its agent, and the text travels inside the SSH tunnel.
+The mouse selection is never sent. `SWYTCHDRIVE_CLIPBOARD=off` stops TigerVNC from sending.
+
 ## Contents
 
 - [1. Assets](#1-assets)

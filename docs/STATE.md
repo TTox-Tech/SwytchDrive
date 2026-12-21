@@ -38,6 +38,10 @@ B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one e
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
 
+## Paste from your own computer (F-170)
+
+22 December 2026. Text copied on the computer in front of you pastes into the app, in the browser view and in TigerVNC. `SWYTCHDRIVE_CLIPBOARD=off` turns it off for TigerVNC. Verified against a real Xvnc on one machine. Not verified yet: the VM itself, a KDE Wayland client, and Safari or Cmd+V on a real Mac.
+
 ## README rewritten, with a demo at the top (F-153)
 
 22 December 2026. The README opens with an 18-second demo GIF, is about a quarter shorter, and matches the code again: Google Cloud Storage and Azure Blob work from the CLI, the agent has 18 tools, the policy packs hold 17 and 3 policies. Its status table separates what passes in tests from what has run for real. The GIF is cut from the product video, uses sample data and still labels GCS and Azure as "next". Nine more clips from the same video sit in the sections they explain (F-154); all ten come to about 23 MB. Verified by checking every relative link and anchor, and the tool and policy counts against `mcp.rs` and the two packs. Nothing in the app changed.
