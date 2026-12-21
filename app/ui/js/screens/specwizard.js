@@ -254,7 +254,8 @@ export function statusPanel() {
     const left = eta();
     const move = S.running && p?.total ? `${n(p.done)} of ${n(p.total)} moved${p.failed ? ` · ${n(p.failed)} failed` : ""}${left ? ` · ${left}` : ""}`
       : p?.total ? `${n(p.done)} of ${n(p.total)} done` : "No move yet";
-    box.replaceChildren(
+    // replaceChildren turns null into the text "null", so drop empty slots first (F-140).
+    box.replaceChildren(...[
       el("div", {}, el("span", { className: "label" }, "Spec"),
         v ? el("span", {}, v.spec.name) : el("span", { className: "quiet" }, "None yet. Tell the agent what to move, or switch to Manual."),
         v ? el("span", { className: "quiet small mono", title: v.summary }, ` · ${v.hash.slice(0, 12)}`) : null),
@@ -262,7 +263,7 @@ export function statusPanel() {
         jobId ? el("span", { className: "mono" }, jobId) : el("span", { className: "quiet" }, "Not built"),
         v?.planned ? chip("ok", "From this spec") : null),
       el("div", {}, el("span", { className: "label" }, "Move"), el("span", {}, move)),
-      v?.next_run ? nextRun(v.next_run) : null);
+      v?.next_run ? nextRun(v.next_run) : null].filter(Boolean));
   };
   panel = box;
   box.paint(true);
