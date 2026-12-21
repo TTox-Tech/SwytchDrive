@@ -1,6 +1,6 @@
 # Security threat model
 
-Method: STRIDE per trust boundary, ranked by likelihood × impact. Scope: SwytchDrive v0.1 (desktop + CLI, Google Drive). Reporting a vulnerability: [SECURITY.md](../SECURITY.md).
+Method: STRIDE per trust boundary, ranked by likelihood × impact. Scope (version 2, 21 December 2026): the desktop app, the CLI and the container demo; Google Drive and Gmail through Swytchcode; object storage (S3, R2, OCI, S3-compatible, local) from the CLI; the agent (Hermes today) with its MCP tools; saved chats; Telegram approvals; the VM browser view. Reporting a vulnerability: [SECURITY.md](../SECURITY.md).
 
 ## Pilot boundaries
 
@@ -44,6 +44,11 @@ approving. Unknown forms require manual review. Do not forward arbitrary browser
 | Job and scan | File names, folder layout, progress | `job.db` (each row encrypted), `scan.sdv` (encrypted) |
 | Rule pack | The safety net | `swy-project/.swytchcode/integrations/policies.json` |
 | Assistant key | Spends the user's model credits | OS keyring |
+| Data key (and retired keys) | Opens every local state file | OS keyring, or a passphrase-sealed secret file when headless |
+| Storage endpoint keys | Read and write buckets | OS keyring (never in endpoint files or chat) |
+| Saved chats | The person's words, check results, agent replies | `chats/<id>.sdv` (SDV2, bound to the chat id) |
+| Telegram bot token and bound chat | Approve or deny moves | Vault secrets |
+| Report-signing seed | Proves a move report is ours | OS keyring |
 
 ## 2. Actors
 
@@ -55,17 +60,25 @@ approving. Unknown forms require manual review. Do not forward arbitrary browser
 | Network attacker | Sees or tampers with traffic | Steal tokens, change calls |
 | Future quantum attacker | Decrypts recorded classical key exchanges | Read old sealed reports |
 | Compromised dependency or sidecar | Runs code in the app | Anything |
+| Agent plugin or tool on the agent's host | Runs inside the agent's process | Read SwytchDrive state, reach the keychain |
+| Another account on the demo VM | Can reach the VM's loopback ports | Watch or drive the desktop |
+| Stranger who finds the Telegram bot | Sends messages to it | Become the approver |
+| Malicious or misconfigured storage endpoint | Answers object calls | Serve changed bytes, swallow writes |
 
 ## 3. Trust boundaries
 
 | # | Boundary | Crossing |
 |---|---|---|
-| TB1 | Webview ↔ Rust | Tauri IPC (13 commands, 3 events) |
+| TB1 | Webview ↔ Rust | Tauri IPC (commands listed in [API.md](API.md#2-desktop-ipc-tauri-commands); pushed events) |
 | TB2 | Rust ↔ Swytchcode CLI | Process spawn with argv, no shell |
 | TB3 | Swytchcode ↔ Google | HTTPS |
 | TB4 | Rust ↔ assistant | HTTP on loopback |
 | TB5 | Rust ↔ disk and keyring | Files, OS keyring API |
 | TB6 | Agent gateway ↔ app's tool server | Unix socket in a 0700 folder (peer uid checked), reached by the `mcp --socket` bridge; the gateway runs under bubblewrap where available |
+| TB7 | CLI ↔ object storage | HTTPS (rustls on aws-lc-rs) through OpenDAL; each batch first passes a governed intent through `swy exec` to a loopback listener that hands out a one-time grant |
+| TB8 | App ↔ saved chats | `chats/<id>.sdv` files, SDV2 with the chat id as associated data |
+| TB9 | Person's browser ↔ VM desktop | noVNC on the VM's 127.0.0.1:6080 inside the SSH tunnel, VNC password |
+| TB10 | App ↔ Telegram | HTTPS to the person's own bot (post-quantum hybrid key exchange offered first) |
 
 ## 4. STRIDE analysis
 
@@ -87,6 +100,13 @@ approving. Unknown forms require manual review. Do not forward arbitrary browser
 | T14 | TB6 | Information disclosure / Elevation | The agent (or a plugin it loads) reads the data folder, `~/.swytchcode` or the keyring | Tools served by the app over a private socket; the gateway gets no SwytchDrive variables, Swytchcode token or session bus; bubblewrap hides those folders, checked by a probe; Settings › Agent shows the state (F-136) | Low with bubblewrap, **Medium** without (container images, Windows, macOS) |
 | T15 | TB6 | Denial of service | The agent loops on tools | 40 calls and 8 successful changes per message from the person (F-137) | Low |
 | T16 | TB4 | Information disclosure | File names reach the model provider | Disclosed in Setup and Settings; Private names keeps them on the machine (F-138) | Low |
+| T17 | TB7 | Tampering | A bucket serves changed bytes, or a write is swallowed | Reads pinned by ETag If-Match; SHA-256 verify after copy; never overwrite, never delete | Low |
+| T18 | TB7 | Elevation | A copy reaches a destination nobody approved | Destination must be on the approved list (person's choice); plan hash approval; one-time grant per batch from the loopback listener | Low |
+| T19 | TB7 / TB5 | Information disclosure | Storage keys leak into a file, log or the chat | Endpoint files hold no keys; keys in the keychain; a key typed into the chat is removed before sending (F-113, SE-4) | Low |
+| T20 | TB8 | Tampering | A chat file is swapped for another to change what the agent "said" | SDV2 binds each chat to its id; a swapped file fails to open (F-130) | Low |
+| T21 | TB9 | Information disclosure / Spoofing | Another account on the VM watches or drives the desktop | Loopback only, inside SSH, VNC password; websockify forwards only to the container's VNC port | **Medium** (shared VM accounts) |
+| T22 | TB10 | Spoofing | A stranger taps Approve on the bot | Chat bound once with a one-time code shown locally; each request has a nonce and the plan fingerprint and a deadline | Low |
+| T23 | TB5 | Tampering | The built-in policy pack is changed in a PR to allow more | CI policy gate fails a loosening unless `policies/CHANGES.md` names it; pack hash pinned in the build; installed pack compared with the build before every move (F-141) | Low |
 
 ## 5. Agent-specific threats
 
@@ -117,7 +137,9 @@ Grounded in [RESEARCH.md](RESEARCH.md) (R1–R4).
 | ID | Risk | Owner | Plan |
 |---|---|---|---|
 | R1 | Google tokens sit in Swytchcode's `~/.swytchcode/credentials.db`; whether OAuth tokens there are encrypted at rest isn't documented | Swytchcode | Ask Swytchcode; recommend full-disk encryption |
-| R2 | Local policy files can be edited by the same user | SwytchDrive | Workspace-linked signed policies; verify policy hash at start |
+| R2 | Local policy files can be edited by the same user | SwytchDrive | Done: the installed pack must equal the build's pinned pack before a move, and mismatches name both hashes (F-141). Still open: workspace-linked signed policies, so the same user cannot also replace the binary's pack |
+| R6 | Without bubblewrap (container images, Windows, macOS) the agent runs with the person's rights; only its environment is clean | SwytchDrive | Install bubblewrap in the desktop image; Landlock or an AppContainer on other systems |
+| R7 | A real agent version may call tools differently from the fake model the red team uses | SwytchDrive | Conformance run per agent version ([AGENTS-CONFORMANCE.md](AGENTS-CONFORMANCE.md)) before it is listed as supported |
 | R3 | Seal's HKDF doesn't bind the recipient's X25519 key (X-Wing does) | SwytchDrive | Move to X-Wing |
 | R4 | Unsigned binaries in v0.1 | SwytchDrive | Code signing for Windows; signed AppImage |
 | R5 | Swytchcode's Google app verification status is unknown; users may see an unverified-app screen | Swytchcode | Confirm; fallback to bring-your-own OAuth client |
@@ -129,4 +151,7 @@ Grounded in [RESEARCH.md](RESEARCH.md) (R1–R4).
 - [ ] New method id added to `methods.rs` **and** to the rule-pack allowlist, with a test
 - [ ] Untrusted text (file names, assistant output) shown with `textContent` only
 - [ ] No secrets in logs, errors or reports
+- [ ] A new boundary (process, socket, port, store or remote service) gets a row in §3 and its threats in §4
+- [ ] Anything the agent can newly reach is a tool in `mcp.rs` with a red-team case, counts against the tool budget, and respects Private names
+- [ ] A policy pack change updates `policies/PACK.sha256`; a loosening is named in `policies/CHANGES.md`
 - [ ] `cargo clippy -D warnings`, `cargo test`, `tests/e2e.sh` and `cargo audit` pass
