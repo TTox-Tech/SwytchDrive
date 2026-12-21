@@ -6,6 +6,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 |---|---|---|---|
 | F-147 | 2026-12-21 | Rotation status includes the monthly counter | E2E on #73 with B8a |
 | F-145 | 2026-12-21 | Cached scan replies need the current Private names setting | Integration of #72 with B8b |
+| F-135 | 2026-12-21 | The agent's "copy everything" preview listed all of A on every call, and preflight with a folder could list it twice | Dry run call count |
 | F-134 | 2026-12-21 | Nothing showed how many billed Swytchcode calls a run made, so the monthly limit ran out unseen | Swytchcode monthly limit used up before the real pilot |
 | F-133 | 2026-12-21 | "Scan for changes" on the status panel only opened the Scan screen when a scan was already loaded | Dry run audit |
 | F-132 | 2026-12-21 | Every scan listed all of A again, even one made a minute earlier, and each listing is billed | Swytchcode monthly limit used up before the real pilot |
@@ -158,6 +159,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Read the setting at reply time just as a fresh scan does.
 - **Regression check.** The red team switches Private names on after a scan and requires a reused reply with kinds and no names.
 - **Lesson.** A saved scan may predate the current privacy choice.
+### F-135 · The agent's "copy everything" preview listed all of A on every call, and preflight with a folder could list it twice
+- **Trigger.** Call count of the dry run: `preview_copy_all` (and `preflight --folder`) cost a full scan each time.
+- **Cause.** `inspect_drive` scanned A for the folder summary and again for the copy preview, and never looked at the saved scan.
+- **Fix.** It lists A at most once, and not at all when a recent saved scan exists (F-132's rule). A fresh listing there is still not saved, so the agent's scan refs stay valid.
+- **Regression check.** e2e: `preflight --folder` after a scan returns the same summary with only the two account checks billed.
+- **Lesson.** A read that feeds a preview is the same read as the scan: route both through one place that knows what is already on disk.
 
 ### F-134 · Nothing showed how many billed Swytchcode calls a run made, so the monthly limit ran out unseen
 - **Trigger.** The maintainer found the Swytchcode monthly limit used up with no warning from SwytchDrive.
