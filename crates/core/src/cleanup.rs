@@ -244,7 +244,7 @@ mod tests {
     }
 
     fn job(entries: Vec<Entry>) -> Job {
-        Job { rule_revision: String::new(), id: "j".into(), source_email: "a@x".into(), dest_email: "b@x".into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], spec: None }
+        Job { rule_revision: String::new(), id: "j".into(), source_email: "a@x".into(), dest_email: "b@x".into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, spec: None }
     }
 
     #[test]

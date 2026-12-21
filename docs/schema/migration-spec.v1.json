@@ -22,7 +22,7 @@
       "description": "include and exclude together hold at most 200 entries."
     },
     "method": { "enum": ["copy", "transfer"], "default": "copy" },
-    "conflicts": { "enum": ["keep_both", "skip"], "default": "keep_both", "description": "Nothing is ever overwritten or deleted." },
+    "conflicts": { "enum": ["keep_both", "skip"], "default": "keep_both", "description": "keep_both copies again beside what is there; skip leaves out an item the destination already has (Drive: a copy an earlier SwytchDrive move made, found by its private tag). Nothing is ever overwritten or deleted." },
     "verify": { "enum": ["size", "checksum", "read_back"], "default": "checksum" },
     "schedule": {
       "default": { "kind": "once" },

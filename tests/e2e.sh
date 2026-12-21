@@ -443,4 +443,19 @@ json.dump(s, open(sys.argv[2], 'w'))" "$T/state0.json" "$FAKE_STATE" "$T"
   grep -q "^E-212: " "$T/limit-again.txt" && [ "$(copies)" = 1 ]
 )
 ok "daily copy limit: the plan names the days, the move pauses at 750 GB with E-212 and copies nothing more inside 24 hours"
+# Spec conflicts "skip" (B7a): a second move of the same folder leaves out what B already has.
+(
+  export SWYTCHDRIVE_HOME=$T/skip-home FAKE_STATE=$T/skip-state.json
+  python3 -I -c "import json,sys; s=json.load(open(sys.argv[1])); s['dest_list']=s['dest_list'].replace(sys.argv[3]+'/home/', sys.argv[3]+'/skip-home/'); json.dump(s, open(sys.argv[2], 'w'))" "$T/state0.json" "$FAKE_STATE" "$T"
+  $BIN setup >/dev/null && $BIN login >/dev/null 2>&1
+  $BIN connect source --email a@example.com >/dev/null 2>&1 && $BIN connect dest --email b@example.com >/dev/null
+  $BIN scan >/dev/null 2>&1
+  copies() { python3 -I -c "import json,sys; print(sum(1 for f in json.load(open(sys.argv[1]))['files'].values() if f.get('owner')=='b@example.com' and f['mime']!='application/vnd.google-apps.folder'))" "$FAKE_STATE"; }
+  $BIN plan --select G --mode copy >/dev/null && move_yes >/dev/null; [ "$(copies)" = 1 ]
+  sed 's/"1AbCdEfGhIjK"/"F"/; s/"keep_both"/"skip"/' "$ROOT/docs/schema/examples/drive-to-drive.json" > "$T/skip-spec.json"
+  $BIN spec --set "$T/skip-spec.json" >/dev/null && $BIN plan --spec >/dev/null && move_yes >/dev/null
+  [ "$(copies)" = 2 ] || { echo "FAIL: copies $(copies)"; exit 1; }  # a.jpg copied, b.jpg left out (3 = two folders and a.jpg)
+  $BIN verify > "$T/skip-verify.txt"; grep -q "^3 of 3 items verified" "$T/skip-verify.txt" || { cat "$T/skip-verify.txt"; exit 1; }
+)
+ok "spec conflicts skip: a second move leaves out the file an earlier move copied"
 echo "all e2e tests passed"
