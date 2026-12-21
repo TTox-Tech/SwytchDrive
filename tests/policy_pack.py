@@ -46,7 +46,12 @@ with TemporaryDirectory() as home:
         src = json.loads(Path(sys.argv[2]).read_text())["tools"]
         file = config / "tooling.json"
         sandbox = json.loads(file.read_text())
-        tools = {name: src[name] for name in pack["lists"]["drive_methods"]}
+        # Removing B's read access afterwards is optional (F-158); a catalog without it still runs moves.
+        optional = {"drive.file.permissions.delete"}
+        missing = [n for n in pack["lists"]["drive_methods"] if n not in src and n not in optional]
+        if missing:
+            sys.exit("Catalog lacks " + ", ".join(missing))
+        tools = {name: src[name] for name in pack["lists"]["drive_methods"] if name in src}
         for method, fields in [("drive.file.permissions.create", ["type", "emailAddress"]),
                                ("drive.file.update", ["trashed", "name", "appProperties"])]:
             body = next(i["body"] for i in tools[method]["inputs"] if "body" in i)
