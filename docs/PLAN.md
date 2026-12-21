@@ -38,6 +38,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | Scan billing (AR-7, part) | 1,000 files per listing page (F-131) | #70 | In review |
 | Scan reuse (AR-7, part) | Recent scans reused, Private names on reused replies (F-132, F-133, F-145) | #72 | In review |
 | Call counter (AR-7, part) | Per-run and monthly billed call counts (F-134, F-147) | #73 | In review |
+| Preview reuse (AR-7, part) | Copy preview and `preflight --folder` list A at most once (F-135) | #74 | In review |
 | B8c gates | SE-5, OPS-4, OPS-5 | | Next |
 | B8c gates and threat model | SE-5, OPS-4, OPS-5 | | Planned |
 | B9 more connectors | BE-10, BE-11, AR-7 | | Planned |
