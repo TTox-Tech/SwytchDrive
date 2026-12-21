@@ -107,7 +107,7 @@ Use maker.svg for “by TTox.Tech” and partner.svg for “governed by Swytchco
 5. Use only the two supplied inks or off-white mono.
 6. Skip shadows, gradients, glows and bevels.
 7. Keep the mark off photos, busy fills and light surfaces.
-8. Never animate the logo as a switch or fuse it with a partner mark.
+8. Never animate the logo as a switch or fuse it with a partner mark. The one approved animation is lockup-animated.svg (lockup-light-animated.svg on light pages), for web pages and the README: files wait at a gate, Approve is pressed, the name follows them. It comes from tools/animate_lockup.py, and the static lockup replaces it under reduced motion.
 
 ### Master SVG
 
