@@ -150,6 +150,8 @@ enum Cmd {
         #[arg(long, value_name = "FILE")]
         check: Option<String>,
     },
+    /// Error codes and their fixes (docs/ERRORS.md). With a code, only that one.
+    Errors { code: Option<String> },
     /// What state SwytchDrive is in, from local files only, as JSON.
     Ready,
     /// A support bundle with no personal data: versions, platform, readiness, jobs, audit state.
@@ -300,9 +302,20 @@ fn main() {
         return;
     }
     if let Err(e) = run(Cli::parse()) {
-        eprintln!("error: {e:#}");
+        eprintln!("error: {}", swytchdrive_core::errors::explain(&format!("{e:#}")));
         std::process::exit(1);
     }
+}
+
+fn errors(code: Option<&str>) -> Result<()> {
+    use swytchdrive_core::errors::CATALOGUE;
+    let want = code.map(|c| c.trim().to_ascii_uppercase());
+    let list: Vec<_> = CATALOGUE.iter().filter(|e| want.as_deref().is_none_or(|w| e.code == w)).collect();
+    anyhow::ensure!(!list.is_empty(), "No error code {}. Run `swytchdrive errors` for the list.", code.unwrap_or_default());
+    for e in list {
+        println!("{}  {}\n       {}", e.code, e.title, e.fix);
+    }
+    Ok(())
 }
 
 fn objects(c: ObjCmd) -> Result<()> {
@@ -686,6 +699,9 @@ fn run(cli: Cli) -> Result<()> {
     if let Cmd::Objects(c) = cli.cmd {
         return objects(c);
     }
+    if let Cmd::Errors { code } = &cli.cmd {
+        return errors(code.as_deref());
+    }
     let ctx = Ctx::open()?;
     match cli.cmd {
         Cmd::Setup { replace_pack } => {
@@ -1023,7 +1039,7 @@ fn run(cli: Cli) -> Result<()> {
             approve::Telegram::forget()?;
             println!("Approvals off.");
         }
-        Cmd::Mcp | Cmd::Objects(_) => unreachable!("served before opening the context"),
+        Cmd::Mcp | Cmd::Objects(_) | Cmd::Errors { .. } => unreachable!("served before opening the context"),
         Cmd::AgentKey { agent: name } => {
             let a = agent::Agent::parse(&name)?;
             vault::secret_set(a.key_name(), &read_stdin_secret("Agent API key: ")?)?;

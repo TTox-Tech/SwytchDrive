@@ -391,6 +391,13 @@ $BIN spec --set - < "$ROOT/docs/schema/examples/drive-to-drive.json" > "$T/spec.
 $BIN spec > "$T/spec.txt"; grep -qE "^spec [0-9a-f]{64}$" "$T/spec.txt"
 $BIN diagnostics | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d['spec']['method']=='copy' and 'example.com' not in json.dumps(d)"
 ok "spec: check, refuse unknown fields, save from stdin, show its hash, diagnostics without accounts"
+# Error codes (B6b): a failing command names its code and fix; `errors` lists them.
+if $BIN spec --check "$T/bad-spec.json" > "$T/err.txt" 2>&1; then echo "FAIL: bad spec passed"; exit 1; fi
+grep -q "^E-303: Check it against docs/schema" "$T/err.txt"
+$BIN errors E-204 > "$T/errs.txt"; grep -q "^E-204  Not enough space" "$T/errs.txt"
+[ "$($BIN errors | grep -c '^E-')" -ge 28 ]
+if $BIN errors E-999 >/dev/null 2>&1; then echo "FAIL: unknown error code listed"; exit 1; fi
+ok "errors: a failing command names its code and fix; errors lists the catalogue"
 # Gate R script: the whole real path on one small folder, in a fresh home, answering y on a terminal.
 (
   export SWYTCHDRIVE_HOME=$T/pilot-home FAKE_STATE=$T/pilot-state.json

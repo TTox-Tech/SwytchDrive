@@ -333,7 +333,8 @@ fn handle(line: &str, call: Call) -> Option<Value> {
             let args = msg["params"].get("arguments").cloned().unwrap_or_else(|| json!({}));
             match call(name, &args) {
                 Ok(v) => json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": false}),
-                Err(e) => json!({"content": [{"type": "text", "text": format!("{e:#}")}], "isError": true}),
+                // The agent gets the same code and fix a person would, so it can say what to do.
+                Err(e) => json!({"content": [{"type": "text", "text": crate::errors::explain(&format!("{e:#}"))}], "isError": true}),
             }
         }
         _ => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not found"}})),
