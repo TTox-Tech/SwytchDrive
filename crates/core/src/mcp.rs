@@ -347,7 +347,13 @@ fn handle(line: &str, call: Call) -> Option<Value> {
             match call(name, &args) {
                 Ok(v) => json!({"content": [{"type": "text", "text": v.to_string()}], "structuredContent": v, "isError": false}),
                 // The agent gets the same code and fix a person would, so it can say what to do.
-                Err(e) => json!({"content": [{"type": "text", "text": crate::errors::explain(&format!("{e:#}"))}], "isError": true}),
+                Err(e) => {
+                    let msg = crate::errors::explain(&format!("{e:#}"));
+                    // The name comes from the agent: keep it short and plain in the log.
+                    let tool: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(40).collect();
+                    crate::applog::warn(format!("agent tool {tool} refused: {msg}"));
+                    json!({"content": [{"type": "text", "text": msg}], "isError": true})
+                }
             }
         }
         _ => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not found"}})),

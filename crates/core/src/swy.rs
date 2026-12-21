@@ -285,6 +285,13 @@ impl Swy {
     pub fn exec(&self, tool: &str, tenant: &str, call: &Call) -> std::result::Result<Value, SwyError> {
         let started = std::time::Instant::now();
         let r = self.exec_raw(tool, tenant, call);
+        let ms = started.elapsed().as_millis();
+        // The app log keeps failures and slow calls, never inputs or answers (BE-12).
+        match &r {
+            Err(err) => crate::applog::warn(format!("swy exec {tool} as {tenant} after {ms} ms: {}", crate::errors::explain(&err.to_string()))),
+            Ok(_) if ms >= 10_000 => crate::applog::info(format!("swy exec {tool} as {tenant} took {ms} ms")),
+            Ok(_) => {}
+        }
         // Billed by Swytchcode: every call that got an answer from the provider (F-134).
         if matches!(r, Ok(_) | Err(SwyError::Http(..)) | Err(SwyError::Truncated)) {
             crate::usage::record(self.audit_dir.as_deref());
