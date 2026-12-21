@@ -477,6 +477,10 @@ struct ScanView {
     size: String,
     restricted: usize,
     top: Vec<Node>,
+    /// Billed Swytchcode calls this scan made (0 when a saved scan was reused), and this
+    /// device's total this month (F-134).
+    calls: u64,
+    month_calls: u64,
 }
 
 /// Scan A (read-only) and return the totals and the top level.
@@ -487,9 +491,13 @@ async fn scan(app: tauri::AppHandle) -> R<ScanView> {
         let c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         let drive = c.drive();
+        let before = swytchdrive_core::usage::this_run();
         let source = drive.account(Role::Source).map_err(e)?.email;
         let items = drive.scan(Role::Source, |_| {}).map_err(e)?;
-        let view = scan_view(&items)?;
+        let mut view = scan_view(&items)?;
+        // One more for the account check below.
+        view.calls = swytchdrive_core::usage::this_run().saturating_sub(before) + 1;
+        view.month_calls = swytchdrive_core::usage::this_month(&c.data_dir).calls + 1;
         // Saved encrypted too, so a spec, the CLI and the agent build from the same scan.
         c.save_scan(&items).map_err(e)?;
         let inventory = Inventory { source, items };
@@ -512,7 +520,9 @@ async fn scan_saved(app: tauri::AppHandle) -> R<Option<ScanView>> {
         let c = ctx()?;
         let Some((items, _)) = c.reusable_scan() else { return Ok(None) };
         let Ok(source) = c.drive().account(Role::Source) else { return Ok(None) };
-        let view = scan_view(&items)?;
+        let mut view = scan_view(&items)?;
+        view.calls = 1;
+        view.month_calls = swytchdrive_core::usage::this_month(&c.data_dir).calls;
         *state.scan.lock().unwrap() = Inventory { source: source.email, items };
         Ok(Some(view))
     })
@@ -529,6 +539,8 @@ fn scan_view(items: &[Item]) -> R<ScanView> {
         size: human_bytes(bytes),
         restricted: plan.count(|a| matches!(a, Action::Skip(_))),
         top,
+        calls: 0,
+        month_calls: 0,
     })
 }
 
