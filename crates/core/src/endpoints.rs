@@ -15,27 +15,30 @@ pub fn dir(data_dir: &Path) -> PathBuf {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Saved {
     pub name: String,
-    /// local, aws, r2, oci or other.
+    /// local, aws, r2, oci, other, gcs or azure.
     pub kind: String,
     pub bucket: Option<String>,
     pub region: Option<String>,
     pub path: String,
-    /// Environment variables that must hold this endpoint's keys (none for local or ambient).
+    /// Variables (keychain first, then the environment) that must hold this endpoint's secrets:
+    /// the access key pair for S3, one service account key for GCS, the account key or SAS token
+    /// for Azure. None for local disk or when this machine's own identity is used.
     pub key_vars: Vec<String>,
 }
 
 fn describe(e: &Endpoint, path: &Path) -> Saved {
-    let (bucket, ambient) = match &e.location {
-        Location::S3 { bucket, ambient_credentials, .. } => (Some(bucket.clone()), *ambient_credentials),
-        Location::Local { .. } => (None, true),
+    let region = match &e.location {
+        Location::S3 { .. } => e.resolve().ok().map(|r| r.region),
+        Location::Azure { account, .. } => Some(account.clone()),
+        Location::Gcs { .. } | Location::Local { .. } => None,
     };
     Saved {
         name: e.name.clone(),
         kind: e.kind().to_string(),
-        bucket,
-        region: e.resolve().ok().map(|r| r.region),
+        bucket: (!e.bucket().is_empty()).then(|| e.bucket().to_string()),
+        region,
         path: path.display().to_string(),
-        key_vars: if ambient { vec![] } else { e.key_vars()[..2].to_vec() },
+        key_vars: if e.ambient() { vec![] } else { e.secret_vars() },
     }
 }
 
@@ -87,7 +90,13 @@ fn key_ok(v: &str, min: usize, max: usize) -> bool {
 /// to the agent, the chat or a log.
 pub fn save_keys(data_dir: &Path, name: &str, key_id: &str, secret: &str) -> Result<()> {
     let e = list(data_dir).into_iter().find(|e| e.name == name).context("No saved endpoint by that name.")?;
-    ensure!(!e.key_vars.is_empty(), "This endpoint uses no keys (local disk or this computer's AWS identity).");
+    ensure!(!e.key_vars.is_empty(), "This endpoint uses no keys (local disk or this computer's own cloud identity).");
+    if e.key_vars.len() == 1 {
+        // One secret: a GCS service account key, an Azure account key or an Azure SAS token.
+        ensure!(key_id.trim().is_empty(), "This account type takes one secret, not a key pair.");
+        let v = single_secret(&e.kind, &e.key_vars[0], secret)?;
+        return crate::vault::secret_set(&entry(&e.key_vars[0]), &v);
+    }
     let (key_id, secret) = (key_id.trim(), secret.trim());
     ensure!(key_ok(key_id, 16, 128), "The access key ID should be 16-128 visible characters, no spaces.");
     ensure!(key_ok(secret, 16, 256), "The secret access key should be 16-256 visible characters, no spaces.");
@@ -96,8 +105,35 @@ pub fn save_keys(data_dir: &Path, name: &str, key_id: &str, secret: &str) -> Res
     Ok(())
 }
 
+/// Check the one secret a GCS or Azure endpoint takes, at the boundary where a person typed it.
+fn single_secret(kind: &str, var: &str, raw: &str) -> Result<String> {
+    use base64::Engine;
+    let v = raw.trim();
+    match kind {
+        "gcs" => {
+            let key: serde_json::Value = serde_json::from_str(v).map_err(|_| anyhow::anyhow!("Paste the whole service account key file (JSON)."))?;
+            let kind = key.get("type").and_then(|t| t.as_str()).unwrap_or_default();
+            ensure!(["service_account", "external_account", "authorized_user", "impersonated_service_account"].contains(&kind), "That JSON is not a Google service account key file.");
+            ensure!(v.len() <= 16_384, "That key file is too large.");
+            // One line, so the keychain and the environment hold the same thing.
+            Ok(serde_json::to_string(&key)?)
+        }
+        "azure" if var.ends_with("_SAS_TOKEN") => {
+            let t = v.trim_start_matches('?');
+            ensure!(t.contains("sig=") && t.contains("sv=") && t.len() <= 4096 && t.bytes().all(|b| b.is_ascii_graphic()), "That is not a SAS token: it should hold sv= and sig= and no spaces.");
+            Ok(t.to_string())
+        }
+        "azure" => {
+            let ok = base64::engine::general_purpose::STANDARD.decode(v).is_ok_and(|d| d.len() >= 32);
+            ensure!(ok && v.len() <= 128, "That is not a storage account key: copy key1 or key2 from Access keys.");
+            Ok(v.to_string())
+        }
+        _ => anyhow::bail!("This account type takes an access key pair."),
+    }
+}
+
 pub fn keys_saved(e: &Saved) -> bool {
-    e.key_vars.len() == 2 && e.key_vars.iter().all(|v| crate::vault::secret_get(&entry(v)).ok().flatten().is_some())
+    !e.key_vars.is_empty() && e.key_vars.iter().all(|v| crate::vault::secret_get(&entry(v)).ok().flatten().is_some())
 }
 
 pub fn forget_keys(e: &Saved) -> Result<()> {
@@ -130,6 +166,31 @@ mod tests {
         assert!(save(d.path(), map(json!({"name": "x", "kind": "s3", "provider": "aws", "bucket": "my-archive", "region": "us-east-1", "secret_access_key": "s"}))).is_err());
         assert!(save(d.path(), map(json!({"name": "../x", "kind": "local", "root": "/tmp"}))).is_err());
         assert_eq!(list(d.path()).len(), 2);
+        let gcs = save(d.path(), map(json!({"name": "gcs-eu", "kind": "gcs", "bucket": "media_archive-eu"}))).unwrap();
+        assert_eq!((gcs.kind.as_str(), gcs.bucket.as_deref(), gcs.key_vars.clone()), ("gcs", Some("media_archive-eu"), vec!["SWYTCHDRIVE_GCS_EU_GCS_CREDENTIALS".to_string()]));
+        let wi = save(d.path(), map(json!({"name": "gcs-wi", "kind": "gcs", "bucket": "media-wi", "ambient_credentials": true}))).unwrap();
+        assert!(wi.key_vars.is_empty(), "workload identity needs no saved key");
+        let az = save(d.path(), map(json!({"name": "az", "kind": "azure", "account": "acmemedia", "container": "archive", "sas": true}))).unwrap();
+        assert_eq!((az.bucket.as_deref(), az.region.as_deref(), az.key_vars.clone()), (Some("archive"), Some("acmemedia"), vec!["SWYTCHDRIVE_AZ_AZURE_SAS_TOKEN".to_string()]));
+        assert!(save(d.path(), map(json!({"name": "x", "kind": "gcs", "bucket": "google-media"}))).is_err());
+        assert!(save(d.path(), map(json!({"name": "x", "kind": "azure", "account": "Acme", "container": "archive"}))).is_err());
+        assert!(save(d.path(), map(json!({"name": "x", "kind": "azure", "account": "acme", "container": "arch--ive"}))).is_err());
+        assert!(save(d.path(), map(json!({"name": "x", "kind": "gcs", "bucket": "media", "credentials": "{}"}))).is_err(), "no secret in the file");
+    }
+
+    #[test]
+    fn single_secrets_are_checked_where_they_are_typed() {
+        let sa = r#"{"type": "service_account", "client_email": "mover@p.iam.gserviceaccount.com", "private_key": "-----BEGIN PRIVATE KEY-----\nX\n-----END PRIVATE KEY-----\n"}"#;
+        let one = single_secret("gcs", "SWYTCHDRIVE_G_GCS_CREDENTIALS", sa).unwrap();
+        assert!(!one.contains('\n') && one.contains("service_account"), "stored as one line");
+        assert!(single_secret("gcs", "V", r#"{"type": "nope"}"#).is_err());
+        assert!(single_secret("gcs", "V", "not json").is_err());
+        let key = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
+        assert_eq!(single_secret("azure", "SWYTCHDRIVE_A_AZURE_ACCOUNT_KEY", key).unwrap(), key);
+        assert!(single_secret("azure", "SWYTCHDRIVE_A_AZURE_ACCOUNT_KEY", "short").is_err());
+        assert_eq!(single_secret("azure", "SWYTCHDRIVE_A_AZURE_SAS_TOKEN", "?sv=2024-11-04&sp=rl&sig=abc%3D").unwrap(), "sv=2024-11-04&sp=rl&sig=abc%3D");
+        assert!(single_secret("azure", "SWYTCHDRIVE_A_AZURE_SAS_TOKEN", "sv=1 sig=2").is_err());
+        assert!(single_secret("aws", "V", key).is_err());
     }
 
     #[test]
