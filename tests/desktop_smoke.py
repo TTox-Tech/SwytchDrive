@@ -145,7 +145,7 @@ with sync_playwright() as pl:
       if(name==='save_endpoint_keys') { window.savedKeys = opts; return null; }
       if(name==='agent_ask_clear') { window.askReq=null; window.askCleared=(window.askCleared||0)+1; return null; }
       if(name==='replace_policy_pack') { window.packDiffers=false; window.replaced=true; return 'policies-1.json'; }
-      if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,session:sessionStorage.getItem('signedOut') && !window.loggedIn ? null : 'test'};
+      if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,locked:!!sessionStorage.getItem('locked'),session:sessionStorage.getItem('signedOut') && !window.loggedIn ? null : 'test'};
       if(name==='connect' && window.retry==='failed') throw 'Browser launch failed. synthetic-secret';
       if(name==='connect' && window.retry) return privateLink;
       if(name==='connect') throw new Error('No usable HTTPS link https://auth.invalid/?state=synthetic-secret');
@@ -335,7 +335,7 @@ with sync_playwright() as pl:
     page.get_by_text("START_MOVE", exact=False).wait_for()
     assert page.evaluate("window.previews") == 1
     page.get_by_label("Message the assistant").fill("pick photos")
-    page.get_by_text("Propose selection", exact=True).click()
+    page.get_by_text("Suggest a selection", exact=True).click()
     page.get_by_text("Apply to plan", exact=True).wait_for()
     page.evaluate("import('/js/state.js').then(m=>{m.S.scan={}})")
     page.get_by_text("Apply to plan", exact=True).click()
@@ -350,11 +350,11 @@ with sync_playwright() as pl:
     # A request names its plan's accounts: with either one signed out the card stays hidden.
     page.evaluate("import('/js/state.js').then(m=>{window.chatAccounts={...m.S.accounts}; m.S.accounts.source=null; m.S.accounts.dest=null})")
     page.wait_for_timeout(1500)
-    assert page.get_by_text("asks to move · plan abc123", exact=False).count() == 0
+    assert page.locator("#main [aria-label='Move request']").get_by_text("abc123", exact=True).count() == 0
     page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source={email:'a@example.org',used:0}; m.S.accounts.dest={email:'b@example.org',used:0}})")
     page.get_by_label("Message the assistant").fill("move photos")
     page.get_by_label("Message the assistant").press("Enter")
-    page.get_by_text("asks to move · plan abc123", exact=False).wait_for()
+    page.locator("#main [aria-label='Move request']").get_by_text("abc123", exact=True).wait_for()
     assert page.evaluate("window.chatArgs.agentic") is True
     assert page.evaluate("window.started") is None
     page.get_by_role("button", name="Deny", exact=True).click()
@@ -366,20 +366,26 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Approve and start", exact=True).click()
     page.wait_for_function("window.started")
     assert page.evaluate("window.decided") == {"approve": True, "confirmedLarge": False} and page.evaluate("window.started") == {"plan": "plan1"}
-    visit("console")  # approving opened Move
+    # The move runs inside the chat: its card follows the progress and pauses it.
+    move = page.get_by_role("region", name="Move progress")
+    page.evaluate("events.progress.forEach(fn=>fn({payload:{done:4,total:10,failed:0,waiting:1,current:''}}))")
+    move.get_by_text("40% copied", exact=True).wait_for()
+    move.get_by_text("1 item is waiting for you. The rest keeps going.", exact=True).wait_for()
+    assert move.get_by_role("button", name="Pause", exact=True).is_visible()
+    assert page.evaluate("location.hash") == "#/console"
     page.evaluate("window.reply='LIMIT'")
     page.get_by_label("Message the assistant").fill("status?")
     page.get_by_label("Message the assistant").press("Enter")
     page.get_by_text("Model usage limit", exact=True).wait_for()
     page.get_by_text("hermes fallback add", exact=True).wait_for()
     print("PASS agentic request needs the person's Approve, Deny moves nothing, usage limit hint")
+    visit("move")
     page.keyboard.press("Alt+1")
-    page.get_by_role("heading", name="Console", exact=True).wait_for()
     page.get_by_text("Model usage limit", exact=True).wait_for()
     page.evaluate("window.request={job_id:'plan2',fingerprint:'def456',summary:'Copy 3 files (Tax) from A to B.',at:'now'}; window.reply='Asked.'; window.started=null")
     page.get_by_label("Message the assistant").fill("move tax")
     page.get_by_label("Message the assistant").press("Enter")
-    page.locator("#main [aria-label='Move request']").get_by_text("asks to move · plan def456", exact=False).wait_for()
+    page.locator("#main [aria-label='Move request']").get_by_text("def456", exact=True).wait_for()
     assert page.evaluate("window.started") is None
     page.get_by_role("button", name="Deny", exact=True).click()
     page.locator(".thread").get_by_text("Denied the move request. Nothing moved.", exact=True).last.wait_for()
@@ -396,12 +402,12 @@ with sync_playwright() as pl:
     page.get_by_label("Message the assistant").press("Enter")
     card = page.locator("#main [aria-label='Move request']")
     card.get_by_text("Since the plan you last started (abc123): 11,000 items added (14.0 GB), 2 items removed (3.0 MB).", exact=True).wait_for()
-    card.get_by_text("Left to move: 12,000 items, 14.2 GB.", exact=True).wait_for()
+    card.get_by_text("12,000 items, 14.2 GB", exact=True).wait_for()
     # F-139: a long chat scrolls inside the thread, so the newest card sits above the message box.
     page.wait_for_function("""(()=>{const t=document.querySelector('.thread[role=log]'), c=document.querySelector("[aria-label='Move request']"); return t.scrollHeight > t.clientHeight && c.getBoundingClientRect().bottom <= t.getBoundingClientRect().bottom + 1 && t.getBoundingClientRect().bottom <= innerHeight})()""")
     # F-140: an empty slot in the status panel never shows as the word "null".
-    around = page.locator(".console").first.evaluate("e => e.parentElement.innerText")
-    assert "Not built" in around and "null" not in around, around
+    around = page.locator(".chat").inner_text()
+    assert "null" not in around, around
     card.get_by_role("button", name="Approve and start").click()
     page.get_by_role("heading", name="Start a large move?").wait_for()
     page.get_by_role("button", name="Cancel", exact=True).click()
@@ -446,91 +452,91 @@ with sync_playwright() as pl:
     # F-78: a browser session is enough in the demo container too; Setup no longer reopens every launch.
     page.goto("http://localhost/index.html?demo")
     page.wait_for_function("queue.length===1")
-    assert not page.get_by_text("Set up SwytchDrive").is_visible()
+    assert not page.locator(".setup").count()
     page.evaluate("import('/js/app.js').then(m=>m.go('setup'))")
-    page.get_by_text("Set up SwytchDrive").wait_for()
-    # Setup holds two things only: the Swytchcode account and the assistant. No device, workspace,
-    # operator or Start/Stop noise.
-    assert not page.get_by_role("button", name="Sign in with browser").is_visible()
-    page.get_by_role("button", name="Not you?").wait_for()
-    for gone in ["Start operator authorization", "Device details", "Workspace operator", "Check local port", "Advanced"]:
+    # Signed in already: one question is left. No device, workspace, operator or Start/Stop noise.
+    page.get_by_role("heading", name="How do you want to work?").wait_for()
+    for gone in ["Start operator authorization", "Device details", "Workspace operator", "Check local port", "Advanced", "Install Hermes"]:
         assert not any(l.is_visible() for l in page.get_by_text(gone, exact=True).all()), gone
-    assert not page.locator("#workspace-name").count()
-    assert not page.locator("#agent-sees").is_visible(), "no disclosure without an agent"
-    page.get_by_role("radio", name="Hermes").check()
-    page.get_by_text("Hermes found", exact=True).wait_for()
+    assert page.get_by_role("radio", name="With an agent", exact=False).is_checked()  # default: the chat
+    page.get_by_role("combobox", name="Agent").wait_for()
+    page.wait_for_function("document.querySelector('.setup option').textContent === 'Hermes, found here'")
+    page.get_by_text("What the agent sees").click()
     assert "never reach it" in page.locator("#agent-sees").inner_text()
     assert page.get_by_role("switch", name="Private names").is_visible()
-    assert not page.get_by_role("button", name="Start Hermes").is_visible()
-    assert not page.get_by_role("button", name="Install Hermes").is_visible()
-    assert not page.get_by_text("Advanced", exact=True).is_visible()
     assert page.evaluate("localStorage.getItem('assistant-mode')") is None
-    assert page.get_by_role("radio", name="Agentic", exact=False).is_checked()  # default: the chat
+    # Manual opens the steps and is saved in the app's settings, not only the window.
     page.get_by_role("radio", name="Manual", exact=False).check()
-    page.get_by_text("Mode saved.", exact=False).wait_for()
+    assert not page.locator("#agent-sees").is_visible(), "no disclosure without an agent"
+    page.get_by_role("button", name="Open SwytchDrive").click()
+    page.wait_for_function("location.hash==='#/connect'")
     assert page.evaluate("localStorage.getItem('assistant-mode')") == "manual"
-    assert page.evaluate("window.savedSettings.mode") == "manual", "the mode is saved in the app's settings, not only the window"
-    page.get_by_role("radio", name="Agentic", exact=False).check()
+    assert page.evaluate("window.savedSettings.mode") == "manual"
+    assert not page.evaluate("window.startedHermes"), "Manual needs no agent"
+    # Hermes without a model: one more step, its ChatGPT sign-in.
+    open_setup = "import('/js/app.js').then(m=>m.go('setup'))"
+    page.evaluate(open_setup)
+    page.get_by_role("radio", name="With an agent", exact=False).check()
+    page.get_by_role("button", name="Open SwytchDrive").click()
+    page.get_by_role("heading", name="Connect Hermes").wait_for()
     page.get_by_role("button", name="Sign in with ChatGPT").click()
     page.get_by_text("Signed in.", exact=True).wait_for()
     assert page.evaluate("window.loginRequested")
     assert not page.get_by_role("button", name="Sign in with ChatGPT").is_visible()
-    # Already signed in through the person's own Hermes: say so, ask for nothing.
-    page.evaluate("window.hermes.signed_in='hermes'")
-    page.get_by_role("radio", name="OpenClaw").check()
-    page.get_by_role("radio", name="Hermes").check()
-    page.get_by_text("Using the sign-in you already made in Hermes.").wait_for()
-    assert not page.get_by_role("button", name="Sign in with ChatGPT").is_visible()
-    page.get_by_role("radio", name="OpenClaw").check()
+    assert not page.get_by_text("Advanced", exact=True).is_visible()
+    # OpenClaw: its gateway key is the setup.
+    page.get_by_role("button", name="Back", exact=True).click()
+    page.get_by_role("combobox", name="Agent").select_option("openclaw")
+    page.get_by_role("button", name="Open SwytchDrive").click()
+    page.get_by_role("heading", name="Connect OpenClaw").wait_for()
     page.get_by_role("button", name="Install OpenClaw").click()
     assert page.evaluate("window.installed") == {"which":"openclaw"}
     page.get_by_text("OpenClaw found", exact=True).wait_for()
-    assert page.get_by_label("Assistant gateway key").is_visible()  # OpenClaw: its gateway key is the setup
-    page.get_by_role("radio", name="None").check()
-    page.get_by_text("Use an API key instead").click()
+    assert page.get_by_label("Assistant gateway key").is_visible()
+    # "Not you?": sign out here, then sign in with the right account.
+    page.get_by_role("button", name="Back", exact=True).click()
+    page.get_by_role("button", name="Not you?").click()
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    page.wait_for_function("window.loggedOut")
+    page.evaluate("sessionStorage.setItem('signedOut','1'); window.loggedIn=false")
+    page.goto("http://localhost/index.html?demo")
+    page.get_by_role("heading", name="Sign in to Swytchcode").wait_for()
+    # An API key: never echoed, a failure comes back to the same step.
+    page.get_by_role("button", name="Use an API key").click()
     page.locator("#sc-key").fill("synthetic-secret")
     page.evaluate("window.attempts=0")
     page.get_by_role("button", name="Continue", exact=True).click()
     page.get_by_text("Setup could not finish", exact=False).wait_for()
     assert page.evaluate("attempts") == 1 and not page.locator("#sc-key").input_value()
     assert "synthetic-secret" not in page.locator("body").inner_text()
-    # Rules from another version: never overwritten silently; one explicit button backs them up.
+    # A policy from another version: never overwritten silently; one explicit button backs it up.
     page.evaluate("window.packDiffers=true; window.attempts=0")
     page.locator("#sc-key").fill("synthetic-secret")
     page.get_by_role("button", name="Continue", exact=True).click()
-    page.get_by_text("from another SwytchDrive version", exact=False).wait_for()
+    page.get_by_role("heading", name="Your policy is from another version").wait_for()
     assert not page.evaluate("window.replaced")
-    page.get_by_role("button", name="Back up old rules and use this version's").click()
+    page.get_by_role("button", name="Back it up and use this version's").click()
     page.wait_for_function("window.attempts===2")
     assert page.evaluate("window.replaced")
     page.get_by_text("Setup could not finish", exact=False).wait_for()
-    # "Not you?": sign out here, then the sign-in button is the next step.
-    page.get_by_role("button", name="Not you?").click()
-    page.get_by_role("button", name="Sign out", exact=True).click()
-    page.get_by_text("Signed out. Sign in with the account you want.").wait_for()
-    assert page.evaluate("window.loggedOut")
-    login = page.get_by_role("button", name="Sign in with browser")
-    login.click()
-    page.get_by_text("Approve the sign-in in your browser.", exact=True).wait_for()
-    assert login.is_disabled() and not page.get_by_label("Sign-in link").count()
-    page.get_by_text("Signed in to Swytchcode.", exact=True).wait_for()
-    page.evaluate("sessionStorage.setItem('signedOut','1'); window.loggedIn=false")
-    page.goto("http://localhost/index.html?demo")
-    page.get_by_text("Set up SwytchDrive").wait_for()
+    # Browser sign-in: a waiting step, a link only when no browser could be opened, then the next step.
+    page.get_by_role("button", name="Back", exact=True).click()
+    page.get_by_role("button", name="Sign in with browser").click()
+    page.get_by_role("heading", name="Finish signing in").wait_for()
+    assert not page.get_by_label("Sign-in link").count() and page.get_by_role("button", name="Open the page again").is_visible()
+    page.get_by_role("button", name="Cancel", exact=True).click()
     page.evaluate("window.retry='manual'")
     page.get_by_role("button", name="Sign in with browser").click()
     page.get_by_label("Sign-in link").wait_for()
-    page.get_by_label("Sign-in link").wait_for(state="detached")
-    page.evaluate("window.retry=null")
-    page.evaluate("import('/js/app.js').then(m=>m.go('setup'))")
-    page.evaluate("window.hermes.signed_in='hermes'")
-    page.get_by_role("radio", name="Hermes").check()
-    page.get_by_text("Using the sign-in you already made in Hermes.").wait_for()
-    page.get_by_role("button", name="Continue", exact=True).click()
+    page.evaluate("window.retry=null; window.hermes.signed_in='hermes'")
+    page.get_by_role("heading", name="How do you want to work?").wait_for()
+    page.get_by_role("radio", name="With an agent", exact=False).check()
+    page.get_by_role("combobox", name="Agent").select_option("hermes")
+    page.get_by_role("button", name="Open SwytchDrive").click()
     page.wait_for_function("window.startedHermes")
     assert page.evaluate("window.startedHermes") == {"agentic": True}
-    page.get_by_role("heading", name="Console", exact=True).wait_for()
-    print("PASS simple setup: account + assistant only, Not you?, existing Hermes sign-in reused, Agentic opens the chat")
+    page.get_by_label("Message the assistant").wait_for()
+    print("PASS first run: sign-in, waiting and API key steps, Not you?, existing Hermes sign-in reused, Agentic opens the chat")
     # The agent asks for missing setup with a small form docked right above the message box.
     page.evaluate("""window.askReq={question:'How should this move run?',at:'t1',fields:[
       {id:'mode',label:'Method',kind:'choice',options:['Copy','Transfer ownership']},
@@ -539,9 +545,9 @@ with sync_playwright() as pl:
       {id:'keep',label:'Keep originals in A',kind:'toggle',options:[]}]}; window.reply='Noted.'""")
     page.get_by_label("Message the assistant").fill("set me up")
     page.get_by_label("Message the assistant").press("Enter")
-    form = page.locator("#main .composer form.askform")
+    form = page.locator("#main form.askform")
     form.wait_for()
-    assert page.evaluate("document.querySelector('#main .composer form.askform').parentElement.nextElementSibling.tagName") == "TEXTAREA"
+    assert page.evaluate("document.querySelector('#main form.askform').parentElement.nextElementSibling.className") == "composer"
     assert form.locator("input[type=radio]").count() == 2 and form.locator("select").count() == 1
     assert form.locator("input[type=checkbox]").count() == 3
     # Nothing is picked for the person.
@@ -982,20 +988,42 @@ with sync_playwright() as pl:
     page.evaluate("sessionStorage.clear(); sessionStorage.setItem('fresh-test','1'); localStorage.setItem('assistant','none')")
     page.goto("http://localhost/index.html")
     page.get_by_role("heading", name="Welcome back").wait_for()
-    page.locator("dialog").get_by_text("A · old@example.org").wait_for()
-    page.locator("dialog").get_by_role("button", name="Keep these accounts").click()
+    page.locator(".setup").get_by_text("old@example.org").wait_for()
+    assert not page.locator("#nav").is_visible(), "one question, no menu behind it"
+    page.get_by_role("button", name="Continue", exact=True).click()
+    page.locator(".accounts").wait_for()
     assert page.evaluate("window.fresh") is None
     page.reload()
     page.locator(".accounts").wait_for()
-    assert not page.locator("dialog[open]").count()
-    page.evaluate("sessionStorage.removeItem('fresh-asked')")
-    page.reload()
+    assert not page.locator(".setup").count()
+    # An unfinished move: say how far it got, and go back to it.
+    page.evaluate("""sessionStorage.removeItem('fresh-asked'); sessionStorage.setItem('job-test', JSON.stringify({id:'d1',source:'old@example.org',dest:'new@example.org',
+      progress:{done:4812,total:12000,failed:0,waiting:0},resumable:true,groups:[],matched:0,rows:[]}))""")
+    page.goto("http://localhost/index.html")
+    page.get_by_text("4,812 of 12,000 items copied").wait_for()
+    page.get_by_role("button", name="Start fresh").click()
+    page.locator("dialog").get_by_text("The unfinished move cannot continue", exact=False).wait_for()
+    page.locator("dialog").get_by_role("button", name="Cancel").click()
+    page.get_by_role("button", name="Resume", exact=True).click()
+    page.wait_for_function("location.hash==='#/move'")
+    page.evaluate("sessionStorage.removeItem('fresh-asked'); sessionStorage.removeItem('job-test')")
+    page.goto("http://localhost/index.html")
+    page.get_by_role("button", name="Start fresh").click()
     page.locator("dialog").get_by_label("Also sign out of Swytchcode").check()
     page.locator("dialog").get_by_role("button", name="Start fresh").click()
-    page.get_by_text("Set up SwytchDrive").wait_for()
+    page.locator(".setup h1", has_text="work").wait_for()
     assert page.evaluate("window.fresh") == {"signOut": True}
+    # A locked keychain hides everything saved, so it is asked for first and nothing looks lost.
+    page.evaluate("sessionStorage.setItem('fresh-asked','1'); sessionStorage.setItem('locked','1')")
+    page.goto("http://localhost/index.html")
+    page.get_by_role("heading", name="Unlock your keychain").wait_for()
+    page.get_by_role("button", name="I unlocked it, try again").click()
+    page.get_by_text("Still locked", exact=False).wait_for()
+    page.evaluate("sessionStorage.removeItem('locked')")
+    page.get_by_role("button", name="I unlocked it, try again").click()
+    page.locator(".accounts").wait_for()
     assert not errors, errors
-    print("PASS welcome back asks once per session; keep changes nothing, start fresh signs out")
+    print("PASS welcome back asks once per session: continue, resume, start fresh; a locked keychain is asked for first")
 
     # F-94: a drafted plan nobody started must not pull the window to Move, and a reload stays put.
     draft = '{"id":"d1","source":"a@example.org","dest":"b@example.org","progress":{"done":0,"total":5,"failed":0,"waiting":0},"resumable":false,"groups":[],"matched":0,"rows":[]}'
@@ -1027,7 +1055,10 @@ with sync_playwright() as pl:
     page.get_by_text("Both accounts are connected. Which folder first?").wait_for()
     page.reload()
     page.get_by_text("Both accounts are connected. Which folder first?").wait_for()
-    chats = page.get_by_role("complementary", name="Saved chats")
+    open_chats = lambda: page.locator(".chattop").get_by_role("button", name="Chats").click()
+    assert page.locator(".chattop h1").inner_text() == "Plan the Photos move"
+    open_chats()
+    chats = page.get_by_role("region", name="Saved chats")
     chats.get_by_text("Plan the Photos move").wait_for()
     chats.get_by_role("button", name="New chat").click()
     assert not page.get_by_text("Both accounts are connected. Which folder first?").count()
@@ -1035,36 +1066,46 @@ with sync_playwright() as pl:
     page.get_by_label("Message the assistant").fill("Check my policies")
     page.get_by_role("button", name="Send", exact=True).click()
     page.get_by_text("Second answer.").wait_for()
+    open_chats()
     assert chats.locator("li").count() == 2 and "Check my policies" in chats.locator("li").first.inner_text()
     chats.get_by_text("Plan the Photos move").click()
     page.get_by_text("Both accounts are connected. Which folder first?").wait_for()
     assert not page.get_by_text("Second answer.").count()
+    open_chats()
     chats.get_by_role("button", name="Rename chat: Check my policies").click()
     chats.get_by_label("Chat title").fill("Policy review")
     chats.get_by_label("Chat title").press("Enter")
     chats.get_by_text("Policy review").wait_for()
     chats.get_by_label("Search chats").fill("folder first")
-    page.wait_for_function("document.querySelectorAll('aside.chats li').length===1")
+    page.wait_for_function("document.querySelectorAll('.chats li').length===1")
     assert "Plan the Photos move" in chats.locator("li").first.inner_text()
     chats.get_by_label("Search chats").fill("")
-    page.wait_for_function("document.querySelectorAll('aside.chats li').length===2")
+    page.wait_for_function("document.querySelectorAll('.chats li').length===2")
     chats.get_by_role("button", name="Remove chat: Policy review").click()
     page.locator("dialog").get_by_role("button", name="Remove chat").click()
     page.wait_for_function("window.deletedChat")
-    page.wait_for_function("document.querySelectorAll('aside.chats li').length===1")
+    page.wait_for_function("document.querySelectorAll('.chats li').length===1")
     assert not errors, errors
-    print("PASS chats are saved, survive a reload, list beside the console, reopen and remove")
+    print("PASS chats are saved, survive a reload, are listed under Chats, reopen and remove")
     # F-102: the agent and mode the window kept in localStorage moved into the app's settings once.
     assert page.evaluate("JSON.parse(sessionStorage.getItem('settings'))") == {"agent": "hermes", "mode": "agentic", "stored": True}
     # F-103: one dot above the box says whether the agent answers; the app pushes changes.
+    open_chats()  # back to the conversation
+    kept = page.locator(".chattop h1").inner_text()
+    visit("log")
+    page.keyboard.press("Control+n")
+    page.get_by_text("What do you want to move?").wait_for()
+    open_chats()
+    chats.get_by_text(kept).click()
+    page.get_by_text("Both accounts are connected. Which folder first?").wait_for()
     health = page.locator("#main .composer .health")
-    health.get_by_text("Agent ready").wait_for()
+    health.get_by_text("Hermes ready").wait_for()
     page.evaluate("window.events['agent-health'].forEach(f => f({payload: 'stopped'}))")
-    health.get_by_text("Agent not running").wait_for()
+    health.get_by_text("Hermes is not running").wait_for()
     window_start = health.get_by_role("button", name="Start")
     window_start.click()
     page.wait_for_function("window.startedHermes && window.startedHermes.agentic === true")
-    health.get_by_text("Agent ready").wait_for()
+    health.get_by_text("Hermes ready").wait_for()
     # A step the agent ran links to the screen that shows its result.
     page.evaluate("""(() => { const d = JSON.parse(sessionStorage.getItem('chats')); const id = sessionStorage.getItem('chat-last');
       d[id].messages.push({role:'assistant', text:'Ran Scanning account A', kind:'work', tool:'mcp_swytchdrive_scan_source'}); sessionStorage.setItem('chats', JSON.stringify(d)); })()""")
