@@ -403,7 +403,9 @@ fn device_sign_in(mut cmd: Command, app: &tauri::AppHandle) -> R<()> {
         } else if page_ok && !shown {
             if let Some(code) = device_code(&plain) {
                 shown = true;
-                let _ = app.emit("hermes-device-code", serde_json::json!({"page": DEVICE_PAGE, "code": code}));
+                // Best effort: without a listening client the page address stays on screen.
+                let opened = super::relay_present() && swytchdrive_core::open_in_browser(DEVICE_PAGE).is_ok();
+                let _ = app.emit("hermes-device-code", serde_json::json!({"page": DEVICE_PAGE, "code": code, "opened": opened}));
             }
         }
     }

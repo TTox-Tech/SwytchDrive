@@ -75,7 +75,9 @@ export function gatewayCheck(key, { inSetup = false } = {}) {
   listen("hermes-device-code", ({ payload }) => {
     device.hidden = !payload;
     if (payload) device.replaceChildren(
-      el("p", {}, "On your phone or laptop, open ", el("code", {}, payload.page), " and enter this code:"),
+      payload.opened
+        ? el("p", {}, "The OpenAI page opened in your browser. Enter this code there:")
+        : el("p", {}, "On your phone or laptop, open ", el("code", {}, payload.page), " and enter this code:"),
       el("p", { className: "lead" }, el("code", {}, payload.code)),
       el("small", {}, "Only enter it on that OpenAI page. Waiting for you to finish there…"));
   });

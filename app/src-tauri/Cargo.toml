@@ -20,3 +20,7 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+
+[target.'cfg(unix)'.dependencies]
+# One non-blocking open: is anyone reading the sign-in pipe? (F-171)
+rustix = { version = "1", features = ["fs"] }
