@@ -24,7 +24,8 @@ DRIVE_ACTIONS = {
     "drive.file.update": "files.update",
     "drive.file.permissions.create": "permissions.create",
     "drive.file.permissions.get": "permissions.list",
-    "drive.file.permissions.update": "permissions.update"
+    "drive.file.permissions.update": "permissions.update",
+    "drive.file.permissions.delete": "permissions.delete"
 }
 
 
@@ -119,7 +120,9 @@ def main():
     if argv[:2] == ["add", "method"]:
         # Like real swy: only ids in the fetched bundle can be added; added ids land in tooling.json.
         tool = argv[2]
-        if tool not in DRIVE_ACTIONS and not tool.startswith("gmail."):
+        missing = tool not in DRIVE_ACTIONS and not tool.startswith("gmail.")
+        # FAKE_NO_DELETE=1: a catalog without the permission delete (F-158).
+        if missing or (os.getenv("FAKE_NO_DELETE") and tool == "drive.file.permissions.delete"):
             print(f'Error: canonical ID "{tool}" not found in any fetched providers.')
             sys.exit(0)
         if tool not in s["methods"]:
@@ -174,7 +177,7 @@ def main():
     # one file an approved cleanup is trashing.
     lists = os.path.dirname(s["dest_list"])
     cleanup = open(os.path.join(lists, "cleanup_files.txt")).read().split() if os.path.exists(os.path.join(lists, "cleanup_files.txt")) else []
-    if action in ("files.copy", "files.update", "permissions.create", "permissions.update"):
+    if action in ("files.copy", "files.update", "permissions.create", "permissions.update", "permissions.delete"):
         planned = open(os.path.join(lists, "job_files.txt")).read().split()
         if fid not in planned and fid not in cleanup:
             out({"message": "This file is not in the approved plan"}, 6)
@@ -256,6 +259,21 @@ def main():
             x["pending"] = body["emailAddress"]  # else: shared, but the offer is withdrawn at once
         save(s)
         out({"data": {"id": pid}})
+    if action == "permissions.delete":
+        # sd-revoke-only-our-shares: only in A, only on plan files (checked above), only a
+        # permission id the move put on lists/revoke_permissions.txt.
+        revoke = os.path.join(lists, "revoke_permissions.txt")
+        ours = open(revoke).read().split() if os.path.exists(revoke) else []
+        if t != "swytchdrive-source" or f["input"].get("permissionId") not in ours:
+            out({"message": "Only the read access this move gave B can be taken back"}, 6)
+        x = files[fid]
+        if f["input"]["permissionId"] not in x["perms"]:
+            out({"status_code": 404, "message": "Permission not found"}, 4)
+        x["perms"].pop(f["input"]["permissionId"])
+        s["unshares"] = s.get("unshares", 0) + 1
+        save(s)
+        print("")  # Google answers 204 No Content
+        sys.exit(0)
     if action == "permissions.update":
         x = files[fid]
         if f["param"].get("transferOwnership") == "true" and x["pending"] == me and x["perms"].get(f["input"]["permissionId"]) == me:
