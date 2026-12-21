@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-127 | 2026-12-21 | A move paused at Google's daily copy limit stayed paused until someone came back and pressed Resume | Build plan B7a row |
 | F-126 | 2026-12-21 | A spec could ask for delta runs, but Drive refused them, so keeping B in step meant copying everything again | Build plan B7b |
 | F-125 | 2026-12-21 | A crash during a mail import could leave a whole email in the clear on disk | Build plan B7b |
 | F-124 | 2026-12-21 | A spec could set one method for the whole move, though the Plan screen allowed one per folder | Build plan B7a |
@@ -128,6 +129,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-127 · A move paused at Google's daily copy limit stayed paused until someone came back and pressed Resume
+- **Trigger.** Build plan B7a row ("time left and automatic pause and resume across days") and B6b row ("resumed from item N").
+- **Cause.** F-122 stopped the run before the limit and printed the resume time as text only, so neither the app nor the CLI could act on it, and a resumed run did not say where it picked up.
+- **Fix.** The pause is a typed error (`job::DailyLimit { dest, until }`) with the same E-212 text. The app sends it as its own event: the Move screen shows when it goes on in local time, starts again by itself a minute after the window reopens while the app stays open (the plan was already approved; Telegram still asks if it is on), and has "Don't start by itself". `swytchdrive move --wait` sleeps until then and goes on; Ctrl-C still stops at once. A resumed run says "Resuming from item N of M" (CLI) or "Resumed from item N" (app). Nothing starts after the app or the terminal closes: no background service was added.
+- **Regression check.** `job::tests::the_daily_limit_pause_is_typed_so_callers_can_resume_on_time`, e2e daily-limit block (resume names its item; `move --wait` waits, Ctrl-C stops it, no extra copy), desktop smoke (pause notice, automatic start, cancel, resumed-from text).
+- **Lesson.** If a message tells a person to come back at a time, the program can usually keep that time itself; give the time to the code as data, not only as text.
 
 ### F-126 · A spec could ask for delta runs, but Drive refused them, so keeping B in step meant copying everything again
 - **Trigger.** Build plan B7b (delta pass).
