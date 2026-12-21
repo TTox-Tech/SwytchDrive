@@ -10,8 +10,8 @@ from where it runs:
 | Where you type it | What happens |
 |---|---|
 | On the VM, inside an SSH login | Starts the desktop, prints the VNC password and `http://localhost:6080/`. The link opens in a browser on the computer you typed `ssh` on, once that ssh forwards port 6080 (below). |
-| On a Linux desktop with TigerVNC installed | Opens SSH to the VM, starts the desktop there and opens TigerVNC through a private per-run socket, with the sign-in browser handoff. |
-| On any other computer (no TigerVNC, a Pi, macOS, a terminal with no desktop) | Opens SSH to the VM, forwards the first free local port from 6080 to 6089, starts the desktop and opens the browser view. Press Enter to close the tunnel. |
+| On a Linux desktop with TigerVNC installed | Opens SSH to the VM, starts the desktop there and opens TigerVNC through a private per-run socket. Sign-in pages open in this computer's browser. |
+| On any other computer (no TigerVNC, a Pi, macOS, a terminal with no desktop) | Opens SSH to the VM, forwards the first free local port from 6080 to 6089, starts the desktop and opens the browser view. Sign-in pages open in a new window. Press Enter to close the tunnel. |
 
 The client uses your SSH host alias (`SWYTCHDRIVE_VM`, default `swytch-vm`; define it in
 `~/.ssh/config`). Closing the viewer or tab leaves the app running on the VM.
@@ -32,8 +32,8 @@ forward lands on the middle machine. Use `ProxyJump` in the first computer's con
 (with the VM's key on that computer), so the browser in front of you gets the port. A second ssh with the same line
 prints a bind warning and still works; the first one keeps the port.
 
-Copying a sign-in link in the app (**Copy sign-in link**) shows it in a bar at the top of the
-browser view with a **Copy** button, so it can be opened in that computer's browser.
+From a plain SSH login no program runs on your computer, so the browser view opens sign-in pages
+itself. If the browser blocks the new window, press **Open** in the bar at the top.
 
 **Copy and paste.** Text you copy on your computer pastes into the app with Ctrl+V (Cmd+V on a
 Mac), and text you copy in the app comes back. The browser view reads your clipboard only when
@@ -45,18 +45,17 @@ For a separate VNC viewer instead, run
 `ssh -NT -L 127.0.0.1:15901:127.0.0.1:5901 <your-ssh-alias>` on the client and
 `vncviewer -SendPrimary=0 127.0.0.1::15901` in another terminal.
 
-Install once from a reviewed checkout on both hosts with
-`install -Dm755 scripts/swytchdrive-demo ~/.local/bin/swytchdrive-demo`.
-On Ubuntu also run `install -Dm755 scripts/vm-setup.sh ~/.local/lib/swytchdrive/vm-setup.sh`.
+Install once on each computer, from a reviewed `~/SwytchDrive` checkout. A link keeps the
+launcher at the checkout's version, so later updates need only `git pull`:
+
+```
+mkdir -p ~/.local/bin && ln -sfn ~/SwytchDrive/scripts/swytchdrive-demo ~/.local/bin/swytchdrive-demo
+```
+
 Start a new login shell if needed. Use the original rootless Podman user, a clean
 `~/SwytchDrive` main checkout. If Podman is missing, the launcher offers to refresh apt indexes and install it before pulling. Check mode never installs. With no standard container or existing volume, confirm first launch and enter the new passphrase twice. This path leaves system upgrades, swap and linger unchanged. If a volume already exists without its container, recover the original deployment before proceeding.
-For browser handoff install the client helper on the Linux desktop with
-`install -Dm644 scripts/demo_browser.py ~/.local/lib/swytchdrive/demo_browser.py`
-and the opener on Ubuntu with
-`install -Dm755 scripts/demo-xdg-open ~/.local/lib/swytchdrive/demo-xdg-open`.
-The client needs system Python 3 with PyGObject and a desktop OpenURI portal.
-Reinstall the launcher after script changes, on both hosts. The VM prefers the checkout updater
-when it supports demo mode. A desktop container created before the browser view has no port
+Opening sign-in pages needs Python 3 on your computer and nothing else.
+The VM uses the checkout's updater and link opener. A desktop container created before the browser view has no port
 6080; the next run recreates it, which asks for the existing passphrase once.
 
 - `swytchdrive-demo --check` fast-forwards the VM repo, pulls the exact main SHA
@@ -69,16 +68,13 @@ when it supports demo mode. A desktop container created before the browser view 
 - If CI has not published the SHA, wait and retry. `--build` explicitly builds the
   same revision on the VM. A one-thread, 2 GiB VM may exhaust memory during Rust
   compilation. Prefer the published image there.
-- Start on the client, wait for “Drive browser handoff ready”, then click Connect
-  once. The first helper mount requires the existing passphrase even on the same
-  image. The desktop portal opens an accepted Swytchcode authorization URL in the
-  default browser. The browser decides whether to use a tab or window. Never
-  approve a request you did not start. Close the viewer to end the relay.
-- The demo offers manual sign-in for device login and for provider links when the
-  relay path is absent. If dispatch fails, check the relay and start a fresh attempt.
-  Only when the app offers a manual link, use **Copy sign-in link**
-  or select the full link and press Ctrl+C. Paste into your client browser, check the
-  destination and approve there. The launcher starts the TigerVNC clipboard helper.
+- On the client, wait for “Sign-in pages will open in this computer's browser”, then sign in from
+  the app. The first run with a new link opener recreates the container, which asks for the
+  existing passphrase. Firefox and Chromium-based browsers get a new window; others decide
+  themselves. Never approve a request you did not start. Closing the viewer or the tunnel ends
+  the handoff.
+- If no page opens, the app shows the link with a **Copy sign-in link** button and has already
+  copied it. Paste it once into your own browser, check the address and approve there.
   Keep clipboard reception enabled in the viewer. Clear private links from clipboard
   history afterwards. Never paste them into logs or issues.
 

@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-171 | 2026-12-22 | Sign-in on the VM asked for a link to be copied into a browser by hand | Maintainer report |
 | F-170 | 2026-12-22 | Text copied on your own computer could not be pasted into the app on the VM | Maintainer report |
 | F-156 | 2026-12-22 | The README logo was static and said nothing about what the app does | Maintainer request |
 | F-155 | 2026-12-22 | A large notice and sample-data captions broke up the README | Maintainer review of #80 |
@@ -161,6 +162,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-171 · Sign-in pages did not open on the viewer's computer
+- **Cause.** The handoff ran only with TigerVNC, its helper file and PyGObject on the client. The Swytchcode device sign-in never used it, because the client accepted Google links only. A client that was killed left its pipe behind, so the app thought someone was listening and links vanished.
+- **Fix.** The handoff runs for the browser view too and needs only Python. It opens the default browser with `--new-window` when that browser knows the flag, then falls back to the desktop portal, `xdg-open` or `open`. It accepts Swytchcode device pages and OpenAI's one device page as well. The app asks the pipe whether anyone reads it, and a new client clears what a killed one left. With no client at all (plain ssh and a forwarded port), the browser view opens the page itself, or shows an Open button.
+- **Regression check.** `tests/demo_browser.py` runs the container side of the channel, the opener and the browser choice. `tests/webvnc_page.py`, `tests/vm_update.sh`, and an app test for the unread pipe.
+- **Lesson.** A pipe that exists is not a pipe someone reads.
 
 ### F-170 · Paste from your own computer did nothing
 - **Cause.** The launcher started TigerVNC with `-SendClipboard=0`, and the browser view had code for text leaving the app but none for text going in.

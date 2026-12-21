@@ -38,6 +38,10 @@ B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one e
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
 
+## Sign-in opens on your own computer (F-171)
+
+22 December 2026. Swytchcode, Google and ChatGPT sign-in pages open in the browser of the computer that runs `swytchdrive-demo`, in a new window for Firefox and Chromium-based browsers. On macOS `open` decides between a tab and a window. The VM refreshes its mounted opener from the checkout on each run, which recreates the container once. Verified with stubs and real pipes on one machine only. Not verified yet: the VM, KDE Wayland, macOS, and a real `swy login` address.
+
 ## Paste from your own computer (F-170)
 
 22 December 2026. Text copied on the computer in front of you pastes into the app, in the browser view and in TigerVNC. `SWYTCHDRIVE_CLIPBOARD=off` turns it off for TigerVNC. Verified against a real Xvnc on one machine. Not verified yet: the VM itself, a KDE Wayland client, and Safari or Cmd+V on a real Mac.

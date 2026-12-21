@@ -12,11 +12,14 @@ A start-time identity check cannot prevent an external account change during an 
 
 Treat authorization URLs as secrets and container output as untrusted. The read-only
 opener writes to a private FIFO in the container. A second channel on the launcher’s
-SSH master carries requests while the viewer runs. No public listener, clipboard
-watcher or shell evaluation is needed. The client accepts only HTTPS at
-`auth.swytchcode.com/` with one state and optionally the exact API v3 endpoint.
-It bounds frames, suppresses repeated decoded states within a viewer session and limits launch frequency. The portal
-receives the URL over D-Bus. The existing app still passes the URL as an argument to
+SSH master carries requests while the viewer or the tunnel is open. No public listener, clipboard
+watcher or shell evaluation is needed. The client accepts only three HTTPS forms: `auth.swytchcode.com/`
+with one state and optionally the exact API v3 endpoint, a page on `swytchcode.com` or its other
+subdomains with no port, user or fragment, and exactly `https://auth.openai.com/codex/device`.
+It bounds frames, suppresses repeated decoded states within a viewer session and limits launch frequency. A device page may repeat after 30 seconds. The
+browser gets the URL as an argument, visible to other processes of the same computer for a moment;
+the portal fallback uses D-Bus. With no client listening, the app puts the link on the VM's
+clipboard, and the browser view opens it only when it matches the same hosts. The existing app still passes the URL as an argument to
 the container opener. Protect process visibility, browser history and the VM account.
 
 This authenticates the transport, not a human click or the OAuth state. A compromised
