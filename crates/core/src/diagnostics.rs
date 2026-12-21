@@ -24,6 +24,7 @@ pub fn collect(data: &Path, swy_version: Option<&str>) -> Value {
         "platform": { "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
                       "cpus": std::thread::available_parallelism().map_or(0, |n| n.get()) },
         "swytchcode_cli": swy_version,
+        "policy_pack_sha256": crate::pack_sha256(crate::POLICIES),
         "settings": { "agent": r.settings.agent, "mode": r.settings.mode },
         "agent": r.agent,
         "plan": r.plan,
