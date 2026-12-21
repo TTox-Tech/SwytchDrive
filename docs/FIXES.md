@@ -11,7 +11,6 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-133 | 2026-12-21 | "Scan for changes" on the status panel only opened the Scan screen when a scan was already loaded | Dry run audit |
 | F-132 | 2026-12-21 | Every scan listed all of A again, even one made a minute earlier, and each listing is billed | Swytchcode monthly limit used up before the real pilot |
 | F-131 | 2026-12-21 | A scan of 10,000 files cost 56 billed Swytchcode calls, and every rescan the same again | Swytchcode monthly limit used up before the real pilot |
-| F-128 | 2026-12-21 | CI test job failed on main because the runner's Microsoft apt source answered 403 | CI on main |
 | F-146 | 2026-12-21 | Daily limit test blocked on a background terminal read | GNU timeout 9.12 |
 | F-144 | 2026-12-21 | Vault format test flagged as a fixed nonce | CodeQL on #76 |
 | F-143 | 2026-12-21 | The threat model still described v0.1 and left out the agent's tools, object storage, chats, Telegram and the VM browser view | Gap OPS-4 (build plan B8c) |
@@ -202,12 +201,6 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Regression check.** `swy::tests::response_limit_is_raised_only_for_this_provider_and_never_lowered`, `drive::tests::pages_follow_the_response_limit`, e2e "setup lets one Drive answer be 1 MB". The fake now writes a manifest entry on `get` and, with `FAKE_REAL_PAGES=1`, pages and cuts answers by bytes like swy.
 - **Lesson.** On a metered gateway the unit of cost is the call, not the byte: size pages to the largest answer the gateway allows, and count calls in tests.
 
-### F-128 · CI test job failed on main because the runner's Microsoft apt source answered 403
-- **Trigger.** `test` on main 544aec6: `apt-get update` failed with "packages.microsoft.com … 403 Forbidden … is no longer signed" (exit 100). Every other job passed with the same packages.
-- **Cause.** GitHub's Ubuntu runners ship a `microsoft-prod` apt source. We install nothing from it, but one failing source fails the whole `apt-get update`.
-- **Fix.** Every CI step that runs `apt-get update` removes `/etc/apt/sources.list.d/microsoft-prod.*` first. Packages come only from Ubuntu's archive, which was already the case.
-- **Regression check.** The CI jobs themselves.
-- **Lesson.** Don't let a package source you don't use decide whether the build runs.
 ### F-146 · The daily limit test could stop at the terminal prompt
 - **Trigger.** The wait test printed the prompt but never reached E-212.
 - **Cause.** GNU timeout put the command outside the foreground process group. Reading the terminal suspended it.
