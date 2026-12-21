@@ -39,7 +39,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | Scan reuse (AR-7, part) | Recent scans reused, Private names on reused replies (F-132, F-133, F-145) | #72 | In review |
 | Call counter (AR-7, part) | Per-run and monthly billed call counts (F-134, F-147) | #73 | In review |
 | Preview reuse (AR-7, part) | Copy preview and `preflight --folder` list A at most once (F-135) | #74 | In review |
-| B8c gates and threat model | SE-5 policy gate in CI and pinned pack hashes, OPS-4 threat model v2, OPS-5 agent conformance suite (F-141 to F-143) | #76 (after #74) | In review |
+| B8c gates and threat model | SE-5 policy gate in CI and pinned pack hashes, OPS-4 threat model v2, OPS-5 agent conformance suite and header regression test (F-141 to F-144) | #76 (after #74) | In review |
 | B9 more connectors | BE-10, BE-11, AR-7 | | Next |
 | B10 ship | OPS-2, OPS-3, UX-8, UX-9 | | Planned |
 
