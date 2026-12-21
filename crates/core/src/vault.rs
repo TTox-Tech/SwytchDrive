@@ -567,10 +567,11 @@ mod tests {
             bad[at] ^= 1;
             assert!(unlock_for("job:j1:row:3", &bad).is_err(), "byte {at}");
         }
-        // An unknown format is refused (built from a real file, so no constant reaches the cipher).
+        // Invert only the version byte. Reject the header before parsing the nonce.
         let mut alien = row.clone();
-        alien[3] = b'9';
-        assert!(unlock_for("job:j1:row:3", &alien).is_err());
+        alien[3] = !alien[3];
+        let err = unlock_for("job:j1:row:3", &alien).unwrap_err();
+        assert_eq!(err.to_string(), "not a SwytchDrive state file");
     }
 
     #[test]
