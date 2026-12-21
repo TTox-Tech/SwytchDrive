@@ -58,8 +58,10 @@ pub async fn plan_from_spec(hash: String) -> R<PlanView> {
         if s.fingerprint() != hash {
             return Err("The spec changed since you reviewed it. Review it again.".into());
         }
-        let (job, prepared) = swytchdrive_core::draft::from_spec(&c, &s).map_err(e)?;
-        Ok(plan_view(job.id, &prepared.plan, &prepared.fit))
+        let prepared = swytchdrive_core::draft::prepare_spec(&c, &s).map_err(e)?;
+        // A plan that does not fit is shown with what is missing, and never saved as a job.
+        let job = if prepared.fit.fits { prepared.save(&c, Some(hash)).map_err(e)?.id } else { String::new() };
+        Ok(plan_view(job, &prepared.plan, &prepared.fit))
     })
     .await
 }
