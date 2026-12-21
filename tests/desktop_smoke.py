@@ -169,6 +169,12 @@ with sync_playwright() as pl:
     """)
     page.goto("http://localhost/index.html")
     page.wait_for_function("queue.length===1")
+    # UX-9: the shell's static text and labels come from strings.js.
+    page.wait_for_function("document.querySelector('.skip').textContent === 'Skip to workspace'")
+    assert page.get_attribute("#nav", "aria-label") == "Workspace"
+    assert "Governed by Swytchcode" in page.text_content(".statusbar")
+    assert page.evaluate("import('/js/strings.js').then(m => [m.plural('notify.held', 1), m.plural('notify.held', 3), m.t('eta.hours', {h: 2, m: 5})])") == ["1 item held for your approval.", "3 items held for your approval.", "About 2 h 5 min left"]
+    print("PASS shell text, labels and plurals come from strings.js")
     # The plan method and the Agentic/Manual view are separate: switching to Manual must not turn copies into transfers.
     assert page.evaluate("import('/js/state.js').then(m=>{const a=[m.S.mode,m.S.view]; m.setMode('manual'); const b=[m.S.mode,m.S.view]; m.setMode('agentic'); return [a,b]})") == [["copy", "agentic"], ["copy", "manual"]]
     page.locator('[data-go=accounts]').click()

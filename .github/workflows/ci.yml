@@ -161,6 +161,8 @@ jobs:
       - run: bash tests/assistant_install.sh
       # UX-9: the vendored Tauri API matches its SHA256SUMS and the package published on npm.
       - run: python3 scripts/check_vendor.py --fetch
+      # UX-9: window text comes from strings.js; screens not moved yet can only shrink.
+      - run: python3 tests/ui_strings.py
 
   # Object storage connectors against a real S3 API. s3s-fs (Apache-2.0) is a small S3 server
   # backed by a folder; it is pinned and built from crates.io, so no container image is trusted.
