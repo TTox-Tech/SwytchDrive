@@ -185,8 +185,11 @@ def main():
     if fid in cleanup and action != "files.get" and not exact_trash:
         out({"message": "A file open for cleanup can only be moved to Trash in A"}, 6)
 
-    def can_see(x):
-        return x["owner"] == me or me in x["perms"].values()
+    def can_see(x, depth=0):
+        # Like Drive, a file inherits the shares of the folders it sits in.
+        if x["owner"] == me or me in x["perms"].values():
+            return True
+        return depth < 100 and any(p in files and can_see(files[p], depth + 1) for p in x["parents"])
 
     if action == "about.get":
         used = sum(x["size"] for x in files.values() if x["owner"] == me)
@@ -246,6 +249,7 @@ def main():
             out({"message": "Files can only be shared with the destination account"}, 6)
         pid = "p-" + hashlib.sha1(body["emailAddress"].encode()).hexdigest()[:6]
         x["perms"][pid] = body["emailAddress"]
+        s["shares"] = s.get("shares", 0) + 1
         s["offers"] = s.get("offers", 0) + int(bool(body.get("pendingOwner")))
         drop = int(os.environ.get("FAKE_DROP_OFFER_EVERY", "0"))
         if body.get("pendingOwner") and not (drop and s["offers"] % drop == 0):
@@ -282,7 +286,14 @@ def main():
     if action == "files.copy":
         x = files[fid]
         if not can_see(x):
-            out({"message": "not found"}, 4)
+            out({"status_code": 404, "message": "not found"}, 4)
+        # Drive passes a new folder share down to its files after a moment: the first N copies
+        # that only reach the file through a folder answer 404 (FAKE_SHARE_LAG=N).
+        lag = int(os.environ.get("FAKE_SHARE_LAG", "0"))
+        if me not in x["perms"].values() and x["owner"] != me and s.get("lagged", 0) < lag:
+            s["lagged"] = s.get("lagged", 0) + 1
+            save(s)
+            out({"status_code": 404, "message": "not found"}, 4)
         k = f"c{len(files)}"
         files[k] = dict(x, name=body["name"], parents=body["parents"], owner=me, perms={}, pending=None,
                         app=body.get("appProperties", {}))
