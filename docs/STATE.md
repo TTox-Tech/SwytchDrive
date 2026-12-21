@@ -1,6 +1,31 @@
 # Current state
 
-Update this page when something starts or stops working. Last update: 2026-12-20.
+Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-21.
+
+## Where we are
+
+21 December 2026. `main` is at the merge of PR 63 (977e9fe), every commit signed. Built and on `main`: batches B1 to B6a of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel) and the gate R script. Fix log runs to F-116.
+
+**Next:** B6b (error catalogue and run screen), then B7a and B7b. See [PLAN.md](PLAN.md#next-up).
+
+**Pinned versions:** Swytchcode CLI `swy` 2.28.5 (`scripts/fetch-swy.mjs`), Hermes v0.21.5 in the desktop image, Tauri CLI 2.13.
+
+**Never verified live yet** (everything below passed with fakes, mocked IPC or local servers only). These are gate R and its follow-ups, run by the maintainer:
+
+| Check | Where | Since |
+|---|---|---|
+| One small real Drive copy end to end with `scripts/real-pilot.sh` (plan, Approve, move, verify, signed report, `log --verify`) | Laptop, then the 1 vCPU demo VM | 20 Dec |
+| A real agent (Hermes) calling the tools: `scan_source` as a background job, `job_status`, `draft_spec`, `plan_from_spec`, `request_move`, `ask_person`, `list_setups` | Laptop and VM | 16 to 20 Dec |
+| Streaming replies and thinking text from a real Hermes, including the VM's pinned v0.21.5 | Laptop and VM | 20 Dec |
+| The native WebKitGTK window: spec wizard, status panel, file watcher, health dot, agent auto-start | Laptop and VM | 20 Dec |
+| Report-signing seed and endpoint keys in the passphrase vault on a headless box | VM | 20 Dec |
+| A governed object copy (S3, R2 or OCI) signed in to Swytchcode, with keys from the keychain | Real bucket | 16 to 20 Dec |
+| A real `swy` timeout, and real `swy` wording for disconnecting a tenant that was never connected | VM | 19 to 20 Dec |
+| Freeze fix (F-88, F-89) retested on the VM | VM | 19 Dec |
+
+**Known open items:** redacted rotating app log (BE-12), endpoints managed in the app (UX-7), object storage plans from a spec (still `swytchdrive objects plan`), Drive conflicts "skip" and delta runs (B7). Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
+
+When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
 
 ## Console: spec wizard and status panel (F-116)
 
