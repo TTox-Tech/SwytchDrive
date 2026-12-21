@@ -124,6 +124,7 @@ pub fn body(data: &Path) -> Result<String> {
         "generated_at": crate::audit::now(),
         "app_version": env!("CARGO_PKG_VERSION"),
         "plan": { "id": job.id, "fingerprint": crate::approve::fingerprint(&job), "rules_revision": job.rule_revision },
+        "policy_pack_sha256": crate::pack_sha256(crate::POLICIES),
         "accounts": { "source": job.source_email, "destination": job.dest_email },
         "items": { "planned": p.total, "skipped": skipped, "done": p.done, "verified": verified,
                    "verified_without_checksum": p.no_checksum, "failed": p.failed, "held": p.waiting },
