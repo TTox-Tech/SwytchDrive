@@ -103,6 +103,9 @@ CHECK
 test ! -e "$SWYTCHDRIVE_HOME/scan.sdv"
 ok "preflight refuses open lists and reports only subtree totals without saving a scan"
 FAKE_MAX_PAGE=50 $BIN scan 2>/dev/null > "$T/scan.txt"; grep -q "^5 items" "$T/scan.txt"; ok "scan with paging, smaller pages when a response is cut"
+FAKE_CRASH_EVERY=1 $BIN scan > "$T/scan2.txt" 2> "$T/scan2.err"; grep -q "^5 items" "$T/scan2.txt"; grep -q "Using the scan from" "$T/scan2.err"
+if FAKE_CRASH_EVERY=1 $BIN scan --fresh >/dev/null 2>&1; then echo "FAIL: --fresh did not list A"; exit 1; fi
+ok "a second scan within 30 minutes reuses the first without a Swytchcode call; --fresh lists again"
 $BIN plan --mode transfer --method F=copy > "$T/plan-mixed.txt"; grep -q "^Photos .*Copy .* 2 " "$T/plan-mixed.txt"; grep -q "^notes.txt .*Transfer ownership" "$T/plan-mixed.txt"; ok "a folder can use its own method"
 $BIN plan --mode transfer > "$T/plan.txt"; grep -q "B must accept 3 ownership requests" "$T/plan.txt"
 grep -q "^Photos .*Transfer ownership .* 2 " "$T/plan.txt"; ok "plan prints the dry-run table"
@@ -136,7 +139,8 @@ err, msg = tool("ask_person", question="Your API key?", fields=[{"id": "k", "lab
 err, msg = tool("ask_person", question="Which?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Only one"]}]); assert err, msg
 err, asked = tool("ask_person", question="Which move?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Drive to Drive", "Drive to S3"]}, {"id": "b", "label": "Account B", "kind": "dest_account"}]); assert not err and asked["state"] == "shown_to_person", asked
 assert json.load(open(home + "/agent-ask.json"))["fields"][0]["options"] == ["Drive to Drive", "Drive to S3"]
-err, started = tool("scan_source"); assert not err and started["state"] == "running" and started["job_id"], started
+err, reused = tool("scan_source"); assert not err and reused["state"] == "done" and reused["reused"] and reused["result"]["files"] >= 2 and reused["top_level"], reused
+err, started = tool("scan_source", fresh=True); assert not err and started["state"] == "running" and started["job_id"], started
 err, again = tool("scan_source"); assert not err and again["job_id"] == started["job_id"], "one scan at a time"
 for _ in range(30):
     err, scan = tool("job_status", job_id=started["job_id"]); assert not err, scan
