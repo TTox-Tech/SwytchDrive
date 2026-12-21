@@ -201,9 +201,12 @@ async fn agent_ask() -> R<Option<swytchdrive_core::mcp::AskRequest>> {
 #[tauri::command]
 async fn list_endpoints() -> R<Vec<EndpointView>> {
     blocking(move || {
-        Ok(swytchdrive_core::endpoints::list(&ctx()?.data_dir)
+        let c = ctx()?;
+        // The approved list lives in the objects Swytchcode project; none set up yet = none approved.
+        let approved = swytchdrive_core::objects_gate::destinations(&c.objects_swy()).unwrap_or_default();
+        Ok(swytchdrive_core::endpoints::list(&c.data_dir)
             .into_iter()
-            .map(|saved| EndpointView { keys_saved: swytchdrive_core::endpoints::keys_saved(&saved), saved })
+            .map(|saved| EndpointView { keys_saved: swytchdrive_core::endpoints::keys_saved(&saved), approved: approved.contains(&saved.name), saved })
             .collect())
     })
     .await
@@ -215,6 +218,44 @@ struct EndpointView {
     saved: swytchdrive_core::endpoints::Saved,
     /// Both keys are in the keychain (never the keys themselves).
     keys_saved: bool,
+    /// On the approved destination list the objects policy pack checks.
+    approved: bool,
+}
+
+/// Settings › Storage endpoints › Test connection: one listing and one read, nothing written.
+#[tauri::command]
+async fn endpoint_test(name: String) -> R<swytchdrive_core::endpoints::Tested> {
+    blocking(move || swytchdrive_core::endpoints::test(&ctx()?.data_dir, &name).map_err(e)).await
+}
+
+/// Approve an endpoint as a copy destination, or take the approval back. A person's click only:
+/// the agent has no tool for it.
+#[tauri::command]
+async fn endpoint_destination(name: String, approved: bool) -> R<Vec<String>> {
+    blocking(move || {
+        let c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+        swytchdrive_core::endpoints::list(&c.data_dir).into_iter().find(|x| x.name == name).ok_or("No saved endpoint by that name.")?;
+        let swy = c.objects_swy();
+        swytchdrive_core::objects_gate::setup(&swy).map_err(e)?;
+        swytchdrive_core::objects_gate::set_destination(&swy, &name, !approved).map_err(e)
+    })
+    .await
+}
+
+/// Forget a saved endpoint: its file, its keys and its approval. Nothing in the storage changes.
+#[tauri::command]
+async fn endpoint_remove(name: String) -> R<()> {
+    blocking(move || {
+        let c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+        let swy = c.objects_swy();
+        if swytchdrive_core::objects_gate::destinations(&swy).unwrap_or_default().contains(&name) {
+            swytchdrive_core::objects_gate::set_destination(&swy, &name, true).map_err(e)?;
+        }
+        swytchdrive_core::endpoints::remove(&c.data_dir, &name).map(|_| ()).map_err(e)
+    })
+    .await
 }
 
 /// The key card: the person typed the access key pair into the app. Straight to the keychain
@@ -1588,7 +1629,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, specs::spec_current, specs::spec_save, specs::plan_from_spec,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, specs::spec_current, specs::spec_save, specs::plan_from_spec,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, audit_integrity, data_key, rotate_data_key, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
