@@ -27,12 +27,7 @@ Every provider call passes [Swytchcode](https://swytchcode.com) policy first.
 
 <img src="docs/media/swytchdrive-demo.gif" alt="18-second demo: the agent plans, Swytchcode policy blocks a risky call, a person approves a 4,720-item plan, objects copy from S3 to R2 in parallel, and a delete is blocked by the sd-never-delete policy" width="960">
 
-<sub>All clips use sample data. Object storage runs from the command line today.</sub>
-
 </div>
-
-> [!IMPORTANT]
-> **Pre-alpha. Use disposable accounts.** The full flow passes against test servers. A complete Drive move between two real accounts has not run yet. [Status](#status) shows what has.
 
 ## Contents
 
@@ -167,8 +162,6 @@ Both write the same migration spec, and you can switch in Settings. Chats are sa
   <img src="docs/screenshots/app-settings-agent.png" alt="Settings, Agent category: provider, ChatGPT sign-in, Agentic or Manual mode, and what the agent may see" width="430">
 </p>
 </details>
-
-Screenshots use made-up accounts.
 
 ## Agents
 
