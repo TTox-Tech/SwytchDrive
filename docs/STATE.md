@@ -33,7 +33,7 @@ When you finish a batch: move its items out of the table above only once they ar
 
 ## A recent scan is reused instead of listing A again (F-132, F-133)
 
-21 December 2026. A scan younger than 30 minutes is reused by `swytchdrive scan` (`--fresh` lists again), by the agent's `scan_source` (`fresh: true` lists again) and by the window after a restart. A move, connecting or disconnecting A, or Start fresh makes the next scan list again. "Scan for changes" now always lists. A reused scan follows Private names like a fresh one (F-145). Verified with a Rust test, e2e (reuse proven with every Swytchcode call failing) and the browser suite. Not yet verified: a real Hermes following the `fresh` hint.
+21 December 2026. A scan younger than 30 minutes is reused by `swytchdrive scan` (`--fresh` lists again), by the agent's `scan_source` (`fresh: true` lists again) and by the window after a restart. A move, connecting or disconnecting A, or Start fresh makes the next scan list again. The agent's copy preview and `preflight --folder` use it too and list A at most once (F-135). "Scan for changes" now always lists. A reused scan follows Private names like a fresh one (F-145). Verified with a Rust test, e2e (reuse proven with every Swytchcode call failing) and the browser suite. Not yet verified: a real Hermes following the `fresh` hint.
 
 ## Fewer billed Swytchcode calls per scan (F-131)
 
