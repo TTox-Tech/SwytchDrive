@@ -15,6 +15,7 @@ pub mod lease;
 pub mod mail;
 pub mod drive;
 pub mod endpoints;
+pub mod errors;
 pub mod job;
 pub mod mcp;
 pub mod methods;
