@@ -12,6 +12,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-132 | 2026-12-21 | Every scan listed all of A again, even one made a minute earlier, and each listing is billed | Swytchcode monthly limit used up before the real pilot |
 | F-131 | 2026-12-21 | A scan of 10,000 files cost 56 billed Swytchcode calls, and every rescan the same again | Swytchcode monthly limit used up before the real pilot |
 | F-128 | 2026-12-21 | CI test job failed on main because the runner's Microsoft apt source answered 403 | CI on main |
+| F-146 | 2026-12-21 | Daily limit test blocked on a background terminal read | GNU timeout 9.12 |
 | F-144 | 2026-12-21 | Vault format test flagged as a fixed nonce | CodeQL on #76 |
 | F-143 | 2026-12-21 | The threat model still described v0.1 and left out the agent's tools, object storage, chats, Telegram and the VM browser view | Gap OPS-4 (build plan B8c) |
 | F-142 | 2026-12-21 | Nothing tested a real agent's behaviour; an agent counted as supported once it could connect | Gap OPS-5 (build plan B8c) |
