@@ -491,6 +491,9 @@ fn print_plan(plan: &Plan, a: &AccountInfo, b: &AccountInfo, fit: &swytchdrive_c
     println!();
     println!("Files    {:>8}    In scope  {:>8}    Excluded  {:>6}", files, files - skipped, skipped);
     println!("Planned  {:>8}    Spare kept {:>7}    Folders   {:>6}", human_bytes(fit.needed), human_bytes(fit.margin), plan.count(|x| *x == Action::Folder));
+    if fit.copy_days > 1 {
+        println!("Copies   {:>8}    Google allows 750 GB of copies a day into B: at least {} days. The move pauses at the limit and says when to resume.", human_bytes(fit.copy), fit.copy_days);
+    }
     for p in plan.items.iter().filter(|p| matches!(p.action, Action::Skip(_))).take(20) {
         if let Action::Skip(r) = &p.action {
             println!("BLOCK    {} ({r})", p.path);
