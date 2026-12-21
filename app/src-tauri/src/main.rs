@@ -1070,6 +1070,8 @@ struct Doctor {
     configured: bool,
     cli: Option<String>,
     token: bool,
+    /// The keychain (or the passphrase files) did not open, so nothing saved can be read.
+    locked: bool,
     session: Option<String>,
 }
 
@@ -1090,8 +1092,9 @@ fn doctor_now() -> Doctor {
     let runtime = format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH);
     let demo = demo_home();
     let relay = relay_present();
+    let saved = vault::secret_get("swytchcode-token");
     let missing = context.as_ref().map(|c| c.swy.missing_methods(&c.methods.all()).len());
-    Doctor { configured, cli, token: token_saved(), session, runtime, manual_login: manual_login(), demo, relay, environment: environment_key(), workspace: context.as_ref().and_then(workspace), missing }
+    Doctor { configured, cli, token: matches!(saved, Ok(Some(_))), locked: saved.is_err(), session, runtime, manual_login: manual_login(), demo, relay, environment: environment_key(), workspace: context.as_ref().and_then(workspace), missing }
 }
 
 #[derive(Serialize)]
