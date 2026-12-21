@@ -27,6 +27,10 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
 
+## Error codes and the run screen (F-118, F-119)
+
+21 December 2026. Every error in the CLI, the app and the agent's tools ends with one `E-xxx: what to do` line from one catalogue (`swytchdrive errors`, docs/ERRORS.md). Move shows speed, time left and what it waits on, and the window sends a desktop notification when a move needs an approval, finishes, pauses or stops while it is not focused. Verified with Rust tests, e2e and the browser suite with mocked IPC. Not yet verified: notifications in the native WebKitGTK window (it may need the desktop's notification service) and codes on real Swytchcode and Google errors, whose wording the catalogue matches by substring.
+
 ## Console: spec wizard and status panel (F-116)
 
 20 December 2026. Manual's Console is a 5-step wizard that writes the migration spec and builds the Drive plan from it; Agentic's Console shows the spec, its plan and the move (with time left) above the chat. The header switches between the two. Verified with the browser suite with mocked IPC and Rust tests. Not yet verified: the native window and a real Drive plan built from the wizard. Object storage specs are saved and checked, but their plans still come from `swytchdrive objects plan` (B7).

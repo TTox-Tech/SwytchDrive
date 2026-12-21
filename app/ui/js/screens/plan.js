@@ -2,6 +2,7 @@
 import { el, button, chip, call, busy, head, metrics, notice, table, dialog, n, plural } from "../ui.js";
 import { S } from "../state.js";
 import { go, refreshChrome } from "../app.js";
+import { askToNotify } from "../notify.js";
 
 function review(g) {
   if (g.skipped && g.skipped === g.items) return chip("bad", "Restricted");
@@ -81,6 +82,7 @@ function methodPick(g, rerender) {
 function confirmStart(p) {
   const a = S.accounts.source, b = S.accounts.dest;
   const go_ = button("Start move", async ev => busy(ev.currentTarget, async () => {
+    askToNotify();
     d.close();
     go("move", { start: true, plan: p.job });
   }), { primary: true });
