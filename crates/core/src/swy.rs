@@ -496,8 +496,13 @@ impl Swy {
     /// The CLI can warn about an unknown field and still return success.
     pub fn validate_drive_policy(&self, methods: &crate::methods::Methods) -> Result<()> {
         let expected = methods.policies(crate::POLICIES);
-        if std::fs::read_to_string(self.policy_file("policies.json"))? != expected {
-            return Err(anyhow!("Local policy pack differs from this build. Review it before setup."));
+        let installed = std::fs::read_to_string(self.policy_file("policies.json"))?;
+        if installed != expected {
+            return Err(anyhow!(
+                "Local policy pack differs from this build (installed {}, expected {}). Review it before setup.",
+                &crate::pack_sha256(&installed)[..12],
+                &crate::pack_sha256(&expected)[..12]
+            ));
         }
         let config: Value = serde_json::from_slice(&std::fs::read(self.project.join(".swytchcode/tooling.json"))?)?;
         check_drive_schema(&config, methods)?;
