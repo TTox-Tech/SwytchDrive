@@ -16,10 +16,39 @@ SWAP_GB=${SWAP_GB:-2}
 
 step() { printf '\n== %s\n' "$*"; }
 
+# OPS-3: run only an image pulled by digest. With cosign installed, the digest is the one a
+# valid keyless signature names, made by this repository's container workflow on main or a
+# version tag. Without cosign the registry's digest is pinned and the missing check is said;
+# SWYTCHDRIVE_REQUIRE_SIGNED=1 refuses that. Prints repo@sha256:...
+SIGNER='^https://github\.com/TTox-Tech/SwytchDrive/\.github/workflows/container\.yml@refs/(heads/main|tags/v[0-9][0-9.]*)$'
+pull_pinned() {
+  local ref=$1 repo=${1%:*} digest out arch=()
+  [[ -z ${2:-} ]] || arch=(--arch "$2")
+  if type -P cosign >/dev/null; then
+    out=$(cosign verify --certificate-identity-regexp "$SIGNER" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" 2>/dev/null) ||
+      { echo "The signature on $ref does not check out. Not using it." >&2; return 1; }
+    digest=$(python3 -c 'import json, sys
+found = {s["critical"]["image"]["docker-manifest-digest"] for s in json.load(sys.stdin)}
+assert len(found) == 1
+print(found.pop())' <<<"$out") || { echo "The signatures on $ref name more than one image." >&2; return 1; }
+  else
+    [[ ${SWYTCHDRIVE_REQUIRE_SIGNED:-0} != 1 ]] || { echo "SWYTCHDRIVE_REQUIRE_SIGNED=1 needs cosign, which is not installed." >&2; return 1; }
+    echo "Signature not checked: cosign is not installed (docs/DEPLOY-VM.md). Pinning the registry's digest." >&2
+    podman pull -q "${arch[@]}" "$ref" >/dev/null
+    digest=$(podman image inspect --format '{{.Digest}}' "$ref")
+  fi
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No image digest for $ref." >&2; return 1; }
+  podman pull -q "${arch[@]}" "$repo@$digest" >/dev/null
+  echo "$repo@$digest"
+}
+
 # Only upgrade the standard deployment, in place, as its original rootless user.
 mode=${1:---update}
 case "$mode" in
   --status|--check|--update|--demo|--rollback) ;;
+  # For the demo launcher: verify and pull one image, print its pinned reference, change nothing else.
+  --pin) [[ -n ${2:-} ]] || exit 2; pull_pinned "$2" "${3:-}"; exit ;;
   *) echo "Usage: bash vm-setup.sh [--status|--check|--update|--demo|--rollback]" >&2; exit 2 ;;
 esac
 
@@ -54,7 +83,7 @@ if type -P podman >/dev/null && podman container exists "$NAME"; then
   if [[ $mode == --rollback ]]; then
     IMAGE=$(podman inspect --format '{{.Image}}' "$NAME-previous")
   else
-    if [[ ${SWYTCHDRIVE_LOCAL_IMAGE:-0} != 1 ]]; then podman pull "$IMAGE"; fi
+    if [[ ${SWYTCHDRIVE_LOCAL_IMAGE:-0} != 1 ]]; then IMAGE=$(pull_pinned "$IMAGE"); fi
   fi
   target=$(podman image inspect --format '{{.Id}}' "$IMAGE")
   echo "Target image $target"
@@ -177,7 +206,7 @@ echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-swytchdrive.conf >/dev/null
 sudo sysctl -q --system
 
 step "4/5 Download the app image (built and scanned by CI)"
-if [[ ${SWYTCHDRIVE_LOCAL_IMAGE:-0} != 1 ]]; then podman pull "$IMAGE"; fi
+if [[ ${SWYTCHDRIVE_LOCAL_IMAGE:-0} != 1 ]]; then IMAGE=$(pull_pinned "$IMAGE"); fi
 
 step "5/5 Start the app"
 read -rsp "Choose a SwytchDrive passphrase (keep it safe): " SWYTCHDRIVE_PASSPHRASE; echo
