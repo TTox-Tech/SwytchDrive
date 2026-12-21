@@ -19,8 +19,8 @@ SwytchDrive has no database. A move needs one job record and one scan, so it use
 |---|---|---|---|
 | Data folder | `~/.local/share/swytchdrive/` | `%APPDATA%\TTox\SwytchDrive\data\` | folder is 0700 on Unix |
 | Config folder | `~/.config/swytchdrive/` | `%APPDATA%\TTox\SwytchDrive\config\` | |
-| Job | `<data>/job.db` (SQLite, each row an SDV1 blob) | same | Yes (SDV1 per row) |
-| Scan | `<data>/scan.sdv` | same | Yes (SDV1) |
+| Job | `<data>/job.db` (SQLite, each row an SDV2 blob bound to its job and row) | same | Yes (SDV2 per row) |
+| Scan | `<data>/scan.sdv` | same | Yes (SDV2) |
 | Migration spec | `<data>/spec.json` (0600) | same | No (accounts and endpoint names only; schema [migration-spec.v1.json](schema/migration-spec.v1.json)) |
 | Swytchcode project | `<data>/swy-project/` | same | No (rules and lists only) |
 | Method overrides | `<config>/methods.toml` | same | No |
@@ -35,18 +35,31 @@ Service name: `swytchdrive`.
 | Entry | Value | Created by | Removed by |
 |---|---|---|---|
 | `swytchcode-token` | Swytchcode API token | `token` / Key screen | user |
-| `state-key` | base64, 32 random bytes | first `lock()` | never automatically (losing it makes state unreadable) |
+| `state-key` | base64, 32 random bytes: the current data key | first encrypted write | replaced by `keys rotate` (never deleted; losing it makes state unreadable) |
+| `state-key-<id>` | a retired data key, named by its 16-hex id | `keys rotate` | never automatically (older audit lines need it) |
+| `state-key-retired` | retired key ids, oldest first, comma separated | `keys rotate` | never automatically |
 | `recipient-secret` | base64, X25519 secret (32) ‖ ML-KEM-768 seed (64; secrets from before 0.3 of the ml-kem crate hold the 2400-byte expanded key and still open) | `keygen` | user |
 | `report-signing-seed` | base64, 64 random bytes: ML-DSA-65 seed (32) ‖ Ed25519 seed (32) for signed move reports | first `report --out` / Signed report | user |
 | `endpoint-swytchdrive-<name>-access-key-id`, `endpoint-swytchdrive-<name>-secret-access-key` | access key for a saved storage endpoint (the env variable name lowercased, `_` as `-`); beats the environment variables | account form / key card / `objects keys NAME` | `objects keys NAME --forget` / user |
 | `agent-key-hermes` | Hermes API key | `agent-key hermes` / Pick screen | user |
 | `agent-key-openclaw` | OpenClaw gateway token | `agent-key openclaw` / Pick screen | user |
 
-Headless machines (no keychain, `SWYTCHDRIVE_PASSPHRASE` set): the same entries are files in `$SWYTCHDRIVE_HOME/secrets/<entry>`, each an SDV1 blob with key type `2`, mode 0600 in a 0700 folder. `state-key` is not used in this mode; the key comes from the passphrase.
+Headless machines (no keychain, `SWYTCHDRIVE_PASSPHRASE` set): the same entries are files in `$SWYTCHDRIVE_HOME/secrets/<entry>`, each an SDV1 blob with key type `2`, mode 0600 in a 0700 folder. The data key is one of these files too, so state files have the same format on every machine and rotation works the same way. Before B8a, headless state files were sealed with the passphrase key directly (SDV1 type 2); they still open.
 
 ## 3. File formats
 
-### SDV1: local state (scan.sdv, and each row of job.db)
+### SDV2: local state (scan.sdv, each row of job.db, chats, presets, rules, mail, audit lines)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | magic `SDV2` |
+| 4 | 8 | key id: the first 8 bytes of SHA-256("swytchdrive state key id v1" ‖ data key) |
+| 12 | 24 | XChaCha20-Poly1305 nonce |
+| 36 | rest | ciphertext ‖ 16-byte tag; plaintext is JSON |
+
+Associated data = `SDV2` ‖ key id ‖ purpose. The purpose says what the bytes are and where they belong: `scan`, `job-head`, `job:<job id>:row:<n>`, `chat:<chat id>`, `drive-pairs`, `studio`, `mail-job`, `mail-journal`, `audit`. A blob copied to another row, job or file fails to open. The key id picks the current key or a retired one.
+
+### SDV1: older local state, and secret files on headless machines
 
 | Offset | Size | Field |
 |---|---|---|

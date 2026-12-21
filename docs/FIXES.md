@@ -4,6 +4,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-130 | 2026-12-21 | Local state used one key forever, and a sealed row or file could be swapped for another without the decryption failing | Gap SE-2 (build plan B8a) |
+| F-129 | 2026-12-21 | Telegram approvals and remote agent gateways negotiated only classical TLS key exchange | Gap SE-1 (build plan B8a) |
 | F-127 | 2026-12-21 | A move paused at Google's daily copy limit stayed paused until someone came back and pressed Resume | Build plan B7a row |
 | F-126 | 2026-12-21 | A spec could ask for delta runs, but Drive refused them, so keeping B in step meant copying everything again | Build plan B7b |
 | F-125 | 2026-12-21 | A crash during a mail import could leave a whole email in the clear on disk | Build plan B7b |
@@ -129,6 +131,20 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-130 · Local state used one key forever, and a sealed row or file could be swapped for another without the decryption failing
+- **Trigger.** Gap SE-2: "AEAD without associated data, one key forever (`vault.rs:151`)".
+- **Cause.** Every local blob (SDV1) was XChaCha20-Poly1305 with no associated data under one keychain key that never changed. A row of one plan copied into another plan, or a chat file renamed to another chat, still decrypted; the only defence was the JSON content. Headless machines sealed state with the passphrase key directly, so they had no data key to rotate.
+- **Fix.** New format SDV2: key id (8 bytes, from a hash of the key) and associated data `SDV2 ‖ key id ‖ purpose`, where the purpose names the file kind and, for job rows, the job id and row number. Every writer passes its purpose (`vault::lock_for`). Headless machines now keep a random data key as a passphrase-sealed secret file, like the keychain on desktops. `swytchdrive keys` shows the key id; `keys rotate` (and Settings › Data › Rotate data key) makes a new key, keeps the old one under its id, checks that every state file opens, then rewrites scan, plan, chats, presets, rules and mail state with the new key. The audit log is not rewritten: its hash chain covers each encrypted line, so its lines keep opening with the retired key. SDV1 files from earlier versions still open and become SDV2 on their next save. The shareable seal format (SDS1) is unchanged.
+- **Regression check.** `vault::tests::a_file_opens_only_for_its_own_purpose_and_unchanged`, `vault::tests::rotation_makes_a_new_key_and_older_files_still_open` (including an SDV1 keychain file after two rotations), `keys::tests::rotation_rewrites_state_with_the_new_key_and_everything_still_opens` (a file that doesn't open stops rotation before the key changes), `vault::tests::files_from_earlier_crate_versions_still_open`, e2e "keys rotate" block, desktop smoke (Settings › Data).
+- **Lesson.** Encrypting a file is half the job; also bind it to where it belongs, and give the key an id from the start so it can be changed later.
+
+### F-129 · Telegram approvals and remote agent gateways negotiated only classical TLS key exchange
+- **Trigger.** Gap SE-1: "Telegram approvals use `ureq` 2 on rustls with `ring`, classical TLS only".
+- **Cause.** ureq's default TLS setup is rustls on ring, which offers X25519 and NIST curves only. Object storage (reqwest) already used aws-lc-rs, so the post-quantum hybrid was there for S3 but not for Telegram or an agent gateway on another host.
+- **Fix.** `tls.rs`: one shared rustls client config on aws-lc-rs, whose default groups put X25519MLKEM768 first, with the webpki root store. `approve.rs` and `agent.rs` build their ureq agents from it. No new crypto crate: rustls, aws-lc-rs and webpki-roots were already in `Cargo.lock`. ureq 3 was not taken because it has no per-read timeout, which the agent's stream needs to notice a stalled gateway.
+- **Regression check.** `tls::tests::a_request_negotiates_x25519mlkem768`: a local rustls server that accepts only X25519MLKEM768 answers a request made with our config (test CA and key in `testdata/`, trusted nowhere else). `tls::tests::the_default_setup_offers_the_post_quantum_hybrid_first`.
+- **Lesson.** Check every client in the binary, not just the main one: the default of the smallest dependency decides what goes on the wire.
 
 ### F-127 · A move paused at Google's daily copy limit stayed paused until someone came back and pressed Resume
 - **Trigger.** Build plan B7a row ("time left and automatic pause and resume across days") and B6b row ("resumed from item N").

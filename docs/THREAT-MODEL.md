@@ -73,11 +73,11 @@ approving. Unknown forms require manual review. Do not forward arbitrary browser
 | T1 | TB3 | Spoofing | Wrong Google account signs in as B | Typed email must match `about.get` email, else auto-disconnect; A ≠ B check | Low |
 | T2 | TB2 | Tampering | Bug sends a delete or a public share | No delete code path; trash only for a reviewed cleanup group, one id at a time; rules `sd-never-delete`, `sd-never-trash`, `sd-cleanup-trash-only`, `sd-no-public-links`, `sd-share-only-to-destination`; `on_no_match: deny` | Low |
 | T3 | TB5 | Tampering | Malware edits `policies.json` to loosen rules | Folder is 0700; v2: workspace-linked signed policies | **Medium** |
-| T4 | TB5 | Tampering | Job file edited to point at other files | XChaCha20-Poly1305 authenticated encryption; tamper → refuse | Low |
+| T4 | TB5 | Tampering | Job file edited to point at other files, or a sealed row or file swapped for another | XChaCha20-Poly1305 authenticated encryption with the purpose (job id and row, or file kind) as associated data; tamper or swap → refuse | Low |
 | T5 | TB1 | Tampering / Elevation | File name `<img onerror=…>` runs script | `textContent` only; CSP `script-src 'self'`; `freezePrototype`; minimal capabilities | Low |
 | T6 | TB2 | Elevation | File name with `; rm -rf` | argv passed directly, no shell | Low |
 | T7 | TB5 | Information disclosure | Token read from disk | SwytchDrive secrets only in the keyring; Google tokens in Swytchcode's store (see R1) | **Medium** |
-| T8 | TB3 | Information disclosure | Traffic recorded for later | TLS 1.3 from Go with X25519MLKEM768 by default | Low |
+| T8 | TB3 | Information disclosure | Traffic recorded for later | TLS 1.3 from Go with X25519MLKEM768 by default; SwytchDrive's own HTTPS on rustls/aws-lc-rs offers X25519MLKEM768 first (`tls::tests`) | Low |
 | T9 | — | Information disclosure | File names sent to telemetry | `SWYTCHCODE_NO_TELEMETRY=1` on every call | Low |
 | T10 | TB4 | Information disclosure | Assistant URL points to a remote server | Loopback-only check; refused otherwise | Low |
 | T11 | TB3 | Denial of service | Runaway loop burns quota or hits Google limits | `sd-write-speed-limit` (300/min), `sd-no-copy-loops` | Low |
