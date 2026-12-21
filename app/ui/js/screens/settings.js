@@ -3,7 +3,7 @@
 import { $, el, button, chip, call, quiet, busy, head, notice, signInLink, connectionProblem } from "../ui.js";
 import { swytchcodeAccount } from "../account.js";
 import { S, setAssistant } from "../state.js";
-import { gatewayCheck } from "../gateway.js";
+import { gatewayCheck, privateNamesSwitch, seesLine } from "../gateway.js";
 import { offerFreshStart } from "../fresh.js";
 import { go, SHORTCUTS } from "../app.js";
 
@@ -126,9 +126,10 @@ export default {
         setAssistant(pick.value);
         out.textContent = "Saved.";
       };
+      const sees = el("p", { id: "agent-sees" }, seesLine());
       body.append(rows(
         item("Provider", picker, gateway.field),
-        item("What it sees", "Selection shares your request, names, temporary references, folder hierarchy and sizes. Chat shares recent messages, including check results, job counts and rule status. Drafting sends your instructions. Keep secrets out of prompts."),
+        item("What it sees", sees, privateNamesSwitch(() => (sees.textContent = seesLine()))),
         item("What it can do", "An agent with SwytchDrive tools (Hermes today) can check both accounts and preview copying all of A. Any agent can propose selections. You review and start every move.")),
         footer(save));
     }

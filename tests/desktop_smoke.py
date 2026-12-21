@@ -46,6 +46,7 @@ with sync_playwright() as pl:
       if(name==='hermes_status') return {...window.hermes};
       // The app's settings.json, kept in sessionStorage like the chats.
       if(name==='app_settings') return JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic","stored":false}');
+      if(name==='save_private_names') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {...cur, private_names: opts.on, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.privateNames = opts.on; return next; }
       if(name==='save_app_settings') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {agent: opts.agent ?? cur.agent, mode: opts.mode ?? cur.mode, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.savedSettings = next; return next; }
       if(name==='readiness') return {agent: window.health ?? 'running', plan: 'none', move_request: false, policy_request: false, question: false, background: [], busy: null};
       if(name==='start_hermes') {window.startedHermes=opts; window.hermes.running=true; return null;}
@@ -420,8 +421,11 @@ with sync_playwright() as pl:
     for gone in ["Start operator authorization", "Device details", "Workspace operator", "Check local port", "Advanced"]:
         assert not any(l.is_visible() for l in page.get_by_text(gone, exact=True).all()), gone
     assert not page.locator("#workspace-name").count()
+    assert not page.locator("#agent-sees").is_visible(), "no disclosure without an agent"
     page.get_by_role("radio", name="Hermes").check()
     page.get_by_text("Hermes found", exact=True).wait_for()
+    assert "never reach it" in page.locator("#agent-sees").inner_text()
+    assert page.get_by_role("switch", name="Private names").is_visible()
     assert not page.get_by_role("button", name="Start Hermes").is_visible()
     assert not page.get_by_role("button", name="Install Hermes").is_visible()
     assert not page.get_by_text("Advanced", exact=True).is_visible()
@@ -740,7 +744,16 @@ with sync_playwright() as pl:
     page.evaluate("window.hermes = {...window.hermes, running: true, sandbox: {state: 'sandboxed'}}")
     page.locator('#nav-settings').click()
     page.get_by_role("navigation", name="Settings categories").get_by_role("button", name="Agent", exact=True).click()
-    page.get_by_text("Selection shares your request", exact=False).wait_for()
+    page.get_by_text("The agent's model (run by your AI provider) sees", exact=False).wait_for()
+    # SE-7: Private names is one switch; the disclosure says what changes.
+    page.get_by_role("switch", name="Private names").check()
+    page.get_by_text("Saved. The agent now sees refs, kinds and sizes only.", exact=True).wait_for()
+    page.get_by_text("Private names is on: the agent's model", exact=False).wait_for()
+    assert page.evaluate("window.privateNames") is True
+    page.get_by_role("switch", name="Private names").uncheck()
+    page.get_by_text("Turn on Private names to keep names on this computer.", exact=False).wait_for()
+    assert page.evaluate("window.privateNames") is False
+    print("PASS Private names switch and what-the-agent-sees disclosure")
     page.get_by_role("radio", name="OpenClaw").check()
     page.get_by_role("radio", name="Hermes").check()
     page.get_by_text("Hermes found", exact=True).wait_for()
