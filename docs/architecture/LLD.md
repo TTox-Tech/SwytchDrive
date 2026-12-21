@@ -120,7 +120,7 @@ stateDiagram-v2
 
 - Create the root folder "From <source email>" in B once and store its id in `dest_root`.
 - Before each item, rebuild the map from A's folder ids to B's folder ids from entries already `Placed`, so a resumed run finds parents.
-- After every sub-step, write that entry's row in `job.db` (one SQLite transaction, sealed with SDV1), so a crash never leaves a half-written job.
+- After every sub-step, write that entry's row in `job.db` (one SQLite transaction, sealed with SDV2 and bound to its job and row), so a crash never leaves a half-written job.
 - On `Failed` or `Waiting`, the next run steps back to the last completed sub-step, using `dest_id` and `permission_id`, instead of starting over.
 - A `stop` flag (Ctrl-C in the CLI, Pause in the app) is checked between items.
 
@@ -175,7 +175,7 @@ with `current_dir = <data>/swy-project`, `SWYTCHCODE_NO_TELEMETRY=1` and, if sav
 
 | Function | Algorithm | Key source |
 |---|---|---|
-| `lock` / `unlock` (state files) | XChaCha20-Poly1305, 24-byte random nonce | Type 1: 32-byte random key in the keyring (`state-key`). Type 2: Argon2id(passphrase, 16-byte salt), for headless machines |
+| `lock_for` / `unlock_for` (state files, SDV2) | XChaCha20-Poly1305, 24-byte random nonce, associated data = magic ‖ key id ‖ purpose | 32-byte random data key (`state-key`), in the keyring or, headless, a secret file sealed with Argon2id(passphrase). `rotate` keeps retired keys by id. Older SDV1 files (type 1 keyring key, type 2 passphrase key) still open |
 | `keygen` | X25519 static key + ML-KEM-768 key pair | Secret in keyring (`recipient-secret`) |
 | `seal` / `open` (reports to share) | Ephemeral X25519 + ML-KEM-768 encapsulation; HKDF-SHA256(ikm = x_ss ‖ kem_ss, salt = eph_pk ‖ ct, info = `swytchdrive-seal-v1 x25519+mlkem768`); XChaCha20-Poly1305 | Recipient's `sdpk1:` public key |
 

@@ -38,6 +38,7 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `cleanup trash <TR-id>` | | Prints the exact files, asks `[y/N]` on a terminal, rechecks both sides per file, moves originals to Trash in A | **Yes, Trash in A** |
 | `cleanup keep <TR-id>` | | Keeps that group in A; not offered again | Local only |
 | `log` | `--last <n>` · `--csv <file>` · `--jsonl <file>` | Every Swytchcode call: UTC time, actor, tool, target id, decision, result. Exports are redacted | No |
+| `keys` | `rotate` | Shows the data key's id. `rotate` makes a new data key, keeps the old one under its id, and rewrites scan, plan, chats, presets, rules and mail state with the new key (the audit log keeps its lines; they open with the retired key). Holds the device lease | No |
 | `report` | `--out <file>` · `--seal-to <sdpk1:…>` | Writes the job report, optionally sealed (post-quantum hybrid) | Local only |
 | `keygen` | | Makes a recipient key pair; prints the `sdpk1:` public key | Local only |
 | `unseal <file>` | | Decrypts a sealed report with your keyring secret | No |

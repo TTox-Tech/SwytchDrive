@@ -290,9 +290,9 @@ All actions are pinned to commit SHAs and workflows run with read-only tokens. T
 | What | How |
 |---|---|
 | Secrets (Swytchcode token, agent keys, Gemini key, state key) | OS keyring (Secret Service / Credential Manager) |
-| Local state (scan, job, chats, presets) | XChaCha20-Poly1305, 256-bit key; Argon2id passphrase mode for headless machines |
+| Local state (scan, job, chats, presets, audit log) | XChaCha20-Poly1305 with a 256-bit data key from the OS keychain; each file bound to its purpose and key id; `swytchdrive keys rotate`. Headless: the data key is sealed with an Argon2id passphrase key |
 | Reports you share | Hybrid X25519 + ML-KEM-768 ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)) via HKDF-SHA256 |
-| In transit | Swytchcode CLI (Go) TLS, X25519MLKEM768 key exchange by default |
+| In transit | Swytchcode CLI (Go) TLS, X25519MLKEM768 key exchange by default. SwytchDrive's own HTTPS (Telegram approvals, a remote agent gateway, object storage) uses rustls on aws-lc-rs with X25519MLKEM768 offered first |
 
 ## Documentation
 
