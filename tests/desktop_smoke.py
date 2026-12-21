@@ -29,7 +29,7 @@ with sync_playwright() as pl:
       constructor(title, o) { window.notes.push([title, o.body, o.tag]); } };
     window.hermes = {installed:true, signed_in:null, gemini:false, running:false};
     if(!sessionStorage.getItem('fresh-test')) sessionStorage.setItem('fresh-asked','1');
-    window.__TAURI__ = {event:{listen:async(name,fn)=>(window.events[name]??=[]).push(fn)},core:{invoke:async (name,opts)=>{
+    const mock = {core:{invoke:async (name,opts)=>{
       if(name==='drive_preflight') {
         if(window.checked) throw 'synthetic-secret';
         window.checked=true;
@@ -153,6 +153,19 @@ with sync_playwright() as pl:
         rows:[{status:'placed',path:'photo201',size:'10 KB'}]};
       return null;
     }}};
+    // The window must use the pinned API module, never a global (withGlobalTauri is off, UX-9).
+    // This stands in for what Tauri injects: commands go to the mock, listeners land in window.events.
+    const cbs = {}; let next = 1;
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: (fn) => { const id = next++; cbs[id] = fn; return id; },
+      unregisterCallback: (id) => { delete cbs[id]; },
+      invoke: async (cmd, args) => {
+        if (cmd === 'plugin:event|listen') { (window.events[args.event] ??= []).push(cbs[args.handler]); return args.handler; }
+        if (cmd === 'plugin:event|unlisten') return null;
+        return mock.core.invoke(cmd, args);
+      },
+    };
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
     """)
     page.goto("http://localhost/index.html")
     page.wait_for_function("queue.length===1")
