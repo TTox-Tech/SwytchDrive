@@ -96,10 +96,13 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write       # Sigstore keyless signing (OPS-3)
+      attestations: write   # build provenance pushed next to the image
     env:
       IMAGE: ghcr.io/ttox-tech/swytchdrive
     steps:
       - name: Multi-arch tags
+        id: tags
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REF: ${{ github.ref_name }}
@@ -107,10 +110,23 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           tag=latest
           case "$GITHUB_REF" in refs/tags/v*) tag="$REF" ;; esac
-          for t in "$GITHUB_SHA" "$tag"; do
-            docker buildx imagetools create -t "$IMAGE:$t" \
-              "$IMAGE:${GITHUB_SHA}-amd64" "$IMAGE:${GITHUB_SHA}-arm64"
-          done
+          # One manifest list with both tags, so the signed digest is the one both names point to.
+          docker buildx imagetools create -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:$tag" \
+            "$IMAGE:${GITHUB_SHA}-amd64" "$IMAGE:${GITHUB_SHA}-arm64"
+          echo "digest=$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
+      # OPS-3: sign the multi-arch digest keyless (the signature names this workflow and ref)
+      # and push SLSA build provenance next to it, so the VM launcher can check both.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign
+        env: { DIGEST: "${{ steps.tags.outputs.digest }}" }
+        run: |
+          case "$DIGEST" in sha256:*) ;; *) echo "::error::no image digest"; exit 1 ;; esac
+          cosign sign --yes "$IMAGE@$DIGEST"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.tags.outputs.digest }}
+          push-to-registry: true
 
   # Desktop image: the app window over VNC for servers reached by SSH (docs/DEPLOY-VM.md).
   desktop:
@@ -187,10 +203,13 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write       # Sigstore keyless signing (OPS-3)
+      attestations: write   # build provenance pushed next to the image
     env:
       IMAGE: ghcr.io/ttox-tech/swytchdrive-desktop
     steps:
       - name: Multi-arch tags
+        id: tags
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REF: ${{ github.ref_name }}
@@ -198,7 +217,20 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           tag=latest
           case "$GITHUB_REF" in refs/tags/v*) tag="$REF" ;; esac
-          for t in "$GITHUB_SHA" "$tag"; do
-            docker buildx imagetools create -t "$IMAGE:$t" \
-              "$IMAGE:${GITHUB_SHA}-amd64" "$IMAGE:${GITHUB_SHA}-arm64"
-          done
+          # One manifest list with both tags, so the signed digest is the one both names point to.
+          docker buildx imagetools create -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:$tag" \
+            "$IMAGE:${GITHUB_SHA}-amd64" "$IMAGE:${GITHUB_SHA}-arm64"
+          echo "digest=$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
+      # OPS-3: sign the multi-arch digest keyless (the signature names this workflow and ref)
+      # and push SLSA build provenance next to it, so the VM launcher can check both.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign
+        env: { DIGEST: "${{ steps.tags.outputs.digest }}" }
+        run: |
+          case "$DIGEST" in sha256:*) ;; *) echo "::error::no image digest"; exit 1 ;; esac
+          cosign sign --yes "$IMAGE@$DIGEST"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.tags.outputs.digest }}
+          push-to-registry: true
