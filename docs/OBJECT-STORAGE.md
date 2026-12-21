@@ -2,7 +2,7 @@
 
 SwytchDrive copies objects between storage systems companies run: Amazon S3, Cloudflare R2, Oracle OCI Object Storage, other S3-compatible servers, Google Cloud Storage, Azure Blob Storage and local disk. This is the first step from a Drive-only tool to a migration engine.
 
-**Status, 16 December 2026: preview, CLI only.** Copy only: no overwrite, no delete. Every copy batch is checked by a Swytchcode policy before its bytes move ([governance](#governance)). Not yet in the desktop app and not offered to the assistant. Tested against local disk and three local test servers (S3-compatible, fake-gcs-server for Google Cloud Storage, Azurite for Azure Blob), not yet against real AWS, R2, OCI, GCS or Azure accounts. Endpoints can be added from the desktop app's account form; copies still run from the CLI.
+**Status, 16 December 2026: preview, CLI only.** Copy only: no overwrite, no delete. Every copy batch is checked by a Swytchcode policy before its bytes move ([governance](#governance)). Not yet in the desktop app and not offered to the assistant. Tested against local disk and three local test servers (S3-compatible, fake-gcs-server for Google Cloud Storage, Azurite for Azure Blob), not yet against real AWS, R2, OCI, GCS or Azure accounts. Endpoints can be added from the desktop app's account form and managed in Settings › Storage endpoints (test, approve as destination, keys, forget); copies still run from the CLI.
 
 ## Contents
 
@@ -19,7 +19,7 @@ SwytchDrive copies objects between storage systems companies run: Amazon S3, Clo
 
 | Step | Command | Changes anything? |
 |---|---|---|
-| 0. Once | `swytchdrive objects setup`, then `swytchdrive objects allow <dest.toml>` for each approved destination | Local Swytchcode project only |
+| 0. Once | `swytchdrive objects setup`, then `swytchdrive objects allow <dest.toml>` (or Settings › Storage endpoints › Approve as destination) for each approved destination | Local Swytchcode project only |
 | 1. Describe each side | an endpoint file (no secrets) | No |
 | 2. List | `swytchdrive objects ls` | No |
 | 3. Plan | `swytchdrive objects plan` streams both listings into a new plan file (SQLite), skips keys that already exist at the destination, prints a plan hash | No |
@@ -145,6 +145,8 @@ kms_key_id = "alias/swytchdrive-archive"
 ```bash
 swytchdrive objects setup                 # once per machine
 swytchdrive objects allow oci-archive.toml # approve a destination (--remove to take it back)
+swytchdrive objects endpoints              # saved endpoints, keys and approval
+swytchdrive objects forget oci-archive      # forget a saved endpoint (the bucket is untouched)
 swytchdrive objects check r2-media.toml --prefix photos/   # preflight, read-only
 swytchdrive objects ls r2-media.toml --prefix photos/
 swytchdrive objects plan --from r2-media.toml --to oci-archive.toml \
@@ -177,7 +179,7 @@ Swytchcode has no S3, R2 or OCI provider and `swy exec` does not carry file byte
 | Provider | Points at a listener SwytchDrive opens on 127.0.0.1 for each run. The installed manifest points at port 9, so a call without the run's address fails instead of reaching anything |
 | Grant | The listener answers only the exact intent the engine is about to send, once, with a fresh random grant. The engine copies the batch only if that grant comes back through `swy`. A call that a policy blocks never reaches the listener, so no grant exists |
 | Rule pack | `so-allow-copy-intents` allows only this method (anything else is denied). `so-approved-destinations` blocks destinations not on `lists/objects_destinations.txt`. `so-batch-shape` blocks empty or oversized batches |
-| Approved list | Changed only by `swytchdrive objects allow`, a person's command. No assistant tool writes it |
+| Approved list | Changed only by a person: `swytchdrive objects allow`, saving a destination in the account form, or Settings › Storage endpoints. No assistant tool writes it |
 
 The pack and provider files live in `policies/objects/` and are installed into a separate Swytchcode project, `<data folder>/swy-objects`, so the Drive rules and the object rules never mix. Setup refuses to replace a `policies.json` there that differs from this build's. A refusal stops the copy before any byte of that batch moves, and the state file keeps what earlier batches finished.
 

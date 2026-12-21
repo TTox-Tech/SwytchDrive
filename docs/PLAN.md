@@ -44,8 +44,9 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | B10 ship | UX-9 Tauri API as a pinned module with `withGlobalTauri` off (F-151) and `strings.js` for the shell, Console, notifications, key cards and forms; UX-8 axe WCAG 2.2 AA pass on every screen (F-150) and the Orca checklist; OPS-2 draft release on tags with SHA256SUMS, cosign, SBOM and provenance; OPS-3 images signed and run by digest (F-152). Split out: UX-9b, OPS-2b | #78 | Merged 21 Dec |
 | Copy calls (AR-7, part) | One share per fully copied folder, read shares taken back after the copy (F-157, F-158) | next | Draft |
 | BE-12 app log | Redacted rotating app log, `swytchdrive logs`, tail in diagnostics (F-159) | next | Draft |
+| UX-7 endpoints in the app | Settings › Storage endpoints: test, approve, keys, forget; `objects endpoints`, `objects forget` (F-160) | next | Draft |
 
-Still open from B5: UX-7 (endpoints managed in the app) and object storage plans built from a spec (today `swytchdrive objects plan`).
+Still open from B5: object storage plans built from a spec (today `swytchdrive objects plan`).
 
 ## Next up
 
@@ -116,7 +117,7 @@ Read against main on 20 December 2026 and kept current through the Build status 
 | UX-4 | Medium | Run screen: ETA, speed, “resumed from file N”, rate-limit waits shown as waits, notification at the end (v1 E6, review) | Bar, counts and Retry failed (`move.js:124`); no ETA, no notification code | Desktop notification, optional Telegram ping, “Google asked us to slow down, 30 s” line | B6 |
 | UX-5 | Medium | A chat links to the work it did: plan fingerprint, approvals, job id, audit entries (RCA PR 5) | Not owned by any thread | Status chips on each chat, timeline links to Plan, Move, Audit log | B3 |
 | UX-6 | Medium | Answers typed into the agent’s form are never lost (review bug 4) | If the form appears while the agent is still replying, the answer sits in a disabled box (`assistant.js` `paintAsk`) | Queue the answer and send when the turn ends, with a “will send” hint | B1 |
-| UX-7 | Medium | Endpoints managed in the app (engine plan) | Saving an endpoint tells the person to run `swytchdrive objects allow …` in a terminal (`accountfield.js:195`) | Endpoints list: test connection, approve as destination, remove, last used | B5 |
+| UX-7 | Medium | Endpoints managed in the app (engine plan) | Done 22 Dec (F-160): Settings › Storage endpoints | Endpoints list: test connection, approve as destination, remove, last used | B5 |
 | UX-8 | Medium | Keyboard and Orca pass, 200% zoom, WCAG 2.2 AA (UX spec #20) | Never run; no axe check in tests | axe-core in the Chromium smoke, manual Orca checklist before release | B10 |
 | UX-9 | Low | Tauri API imported as a module; strings in one file (v1 E7, E8) | `withGlobalTauri: true` (`tauri.conf.json:9`); strings inline in every screen | One strings file, ready for Hindi later | B10 |
 | UX-9b | Low | The rest of the window's text in `strings.js` | About 1,000 sentences still inline in 22 files (`tests/ui_strings_baseline.json`, can only shrink) | Move one screen per PR, lower the baseline with `tests/ui_strings.py --update` | Later |

@@ -30,9 +30,13 @@ B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one e
 | A real `swy` timeout, and real `swy` wording for disconnecting a tenant that was never connected | VM | 19 to 20 Dec |
 | Freeze fix (F-88, F-89) retested on the VM | VM | 19 Dec |
 
-**Known open items:** endpoints managed in the app (UX-7), object storage plans from a spec (still `swytchdrive objects plan`), Drive's changes feed for delta runs (needs Swytchcode to confirm the catalog methods; rescan is used now), OP-1. Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
+**Known open items:** object storage plans from a spec (still `swytchdrive objects plan`), Drive's changes feed for delta runs (needs Swytchcode to confirm the catalog methods; rescan is used now), OP-1. Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
+
+## Storage endpoints in Settings (F-160)
+
+22 December 2026. Settings › Storage endpoints shows each saved endpoint with its keys and approval, and can test the connection (one listing and one read, nothing written), approve it as a destination or take that back, add, replace or forget its keys, and forget it (refused while the saved spec uses it). The account form now points there instead of a terminal command. The CLI has `objects endpoints` and `objects forget`. Closes UX-7. Verified with a Rust test against a local endpoint, the browser suite with mocked IPC and e2e. Not yet verified: Test connection against real S3, GCS or Azure accounts, and the screen in the native WebKitGTK window. Not built: a "last used" date per endpoint.
 
 ## Redacted app log (F-159)
 
