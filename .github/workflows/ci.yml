@@ -226,6 +226,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ui"
           "$RUNNER_TEMP/ui/bin/pip" install --only-binary=:all: playwright==1.66.0
           "$RUNNER_TEMP/ui/bin/python" tests/desktop_smoke.py
+          "$RUNNER_TEMP/ui/bin/python" tests/webvnc_page.py
 
   build:
     needs: plan
