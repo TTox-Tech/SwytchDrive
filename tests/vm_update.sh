@@ -6,6 +6,8 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export XDG_RUNTIME_DIR="$T" HOME="$T"
 export TRACE="$T/events"
+# Nothing here downloads cosign unless a test asks for it (F-162).
+export SWYTCHDRIVE_COSIGN_INSTALL=0
 cat > "$T/podman" <<'STUB'
 #!/usr/bin/env bash
 for fd in 8 9; do
@@ -169,3 +171,38 @@ if command -v cosign >/dev/null; then echo "skip: host cosign hides the no-cosig
   ! grep -q '^pull' "$TRACE" || exit 1
 fi
 echo "PASS images run by digest: signed digest used, bad signature and required-but-missing cosign refused"
+
+# F-162: without a cosign on PATH, setup fetches the pinned one, checks its SHA-256 and uses it;
+# a wrong hash is refused and leaves nothing behind.
+if command -v cosign >/dev/null; then echo "skip: host cosign hides the download path" >&2; else
+  mkdir -p "$T/dl"
+  cat > "$T/dl/curl" <<'STUB'
+#!/bin/bash
+echo "curl $*" >> "$TRACE"
+while [[ $# -gt 0 ]]; do [[ $1 == -o ]] && { out=$2; shift; }; shift; done
+cp "$FAKE_DOWNLOAD" "$out"
+STUB
+  chmod +x "$T/dl/curl"
+  good=$(sha256sum "$T/cosign/cosign" | cut -d' ' -f1)
+  local_cosign="$HOME/.local/lib/swytchdrive/cosign"
+  : > "$TRACE"
+  if FAKE_DOWNLOAD="$T/cosign/cosign" SWYTCHDRIVE_COSIGN_INSTALL=1 SWYTCHDRIVE_COSIGN_PIN="https://mirror.example/cosign $(printf %064d 1)" SWYTCHDRIVE_REQUIRE_SIGNED=1 \
+    PATH="$T/dl:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 2>"$T/cosign-bad.txt"; then exit 1; fi
+  grep -q "Could not fetch cosign v3.1.5 with the expected SHA-256" "$T/cosign-bad.txt"
+  [[ ! -e $local_cosign ]] && ! compgen -G "$local_cosign.*" >/dev/null && ! grep -q "^pull" "$TRACE" || exit 1
+  [[ $(FAKE_DOWNLOAD="$T/cosign/cosign" SWYTCHDRIVE_COSIGN_INSTALL=1 SWYTCHDRIVE_COSIGN_PIN="https://mirror.example/cosign $good" \
+    PATH="$T/dl:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 amd64 2>"$T/cosign-ok.txt") == "ghcr.io/ttox-tech/swytchdrive-desktop@sha256:$signed" ]]
+  grep -q "Installed cosign v3.1.5 (SHA-256 checked)" "$T/cosign-ok.txt"
+  [[ -x $local_cosign ]] && grep -q -- "--proto =https" "$TRACE" && grep -q "^cosign verify" "$TRACE"
+  # Already there with the right hash: used without a download.
+  : > "$TRACE"
+  SWYTCHDRIVE_COSIGN_PIN="https://mirror.example/cosign $good" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 >/dev/null 2>&1
+  grep -q "^cosign verify" "$TRACE" && ! grep -q "^curl" "$TRACE"
+  # Changed on disk: not trusted, and with downloads off the check is reported as skipped.
+  echo tampered >> "$local_cosign"; : > "$TRACE"
+  SWYTCHDRIVE_COSIGN_PIN="https://mirror.example/cosign $good" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 2>"$T/cosign-tamper.txt" >/dev/null
+  ! grep -q "^cosign verify" "$TRACE" && grep -q "Signature not checked" "$T/cosign-tamper.txt"
+  # The real pin matches what CI installs.
+  grep -q "^COSIGN_VERSION=v3.1.5$" scripts/vm-setup.sh && grep -q "cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4" .github/workflows/container.yml
+fi
+echo "PASS a missing cosign is fetched at a pinned version and SHA-256, a wrong or changed file is never used"
