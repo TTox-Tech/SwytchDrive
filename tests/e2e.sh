@@ -592,4 +592,13 @@ json.dump(s, open(sys.argv[1],'w'))" "$FAKE_STATE"
   grep -q "Nothing new or changed since the last run" "$T/delta-none.txt"
 )
 ok "delta: only new and changed files, into the same folders in B; nothing changed means no plan"
+
+# Endpoints managed without editing files (UX-7): list, then forget; the storage itself stays.
+mkdir -p "$SWYTCHDRIVE_HOME/endpoints" "$T/disk"; echo hi > "$T/disk/a.txt"
+printf 'name = "spare"\nkind = "local"\nroot = "%s"\n' "$T/disk" > "$SWYTCHDRIVE_HOME/endpoints/spare.toml"
+$BIN objects endpoints | grep -qE '^spare +local .*no keys needed +not a destination'
+$BIN objects forget spare | grep -q "spare forgotten"
+test ! -e "$SWYTCHDRIVE_HOME/endpoints/spare.toml" && test -e "$T/disk/a.txt"
+if $BIN objects forget spare 2>/dev/null; then echo "FAIL: forgot a missing endpoint"; exit 1; fi
+ok "objects endpoints lists saved endpoints; forget removes the file, keeps the storage"
 echo "all e2e tests passed"
