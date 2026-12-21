@@ -316,8 +316,11 @@ The server is your SSH alias in `SWYTCHDRIVE_VM` (default `swytch-vm`). It pulls
 | [Server guide](docs/DEPLOY-VM.md) · [Approvals](docs/APPROVALS.md) | The demo launcher, Telegram approvals |
 | [Research](docs/RESEARCH.md) | Agent-safety papers, protection principles, post-quantum standards, portability studies |
 | [Development plan](docs/PLAN.md) · [Roadmap](docs/ROADMAP.md) | Build order, gap register and done criteria; longer-term phases and gates |
+<<<<<<< HEAD
 | [Releases](docs/RELEASE.md) · [Accessibility](docs/ACCESSIBILITY.md) | Cutting and checking a release, keyboard and screen-reader checks |
 | [Agent and contributor rules](AGENTS.md) | Hard rules, coding standards, tests and the definition of done |
+=======
+>>>>>>> 6793e17 (docs: keep contributor rules in CONTRIBUTING.md only)
 
 ## Roadmap
 
@@ -333,7 +336,11 @@ Build order: [PLAN.md](docs/PLAN.md). Longer view: [ROADMAP.md](docs/ROADMAP.md)
 
 ## Contributing
 
+<<<<<<< HEAD
 Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Small signed commits, one fix-log entry per fix.
+=======
+Read [CONTRIBUTING.md](CONTRIBUTING.md). We follow [Ponytail](https://github.com/DietrichGebert/ponytail): be lazy about the solution, never about reading. Small signed commits, one fix-log entry per fix.
+>>>>>>> 6793e17 (docs: keep contributor rules in CONTRIBUTING.md only)
 
 ## License
 

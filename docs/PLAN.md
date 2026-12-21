@@ -41,7 +41,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | Preview reuse (AR-7, part) | Copy preview and `preflight --folder` list A at most once (F-135) | #74 | Merged 21 Dec |
 | B8c gates and threat model | SE-5 policy gate in CI and pinned pack hashes, OPS-4 threat model v2, OPS-5 agent conformance suite and header regression test (F-141 to F-144, F-146) | #76 | Merged 21 Dec |
 | B9 more connectors | BE-10 GCS and Azure, BE-11 server-side copy inside one endpoint with carried checksums and the route and traffic in `objects plan` (F-148, F-149), AR-7 call count and the question for Swytchcode. Split out: BE-11b | #77 | Merged 21 Dec |
-| B10 ship | UX-9 Tauri API as a pinned module with `withGlobalTauri` off (F-151) and `strings.js` for the shell, Console, notifications, key cards and forms; UX-8 axe WCAG 2.2 AA pass on every screen (F-150) and the Orca checklist; OPS-2 draft release on tags with SHA256SUMS, cosign, SBOM and provenance; OPS-3 images signed and run by digest (F-152). Split out: UX-9b, OPS-2b | this PR | In review |
+| B10 ship | UX-9 Tauri API as a pinned module with `withGlobalTauri` off (F-151) and `strings.js` for the shell, Console, notifications, key cards and forms; UX-8 axe WCAG 2.2 AA pass on every screen (F-150) and the Orca checklist; OPS-2 draft release on tags with SHA256SUMS, cosign, SBOM and provenance; OPS-3 images signed and run by digest (F-152). Split out: UX-9b, OPS-2b | #78 | Merged 21 Dec |
 
 Still open from B4: BE-12's redacted rotating app log. Still open from B5: UX-7 (endpoints managed in the app) and object storage plans built from a spec (today `swytchdrive objects plan`).
 
@@ -147,7 +147,7 @@ Read against main on 20 December 2026 and kept current through the Build status 
 
 ## All batches
 
-Original order and scope of every batch. B1 to B6a are built; where a shipped batch differs from its row here, the [Build status](#build-status) table and [STATE.md](STATE.md) win. Every batch follows the repo rules in [AGENTS.md](../AGENTS.md): atomic signed commits, a FIXES.md entry, a STATE.md update, neutral author, one re-sign merge command.
+Original order and scope of every batch. B1 to B6a are built; where a shipped batch differs from its row here, the [Build status](#build-status) table and [STATE.md](STATE.md) win. Every batch follows the repo rules in [CONTRIBUTING.md](../CONTRIBUTING.md): atomic signed commits, a FIXES.md entry, a STATE.md update, neutral author, one re-sign merge command.
 
 | Batch | Scope (recommendation already chosen) | Gaps | Size | Depends on |
 |---|---|---|---|---|
