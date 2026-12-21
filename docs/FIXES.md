@@ -4,6 +4,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-151 | 2026-12-22 | Any script in the window could reach the app's commands through the global Tauri object | Gap UX-9 (build plan B10) |
+| F-150 | 2026-12-22 | Wide tables and the activity log scrolled but could not be reached or scrolled with the keyboard | axe in the desktop smoke (UX-8, B10) |
 | F-149 | 2026-12-21 | A copy inside one bucket streamed every byte through this machine and the plan never said what a copy would move | Gap BE-11 (build plan B9) |
 | F-148 | 2026-12-21 | Google Cloud Storage and Azure Blob were shown as "not yet" and could not be used at all | Gap BE-10 (build plan B9) |
 | F-147 | 2026-12-21 | Rotation status includes the monthly counter | E2E on #73 with B8a |
@@ -202,6 +204,20 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Setup raises `execution_policy.max_response_bytes` to 1 MB in `manifest.json` for the Drive provider's entries only (raise only: a bigger limit or "no limit" someone set stays). Listings then ask for 1,000 files a page, Drive's maximum, and keep 200 when the manifest has no matching entry. Measured with the fake: a scan of 11,000 items went from 56 calls to 12.
 - **Regression check.** `swy::tests::response_limit_is_raised_only_for_this_provider_and_never_lowered`, `drive::tests::pages_follow_the_response_limit`, e2e "setup lets one Drive answer be 1 MB". The fake now writes a manifest entry on `get` and, with `FAKE_REAL_PAGES=1`, pages and cuts answers by bytes like swy.
 - **Lesson.** On a metered gateway the unit of cost is the call, not the byte: size pages to the largest answer the gateway allows, and count calls in tests.
+### F-151 · The window's commands were reachable through a global object
+- **Trigger.** Gap UX-9: `tauri.conf.json` had `withGlobalTauri: true`, and the UI called `window.__TAURI__.core.invoke`.
+- **Cause.** The global was the quick way to call commands from plain modules without a bundler. It also hands the whole IPC API to any script that ever runs in the window, which widens what a future injection bug could do.
+- **Fix.** The official `@tauri-apps/api` 2.13.0 `core` and `event` modules are copied into `app/ui/js/vendor/tauri` byte for byte (listed in `SHA256SUMS`; `scripts/check_vendor.py --fetch` compares them with npm in CI) and imported by `state.js` and `ui.js`. `withGlobalTauri` is off. The capability file still allows only our commands and event listen/unlisten.
+- **Regression check.** The desktop smoke no longer defines `window.__TAURI__`; it mocks only what Tauri itself injects (`__TAURI_INTERNALS__`), so any leftover use of the global fails the run. `scripts/check_vendor.py --fetch` in the CI scripts job.
+- **Lesson.** Convenience globals are attack surface; import what you use, pinned and checked like any other dependency.
+
+### F-150 · Scrolling tables and the activity log could not be used from the keyboard
+- **Trigger.** The first axe-core run (UX-8) on every screen: `scrollable-region-focusable` (serious) on the Audit log table and on Power Play's activity log.
+- **Cause.** `table()` wraps wide tables in a horizontally scrolling `div`, and the activity log scrolls; neither could take focus, so a keyboard user could not scroll to the hidden columns or lines (WCAG 2.1.1).
+- **Fix.** The table wrapper is a named, focusable region (`tabindex="0"`, `role="region"`, labelled by the table's caption or headers); the activity log takes focus too. Both show the normal focus ring.
+- **Regression check.** The axe pass at the end of `tests/desktop_smoke.py`: every screen, Agentic and Manual, at 1280 and 640 px, and the shortcuts dialog; any WCAG 2.2 A/AA violation fails.
+- **Lesson.** An automated accessibility pass on every screen finds the mechanical problems in minutes; it was missing for 150 fixes. The manual Orca checklist in `docs/ACCESSIBILITY.md` covers what it cannot.
+
 ### F-149 · A copy inside one bucket streamed every byte through this machine
 - **Trigger.** Gap BE-11: reorganising a bucket (`photos/` to `archive/photos/`) downloaded and re-uploaded every object, and `objects plan` gave no idea of the traffic.
 - **Cause.** Every copy went through `Store::copy_to`, which reads and writes; the services' own copy (S3 CopyObject and UploadPartCopy, GCS rewrite, Azure Copy Blob) was never used.
