@@ -102,6 +102,9 @@ pub struct Progress {
     /// of the same type and owned by B, but their content could not be compared.
     #[serde(default)]
     pub no_checksum: usize,
+    /// Read shares this move gave B on A's originals that are still in place (F-158).
+    #[serde(default)]
+    pub shares_left: usize,
     pub current: String,
 }
 
@@ -295,6 +298,7 @@ impl Job {
                 _ => {}
             }
         }
+        p.shares_left = self.open_shares();
         p
     }
 
