@@ -424,3 +424,6 @@ dl.rows dd > .row input { flex: 1; min-width: 200px; }
 .specsummary { display: grid; gap: 6px; }
 .specwizard .boxfoot { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .specsummary button { justify-self: start; }
+/* Settings › Storage endpoints: one card per saved endpoint (UX-7). */
+.endpoints { display: grid; gap: 12px; }
+.endpoints article { display: grid; gap: 10px; padding: 14px 16px; }
