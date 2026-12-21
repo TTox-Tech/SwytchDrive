@@ -501,12 +501,20 @@ async fn scan(app: tauri::AppHandle) -> R<ScanView> {
 }
 
 /// The scan this app session already holds, so a window reload doesn't ask for a rescan.
+/// After a restart, a saved scan young enough to reuse (F-132): one account check instead of
+/// listing A again.
 #[tauri::command]
 async fn scan_saved(app: tauri::AppHandle) -> R<Option<ScanView>> {
     blocking(move || {
-        let items = app.state::<AppState>().scan.lock().unwrap().items.clone();
-        if items.is_empty() { return Ok(None) }
-        scan_view(&items).map(Some)
+        let state = app.state::<AppState>();
+        let items = state.scan.lock().unwrap().items.clone();
+        if !items.is_empty() { return scan_view(&items).map(Some) }
+        let c = ctx()?;
+        let Some((items, _)) = c.reusable_scan() else { return Ok(None) };
+        let Ok(source) = c.drive().account(Role::Source) else { return Ok(None) };
+        let view = scan_view(&items)?;
+        *state.scan.lock().unwrap() = Inventory { source: source.email, items };
+        Ok(Some(view))
     })
     .await
 }
