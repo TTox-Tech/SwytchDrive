@@ -35,18 +35,15 @@ Open Inventory → Try sample folders or Security Center → Sample folders. Edi
 | Area | Destination | What lives here | Key |
 |---|---|---|---|
 | Setup | First run | CLI check, API key, assistant choice. Reopen from Settings. | Tab order |
-| Migration | Connect | A and B, browser sign-in, storage and reconnect | Alt+1 |
-| Migration | Scan | Read-only scope, folders, ownership, exclusions | Alt+2 |
-| Migration | Gmail (no rail entry) | Optional part of a Google source. Opens from the Scan screen's "Also in this Google account" box once A is connected; the rail keeps Scan lit. Without a Google source it shows "Connect a Google account as A first" | n/a |
-| Migration | Plan | Methods, order, conflicts, estimates and start | Alt+3 |
-| Migration | Move | Live items, pause, retries and provider waits | Alt+4 |
-| Migration | Verify | Per-folder evidence, mismatches and rechecks | Alt+5 |
-| Governance | Approvals | Account B acceptance during Move. Optional cleanup in A after Verify. | Alt+6 |
-| Governance | Audit log | Call and decision history, detail, redacted export | Alt+7 |
-| System | Settings | Categories on the left: Accounts (Swytchcode, Google), Agent & governance (Agent, Policies, Approvals), This device (Data & privacy, Device). Each category saves on its own | Alt+8 |
-| Header | Agent | Side panel for the configured agent (Hermes, OpenClaw or another). The header and panel title say "Agent"; the provider name appears once, under the panel title | Alt+J |
-| Home | Console | The assistant chat as the main page. A move request appears in the chat as a card with Approve and start, Deny and Review plan. Opens first when an assistant is set and no move is running | Alt+0 |
-| Header | Steps | Connect, Scan, Plan, Move, Verify pills, the same words as the rail. Done steps show a check, the next one is orange | n/a |
+| Menu | Console | The move itself. Agentic: the chat. Manual: the spec wizard and the step links below | Alt+1 |
+| Console steps | Connect, Scan, Plan, Move, Verify | Links under the title, the open one underlined. Gmail opens from Scan once a Google source is connected | n/a |
+| Menu | Accounts | A and B, browser sign-in, storage and reconnect | Alt+2 |
+| Menu | Policies | Tabs: Your rules, Safety check | Alt+3 |
+| Menu | Activity | Tabs: Log, Approvals, Commands. The menu shows how many items are held | Alt+4 |
+| Menu, bottom | Settings | Categories on the left; each one saves on its own | Alt+5 |
+| Title row on Console | Agentic / Manual | Agentic opens the chat. Shown only when an agent is set | n/a |
+
+The chat is on Console only. A reply keeps running while another screen is open. There is no top bar, side panel or status bar.
 
 First run is a gate, not a permanent sidebar destination. Keep Approvals reachable from both Move and Verify. The count represents review groups, never the number of authorizations. A dry run previews the queue without creating real ownership requests. Navigation never submits an operation.
 
@@ -54,25 +51,19 @@ First run is a gate, not a permanent sidebar destination. Keep Approvals reachab
 
 ~~~text
 +-------------------+------------------------------------------------------------------+
-| SwytchDrive       | Personal migration / SD-0248     Rules locked  Assistant  Keys   |
-+-------------------+------------------------------------------------------------------+
-| MIGRATION         | Title  [state]                         Secondary  [Main action]  |
-| Accounts          | A source -> B destination                                        |
-| Inventory         |------------------------------------------------------------------|
-| Plan              | Counts, current evidence, next decision                          |
-| Move              |                                                                  |
-| Verify            | Primary table or two-pane review                 +--------------+|
-| GOVERNANCE        |                                                  | Optional AI  ||
-| Approvals      1  |                                                  | drawer       ||
-| Audit log         |                                                  +--------------+|
-| Settings          |------------------------------------------------------------------|
-|                   | Recovery hint                              Governed by Swytchcode|
+| SwytchDrive       | Title  o status            Secondary [Main action] [Agentic|Manual]|
+| Console           | A source -> B destination                                        |
+| Accounts          | Connect  Scan  Plan  Move  Verify                                |
+| Policies          |                                                                  |
+| Activity       1  | Counts, current evidence, next decision                          |
+|                   | Primary table or two-pane review                                 |
+| Settings          |                                                                  |
 +-------------------+------------------------------------------------------------------+
 ~~~
 
-Use the supplied C1 lockup. Rail 212 px, top bar 64 px, workspace gutters 32 px, assistant 480 px maximum. At narrower sizes collapse the rail to labelled icon buttons, then use a horizontal navigation strip. Reflow controls and keep horizontal overflow inside data regions. Native menus, keyboard focus and Escape must work at 200% zoom. At 1280 × 800 the main action precedes any scrolling.
+Use the supplied C1 lockup. Menu 196 px, gutters 32 px, controls 32 px high, table rows 40 px, one orange action per screen. Below 760 px the menu becomes a strip on top. Reflow controls and keep horizontal overflow inside data regions. Native menus, keyboard focus and Escape must work at 200% zoom. At 1280 × 800 the main action precedes any scrolling.
 
-Use Hanken Grotesk for headings 32/40 at 700, section headings 20/28 at 650, prose 16/24 and hints 14/20. Use IBM Plex Mono for paths, sizes, IDs, logs and counts at 14/20, field labels at 12/16. Right-align numerical columns, keep units attached and give filenames the flexible width. Monetary-style abbreviations such as 12K are unsuitable for decisions.
+Use Hanken Grotesk for everything a person reads: titles 20/28 and section headings 15/20 at 600, text 14/20, labels and hints 13/18. Labels are sentence case. Use IBM Plex Mono only for commands, paths and IDs. A status is a 6 px dot and a word. Right-align numerical columns, keep units attached and give filenames the flexible width. Abbreviations such as 12K are unsuitable for decisions.
 
 | Role | Value | Contract |
 |---|---|---|
@@ -425,7 +416,9 @@ Each diagram uses the shared shell above. Brackets denote a control, asterisk de
 - **Error** — “Rules couldn’t be refreshed. No new calls will run.” / **Retry**. On revision change “Rules changed from {old} to {new}. Review the plan again.” Hold stale grants.
 - **Ready** — “R7 is active. Swytchcode controls these rules.” / “Local preferences saved.”
 
-### 10. AI chat drawer
+### 10. Assistant chat
+
+The chat fills Console in Agentic. The sketch below shows its content; the side panel it was drawn in is gone (F-172).
 
 **Purpose.** Turn an instruction into an inspectable plan diff. Keep execution outside chat.
 
@@ -445,7 +438,7 @@ Each diagram uses the shared shell above. Brackets denote a control, asterisk de
 +------------------------------------------+-------------------------------+
 ~~~
 
-- Open with Alt+J. Header shows adapter, local connection, plan revision and **Close**. Thread, composer, stop-generation control, diff, explicit dismissal and apply action. Send only the minimum approved plan metadata to a configured local adapter. Do not send credentials or mail bodies. A local endpoint alone does not prove its downstream model is offline.
+- Thread, composer, stop-generation control, diff, explicit dismissal and apply action. Send only the minimum approved plan metadata to a configured local adapter. Do not send credentials or mail bodies. A local endpoint alone does not prove its downstream model is offline.
 - **Empty** — “Ask how to change this plan. I can propose changes, but I can’t run them.” Disabled “No assistant selected.” / **Open settings**.
 - **Loading** — “Preparing a proposal for plan v1…” / **Stop**. Editing or closing never starts a transfer.
 - **Proposal** — “Move Photos first, then continue with the other 8,240 items?” Show 4,000 Photos files, 120.0 GB first. Explain the remaining scope stays included. If the intent is ambiguous, offer **Photos only** or **Photos first** before applying.
@@ -470,8 +463,8 @@ Each diagram uses the shared shell above. Brackets denote a control, asterisk de
 
 ### Input and motion
 
-- **Tab / Shift+Tab** traverse visible interactive elements. Include a skip link. **Enter / Space** activate focused controls. **Escape** returns from a drawer, cancels a review or clears search. Use native select, checkbox and radio behavior. No keyboard trap outside a modal.
-- **Alt+1…8** navigate. **Alt+J** opens chat. **Alt+P** pauses or resumes. **Alt+R** queues failures on Move. **Alt+V** opens the current manifest. **Alt+Enter** reviews the main action. It never approves a call. **?** shows shortcuts outside input fields. In chat use Enter to send, Shift+Enter for a newline. Preserve OS shortcuts and provide button equivalents.
+- **Tab / Shift+Tab** traverse visible interactive elements. Include a skip link. **Enter / Space** activate focused controls. **Escape** closes a dialog, cancels a review or clears search. Use native select, checkbox and radio behavior. No keyboard trap outside a modal.
+- **Alt+1…4** open Console, Accounts, Policies and Activity, **Alt+5** Settings. **Alt+P** pauses or resumes. **Alt+R** queues failures on Move. **Alt+V** opens the current manifest. **Alt+Enter** reviews the main action. It never approves a call. **?** shows shortcuts outside input fields. In chat use Enter to send, Shift+Enter for a newline. Preserve OS shortcuts and provide button equivalents.
 - No command palette (removed in F-93: it duplicated the rail and added a header button nobody needed). Less frequent actions stay on their screens. Was: **Ctrl+K** to search the active screen’s commands, arrow keys to choose and Enter to open the relevant dialog. Include export, reconnect, filter, scope and settings. No palette command may execute a destructive action. The specimens include a searchable subset with keyboard navigation.
 - Progress interpolates confirmed values for 160 ms linear. Use 120 ms ease-out for the active-row marker, 100 ms for the review border and 140 ms for verification glyph changes. Display text immediately. With reduced motion use zero durations, no scroll animation and no spinners.
 - On Linux, test WebKitGTK with Orca and keyboard only. At 200% zoom keep actions reachable, descriptions associated and columns scrollable. Validate contrast against actual surfaces. Aim for WCAG 2.2 AA. This specification is not a conformance audit.
