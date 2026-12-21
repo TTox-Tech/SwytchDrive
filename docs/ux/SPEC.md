@@ -34,7 +34,7 @@ Open Inventory → Try sample folders or Security Center → Sample folders. Edi
 
 | Area | Destination | What lives here | Key |
 |---|---|---|---|
-| Setup | First run | CLI check, API key, assistant choice. Reopen from Settings. | Tab order |
+| Setup | First run | One question per page: sign in, then agent or Manual. | Tab order |
 | Menu | Console | The move itself. Agentic: the chat. Manual: the spec wizard and the step links below | Alt+1 |
 | Console steps | Connect, Scan, Plan, Move, Verify | Links under the title, the open one underlined. Gmail opens from Scan once a Google source is connected | n/a |
 | Menu | Accounts | A and B, browser sign-in, storage and reconnect | Alt+2 |
@@ -175,23 +175,23 @@ Each diagram uses the shared shell above. Brackets denote a control, asterisk de
 **Purpose.** Establish a working policy connection before reading provider data. Keep the assistant optional.
 
 ~~~text
-+--------------------------------------------------------------------------+
-| SwytchDrive                                      Setup / 1 of 2          |
-| Set up this device                                                       |
-| [check] Swytchcode CLI found                 swy          [Check again]  |
-| Swytchcode API key                 [........................] [Show]     |
-| Saved in your OS keychain.                                               |
-| Assistant                  ( ) Hermes   ( ) OpenClaw   (x) None          |
-| Local endpoint             [http://127.0.0.1:{port}] [Test connection]   |
-| Your accounts connect in your browser.             [Save and continue]*  |
-+--------------------------------------------------------------------------+
++----------------------------------+   +----------------------------------+
+| SwytchDrive                      |   | SwytchDrive                      |
+| Sign in to Swytchcode            |   | How do you want to work?         |
+| [ Sign in with browser        ]* |   | (x) With an agent  [Hermes v]    |
+| [ Use an API key              ]  |   | ( ) Manual                       |
+| Step 1 of 2.                     |   | [ Open SwytchDrive            ]* |
++----------------------------------+   | Step 2 of 2. Signed in as ...    |
+                                       +----------------------------------+
 ~~~
 
-- Use a centered 640 px setup column. Show detected executable and version, **Check again**, **Installation instructions**, a masked key field with **Show** / **Hide**, radio group and endpoint test. Only show endpoint controls for an assistant. Do not autofill an unverified port or log keys.
-- **Empty** — “Enter your Swytchcode API key to check this workspace.” Default to None. Helper “You can enable an assistant later.”
-- **Loading** — “Checking the Swytchcode CLI…” then “Checking the key and loading rules…” Disable duplicate submits.
-- **Error** — “Swytchcode CLI wasn’t found. Install it and check again.” / “This key couldn’t load rules. Check the key or workspace.” / “Unlock your OS keychain to save credentials.” / “The local assistant didn’t respond. Retry or choose None.”
-- **Ready** — “Rules loaded. Credentials saved in your OS keychain.” Continue to Accounts. Never fall back to plaintext.
+- One centered 340 px column, one question per page, one main action. No menu until setup is done.
+- **Before sign-in** — a missing CLI or a locked keychain gets its own page with one button to check again.
+- **Waiting** — the sign-in page opens by itself. The app watches for it and continues. A link shows up only when no browser could be opened.
+- **Policy from another version** — never replaced silently. One button backs it up first.
+- **Agent** — says which agents are on this computer and what an agent can see. A model sign-in or gateway key is asked for only when it is missing.
+- **Welcome back** — a new app session with Google still connected shows the accounts and how far an unfinished move got, then Resume or Start fresh.
+- An API key is masked, cleared after use and never logged. Never fall back to plaintext.
 
 ### 2. Accounts
 
