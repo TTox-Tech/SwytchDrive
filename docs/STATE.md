@@ -4,9 +4,9 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
-21 December 2026. `main` is at the merge of B7b (d5ec6b6), every commit signed. Built and on `main`: batches B1 to B7b of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip", a method per folder, delta runs and automatic resume at the daily limit) and the gate R script. Fix log runs to F-130. B8a (post-quantum TLS for our own HTTPS, purpose-bound state, key rotation) is in review.
+21 December 2026. `main` is at the merge of B7b (d5ec6b6), every commit signed. Built and on `main`: batches B1 to B7b of the [development plan](PLAN.md#build-status) (timeouts and named busy state, background jobs, settings and readiness, signed proof, the migration spec, keys in the keychain, the one-console wizard and status panel, error codes and the run screen, the Drive job in SQLite with Google's daily copy limit, spec conflicts "skip", a method per folder, delta runs and automatic resume at the daily limit) and the gate R script. Fix log runs to F-140. B8a (post-quantum TLS for our own HTTPS, purpose-bound state, key rotation) and B8b (agent sandbox, tool budget and large-move confirm, Private names) are in review.
 
-**Next:** gate R (the real pilot run on the laptop and the VM; waits for the Swytchcode monthly quota to reset), and B8b (agent safety) meanwhile. See [PLAN.md](PLAN.md#build-status).
+**Next:** gate R (the real pilot run on the laptop and the VM; waits for the Swytchcode monthly quota to reset), and B8c (policy-gate CI, pinned pack hash, threat model v2, agent conformance) meanwhile. See [PLAN.md](PLAN.md#build-status).
 
 **Pinned versions:** Swytchcode CLI `swy` 2.28.5 (`scripts/fetch-swy.mjs`), Hermes v0.21.5 in the desktop image, Tauri CLI 2.13.
 
@@ -26,6 +26,10 @@ Update this page in every PR that changes what works or what we know. Newest fir
 **Known open items:** redacted rotating app log (BE-12), endpoints managed in the app (UX-7), object storage plans from a spec (still `swytchdrive objects plan`), Drive's changes feed for delta runs (needs Swytchcode to confirm the catalog methods; rescan is used now), OP-1. Two `x/mod` advisories in `swy` stay accepted until 2027-01-12 ([DEVSECOPS known gaps](DEVSECOPS.md#8-known-gaps)).
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
+
+## Agent sandbox, tool budget, large-move confirm and Private names (F-136 to F-138)
+
+21 December 2026. The app now serves the agent's tools on a private Unix socket; Hermes reaches them through a byte bridge (`mcp --socket`) and its gateway gets no SwytchDrive variables, no Swytchcode token and no session bus. Where bubblewrap works, the gateway runs in a sandbox that hides the data and config folders, `~/.swytchcode`, keyrings and `.ssh`; a probe checks that from inside, and Settings › Agent says Sandboxed or Not sandboxed with the reason. Each message gives the agent 40 tool calls, 8 of which may change something. An agent's move request shows items and bytes left and what changed since the plan the person last started; over 10 GB or 10,000 items Approve asks once more, and core refuses it otherwise. Private names (Setup, Settings › Agent, `settings --private-names`) keeps file and folder names from the agent; both screens say what the model sees. Two small window fixes found by the screenshots: a long chat now scrolls inside the thread so the newest Approve card stays above the message box (F-139), and the status panel no longer shows "null" (F-140). Verified with Rust tests (bubblewrap hiding a data folder and the passphrase on the build machine, the real tool server over the socket, budget and diff logic), the red team (budget, Private names) and the browser suite. Not yet verified: a real Hermes gateway under bubblewrap on the laptop (Hermes plugins, its own config reads, the ChatGPT sign-in in `~/.hermes`), and the VM, whose container image has no bubblewrap, so it will show Not sandboxed.
 
 ## Post-quantum TLS and purpose-bound state with key rotation (F-129, F-130)
 

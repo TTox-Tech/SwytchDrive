@@ -5,6 +5,11 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | # | Date | Area | Found by |
 |---|---|---|---|
 | F-128 | 2026-12-21 | CI test job failed on main because the runner's Microsoft apt source answered 403 | CI on main |
+| F-140 | 2026-12-21 | The Console status panel showed the word "null" when no next run was set | Screenshots for B8b |
+| F-139 | 2026-12-21 | In a long chat the newest card (an Approve request) sat below the message box, out of sight | Screenshots for B8b |
+| F-138 | 2026-12-21 | File and folder names always went to the agent's model provider, with no option and no plain notice | Gap SE-7 (build plan B8b) |
+| F-137 | 2026-12-21 | The agent could call tools in a loop, and an approval card did not show size or what changed since the last plan | Gap SE-6 (build plan B8b) |
+| F-136 | 2026-12-21 | The agent ran with the person's full rights and its tool server needed the passphrase and data folder | Gap SE-3 (build plan B8b) |
 | F-130 | 2026-12-21 | Local state used one key forever, and a sealed row or file could be swapped for another without the decryption failing | Gap SE-2 (build plan B8a) |
 | F-129 | 2026-12-21 | Telegram approvals and remote agent gateways negotiated only classical TLS key exchange | Gap SE-1 (build plan B8a) |
 | F-127 | 2026-12-21 | A move paused at Google's daily copy limit stayed paused until someone came back and pressed Resume | Build plan B7a row |
@@ -139,6 +144,41 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Every CI step that runs `apt-get update` removes `/etc/apt/sources.list.d/microsoft-prod.*` first. Packages come only from Ubuntu's archive, which was already the case.
 - **Regression check.** The CI jobs themselves.
 - **Lesson.** Don't let a package source you don't use decide whether the build runs.
+### F-140 · The Console status panel showed the word "null" when no next run was set
+- **Trigger.** B8b screenshots: the panel read "MOVE 4 of 10 moved null".
+- **Cause.** The panel passed `null` for an empty slot to `replaceChildren`, which turns it into the text "null" (unlike `el()`, which skips it).
+- **Fix.** Empty slots are filtered out before `replaceChildren`.
+- **Regression check.** Desktop smoke: the text around the Console has "Not built" and no "null".
+- **Lesson.** DOM methods stringify what they are given; only our own `el()` skips nulls.
+
+### F-139 · In a long chat the newest card (an Approve request) sat below the message box, out of sight
+- **Trigger.** B8b screenshots: the large-move card was cut off under the message box.
+- **Cause.** The Console box had only a minimum height, so the chat grew with its messages and the window scrolled instead of the thread. "Scroll the thread to the end" then did nothing, and the newest card ended up below the fold.
+- **Fix.** The Console box has a fixed height (window height minus the header, at least 420 px), its grid row and the chat pane may shrink, and the thread scrolls inside it. On narrow windows the chat list takes its own row above the chat.
+- **Regression check.** Desktop smoke: with a long chat the thread scrolls and the request card's bottom is inside the thread and the window (failed before the fix).
+- **Lesson.** A "scroll to the end" needs a box that actually scrolls; give it a height.
+
+### F-138 · File and folder names always went to the agent's model provider, with no option and no plain notice
+- **Trigger.** Gap SE-7: "Names go to the model provider; no option".
+- **Cause.** `list_folder` and the scan result gave the agent each item's name, and the selection helper sent names too. That is what lets the agent pick "the Tax folder", but some people and companies may not send names to a hosted model at all, and nothing in Setup said they leave the machine.
+- **Fix.** A Private names setting (`settings.json` `private_names`; Setup, Settings › Agent, `swytchdrive settings --private-names on|off`). With it on, tool rows carry `ref`, `kind` (folder, image, pdf, google_doc…), size and ownership, never a name, and the selection helper refuses with a pointer to Scan. The tool description tells the agent to refer to items by ref and kind. Setup and Settings now carry one line on what the model sees (messages, account emails, counts, sizes, names unless Private names) and what never reaches it (keys, tokens, file contents). The switch applies on the agent's next tool call.
+- **Regression check.** `mcp::tests` rows test (private rows have no `name` and no name text), `settings::tests::defaults_until_saved_then_kept` (switch kept across other changes), red team "Private names: the agent gets refs, kinds and sizes, never a name" (a hostile name and a PDF name stay out of both levels), desktop smoke "Private names switch and what-the-agent-sees disclosure" plus the Setup disclosure check.
+- **Lesson.** Say what leaves the machine in the place where the person turns the feature on, and give them a way to send less.
+
+### F-137 · The agent could call tools in a loop, and an approval card did not show size or what changed since the last plan
+- **Trigger.** Gap SE-6: "Summary card only; heavy tools can be called in a loop".
+- **Cause.** The tool server answered every call, so a confused model or a prompt injection could run scans, drafts and requests without end. The move request held a one-line summary, so a plan swapped between two requests looked the same, and a 2 TB move needed the same single tap as a 2 MB one.
+- **Fix.** `agent_guard.rs`. Each message from the person (`chat::agent_chat`) gives the agent 40 tool calls, of which 8 may change something (counted when they succeed); past that the tool answers "budget used up, tell the person what you found". Without a new message (a gateway started outside the app) the budget refills after 15 minutes. The move request now carries items and bytes left, `large` (over 10 GB or 10,000 items) and `changes` against the last plan the person started (added and removed items and bytes). Starting a move (app and CLI) records that plan as keyed hashes of item ids with sizes in `last-started-plan.json`: no names, no Drive ids. `MoveRequest::approve` refuses a large move without the second confirmation, so the check does not depend on the window; the card shows the changes and opens a "Start a large move?" dialog.
+- **Regression check.** `agent_guard::tests::a_turn_has_a_call_budget_and_a_smaller_write_budget`, `a_request_shows_what_changed_since_the_last_started_plan` (no names or ids on disk), `large_means_over_ten_gigabytes_or_ten_thousand_items`, `mcp::tests::approval_needs_the_exact_saved_plan` (large needs the second confirmation; a refused Approve keeps the card), red team "one turn is capped at 40 tool calls and 8 changes", desktop smoke "large agent move shows the plan diff and needs a second confirmation".
+- **Lesson.** A limit the agent can see and explain ("budget used up, report back") stops a loop without breaking the conversation; put the hard check in core, not in the button.
+
+### F-136 · The agent ran with the person's full rights and its tool server needed the passphrase and data folder
+- **Trigger.** Gap SE-3: "Agent runs with full user rights; no sandbox (no bwrap or Landlock)".
+- **Cause.** Hermes started SwytchDrive's tool server as its own child, so the gateway was given `SWYTCHDRIVE_HOME`, `SWYTCHDRIVE_PASSPHRASE` and the session bus (the keychain). Hermes and any plugin it loads could read the data folder, `~/.swytchcode` and the keyring files directly.
+- **Fix.** `sandbox.rs`. The app serves the tools itself on a Unix socket in a new 0700 folder (socket 0600, peer uid checked), each connection on its own thread, marked as the agent for busy messages. The agent's tool command is `<app> mcp --socket <path>`: a byte bridge that opens no state and refuses any other socket path. The gateway gets none of SwytchDrive's variables, Swytchcode's token or the session bus. Where bubblewrap works, the gateway runs under it with the data and config folders, `~/.swytchcode`, keyrings, kwallet, `.gnupg`, `.ssh` and the runtime folder replaced by empty folders, and only its own home and the socket folder bound back; network stays on. Before it says "sandboxed", the app runs a shell in the same sandbox and checks that a marker in the data folder and the passphrase are gone. Settings › Agent shows Sandboxed or Not sandboxed with the reason. Without bubblewrap (the container images, Windows, macOS) the bridge and the clean environment still apply. Non-Unix builds keep the old child server.
+- **Regression check.** `sandbox::tests::the_tool_socket_is_private_and_serves_each_connection`, `the_tool_server_answers_over_the_socket` (real `mcp::serve`), `the_sandbox_hides_the_data_folder_and_secrets` (runs bubblewrap where available, as on the build machine), `private_paths_cover_state_and_skip_nested_or_missing_ones`, `assistant_setup` profile test (bridge args, empty env), desktop smoke "agent lock-down status in Settings".
+- **Lesson.** Give the agent a socket, not your environment: once the tools live in the app, the agent's process needs nothing secret, and a sandbox can take the rest away.
+
 ### F-130 · Local state used one key forever, and a sealed row or file could be swapped for another without the decryption failing
 - **Trigger.** Gap SE-2: "AEAD without associated data, one key forever (`vault.rs:151`)".
 - **Cause.** Every local blob (SDV1) was XChaCha20-Poly1305 with no associated data under one keychain key that never changed. A row of one plan copied into another plan, or a chat file renamed to another chat, still decrypted; the only defence was the JSON content. Headless machines sealed state with the passphrase key directly, so they had no data key to rotate.
