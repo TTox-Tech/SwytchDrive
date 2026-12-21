@@ -5,6 +5,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | # | Date | Area | Found by |
 |---|---|---|---|
 | F-145 | 2026-12-21 | Cached scan replies need the current Private names setting | Integration of #72 with B8b |
+| F-134 | 2026-12-21 | Nothing showed how many billed Swytchcode calls a run made, so the monthly limit ran out unseen | Swytchcode monthly limit used up before the real pilot |
 | F-133 | 2026-12-21 | "Scan for changes" on the status panel only opened the Scan screen when a scan was already loaded | Dry run audit |
 | F-132 | 2026-12-21 | Every scan listed all of A again, even one made a minute earlier, and each listing is billed | Swytchcode monthly limit used up before the real pilot |
 | F-131 | 2026-12-21 | A scan of 10,000 files cost 56 billed Swytchcode calls, and every rescan the same again | Swytchcode monthly limit used up before the real pilot |
@@ -148,6 +149,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Read the setting at reply time just as a fresh scan does.
 - **Regression check.** The red team switches Private names on after a scan and requires a reused reply with kinds and no names.
 - **Lesson.** A saved scan may predate the current privacy choice.
+### F-134 · Nothing showed how many billed Swytchcode calls a run made, so the monthly limit ran out unseen
+- **Trigger.** The maintainer found the Swytchcode monthly limit used up with no warning from SwytchDrive.
+- **Cause.** Calls were written to the audit log one by one, but never counted, and Swytchcode's dashboard lags by up to 15 minutes.
+- **Fix.** `core::usage` counts every call Swytchcode bills (an answer from the provider, error or not; blocked or held calls are not billed) per process and per UTC month in `usage.json` (file-locked, several processes write it). The CLI ends any command that made calls with "Swytchcode calls: N this run, M this month on this device."; `swytchdrive ready` and diagnostics carry the month's count; the Scan screen shows the scan's calls ("None, reused" for a reused scan) and the month's total. Counts are this device's only.
+- **Regression check.** `usage::tests::calls_add_up_per_month_and_a_new_month_starts_at_zero`, e2e ("2 this run" after `status`, `ready` count, no line for a command without calls), desktop smoke (Scan metrics).
+- **Lesson.** Anything metered needs a meter the person can see at the moment they spend.
 
 ### F-133 · "Scan for changes" on the status panel only opened the Scan screen when a scan was already loaded
 - **Trigger.** Dry run audit of the delta flow in the desktop window.
