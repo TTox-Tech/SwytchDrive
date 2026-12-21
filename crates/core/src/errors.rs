@@ -57,7 +57,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry { code: "E-210", matches: &["audit log unavailable"], title: "Audit log can't be written",
         fix: "Writes are paused to keep the record whole. Check free disk space and the data folder's permissions." },
     Entry { code: "E-212", matches: &["750 gb a day copy limit"], title: "Google's daily copy limit",
-        fix: "Google lets one account take in 750 GB of copies a day. Resume after the time shown; nothing is lost." },
+        fix: "Google lets one account take in 750 GB of copies a day. Resume after the time shown, or run `swytchdrive move --wait`; the app starts again by itself while it is open. Nothing is lost." },
     Entry { code: "E-211", matches: &["over the spec's max_items"], title: "Scope over the item limit",
         fix: "Narrow the spec's scope or raise its item limit, then build the plan again." },
     // 3xx: migration spec

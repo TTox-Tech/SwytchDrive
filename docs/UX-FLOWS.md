@@ -158,6 +158,7 @@ swytchdrive status
 swytchdrive scan && swytchdrive ls
 swytchdrive plan --select <id> --select <id>
 swytchdrive move          # Ctrl-C pauses; run again to resume
+swytchdrive move --wait   # at the 750 GB a day limit, wait and go on
 swytchdrive verify
 ```
 

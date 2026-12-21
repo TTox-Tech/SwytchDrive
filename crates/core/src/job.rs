@@ -5,7 +5,7 @@
 use crate::drive::{Drive, Item, Role};
 use crate::plan::{Action, Plan, DAILY_COPY_LIMIT, DAY_SECS};
 use crate::swy::{SwyError, JOB_FILES};
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -510,13 +510,9 @@ impl Job {
             return Err(err);
         }
         let budget = CopyBudget::new(&self.entries, unix_now());
-        if let Some(at) = budget.blocked_until(&self.entries, open).filter(|_| limited.load(Ordering::Relaxed)) {
+        if let Some(until) = budget.blocked_until(&self.entries, open).filter(|_| limited.load(Ordering::Relaxed)) {
             on_progress(&self.progress());
-            bail!(
-                "Paused at Google's 750 GB a day copy limit for {}. Resume after {} UTC; the checkpoint is saved.",
-                self.dest_email,
-                crate::audit::rfc3339(at).replace('T', " ").trim_end_matches('Z').get(..16).unwrap_or_default()
-            );
+            return Err(DailyLimit { dest: self.dest_email.clone(), until }.into());
         }
         on_progress(&self.progress());
         Ok(())
@@ -616,6 +612,24 @@ fn key(item: &str, permission: &str) -> String {
 fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
+
+/// The run stopped before Google's 750 GB a day copy limit. `until` (Unix seconds) is when
+/// the oldest copy in the last 24 hours leaves the window, so a resume then can copy again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DailyLimit {
+    pub dest: String,
+    pub until: u64,
+}
+
+impl std::fmt::Display for DailyLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let at = crate::audit::rfc3339(self.until).replace('T', " ");
+        let at = at.trim_end_matches('Z').get(..16).unwrap_or_default();
+        write!(f, "Paused at Google's 750 GB a day copy limit for {}. Resume after {at} UTC; the checkpoint is saved.", self.dest)
+    }
+}
+
+impl std::error::Error for DailyLimit {}
 
 /// Google's 750 GB a day copy limit for B, kept by the mover itself: copies that landed in
 /// the last 24 hours plus copies in flight. A copy that would cross it waits, instead of
@@ -934,6 +948,15 @@ mod tests {
         let err = stale.verify(&Drive { swy: &swy, m: &m }, dir.path()).unwrap_err();
         assert!(err.to_string().contains("saved plan changed"), "{err}");
         assert_eq!(Job::load(dir.path()).unwrap().unwrap().id, newer.id, "the newer plan must survive");
+    }
+
+    #[test]
+    fn the_daily_limit_pause_is_typed_so_callers_can_resume_on_time() {
+        let err: anyhow::Error = DailyLimit { dest: "b@example.com".into(), until: 1_798_761_600 }.into();
+        assert_eq!(err.downcast_ref::<DailyLimit>().map(|d| d.until), Some(1_798_761_600));
+        let text = err.to_string();
+        assert!(text.contains("Resume after 2027-01-01 00:00 UTC"), "{text}");
+        assert_eq!(crate::errors::code(&text), Some("E-212"));
     }
 
     #[test]
