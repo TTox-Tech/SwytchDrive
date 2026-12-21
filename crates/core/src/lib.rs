@@ -72,13 +72,30 @@ impl Ctx {
 
     /// The last read-only scan of A, encrypted at rest.
     pub fn save_scan(&self, items: &[drive::Item]) -> Result<()> {
-        std::fs::write(self.data_dir.join("scan.sdv"), vault::lock_for("scan", &serde_json::to_vec(items)?)?)?;
+        std::fs::write(self.data_dir.join(SCAN), vault::lock_for("scan", &serde_json::to_vec(items)?)?)?;
         Ok(())
     }
 
     pub fn load_scan(&self) -> Result<Vec<drive::Item>> {
-        let data = std::fs::read(self.data_dir.join("scan.sdv")).context("No scan yet. Scan account A first.")?;
+        let data = std::fs::read(self.data_dir.join(SCAN)).context("No scan yet. Scan account A first.")?;
         Ok(serde_json::from_slice(&vault::unlock_for("scan", &data)?)?)
+    }
+
+    /// The saved scan, when it is recent enough to use instead of listing A again, with its
+    /// age. Every listing page is a billed Swytchcode call (F-132). Not reused once older than
+    /// [`scan_reuse_window`], or once something that changes what A holds happened after it:
+    /// a move started (a transfer changes owners in A) or account A was connected or
+    /// disconnected (see [`Ctx::mark_scan_stale`]).
+    pub fn reusable_scan(&self) -> Option<(Vec<drive::Item>, std::time::Duration)> {
+        let modified = |name| std::fs::metadata(self.data_dir.join(name)).and_then(|m| m.modified()).ok();
+        let at = modified(SCAN)?;
+        let age = scan_reuse_age(at, modified(SCAN_STALE), std::time::SystemTime::now(), scan_reuse_window())?;
+        Some((self.load_scan().ok()?, age))
+    }
+
+    /// The next scan must list A again (the saved one stays for `ls` and the plan screens).
+    pub fn mark_scan_stale(&self) {
+        mark_scan_stale(&self.data_dir);
     }
 
     /// The Swytchcode workspace this device's project uses, if one is set.
@@ -141,6 +158,9 @@ impl Ctx {
             self.disconnect(role).ok();
             return Err(anyhow!("you typed {} but signed in as {}; disconnected, please try again", expected_email.trim(), info.email));
         }
+        if role == Role::Source {
+            self.mark_scan_stale();
+        }
         if role == Role::Dest {
             // The policy pack only lets files be shared with this address.
             let list = self.swy.policy_file("lists/dest_accounts.txt");
@@ -180,6 +200,9 @@ impl Ctx {
 
     pub fn disconnect(&self, role: Role) -> Result<()> {
         let _lease = lease::Lease::take_for(&self.data_dir, "disconnecting an account")?;
+        if role == Role::Source {
+            self.mark_scan_stale();
+        }
         self.swy.run(&["auth", "disconnect", &self.methods.provider, "--tenant", role.tenant()]).map(|_| ())
     }
 
@@ -193,6 +216,7 @@ impl Ctx {
     /// `server_kept`, and the next connect for that account replaces the server copy.
     pub fn start_fresh(&self, sign_out: bool) -> Result<Fresh> {
         let _lease = lease::Lease::take_for(&self.data_dir, "starting fresh")?;
+        self.mark_scan_stale();
         let mut out = Fresh::default();
         for role in [Role::Source, Role::Dest] {
             let mut unsure = Vec::new();
@@ -375,9 +399,57 @@ pub fn human_bytes(b: u64) -> String {
     if i == 0 { format!("{b} B") } else if v >= 100.0 || v.fract() < 0.05 { format!("{v:.0} {}", U[i]) } else { format!("{v:.1} {}", U[i]) }
 }
 
+const SCAN: &str = "scan.sdv";
+const SCAN_STALE: &str = "scan.stale";
+/// How long a saved scan is used instead of listing A again (F-132).
+pub const SCAN_REUSE_MINUTES: u64 = 30;
+
+/// `SWYTCHDRIVE_SCAN_REUSE_MINUTES` overrides [`SCAN_REUSE_MINUTES`]; 0 turns reuse off.
+pub fn scan_reuse_window() -> std::time::Duration {
+    let minutes = std::env::var("SWYTCHDRIVE_SCAN_REUSE_MINUTES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(SCAN_REUSE_MINUTES);
+    std::time::Duration::from_secs(minutes * 60)
+}
+
+/// The age of a scan saved at `at` if it may still be used: younger than `window`, not from
+/// the future, and saved after the last stale mark.
+fn scan_reuse_age(at: std::time::SystemTime, stale: Option<std::time::SystemTime>, now: std::time::SystemTime, window: std::time::Duration) -> Option<std::time::Duration> {
+    let age = now.duration_since(at).ok()?;
+    (age < window && stale.is_none_or(|s| s < at)).then_some(age)
+}
+
+/// See [`Ctx::mark_scan_stale`]; the mover calls this with only the data folder.
+pub fn mark_scan_stale(data_dir: &std::path::Path) {
+    // Best effort: if the marker can't be written, the age limit still applies.
+    std::fs::write(data_dir.join(SCAN_STALE), b"").ok();
+}
+
+/// "4 min ago", for messages about a reused scan.
+pub fn ago(age: std::time::Duration) -> String {
+    match age.as_secs() / 60 {
+        0 => "less than a minute ago".into(),
+        1 => "1 min ago".into(),
+        m => format!("{m} min ago"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_scan_is_reused_only_while_young_and_before_anything_changed_a() {
+        use std::time::{Duration, SystemTime};
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let min = |m: u64| Duration::from_secs(m * 60);
+        let window = min(30);
+        assert_eq!(scan_reuse_age(at, None, at + min(4), window), Some(min(4)));
+        assert_eq!(scan_reuse_age(at, None, at + min(30), window), None, "too old");
+        assert_eq!(scan_reuse_age(at, None, at - min(1), window), None, "clock went back");
+        assert_eq!(scan_reuse_age(at, Some(at - min(1)), at + min(4), window), Some(min(4)), "marked before the scan");
+        assert_eq!(scan_reuse_age(at, Some(at + min(2)), at + min(4), window), None, "a move or a new account A after the scan");
+        assert_eq!(scan_reuse_age(at, Some(at), at + min(4), window), None, "same instant counts as after");
+        assert_eq!(scan_reuse_age(at, None, at, Duration::ZERO), None, "0 minutes turns reuse off");
+        assert_eq!(ago(min(1)), "1 min ago");
+    }
     #[test]
     fn fresh_start_ignores_accounts_that_were_never_connected() {
         assert!(not_connected("swy auth failed: Error: no connected account for tenant swytchdrive-dest"));
@@ -445,3 +517,4 @@ mod tests {
         assert_eq!(find_url(r#"{"authorization_url":"javascript:alert(1)"}"#), None);
     }
 }
+
