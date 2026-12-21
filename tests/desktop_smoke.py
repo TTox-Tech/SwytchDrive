@@ -136,7 +136,7 @@ with sync_playwright() as pl:
         if(opts.save) { window.savedSpec = structuredClone(sp); window.specStore = v; }
         return v;
       }
-      if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true, copy_size:'1.6 TB', copy_days:3}; }
+      if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; if(window.noSpace) return {job:'', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, unchanged:0, skipped:[], needed:'2 KB', free:'1 KB', margin:'1 GB', fits:false, copy_size:'2 KB', copy_days:0}; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true, copy_size:'1.6 TB', copy_days:3}; }
       if(name==='objects_plan_from_spec') { window.objectsPlan = opts; return {path:'/data/swytchdrive/objects-plans/5eed5eed5eed.db', source:'aws my-archive', dest:'r2 photos', prefix:'photos/', items:1200, bytes:3.4e9, skipped:2, skips:[['photos/a.jpg','photos/a.jpg is already in the destination with the same size; not copied again']], route:'streamed', source_reads:3.4e9, dest_writes:3.4e9, verify_reads:3.4e9, hash:'ab12cd34ef56'+'0'.repeat(52), command:'swytchdrive objects copy /data/swytchdrive/objects-plans/5eed5eed5eed.db --approve ab12cd34ef56'+'0'.repeat(52), notes:['An object already at the destination is never overwritten: it is listed as skipped.']}; }
       if(name==='save_endpoint') { window.savedEndpoint=opts; const f=opts.fields, n=f.name.toUpperCase().replaceAll('-','_');
         const vars = f.kind==='gcs' ? [`SWYTCHDRIVE_${n}_GCS_CREDENTIALS`] : f.kind==='azure' ? [`SWYTCHDRIVE_${n}_AZURE_${f.sas?'SAS_TOKEN':'ACCOUNT_KEY'}`] : [`SWYTCHDRIVE_${n}_ACCESS_KEY_ID`,`SWYTCHDRIVE_${n}_SECRET_ACCESS_KEY`];
@@ -150,9 +150,19 @@ with sync_playwright() as pl:
       if(name==='connect' && window.retry) return privateLink;
       if(name==='connect') throw new Error('No usable HTTPS link https://auth.invalid/?state=synthetic-secret');
       if(name==='accounts' && sessionStorage.getItem('fresh-test')) return window.fresh ? {source:null,dest:null} : {source:{email:'old@example.org',used:0},dest:{email:'older@example.org',used:0}};
+      if(name==='accounts' && window.googleBoth) return structuredClone(window.googleBoth);
       if(name==='accounts' && window.navigationPass) return {source:null,dest:null};
       if(name==='accounts') return new Promise(resolve=>queue.push(resolve));
       if(name==='job_view' && sessionStorage.getItem('job-test')) return JSON.parse(sessionStorage.getItem('job-test'));
+      if(name==='ownership_review') return window.accepted ? null : window.ownership ?? null;
+      if(name==='accept_ownership') { window.accepted = opts; return 1; }
+      if(name==='cleanup_info') return structuredClone(window.cleanup ?? null);
+      if(name==='cleanup_enable') { window.cleanup.enabled = opts.on; return null; }
+      if(name==='cleanup_keep') { window.cleanup.groups = window.cleanup.groups.filter(g => g.review !== opts.review); window.cleanup.kept++; return 1; }
+      if(name==='cleanup_trash') { window.trashed = opts; window.cleanup.groups.shift(); window.cleanup.trashed++; return {trashed:1, kept_back:[['Photos/pic2.jpg','It changed after the copy']], stopped:null}; }
+      if(name==='job_view' && window.jobRows && opts.filter!=='unchecked') {
+        const rows = window.jobRows.filter(x => opts.filter==='all' || x.status===opts.filter || (opts.filter==='done' && x.status==='placed'));
+        return {id:'run2', source:'a@example.org', dest:'b@example.org', resumable:true, matched:rows.length, rows, progress:{done:1,total:4,failed:1,waiting:2}, groups:[{name:'Photos',items:1,skipped:0},{name:'Work',items:2,skipped:0}]}; }
       if(name==='job_view' && opts.filter==='unchecked') return {
         id:'review',dest:'b@example.org',matched:1,progress:{done:201,total:201,waiting:0,no_checksum:2},
         groups:[{name:'Photos',items:201,verified:200,copy:201,transfer:0,failed:0,waiting:0,skipped:0,unhashed:0}],
@@ -173,7 +183,7 @@ with sync_playwright() as pl:
     };
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
     """)
-    places = {"studio": "policies", "security": "policies", "log": "activity", "approvals": "activity", "power": "activity", "accounts": "accounts", "settings": "settings"}
+    places = {"studio": "policies", "security": "policies", "log": "activity", "power": "activity", "accounts": "accounts", "settings": "settings"}
     def visit(screen):
         """Open a screen the way a person does: its place in the menu, then its tab or step link."""
         page.locator(f"#nav [data-place={places.get(screen, 'console')}]").click()
@@ -287,16 +297,18 @@ with sync_playwright() as pl:
     page.get_by_text("Press Ctrl+C", exact=False).wait_for()
     assert page.evaluate("document.activeElement.selectionEnd === document.activeElement.value.length")
     visit("verify")
-    page.get_by_text("Needs a check", exact=True).wait_for()
+    page.get_by_text("1 of 201 items needs another look", exact=True).wait_for()
     page.get_by_text("photo201", exact=True).wait_for()
     # F-106: Google's own formats have no checksum; Verify says what it checked for them.
-    page.get_by_text("2 passed items are Google files", exact=False).wait_for()
+    page.get_by_text("For those 2 files SwytchDrive checked the type and the owner", exact=False).wait_for()
     print("PASS session startup, overlapping Accounts reads, OAuth redaction, pending file after 200 verified items")
-    # No assistant: no chat anywhere, not even the toggle. Console is the spec wizard and there is no Agentic/Manual switch.
-    visit("console")
-    page.locator(".specwizard").wait_for()
+    # No assistant: no chat anywhere, not even the toggle. Console is the move page and there is no Agentic/Manual switch.
+    page.keyboard.press("Alt+1")
+    page.wait_for_function("location.hash === '#/verify'")  # the step it was left at
+    page.locator("#steps").wait_for()
     assert not page.locator("#view-switch").count() and not page.get_by_label("Message the assistant").count()
     page.evaluate("import('/js/state.js').then(m=>m.setAssistant('hermes'))")
+    visit("console")
     page.get_by_label("Message the assistant").wait_for()
     assert page.locator("#view-switch").is_visible() and not page.locator("#steps").count()
     page.set_viewport_size({"width":800,"height":600})
@@ -439,7 +451,7 @@ with sync_playwright() as pl:
     page.get_by_text("Thinking", exact=True).click()
     page.get_by_text("A has two top folders.").wait_for()
     visit("verify")
-    page.get_by_text("Needs a check", exact=True).wait_for()
+    page.get_by_text("1 of 201 items needs another look", exact=True).wait_for()
     page.keyboard.press("Alt+1")
     page.get_by_role("button", name="Stop", exact=True).click()
     page.wait_for_function("window.stoppedChat")
@@ -693,56 +705,60 @@ with sync_playwright() as pl:
     page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Folder: Photos'))")
     assert not page.get_by_text("Your answer is queued", exact=False).count()
     print("PASS an answer given while the agent is busy is queued, then sent")
-    # B6a. Manual from the header switch: no chat anywhere; Console is the 5-step spec wizard.
-    page.evaluate("""import('/js/state.js').then(m=>{m.S.accounts.source={email:'a@example.org',used:0}; m.S.accounts.dest={email:'b@example.org',used:0};
-      m.S.scan={files:3,size:'3 KB',restricted:0,top:[{id:'F1',name:'Photos',folder:true,files:2,size:'2 KB'},{id:'F2',name:'Old <b>tmp</b>',folder:true,files:1,size:'1 KB'}]}})""")
+    # Manual from the header switch: no chat anywhere; Console is the move page, step by step.
+    page.evaluate("""window.googleBoth = {source:{email:'a@example.org',used:'3 KB',used_bytes:3000}, dest:{email:'b@example.org',free:'15 GB',free_bytes:15e9}};
+      import('/js/state.js').then(m=>{m.S.accounts.source=googleBoth.source; m.S.accounts.dest=googleBoth.dest; m.S.picked.clear();
+      m.S.scan={files:3,size:'3 KB',restricted:0,top:[{id:'F1',name:'Photos',folder:true,files:2,size:'2 KB',restricted:0},{id:'F2',name:'Old <b>tmp</b>',folder:true,files:1,size:'1 KB',restricted:0}]}})""")
+    page.evaluate("window.endpoints=[{name:'archive',kind:'aws',bucket:'my-archive',region:'eu-west-1',keys_saved:true,key_vars:['A']},{name:'r2-b',kind:'r2',bucket:'photos',keys_saved:true,key_vars:['B'],approved:false}]")
     page.locator("#view-switch").get_by_role("button", name="Manual", exact=True).click()
-    page.get_by_role("heading", name="Source", exact=True).wait_for()
     assert page.locator("#view-switch").get_by_role("button", name="Manual").get_attribute("aria-pressed") == "true"
     assert not page.get_by_label("Message the assistant").count()
-    wiz = page.locator(".specwizard")
-    wiz.get_by_role("button", name="Next", exact=True).click()
-    page.get_by_text("Pick where the files are now.", exact=True).wait_for()
-    wiz.get_by_text("Google Drive · a@example.org", exact=True).click()
-    wiz.get_by_text("archive", exact=False).wait_for()  # saved storage is offered beside Google
-    wiz.get_by_role("button", name="Next", exact=True).click()
-    page.get_by_role("heading", name="Destination", exact=True).wait_for()
-    wiz.get_by_text("Google Drive · b@example.org", exact=True).click()
-    wiz.get_by_role("button", name="Next", exact=True).click()
-    page.get_by_role("heading", name="Scope", exact=True).wait_for()
-    wiz.get_by_text("Old <b>tmp</b>", exact=True).wait_for()  # Drive names are text, never HTML
-    wiz.get_by_label("Scope for Photos").select_option("include")
-    wiz.get_by_role("button", name="Next", exact=True).click()
-    page.get_by_role("heading", name="Rules", exact=True).wait_for()
-    assert wiz.get_by_role("radio", name="Copy").is_checked()
-    assert wiz.get_by_role("radio", name="Read back").is_disabled()  # Drive has no read-back verify
-    wiz.get_by_text("A different method for some folders", exact=True).click()
-    wiz.get_by_label("Method for Photos").select_option("transfer")
-    wiz.get_by_label("Method for Old <b>tmp</b>").select_option("copy")
-    wiz.get_by_label("Method for Old <b>tmp</b>").select_option("")  # back to the plan's method: dropped
-    wiz.get_by_role("button", name="Next", exact=True).click()
-    page.get_by_role("heading", name="Review", exact=True).wait_for()
-    wiz.get_by_label("Name").fill("Photos to B")
-    wiz.get_by_role("button", name="Save spec", exact=True).click()
-    page.get_by_text("Photos to B: copy 1 selected from Google Drive a@example.org to Google Drive b@example.org", exact=False).wait_for()
-    assert page.evaluate("window.savedSpec") == {"version": 1, "name": "Photos to B", "source": {"kind": "google_drive", "account": "a@example.org"},
+    visit("connect")
+    origin, target = page.get_by_role("region", name="From", exact=True), page.get_by_role("region", name="To", exact=True)
+    target.get_by_text("15 GB", exact=True).wait_for()
+    assert origin.get_by_label("Account").locator("option").all_inner_texts() == ["a@example.org, Google Drive", "archive, Amazon S3", "r2-b, Cloudflare R2", "Add another account…"]
+    # Google to storage cannot run yet, and the page says so before anything else is chosen.
+    target.get_by_label("Account").select_option(label="r2-b, Cloudflare R2")
+    page.get_by_text("Google Drive to storage, or storage to Google Drive, does not work yet.", exact=False).wait_for()
+    assert page.get_by_role("button", name="Continue", exact=True).is_disabled()
+    target.get_by_label("Account").select_option(label="b@example.org, Google Drive")
+    page.get_by_role("button", name="Continue", exact=True).click()
+    page.get_by_text("Old <b>tmp</b>", exact=True).wait_for()  # Drive names are text, never HTML
+    page.get_by_label("Move Photos").check()
+    page.get_by_label("Method for Photos").select_option("transfer")
+    page.get_by_role("button", name="Build plan", exact=True).click()
+    page.get_by_role("heading", name="Photos to b@example.org", exact=True).wait_for()
+    page.get_by_role("region", name="Options").wait_for()
+    assert page.evaluate("window.savedSpec") == {"version": 1, "name": "Photos to b@example.org", "source": {"kind": "google_drive", "account": "a@example.org"},
         "destination": {"kind": "google_drive", "account": "b@example.org"}, "scope": {"include": ["F1"], "exclude": []}, "method": "copy",
         "conflicts": "keep_both", "verify": "checksum", "schedule": {"kind": "once"}, "methods": {"F1": "transfer"}}
-    wiz.get_by_role("button", name="Build plan", exact=True).click()
-    page.wait_for_function("location.hash==='#/plan'")
-    page.get_by_text("From spec", exact=True).wait_for()
-    page.get_by_text("Photos to B · spec 5eed5eed5eed", exact=True).wait_for()
     assert page.evaluate("window.planFromSpec") == {"hash": "5eed5eed5eed" + "0" * 52}
-    assert not page.get_by_role("group", name="Method").count(), "the spec sets the method"
-    page.get_by_text("Copies 1.6 TB: at least 3 days at Google's 750 GB a day.", exact=True).wait_for()
-    page.get_by_text("need at least 3 days. The move pauses at the limit", exact=False).wait_for()
+    page.get_by_text("At least 3 days, at 750 GB a day.", exact=False).wait_for()
+    assert page.get_by_label("Check copies by").locator("option", has_text="Reading them back").is_disabled()  # Drive has no read-back check
+    page.get_by_label("Repeat").select_option("24")
+    page.wait_for_function("window.savedSpec.schedule.every_hours === 24")
+    page.get_by_role("button", name="All options").click()
+    page.get_by_label("Name of this move").fill("Photos to B")
+    page.get_by_role("button", name="Save options").click()
+    page.get_by_role("heading", name="Photos to B", exact=True).wait_for()
+    page.wait_for_function("window.savedSpec.name === 'Photos to B'")
+    # Not enough space: say what is needed, and offer fewer folders instead of a start button.
+    page.evaluate("window.noSpace = true; import('/js/app.js').then(m=>m.go('plan'))")
+    page.get_by_text("b@example.org does not have enough space", exact=True).wait_for()
+    assert not page.get_by_role("button", name="Start move").count()
+    page.evaluate("window.noSpace = false")
+    page.get_by_role("button", name="Check again").click()
+    page.evaluate("window.keptStart = window.started; window.started = null")
+    page.get_by_role("button", name="Start move", exact=True).click()
+    page.locator("dialog").get_by_text("2 items, 2 KB, will be copied to b@example.org. Your originals stay in a@example.org.", exact=True).wait_for()
+    page.locator("dialog").get_by_role("button", name="Cancel").click()
+    assert page.evaluate("window.started") is None
     # Back to Agentic: the status panel above the chat shows the same spec and its plan.
     page.locator("#view-switch").get_by_role("button", name="Agentic", exact=True).click()
     visit("console")
     panel = page.get_by_role("region", name="Migration status")
     panel.get_by_text("Photos to B", exact=True).wait_for()
     panel.get_by_text("From this spec", exact=True).wait_for()
-    panel.get_by_text("No move yet", exact=True).wait_for()
     # A spec the agent saves shows up without a reload (the app's file watcher).
     page.evaluate("window.specStore.spec.name='Agent spec'; events['agent-files'].forEach(fn=>fn({}))")
     panel.get_by_text("Agent spec", exact=True).wait_for()
@@ -755,35 +771,30 @@ with sync_playwright() as pl:
     page.evaluate("import('/js/state.js').then(m=>{m.S.scan ??= {files:1,size:'1 KB',restricted:0,top:[]}})")
     panel.get_by_role("button", name="Scan for changes").click()
     page.wait_for_function("window.scans === 1")
-    page.get_by_text("40 billed Swytchcode calls this month from this device.", exact=True).wait_for()
+    page.get_by_text("This month: 40 from this computer.", exact=False).wait_for()
     page.evaluate("import('/js/app.js').then(m=>m.go('console'))")
     page.evaluate("delete window.specStore.next_run")
-    print("PASS Manual hides every chat surface; the wizard writes the spec, builds its plan; Agentic's panel shows it")
+    print("PASS Manual hides every chat surface; the move page writes the spec, builds its plan; Agentic's panel shows it")
     # AR-5: an endpoint to endpoint spec builds its object storage plan in the window too.
-    page.evaluate("window.endpoints=[{name:'archive',kind:'aws',bucket:'my-archive',region:'eu-west-1'},{name:'r2-b',kind:'r2',bucket:'photos'}]")
     page.locator("#view-switch").get_by_role("button", name="Manual", exact=True).click()
-    page.evaluate("import('/js/app.js').then(m=>m.go('console'))")
-    wiz = page.locator(".specwizard")
-    wiz.get_by_role("button", name="Start over").click()
-    wiz.get_by_text("archive (my-archive)", exact=False).click()
-    wiz.get_by_role("button", name="Next", exact=True).click()
-    wiz.get_by_text("r2-b (photos)", exact=False).click()
-    wiz.get_by_role("button", name="Next", exact=True).click()
-    wiz.get_by_label("Prefixes to move").fill("photos/")
-    wiz.get_by_role("button", name="Next", exact=True).click()
-    wiz.get_by_role("button", name="Next", exact=True).click()
-    wiz.get_by_label("Name").fill("Archive to R2")
-    wiz.get_by_role("button", name="Save spec", exact=True).click()
-    wiz.get_by_role("button", name="Build plan", exact=True).click()
-    wiz.get_by_text("1,200 objects to copy (3.4 GB). 2 skipped. Nothing has changed yet.", exact=True).wait_for()
+    visit("connect")
+    origin.get_by_label("Account").select_option(label="archive, Amazon S3")
+    target.get_by_label("Account").select_option(label="r2-b, Cloudflare R2")
+    target.get_by_role("button", name="Allow copies").click()
+    target.get_by_text("Can add files", exact=True).wait_for()
+    page.get_by_role("button", name="Continue", exact=True).click()
+    page.get_by_label("Folders to copy").fill("photos/")
+    page.get_by_role("button", name="Build plan", exact=True).click()
+    page.get_by_text("1,200 items, 3.4 GB", exact=True).wait_for()
     assert page.evaluate("window.objectsPlan") == {"hash": "5eed5eed5eed" + "0" * 52}
-    wiz.get_by_text("Route: streamed through this machine. Reads 3.4 GB from the source", exact=False).wait_for()
-    wiz.get_by_text("Skipped photos/a.jpg:", exact=False).wait_for()
-    wiz.get_by_text("--approve ab12cd34ef56", exact=False).wait_for()
-    assert wiz.get_by_role("button", name="Plan again", exact=True).is_visible()
+    page.get_by_text("Through this computer", exact=True).wait_for()
+    page.get_by_text("Which ones are skipped").click()
+    page.get_by_text("photos/a.jpg is already in the destination", exact=False).wait_for()
+    page.get_by_text("--approve ab12cd34ef56", exact=False).wait_for()
     if os.environ.get("SMOKE_SHOTS"):
         page.screenshot(path=os.path.join(os.environ["SMOKE_SHOTS"], "spec-objects-plan.png"))
     page.locator("#view-switch").get_by_role("button", name="Agentic", exact=True).click()
+    page.evaluate("window.endpoints=[]; window.specStore=null; import('/js/movedraft.js').then(m=>Object.assign(m.D, {source:null, destination:null, include:[], name:''}))")
     print("PASS an endpoint spec builds its object storage plan in the window: counts, route, skips, hash and the copy command")
     # Settings holds what Setup no longer shows: workspace, device details, Drive app, Start/Stop.
     page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'connections'}))")
@@ -830,25 +841,25 @@ with sync_playwright() as pl:
     page.evaluate("localStorage.setItem('assistant','none'); sessionStorage.removeItem('signedOut'); sessionStorage.removeItem('settings')")
     page.goto("http://localhost/index.html")
     page.wait_for_function("queue.length===1")
-    # Gmail has no rail entry: it opens from Inventory, and only for a Google source.
+    # Gmail has no rail entry: it opens from Connect, and only for a Google source.
     assert not page.locator('[data-go=mail]').count()
     page.evaluate("import('/js/state.js').then(m=>{window.keptSource=m.S.accounts.source; m.S.accounts.source=null})")
     page.evaluate("import('/js/app.js').then(m=>m.go('mail'))")
-    page.get_by_text("Gmail is part of a Google source.", exact=False).wait_for()
-    page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source={email:'a@example.org',used:0}})")
-    visit("inventory")
-    page.get_by_role("button", name="Open Gmail").click()
-    page.get_by_text("Connect Gmail A", exact=True).wait_for()
-    assert page.locator('[data-go=inventory]').get_attribute("aria-current") == "page"
+    page.get_by_text("Gmail needs a Google account on the From side.", exact=False).wait_for()
+    page.evaluate("window.googleBoth = {source:{email:'a@example.org',used:'3 KB',used_bytes:3000}, dest:{email:'b@example.org',free:'15 GB',free_bytes:15e9}}")
+    visit("connect")
+    page.get_by_role("button", name="Set up", exact=True).click()
+    assert page.locator('[data-go=connect]').get_attribute("aria-current") == "page"
+    page.get_by_label("Gmail address to copy from").wait_for()
     assert page.locator('input[type=email]').first.input_value() == 'a@example.org'
-    page.get_by_text("Connect Gmail A", exact=True).click()
-    page.get_by_text("Sent to your browser.", exact=False).wait_for()
+    page.get_by_role("button", name="Connect Gmail").first.click()
+    page.get_by_text("Google opened in your browser.", exact=False).wait_for()
     assert not page.get_by_label("Sign-in link").count()
     page.evaluate("window.retry='manual'")
     page.locator('input[type=email]').last.fill('b@example.org')
-    page.get_by_text("Connect Gmail B", exact=True).click()
+    page.get_by_role("button", name="Connect Gmail").last.click()
     page.get_by_label("Sign-in link").wait_for()
-    page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source=window.keptSource})")
+    page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source=window.keptSource; window.googleBoth=null})")
     print("PASS device login, tenant, Gmail under a Google source and operator handoffs")
     page.evaluate("window.hermes = {...window.hermes, running: true, sandbox: {state: 'sandboxed'}}")
     visit("settings")
@@ -928,33 +939,34 @@ with sync_playwright() as pl:
     visit("inventory")
     page.get_by_label("Expand Alpha").click()
     page.get_by_label("Move Child").check()
-    click("Select matching roots")
+    click("Select all 2")
     assert page.evaluate("import('/js/state.js').then(m=>Array.from(m.S.picked))") == ["0", "1"]
     page.get_by_label("Collapse Alpha").click()
     page.get_by_label("Expand Alpha").click()
     page.get_by_label("Method for Child").select_option("exclude")
-    click("Save selection")
+    click("Saved selections")
+    page.locator("dialog").get_by_role("button", name="Save current selection").click()
+    page.locator("dialog").get_by_role("button", name="Close").last.click()
     page.get_by_label("Method for Child").select_option("copy")
-    click("Save selection")
-    assert page.get_by_label("Saved selections").locator("option").count() == 2
-    page.get_by_label("Saved selections").select_option("0")
-    click("Clear selection")
-    click("Restore selection")
+    click("Clear")
+    assert page.get_by_text("Build plan").is_disabled()
+    click("Saved selections")
+    page.locator("dialog").get_by_role("button", name="Use").click()
     assert page.get_by_label("Method for Child").input_value()=="exclude"
     page.get_by_label("Collapse Alpha").click()
-    click("Set transfer")
+    click("Change owner")
     assert page.locator("#main tbody select").evaluate_all("nodes=>nodes.map(n=>n.value)") == ["transfer","transfer"]
     click("Undo")
-    click("Clear selection")
-    assert page.get_by_text("Build plan").is_disabled()
+    assert page.locator("#main tbody select").evaluate_all("nodes=>nodes.map(n=>n.value)") == ["copy","copy"]
+    click("Clear")
     page.get_by_label("Move Alpha").check()
     page.get_by_label("Move Beta").click(modifiers=["Shift"])
     assert page.locator("#main input:checked").count() == 2
-    page.get_by_label("Search top-level names").fill("Alpha")
-    click("Invert roots")
+    page.get_by_label("Search folders").fill("Alpha")
+    click("Invert")
     assert page.evaluate("import('/js/state.js').then(m=>Array.from(m.S.picked))") == ["1"]
     print("PASS isolated draft, synthetic simulation, presets, security and inventory scope")
-    click("Check rule impact")
+    click("Test against my rules")
     click("Review activation")
     page.get_by_role("button", name="Cancel", exact=True).click()
     assert page.evaluate("library.active.length")==0
@@ -1133,8 +1145,9 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Check integrity").click()
     page.get_by_text("The chain breaks at line 2", exact=False).wait_for()
     page.evaluate("import('/js/app.js').then(m=>m.go('verify'))")
-    page.get_by_role("button", name="Signed report").click()
-    page.get_by_text("report --verify", exact=False).wait_for()
+    page.get_by_role("button", name="Save signed report").click()
+    page.locator("dialog").get_by_text("report --verify", exact=False).wait_for()
+    page.locator("dialog").get_by_role("button", name="Done").click()
     page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'device'}))")
     page.get_by_role("button", name="Export diagnostics").click()
     page.get_by_text("no emails, file names or keys", exact=False).wait_for()
@@ -1195,18 +1208,17 @@ with sync_playwright() as pl:
     page.locator("#prog-wait").wait_for(state="attached")
     fire = "(p) => events.progress.forEach(fn => fn({payload: {failed:0, waiting:0, total:100, current:'tax-return-2025.pdf', ...p}}))"
     page.evaluate(fire, {"done": 2})
-    assert page.locator("#prog-eta").inner_text() == "Measuring time left…"
+    assert page.locator("#prog-speed").inner_text() == "Measuring"
     page.evaluate("window.shift = 60000")
     page.evaluate(fire, {"done": 12})
-    assert page.locator("#prog-speed").inner_text() == "10 items/min", page.locator("#prog-speed").inner_text()
+    assert page.locator("#prog-speed").inner_text() == "10 items a minute", page.locator("#prog-speed").inner_text()
     assert page.locator("#prog-eta").inner_text() == "About 9 min left", page.locator("#prog-eta").inner_text()
     page.evaluate("window.shift = 60000 + 125000; import('/js/app.js').then(a=>a.go('move'))")
     page.get_by_text("No item finished for 2 min", exact=False).wait_for()
-    assert "E-108" in page.locator("#prog-wait").inner_text()
     page.evaluate("import('/js/notify.js').then(m=>m.askToNotify())")
     page.wait_for_function("Notification.permission === 'granted'")
     page.evaluate(fire, {"done": 12, "waiting": 3})
-    page.get_by_text("Waiting on you: 3 held for approval.", exact=True).wait_for()
+    page.get_by_text("3 items need you. The rest keeps going.", exact=True).wait_for()
     assert page.evaluate("window.notes") == [], "no notification while the window has focus"
     page.evaluate("window.away = true")
     page.evaluate(fire, {"done": 12, "waiting": 4})
@@ -1226,26 +1238,73 @@ with sync_playwright() as pl:
       return import('/js/app.js').then(a=>a.go('move'))})""")
     page.evaluate("events['paused-until'].forEach(fn => fn({payload: {until: Math.floor(Date.now()/1000) - 58, message: 'Paused at Google\\'s 750 GB a day copy limit for b@example.org. Resume after 2027-01-01 00:00 UTC; the checkpoint is saved.'}}))")
     assert page.evaluate("window.notes.at(-1)[0]") == "Move paused"
-    page.get_by_text("Starts again by itself at", exact=False).wait_for()
+    page.get_by_text("It starts again by itself at", exact=False).wait_for()
     page.wait_for_function("window.started && window.started.plan === 'run1'", timeout=10000)
-    page.get_by_text("Resumed from item 41; the 40 before it were already done.", exact=True).wait_for()
+    page.get_by_text("Resumed at item 41. The 40 before it were already done.", exact=True).wait_for()
     page.evaluate("""import('/js/state.js').then(m=>{m.S.running=false; window.started=null; return import('/js/app.js').then(a=>a.go('move'))})""")
     page.evaluate("events['paused-until'].forEach(fn => fn({payload: {until: Math.floor(Date.now()/1000) + 3600, message: 'Paused at the daily copy limit.'}}))")
-    page.get_by_role("button", name="Don't start by itself").click()
-    page.get_by_role("button", name="Retry", exact=True).wait_for()
+    page.get_by_role("button", name="Do not restart by itself").click()
+    page.get_by_role("button", name="Try again", exact=True).wait_for()
     assert page.evaluate("window.started") is None
     assert not errors, errors
     print("PASS daily copy limit pause starts again by itself, can be cancelled, and a resume names its item")
     # F-158: a finished copy whose shares could not be taken back says so on the Move screen.
     page.evaluate("""import('/js/state.js').then(m=>{m.S.running=false; m.S.progress={done:5,total:5,failed:0,waiting:0,shares_left:2};
       return import('/js/app.js').then(a=>a.go('move'))})""")
-    page.get_by_text("B can still read 2 of A's originals through shares this move made.", exact=False).wait_for()
+    page.get_by_text("b@example.org can still open 2 originals", exact=True).wait_for()
     page.evaluate("""import('/js/state.js').then(m=>{m.S.progress={done:5,total:5,failed:0,waiting:0,shares_left:0};
       return import('/js/app.js').then(a=>a.go('move'))})""")
-    page.get_by_text("Transfer finished. Verify the results before you rely on B.", exact=True).wait_for()
-    assert page.get_by_text("B can still read", exact=False).count() == 0
+    page.get_by_text("Finished", exact=True).wait_for()
+    assert page.get_by_text("can still open", exact=False).count() == 0
     assert not errors, errors
     print("PASS a finished copy names the read shares it could not take back")
+    # Move lists every item; "Needs you" holds both decisions a move can wait on.
+    page.evaluate("""import('/js/state.js').then(m=>{ const row = (id, path, status, note=null) => ({id, path, action:'copy', status, note, size:'10 KB', checksum:true});
+      window.jobRows = [row('i1','Photos/2024/beach.jpg','placed'), row('i2','Work/plan <b>x.docx','failed','The file changed during the copy.'), row('i3','Tax/2025.pdf','waiting','Policy: ask first'), row('i4','Work/budget.xlsx','waiting')];
+      window.ownership = {id:'AB12CD34', actor:'b@example.org', source:'a@example.org', rows:[{item:'i4', path:'Work/budget.xlsx'}]};
+      m.S.running=false; m.S.progress={done:1,total:4,failed:1,waiting:2}; m.S.job={id:'run2',source:'a@example.org',dest:'b@example.org',groups:[{name:'Photos',items:1,skipped:0},{name:'Work',items:2,skipped:0}],progress:m.S.progress};
+      return import('/js/app.js').then(a=>a.go('move'))})""")
+    page.get_by_role("heading", name="Photos and Work to b@example.org").wait_for()
+    ledger = page.locator("#ledger")
+    ledger.get_by_role("button", name="plan <b>x.docx").click()
+    page.locator("dialog").get_by_text("The file changed during the copy.", exact=True).wait_for()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Failed", exact=True).click()
+    page.wait_for_function("document.querySelectorAll('#ledger tbody tr').length === 1")
+    page.locator("#main").get_by_role("button", name="Needs you", exact=True).click()
+    held = page.get_by_role("region", name="Held by a policy")
+    held.get_by_text("1 file is held by a Swytchcode policy", exact=True).wait_for()
+    held.get_by_text("Policy: ask first", exact=True).wait_for()
+    assert page.locator("#nav .count").first.inner_text() == "2"
+    owner = page.get_by_role("region", name="Files waiting for their new owner").first
+    owner.get_by_role("button", name="Accept 1 file").click()
+    page.locator("dialog").get_by_role("button", name="Not now").click()
+    assert page.evaluate("window.accepted") is None
+    owner.get_by_role("button", name="Accept 1 file").click()
+    page.locator("dialog").get_by_role("button", name="Accept 1 file").click()
+    page.get_by_text("Accepted 1 file. Resume the move to finish it.", exact=True).wait_for()
+    assert page.evaluate("window.accepted") == {"review": "AB12CD34"}
+    held.get_by_role("button", name="Retry 1 file").click()
+    page.wait_for_function("window.started && window.started.plan === 'run2'")
+    # Clean up: off until turned on, then one reviewed group at a time.
+    page.evaluate("""import('/js/state.js').then(m=>{ m.S.running=false; const f = (i) => ({source:'s'+i, dest:'d'+i, path:`Photos/pic${i}.jpg`, md5:'0f'.repeat(16)});
+      window.cleanup = {enabled:false, trashed:0, kept:0, source:'a@example.org', dest:'b@example.org', groups:[{id:'TR-01',folder:'Photos',review:'R1',files:[f(1),f(2)]},{id:'TR-02',folder:'Work',review:'R2',files:[f(3)]}]};
+      return import('/js/app.js').then(a=>a.go('cleanup'))})""")
+    page.get_by_role("heading", name="Clean up originals?").wait_for()
+    page.get_by_role("button", name="Turn on", exact=True).click()
+    page.get_by_role("button", name="Move to Trash", exact=True).click()
+    page.locator("dialog").get_by_role("button", name="Cancel").click()
+    assert page.evaluate("window.trashed") is None
+    page.get_by_role("button", name="Move to Trash", exact=True).click()
+    page.locator("dialog").get_by_role("button", name="Move 2 to Trash").click()
+    page.get_by_text("1 original is in Trash", exact=True).wait_for()
+    page.get_by_text("It changed after the copy", exact=True).wait_for()
+    assert page.evaluate("window.trashed") == {"review": "R1"}
+    page.get_by_role("button", name="Keep these", exact=True).click()
+    page.get_by_text("No originals are left to clean up.", exact=False).wait_for()
+    page.evaluate("window.cleanup.groups=[{id:'TR-03',folder:'Photos',review:'R3',files:[{source:'s1',dest:'d1',path:'Photos/pic1.jpg',md5:'0f'}]}]")
+    assert not errors, errors
+    print("PASS Move lists items and their details, Needs you takes both decisions, clean up asks for each group")
     # UX-8: axe-core (pinned in tests/vendor) checks WCAG 2.2 A and AA on every screen, in the
     # Agentic and Manual views, at 1280 px and at 640 px (what 200% zoom gives a 1280 px window),
     # and on the shortcuts dialog. Any violation fails the run.
@@ -1261,7 +1320,7 @@ with sync_playwright() as pl:
         page.set_viewport_size({"width": width, "height": 800})
         for view in ("agentic", "manual"):
             page.evaluate(f"import('/js/state.js').then(m => m.setMode('{view}'))")
-            for screen in ["console", "connect", "accounts", "inventory", "plan", "move", "verify", "approvals", "log", "studio", "security", "power", "settings"]:
+            for screen in ["console", "connect", "accounts", "inventory", "plan", "move", "verify", "cleanup", "mail", "log", "studio", "security", "power", "settings"]:
                 page.evaluate(f"import('/js/app.js').then(a => a.go('{screen}'))")
                 page.locator("#main h1").first.wait_for()
                 found += a11y(f"{screen} {view} {width}px")
