@@ -307,6 +307,16 @@ ok "the move report is signed (ML-DSA-65 + Ed25519), has no file names, and an e
 if grep -aq "a.jpg" "$SWYTCHDRIVE_HOME/scan.sdv"; then echo "FAIL: scan stored in clear"; exit 1; fi
 if grep -aEq 'google-drive|drive[.](about|file)[.]' "$SWYTCHDRIVE_HOME/calls.log"; then echo "FAIL: audit log stored in clear"; exit 1; fi
 ok "local state is encrypted"
+# Data key rotation: state is rewritten with a new key; the plan, the scan, the audit chain and
+# the signed report all still open and check out.
+$BIN status > "$T/status-before.txt" 2>&1; k1=$($BIN keys)
+$BIN keys rotate > "$T/rotate.txt"; grep -q "^Rotated: data key " "$T/rotate.txt"
+k2=$($BIN keys); [ "$k1" != "$k2" ]
+$BIN status > "$T/status-after.txt" 2>&1; cmp -s "$T/status-before.txt" "$T/status-after.txt"
+$BIN ls >/dev/null; $BIN log --verify > "$T/chain2.out"; grep -q "Chain intact." "$T/chain2.out"
+$BIN report --verify "$T/report.json" > "$T/report2.out"; grep -q "Signatures OK" "$T/report2.out"
+[ "$(head -c4 "$SWYTCHDRIVE_HOME/scan.sdv")" = SDV2 ]
+ok "keys rotate: new data key, state rewritten, plan, scan, audit chain and report still open"
 # Gmail: plan reads A, move imports into B with labels, a lost reply is not imported twice,
 # A stays read-only, and a big message goes through a body file.
 mail_yes() { printf 'y\n' | script -qec "$BIN mail move" /dev/null | tr -d '\r'; }
