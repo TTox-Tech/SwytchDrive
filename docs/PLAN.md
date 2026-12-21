@@ -35,13 +35,13 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | B7b Drive parity, part 2 | BE-8 (delta by rescan, not the changes feed), EH-2, B7a's automatic resume across days and "resumed from item N" (F-125 to F-127) | #67 | Merged 21 Dec |
 | B8a crypto | SE-1 post-quantum TLS for our own HTTPS, SE-2 purpose-bound state with key ids and `keys rotate` (F-129, F-130) | #71 | Merged 21 Dec |
 | B8b agent safety | SE-3 agent sandbox and tool socket, SE-6 approval diff, large-move confirm and tool budget, SE-7 Private names (F-136 to F-138) | #75 | Merged 21 Dec |
-| Scan billing (AR-7, part) | 1,000 files per listing page (F-131) | #70 | In review |
-| Scan reuse (AR-7, part) | Recent scans reused, Private names on reused replies (F-132, F-133, F-145) | #72 | In review |
-| Call counter (AR-7, part) | Per-run and monthly billed call counts (F-134, F-147) | #73 | In review |
-| Preview reuse (AR-7, part) | Copy preview and `preflight --folder` list A at most once (F-135) | #74 | In review |
-| B8c gates and threat model | SE-5 policy gate in CI and pinned pack hashes, OPS-4 threat model v2, OPS-5 agent conformance suite and header regression test (F-141 to F-144, F-146) | #76 (after #74) | In review |
-| B9 more connectors | BE-10 GCS and Azure, BE-11 server-side copy inside one endpoint with carried checksums and the route and traffic in `objects plan` (F-148, F-149), AR-7 call count and the question for Swytchcode. Split out: BE-11b | this PR (after #76) | In review |
-| B10 ship | OPS-2, OPS-3, UX-8, UX-9 | | Planned |
+| Scan billing (AR-7, part) | 1,000 files per listing page (F-131) | #70 | Merged 21 Dec |
+| Scan reuse (AR-7, part) | Recent scans reused, Private names on reused replies (F-132, F-133, F-145) | #72 | Merged 21 Dec |
+| Call counter (AR-7, part) | Per-run and monthly billed call counts (F-134, F-147) | #73 | Merged 21 Dec |
+| Preview reuse (AR-7, part) | Copy preview and `preflight --folder` list A at most once (F-135) | #74 | Merged 21 Dec |
+| B8c gates and threat model | SE-5 policy gate in CI and pinned pack hashes, OPS-4 threat model v2, OPS-5 agent conformance suite and header regression test (F-141 to F-144, F-146) | #76 | Merged 21 Dec |
+| B9 more connectors | BE-10 GCS and Azure, BE-11 server-side copy inside one endpoint with carried checksums and the route and traffic in `objects plan` (F-148, F-149), AR-7 call count and the question for Swytchcode. Split out: BE-11b | #77 | Merged 21 Dec |
+| B10 ship | UX-9 Tauri API as a pinned module with `withGlobalTauri` off (F-151) and `strings.js` for the shell, Console, notifications, key cards and forms; UX-8 axe WCAG 2.2 AA pass on every screen (F-150) and the Orca checklist; OPS-2 draft release on tags with SHA256SUMS, cosign, SBOM and provenance; OPS-3 images signed and run by digest (F-152). Split out: UX-9b, OPS-2b | this PR | In review |
 
 Still open from B4: BE-12's redacted rotating app log. Still open from B5: UX-7 (endpoints managed in the app) and object storage plans built from a spec (today `swytchdrive objects plan`).
 
@@ -117,6 +117,7 @@ Read against main on 20 December 2026 and kept current through the Build status 
 | UX-7 | Medium | Endpoints managed in the app (engine plan) | Saving an endpoint tells the person to run `swytchdrive objects allow …` in a terminal (`accountfield.js:195`) | Endpoints list: test connection, approve as destination, remove, last used | B5 |
 | UX-8 | Medium | Keyboard and Orca pass, 200% zoom, WCAG 2.2 AA (UX spec #20) | Never run; no axe check in tests | axe-core in the Chromium smoke, manual Orca checklist before release | B10 |
 | UX-9 | Low | Tauri API imported as a module; strings in one file (v1 E7, E8) | `withGlobalTauri: true` (`tauri.conf.json:9`); strings inline in every screen | One strings file, ready for Hindi later | B10 |
+| UX-9b | Low | The rest of the window's text in `strings.js` | About 1,000 sentences still inline in 22 files (`tests/ui_strings_baseline.json`, can only shrink) | Move one screen per PR, lower the baseline with `tests/ui_strings.py --update` | Later |
 
 ### Error handling
 
@@ -139,6 +140,7 @@ Read against main on 20 December 2026 and kept current through the Build status 
 |---|---|---|---|---|---|
 | OPS-1 | Critical | Nothing is done until the real run passes: real swy, real Google, real agent, the VM (UX spec Phase 5) | 3-file real Drive pilot, a real Hermes tool call, live freeze retest on the VM and a signed-in governed object copy never ran | Runbook with pass/fail per step, results recorded in STATE | R |
 | OPS-2 | High | Signed releases, SBOM, signed updater (desktop plan, engine plan §7b) | Workflows are ci, container, security only; no cosign, SBOM, provenance or updater | Release workflow on tags: CycloneDX SBOM, SLSA provenance, cosign, Tauri updater, checksums | B10 |
+| OPS-2b | Medium | In-app updater (Tauri updater, signed) | Needs the maintainer's updater key: `TAURI_SIGNING_PRIVATE_KEY` secret and the public key in `tauri.conf.json` | `tauri-plugin-updater`, `latest.json` in the release, Settings shows and installs updates only after a click | Waits on the key |
 | OPS-3 | Medium | VM pulls a verified image (v1 G7, Dec 19 audit) | Pulled by tag, no signature check | Pull by digest, `cosign verify` in the launcher | B10 |
 | OPS-4 | Medium | Threat model covers every boundary (v1 H1) | Scope line still “v0.1, Google Drive” (`THREAT-MODEL.md:3`) | Boundaries for the MCP server, object stores, chats store, VM browser view | B8 |
 | OPS-5 | Medium | A new agent is supported only after it passes the conformance suite (engine plan §2) | Fake-model red-team only; OpenClaw never passed; Hermes VM pin v0.21.5 differs from laptop 1.0.4 | Conformance run per agent version, results table in docs | B8 |

@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-152 | 2026-12-22 | The VM pulled the desktop image by a tag anyone with push access could move, and never checked who built it | Gap OPS-3 (build plan B10) |
 | F-151 | 2026-12-22 | Any script in the window could reach the app's commands through the global Tauri object | Gap UX-9 (build plan B10) |
 | F-150 | 2026-12-22 | Wide tables and the activity log scrolled but could not be reached or scrolled with the keyboard | axe in the desktop smoke (UX-8, B10) |
 | F-149 | 2026-12-21 | A copy inside one bucket streamed every byte through this machine and the plan never said what a copy would move | Gap BE-11 (build plan B9) |
@@ -204,6 +205,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Setup raises `execution_policy.max_response_bytes` to 1 MB in `manifest.json` for the Drive provider's entries only (raise only: a bigger limit or "no limit" someone set stays). Listings then ask for 1,000 files a page, Drive's maximum, and keep 200 when the manifest has no matching entry. Measured with the fake: a scan of 11,000 items went from 56 calls to 12.
 - **Regression check.** `swy::tests::response_limit_is_raised_only_for_this_provider_and_never_lowered`, `drive::tests::pages_follow_the_response_limit`, e2e "setup lets one Drive answer be 1 MB". The fake now writes a manifest entry on `get` and, with `FAKE_REAL_PAGES=1`, pages and cuts answers by bytes like swy.
 - **Lesson.** On a metered gateway the unit of cost is the call, not the byte: size pages to the largest answer the gateway allows, and count calls in tests.
+### F-152 · The VM ran whatever image a tag pointed at
+- **Trigger.** Gap OPS-3 and the Dec 19 audit: `vm-setup.sh` and `swytchdrive-demo` ran `podman pull <image>:<tag>`; nothing published a signature or provenance, so nothing could be checked.
+- **Cause.** The container workflow pushed tags only; the launcher trusted the registry's answer for the tag.
+- **Fix.** `container.yml` signs each multi-arch image by digest with keyless cosign and pushes SLSA provenance, from one manifest list per run so both tags share the signed digest. `vm-setup.sh` gets `pull_pinned`: with `cosign` installed it takes the digest from a valid signature by this repository's container workflow on main or a version tag and refuses a bad one; without it, it pins the registry digest and says the signature was not checked, or refuses with `SWYTCHDRIVE_REQUIRE_SIGNED=1`. Images always run by digest. `swytchdrive-demo` uses it through `vm-setup.sh --pin`.
+- **Regression check.** `tests/vm_update.sh`: pulls by digest, a fake cosign's signed digest is the one pulled, a bad signature and required-but-missing cosign pull nothing.
+- **Lesson.** A tag is a pointer, not an identity; pin the digest and tie it to who built it.
+
 ### F-151 · The window's commands were reachable through a global object
 - **Trigger.** Gap UX-9: `tauri.conf.json` had `withGlobalTauri: true`, and the UI called `window.__TAURI__.core.invoke`.
 - **Cause.** The global was the quick way to call commands from plain modules without a bundler. It also hands the whole IPC API to any script that ever runs in the window, which widens what a future injection bug could do.
