@@ -3,7 +3,7 @@
 // Account fields (A or B) use the app's own picker: existing or new, type, then that provider's fields.
 import { el, button, quiet, busy } from "./ui.js";
 import { accountField } from "./accountfield.js";
-import { keyInputs } from "./keycard.js";
+import { keyInputs, secretInput } from "./keycard.js";
 
 const EMAIL = /^[^@\s]+@[^@\s]+$/;
 let seq = 0;
@@ -50,9 +50,17 @@ export function askForm(req, { name, onAnswer, onDismiss }) {
     if (f.kind === "endpoint_keys") {
       // The app's own card: fixed wording, masked inputs, saved locally. The agent's label is
       // shown as its question only; the answer it gets says "saved", never the keys.
-      const card = keyInputs();
-      const c = { card, endpoint: f.options[0] };
-      return { f, c, view: el("div", { className: "askfield keycard" }, el("span", { className: "label", id }, `Keys for ${f.options[0]}`), ...card.view) };
+      // The card fits the endpoint's type: a key pair for S3, one key file for GCS, an account
+      // key or SAS token for Azure.
+      const c = { card: keyInputs(), endpoint: f.options[0] };
+      const box = el("div", { className: "askgroup" }, ...c.card.view);
+      saved.then(list => {
+        const e = list.find(x => x.name === c.endpoint);
+        if (e?.kind === "gcs") c.card = secretInput("Service account key (JSON)", "Paste the whole key file.", { multiline: true });
+        else if (e?.kind === "azure") c.card = e.key_vars?.[0]?.endsWith("_SAS_TOKEN") ? secretInput("Shared access signature", "From the container's Shared access tokens.") : secretInput("Storage account key", "Storage account → Access keys.");
+        box.replaceChildren(...c.card.view);
+      });
+      return { f, c, view: el("div", { className: "askfield keycard" }, el("span", { className: "label", id }, `Keys for ${f.options[0]}`), box) };
     }
     const c = control(f, id);
     return { f, c, view: el("div", { className: "askfield" }, el("span", { className: "label", id }, f.label), c.view) };
@@ -66,7 +74,7 @@ export function askForm(req, { name, onAnswer, onDismiss }) {
       }
       c.input?.removeAttribute("aria-invalid");
       if (c.required && !c.value()) { out.textContent = `${f.label}: choose one.`; return; }
-      if (c.card && (c.card.check() || !c.card.value())) { out.textContent = c.card.check() ?? "Enter the access key ID and the secret access key."; return; }
+      if (c.card && (c.card.check() || !c.card.value())) { out.textContent = c.card.check() ?? `Keys for ${c.endpoint}: fill them in, or skip.`; return; }
     }
     const lines = [];
     try {

@@ -3,8 +3,8 @@
 // through Google's own sign-in; storage is saved as an endpoint file (no keys, ever).
 import { el, quiet, signInLink, connectionProblem } from "./ui.js";
 import { S } from "./state.js";
-import { keyInputs } from "./keycard.js";
-import { AWS_REGIONS, OCI_REGIONS, AWS_CLASSES, R2_CLASSES, TYPES, typeName, keyVars } from "./providers.js";
+import { keyInputs, secretInput } from "./keycard.js";
+import { AWS_REGIONS, OCI_REGIONS, AWS_CLASSES, R2_CLASSES, GCS_CLASSES, TYPES, typeName, keyVars } from "./providers.js";
 
 const EMAIL = /^[^@\s]+@[^@\s]+$/;
 const NAME = /^[a-z0-9-]{1,32}$/;
@@ -120,6 +120,61 @@ function providerFields(type, side) {
       const b = base(); if (b.error) return b;
       const miss = need(bucket.value.trim(), "Bucket") || need(ns.value.trim(), "Namespace") || need(region.value, "Region"); if (miss) return { error: miss };
       return { fields: { name: b.n, kind: "s3", provider: "oci", bucket: bucket.value.trim(), namespace: ns.value.trim(), region: region.value }, summary: `bucket ${bucket.value.trim()}, ${region.value}`, keys: true };
+    } };
+  }
+  if (type === "gcs") {
+    const gbucket = text({ placeholder: "bucket-name", maxLength: 222 });
+    const creds = pills([["ambient", "This computer's Google identity"], ["key", "Service account key"]]);
+    const key = secretInput("Service account key (JSON)", "IAM → Service accounts → Keys. Paste the whole file.", { multiline: true, placeholder: "{ \"type\": \"service_account\", … }" });
+    const keyNote = el("small", { className: "quiet", role: "note" });
+    const keyBox = el("div", { className: "askgroup" }, ...key.view, keyNote);
+    keyBox.card = key;
+    const storage = classSel(GCS_CLASSES);
+    const endpoint = text({ placeholder: "https://…", maxLength: 256 });
+    const sync = () => {
+      keyBox.hidden = creds.value() !== "key";
+      const n = name.value.trim();
+      keyNote.textContent = NAME.test(n) ? `Or leave it empty and set ${keyVars(n, "gcs")[0]} in the environment.` : "";
+    };
+    creds.addEventListener("pick", sync); name.addEventListener("input", sync); sync();
+    const more = el("details", {}, el("summary", {}, "More settings"), row("Custom endpoint URL (optional)", endpoint, "Only for Private Service Connect."));
+    return { view: [nameRow, row("Bucket", gbucket), row("Credentials", creds, "Workload identity, an attached service account or gcloud's application default login."), keyBox, ...(dest ? [row("Storage class", storage, "Colder classes charge for every read, and verify reads each object once.")] : []), more], read: () => {
+      const b = base(); if (b.error) return b;
+      const miss = need(gbucket.value.trim(), "Bucket"); if (miss) return { error: miss };
+      const ambient = creds.value() === "ambient";
+      const f = { name: b.n, kind: "gcs", bucket: gbucket.value.trim(), ambient_credentials: ambient };
+      if (dest && storage.value) f.storage_class = storage.value;
+      if (endpoint.value.trim()) f.endpoint = endpoint.value.trim();
+      return { fields: f, summary: `bucket ${f.bucket}`, keys: !ambient };
+    } };
+  }
+  if (type === "azure") {
+    const account = text({ placeholder: "storage account name", maxLength: 24 });
+    const container = text({ placeholder: "container-name", maxLength: 63 });
+    const creds = pills([["key", "Account key"], ["sas", "SAS token"], ["ambient", "This computer's Microsoft Entra identity"]]);
+    const accountKey = secretInput("Storage account key", "Storage account → Access keys → key1 or key2.");
+    const sasToken = secretInput("Shared access signature", "Read, list and create on this container; it stops working when it expires.", { placeholder: "sv=…&sig=…" });
+    const keyNote = el("small", { className: "quiet", role: "note" });
+    const keyBox = el("div", { className: "askgroup" });
+    const endpoint = text({ placeholder: "https://…", maxLength: 256 });
+    const sync = () => {
+      const c = creds.value();
+      keyBox.card = c === "sas" ? sasToken : accountKey;
+      keyBox.replaceChildren(...keyBox.card.view, keyNote);
+      keyBox.hidden = c === "ambient";
+      const n = name.value.trim();
+      keyNote.textContent = NAME.test(n) ? `Or leave it empty and set ${keyVars(n, "azure", c === "sas")[0]} in the environment.` : "";
+    };
+    creds.addEventListener("pick", sync); name.addEventListener("input", sync); sync();
+    const more = el("details", {}, el("summary", {}, "More settings"), row("Custom endpoint URL (optional)", endpoint, "Only for sovereign clouds or a private endpoint."));
+    return { view: [nameRow, row("Storage account", account), row("Container", container), row("Credentials", creds), keyBox, more], read: () => {
+      const b = base(); if (b.error) return b;
+      const miss = need(account.value.trim(), "Storage account") || need(container.value.trim(), "Container"); if (miss) return { error: miss };
+      if (!/^[a-z0-9]{3,24}$/.test(account.value.trim())) return { error: "Storage account: 3-24 lowercase letters and digits." };
+      const c = creds.value();
+      const f = { name: b.n, kind: "azure", account: account.value.trim(), container: container.value.trim(), ambient_credentials: c === "ambient", sas: c === "sas" };
+      if (endpoint.value.trim()) f.endpoint = endpoint.value.trim();
+      return { fields: f, summary: `${f.account}/${f.container}`, keys: c !== "ambient" };
     } };
   }
   // other S3-compatible

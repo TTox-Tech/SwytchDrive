@@ -25,3 +25,23 @@ export function keyInputs() {
     clear: () => { id.input.value = ""; secret.input.value = ""; },
   };
 }
+
+/**
+ * One masked secret, for account types that take a single one: a Google service account key file
+ * (JSON, pasted whole), an Azure account key or a SAS token. Same shape as keyInputs(), with an
+ * empty keyId, so the same command saves it.
+ */
+export function secretInput(label, hint, { multiline = false, placeholder = "" } = {}) {
+  const id = `key-${++seq}`;
+  // A textarea can't be type=password; the key file is masked with CSS until focused.
+  const input = multiline
+    ? el("textarea", { id, rows: 4, autocomplete: "off", spellcheck: false, maxLength: 16384, placeholder, className: "secret", ariaDescribedby: `${id}-h` })
+    : el("input", { id, type: "password", autocomplete: "off", spellcheck: false, maxLength: 4096, placeholder, ariaDescribedby: `${id}-h` });
+  const note = el("p", { className: "quiet small", role: "note" }, "Saved in this computer's keychain. Never sent to the agent or kept in the chat.");
+  return {
+    view: [el("div", { className: "askfield" }, el("label", { htmlFor: id, className: "label" }, label), input, el("small", { id: `${id}-h`, className: "quiet" }, hint)), note],
+    value: () => (input.value.trim() ? { keyId: "", secret: input.value.trim() } : null),
+    check: () => null,
+    clear: () => { input.value = ""; },
+  };
+}
