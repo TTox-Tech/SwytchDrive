@@ -10,6 +10,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-159 | 2026-12-22 | When something failed there was no local record of it to send in a bug report | Gap BE-12, open since B4 |
 | F-158 | 2026-12-22 | After a copy, B kept read access to every original in A for good | Maintainer decision during the gap audit |
 | F-157 | 2026-12-22 | A copy cost two billed Swytchcode calls per file: one share and one copy | Gap audit after the monthly limit ran out |
+| F-174 | 2026-12-22 | Moving files took a five-step form plus five separate screens, each with its own words and choices | Maintainer review |
 | F-173 | 2026-12-22 | First run asked everything on one page, and approving a move in the chat threw you out of the chat | Maintainer review |
 | F-172 | 2026-12-22 | Twelve menu items, a top bar, step pills, a side chat and a status bar competed on every screen | Maintainer review |
 | F-171 | 2026-12-22 | Sign-in on the VM asked for a link to be copied into a browser by hand | Maintainer report |
@@ -212,6 +213,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** When A owns a folder and everything under it, every item is copied (nothing skipped, transferred or owned by someone else) and it holds at least two files, A shares the folder once and the files inside skip their own share. Only the topmost such folders are shared, so B gains read access to nothing outside the plan. A copy refused with 403 or 404 while Google passes the folder share down falls back to a share of that file and copies again. `SWYTCHDRIVE_SHARE_EACH_FILE=1` keeps one share per file. A 10,000-file copy in a few folders now takes about 10,000 copy calls plus one per folder.
 - **Regression check.** `job::tests::a_folder_is_shared_once_only_when_everything_under_it_is_copied` (skipped shortcut, someone else's file, a transferred subfolder and a one-file folder all keep per-file shares); e2e counts two shares for three files and a fallback share under `FAKE_SHARE_LAG=1`. The fake Drive now lets a file inherit its folders' shares.
 - **Lesson.** Count calls per item, not per run: the per-file cost is what a big move multiplies.
+### F-174 · The move was set up twice, in a form and on the screens
+- **Cause.** Manual had a spec wizard on Console and, beside it, the older Connect, Scan, Plan, Move and Verify screens. Choices in one did not reach the other. Held calls, ownership and cleanup sat under Activity, away from the move they belong to.
+- **Fix.** One move page with five steps, and one saved spec behind it. Connect lists Google accounts and storage in the same place. Scan picks folders and a method for each. Plan shows what goes, the options and a summary, and says what to do when the space is short. Move lists every item. Its Needs you filter holds policy holds and ownership. Clean up opens from Verify. A plan that does not fit is now shown with its numbers instead of an error.
+- **Regression check.** `tests/desktop_smoke.py` sets up a Drive move and a storage plan, checks the saved spec, runs out of space, takes both Needs you decisions and cleans up a group. `chats::tests` checks that a long chat title ends on a whole word.
+- **Lesson.** Two ways to set up one thing drift apart. Give both the same record, then remove one.
+
 ### F-173 · First run was one long form, and the chat lost the move it started
 - **Cause.** Sign-in, the agent, its model, the mode and privacy shared one page. Approve opened the Move screen, so the conversation and its progress were in two places.
 - **Fix.** First run asks one question per step: sign in, then how you want to work. A model sign-in shows up only when the agent has none. In the chat, Approve starts the move in place. Its card shows progress, held and failed items, Pause and Resume. Saved chats have their own list, and Ctrl+N starts a new one. Welcome back says how far an unfinished move got before it offers Resume or Start fresh. A locked keychain now has its own page: before, it looked as if you were signed out.
