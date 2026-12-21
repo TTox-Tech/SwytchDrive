@@ -45,6 +45,28 @@ use std::path::PathBuf;
 /// Default policy pack installed into SwytchDrive's Swytchcode project.
 pub const POLICIES: &str = include_str!("../../../policies/policies.json");
 
+/// SHA-256 of every policy pack, as reviewed (gap SE-5). A change to a pack must change this
+/// file in the same commit, so the policy gate in CI and a reviewer both see it. The build
+/// refuses (test `packs_match_their_pinned_hashes`) when the two disagree.
+pub const PACK_PINS: &str = include_str!("../../../policies/PACK.sha256");
+
+/// Hex SHA-256 of a policy pack's text.
+pub fn pack_sha256(pack: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(pack.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod pack_tests {
+    #[test]
+    fn packs_match_their_pinned_hashes() {
+        for (file, pack) in [("policies.json", super::POLICIES), ("objects/policies.json", crate::objects_gate::POLICIES)] {
+            let pinned = super::PACK_PINS.lines().find_map(|l| l.split_once("  ").filter(|(_, f)| *f == file).map(|(h, _)| h));
+            assert_eq!(pinned, Some(super::pack_sha256(pack).as_str()), "update policies/PACK.sha256 for {file} (and say why in policies/CHANGES.md if it loosens a rule)");
+        }
+    }
+}
+
 pub struct Ctx {
     pub data_dir: PathBuf,
     pub config_dir: PathBuf,
