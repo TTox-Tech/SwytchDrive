@@ -4,7 +4,7 @@
 
 use crate::drive::{Drive, Item, Role};
 use crate::plan::{Action, Plan, DAILY_COPY_LIMIT, DAY_SECS};
-use crate::swy::{SwyError, JOB_FILES};
+use crate::swy::{SwyError, JOB_FILES, REVOKE_PERMISSIONS};
 use anyhow::{anyhow, ensure, Context, Result};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
@@ -46,6 +46,9 @@ pub struct Entry {
     /// When a copy landed in B (Unix seconds): Google's daily copy limit counts the last 24 hours.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copied_at: Option<u64>,
+    /// The read access this copy gave B is gone again (F-158).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub revoked: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,6 +135,7 @@ impl Job {
                 note: if let Action::Skip(r) = &p.action { Some(r.clone()) } else { None },
                 tries: 0,
                 copied_at: None,
+                revoked: false,
             })
             .collect();
         Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None }
@@ -338,9 +342,48 @@ impl Job {
             .iter()
             .enumerate()
             .filter(|(i, e)| matches!(e.action, Action::Transfer | Action::Copy) || shares.contains(i))
-            .filter(|(_, e)| e.action == Action::Folder || !matches!(e.status, Status::Verified | Status::Skipped))
+            .filter(|(_, e)| e.action == Action::Folder || !matches!(e.status, Status::Verified | Status::Skipped) || self.read_share(e))
             .map(|(_, e)| e.item.id.as_str())
             .collect()
+    }
+
+    /// A read share this job gave B (a copied file's or a shared folder's) that is still there.
+    fn read_share(&self, e: &Entry) -> bool {
+        matches!(e.action, Action::Copy | Action::Folder) && e.permission_id.is_some() && !e.revoked
+    }
+
+    /// Read shares this job gave B that are still in place.
+    pub fn open_shares(&self) -> usize {
+        self.entries.iter().filter(|e| self.read_share(e)).count()
+    }
+
+    /// Take back the read access copies gave B, once every copy has landed (F-158): B owns its
+    /// copies and needs A's originals no more. Only the permission ids this job recorded are
+    /// open for removal, and only while this runs. Returns how many are still in place; a
+    /// catalog without the delete method, or a refused call, leaves them for the next run.
+    fn revoke_shares(&mut self, d: &Drive, dir: &Path) -> Result<usize> {
+        let copying = self.entries.iter().any(|e| e.action == Action::Copy && matches!(e.status, Status::Pending | Status::Shared | Status::Failed | Status::Waiting));
+        let todo: Vec<usize> = (0..self.entries.len()).filter(|&i| self.read_share(&self.entries[i])).collect();
+        if copying || todo.is_empty() || !d.swy.missing_methods(&[&d.m.permissions_delete]).is_empty() {
+            return Ok(self.open_shares());
+        }
+        let ids: Vec<&str> = todo.iter().filter_map(|&i| self.entries[i].permission_id.as_deref()).collect::<HashSet<_>>().into_iter().collect();
+        d.swy.set_list(REVOKE_PERMISSIONS, &ids)?;
+        let mut result = Ok(());
+        for i in todo {
+            let e = &self.entries[i];
+            // Refused, held for approval or unreachable: left for the next run.
+            if d.unshare(&e.item.id, e.permission_id.as_deref().unwrap_or_default()).is_ok() {
+                self.entries[i].revoked = true;
+                if let Err(err) = self.journal(dir, i) {
+                    result = Err(err);
+                    break;
+                }
+            }
+        }
+        let closed = d.swy.set_list(REVOKE_PERMISSIONS, &[]);
+        result.and(closed)?;
+        Ok(self.open_shares())
     }
 
     /// Folders shared with B once instead of sharing every file inside them (F-157). A folder
@@ -593,6 +636,9 @@ impl Job {
                     });
                 }
             });
+        }
+        if failure.lock().unwrap().is_none() && !stop.load(Ordering::Relaxed) {
+            self.revoke_shares(d, dir)?;
         }
         let p = self.progress();
         if p.total > 0 && p.done == p.total && failure.lock().unwrap().is_none() {
@@ -1111,7 +1157,7 @@ mod tests {
             let mut i = item("x", "image/jpeg");
             i.bytes = bytes;
             Entry { item: i, path: "x".into(), action: Action::Copy, status: if copied_at.is_some() { Status::Placed } else { Status::Pending },
-                dest_id: copied_at.map(|_| "b".into()), permission_id: None, note: None, tries: 0, copied_at }
+                dest_id: copied_at.map(|_| "b".into()), permission_id: None, note: None, tries: 0, copied_at, revoked: false }
         };
         // 700 GB landed 2 hours ago and 30 GB yesterday (already out of the 24 hours).
         let entries = vec![copy(700 * gb, Some(now - 7200)), copy(30 * gb, Some(now - DAY_SECS - 60)), copy(40 * gb, None), copy(20 * gb, None)];
@@ -1146,6 +1192,7 @@ mod tests {
             note: None,
             tries: 0,
             copied_at: None,
+            revoked: false,
         };
         e.item.parents = vec!["photos".into()];
         let planned: HashSet<String> = ["photos".to_string()].into();
@@ -1161,7 +1208,7 @@ mod tests {
     fn copies_without_a_checksum_are_checked_for_type_and_counted_apart() {
         let doc = "application/vnd.google-apps.document";
         let mut e = Entry { item: item("d", doc), path: "Docs/d".into(), action: Action::Copy, status: Status::Placed,
-            dest_id: Some("bd".into()), permission_id: None, note: None, tries: 1, copied_at: None };
+            dest_id: Some("bd".into()), permission_id: None, note: None, tries: 1, copied_at: None, revoked: false };
         let seen = |mime: &str| serde_json::json!({"id": "bd", "trashed": false, "ownedByMe": true, "mimeType": mime});
         assert_eq!(check(&e, &seen(doc)), Ok(()));
         assert_eq!(check(&e, &seen("application/pdf")), Err("file type differs"));

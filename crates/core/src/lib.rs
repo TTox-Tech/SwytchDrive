@@ -154,7 +154,7 @@ impl Ctx {
 
     pub fn setup(&self) -> Result<()> {
         let _lease = lease::Lease::take_for(&self.data_dir, "setting up the Swytchcode project")?;
-        self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.policies(POLICIES))?;
+        self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.optional(), &self.methods.policies(POLICIES))?;
         self.swy.validate_drive_policy(&self.methods)
     }
 
