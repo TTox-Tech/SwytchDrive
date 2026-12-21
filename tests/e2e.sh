@@ -477,6 +477,19 @@ $BIN spec --set - < "$ROOT/docs/schema/examples/drive-to-drive.json" > "$T/spec.
 $BIN spec > "$T/spec.txt"; grep -qE "^spec [0-9a-f]{64}$" "$T/spec.txt"
 $BIN diagnostics | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d['spec']['method']=='copy' and 'example.com' not in json.dumps(d)"
 ok "spec: check, refuse unknown fields, save from stdin, show its hash, diagnostics without accounts"
+
+# Redacted app log (BE-12): by now this home has seen moves, refused calls and failed commands.
+log="$($BIN logs --path)/swytchdrive.log"
+test "$(stat -c %a "$log")" = 600
+test "$(stat -c %a "$(dirname "$log")")" = 700
+$BIN logs -n 1000 > "$T/applog.txt"
+grep -q " INFO cli move started: " "$T/applog.txt"
+grep -q " WARN cli swy exec drive\." "$T/applog.txt"
+grep -q " ERROR cli " "$T/applog.txt"
+! grep -qE 'example\.com|a\.jpg|b\.jpg|notes\.txt|test-pass|'"$HOME" "$T/applog.txt"
+$BIN diagnostics | python3 -I -c "import json,sys; d=json.load(sys.stdin); t=d['app_log_tail']; assert t and all('example.com' not in l for l in t), t[-3:]"
+SWYTCHDRIVE_LOG=off $BIN logs -n 1 >/dev/null
+ok "app log: 0600, rotating, redacted (no emails, names, passphrase or home), tail in diagnostics"
 # Error codes (B6b): a failing command names its code and fix; `errors` lists them.
 if $BIN spec --check "$T/bad-spec.json" > "$T/err.txt" 2>&1; then echo "FAIL: bad spec passed"; exit 1; fi
 grep -q "^E-303: Check it against docs/schema" "$T/err.txt"
