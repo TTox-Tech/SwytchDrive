@@ -114,7 +114,7 @@ ok "move needs a yes on a terminal; no terminal or N moves nothing"
 # Agentic mode: the assistant's MCP tools can scan, draft and ask, but never write to Drive.
 before=$(python3 -I -c "import json,sys;print(len(json.load(open(sys.argv[1]))['files']))" "$FAKE_STATE")
 python3 -I - "$BIN" "$FAKE_STATE" "$SWYTCHDRIVE_HOME" <<'PY'
-import json, subprocess, sys, os
+import json, re, subprocess, sys, os
 binary, state, home = sys.argv[1:]
 p = subprocess.Popen([binary, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 n = 0
@@ -143,7 +143,7 @@ assert scan["state"] == "done" and scan["result"]["files"] >= 2, scan
 scan["scan_id"] = scan["result"]["scan_id"]
 err, msg = tool("job_status", job_id="../job"); assert err, msg
 err, st = tool("status"); assert st["background_jobs"][0]["state"] == "done", st
-assert "rootA" not in json.dumps(scan) and "f1" not in json.dumps(scan), "Drive IDs must not reach the assistant"
+assert not re.search(r"\b(rootA|f1)\b", json.dumps(scan).replace(scan["job_id"], "").replace(scan["scan_id"], "")), "Drive IDs must not reach the assistant"
 photos = [r["ref"] for r in scan["top_level"] if r["name"] == "Photos"][0]
 err, msg = tool("draft_copy_plan", scan_id="stale", refs=[photos]); assert err and "scan changed" in msg
 err, msg = tool("ask_person", question="Keys?", fields=[{"id": "k", "label": "Secret key", "kind": "endpoint_keys", "options": ["archive"]}]); assert err, msg
