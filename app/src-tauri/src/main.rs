@@ -820,7 +820,12 @@ fn start_move(plan: String, app: tauri::AppHandle, state: State<'_, AppState>) -
                 let notes: Vec<String> = job.entries.iter().filter_map(|x| x.note.as_ref().map(|n| format!("{}: {n}", x.path))).take(50).collect();
                 app.emit("finished", serde_json::json!({ "progress": job.progress(), "notes": notes }))
             }
-            Err(err) => app.emit("failed", format!("{err:#}")),
+            // At Google's daily copy limit the window says when it can go on, and starts again
+            // by itself then if it is still open.
+            Err(err) => match err.downcast_ref::<swytchdrive_core::job::DailyLimit>() {
+                Some(limit) => app.emit("paused-until", serde_json::json!({ "until": limit.until, "message": swytchdrive_core::errors::explain(&format!("{err:#}")) })),
+                None => app.emit("failed", format!("{err:#}")),
+            },
         };
     });
     Ok(())

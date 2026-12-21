@@ -991,4 +991,21 @@ with sync_playwright() as pl:
     page.evaluate("Date.now = window.realNow")
     assert not errors, errors
     print("PASS run screen speed, time left, waits and desktop notifications (counts only, never while focused)")
+
+    # B7b: at Google's daily copy limit the run says when it goes on and starts again by itself;
+    # a resume says which item it picked up from.
+    page.evaluate("""import('/js/state.js').then(m=>{m.S.running=false; m.S.progress={done:40,total:100,failed:0,waiting:0}; window.started=null;
+      return import('/js/app.js').then(a=>a.go('move'))})""")
+    page.evaluate("events['paused-until'].forEach(fn => fn({payload: {until: Math.floor(Date.now()/1000) - 58, message: 'Paused at Google\\'s 750 GB a day copy limit for b@example.org. Resume after 2027-01-01 00:00 UTC; the checkpoint is saved.'}}))")
+    assert page.evaluate("window.notes.at(-1)[0]") == "Move paused"
+    page.get_by_text("Starts again by itself at", exact=False).wait_for()
+    page.wait_for_function("window.started && window.started.plan === 'run1'", timeout=10000)
+    page.get_by_text("Resumed from item 41; the 40 before it were already done.", exact=True).wait_for()
+    page.evaluate("""import('/js/state.js').then(m=>{m.S.running=false; window.started=null; return import('/js/app.js').then(a=>a.go('move'))})""")
+    page.evaluate("events['paused-until'].forEach(fn => fn({payload: {until: Math.floor(Date.now()/1000) + 3600, message: 'Paused at the daily copy limit.'}}))")
+    page.get_by_role("button", name="Don't start by itself").click()
+    page.get_by_role("button", name="Retry", exact=True).wait_for()
+    assert page.evaluate("window.started") is None
+    assert not errors, errors
+    print("PASS daily copy limit pause starts again by itself, can be cancelled, and a resume names its item")
     browser.close()
