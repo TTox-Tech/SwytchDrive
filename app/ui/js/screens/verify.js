@@ -1,64 +1,63 @@
-// 6. Verify: evidence per folder. Ownership by ID, checksums where Google gives one, never size alone.
-import { el, button, chip, call, quiet, busy, head, metrics, notice, table, n } from "../ui.js";
+// 5. Verify: is everything there, and is it the same? Checksums where Google gives one, the owner by
+// ID, never size alone. Cleaning up the originals starts here and is off until it is turned on.
+import { el, button, chip, call, quiet, busy, head, notice, table, dialog, n, say } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
-import { statusChip } from "./move.js";
+import { jobName, splitPath } from "./move.js";
+import { alertBox } from "./plan.js";
+import { t, plural } from "../strings.js";
 
-function evidence(g) {
-  const parts = [];
-  if (g.transfer) parts.push("Same ID, B owns");
-  if (g.copy - g.unhashed > 0) parts.push(`${n(g.copy - g.unhashed)} checksums`);
-  if (g.unhashed) parts.push(`${n(g.unhashed)} no checksum`);
-  return parts.join(" · ") || "Nothing to check";
-}
 function outcome(g) {
   const moving = g.items - g.skipped;
-  if (!moving) return chip("quiet", "Stays in A");
-  if (g.failed) return chip("bad", `${n(g.failed)} failed`);
-  if (g.verified === moving && g.unhashed) return chip("pending", "Owner only");
-  if (g.verified === moving) return chip("ok", "Passed");
-  if (g.waiting) return chip("pending", `${n(g.waiting)} held`);
-  return chip("pending", `${n(moving - g.verified)} pending`);
+  if (!moving) return chip("quiet", t("verify.stays"));
+  if (g.failed) return chip("bad", t("verify.nFailed", { n: n(g.failed) }));
+  if (g.verified === moving) return chip("ok", t("status.verified"));
+  if (g.waiting) return chip("pending", t("verify.nWaiting", { n: n(g.waiting) }));
+  return chip("pending", t("verify.nLeft", { n: n(moving - g.verified) }));
+}
+
+async function saveReport(btn) {
+  await busy(btn, async () => {
+    let r;
+    try { r = await call("signed_report"); } catch { say(t("report.failed"), true); return; }
+    // F-108: counts, the plan's fingerprint and the head of the call log, signed with ML-DSA-65 and Ed25519.
+    const cmd = `swytchdrive report --verify ${r.path}`;
+    const d = dialog({ title: t("report.saved"), body: [el("code", {}, r.path), el("p", {}, t("report.check")), el("pre", { className: "cmd" }, el("code", {}, cmd)),
+      el("dl", { className: "compact" }, ...[["report.signedBy", el("code", {}, `${r.signer.slice(0, 16)}…`)], ["report.contains", t("report.counts")]].map(([k, v]) => el("div", {}, el("dt", {}, t(k)), el("dd", {}, v))))],
+      actions: [button(t("specPlan.copyCmd"), async () => { try { await navigator.clipboard.writeText(cmd); say(t("specPlan.copied")); } catch { /* selectable above */ } }), button(t("plan.done"), () => d.close(), { primary: true })] });
+  });
 }
 
 export default {
   async render(main) {
     const v = await quiet("job_view", { filter: "unchecked", query: "", offset: 0, limit: 200 }).catch(() => null);
+    if (!main.isConnected) return;
     if (!v || !v.progress.done) {
-      main.append(head("Verify", chip("quiet", "Nothing yet")), notice("No completed items to verify.", "", button("Open move", () => go("move"))));
+      main.append(head(t("nav.verify")), notice(t("verify.nothing"), "", button(t("plan.openMove"), () => go("move"))));
       return;
     }
     S.job = v;
-    const passed = v.groups.reduce((s, g) => s + g.verified, 0);
-    const failed = v.groups.reduce((s, g) => s + g.failed, 0);
-    const unchecked = v.rows.filter(r => r.status === "placed");
-    const run = button(passed ? "Verify again" : "Check B now", async ev => busy(ev.currentTarget, async () => {
-      status.textContent = "Comparing B with the plan. Reading from B only…";
-      await call("verify");
-      go("verify", { focus: false });
-    }), { primary: true, disabled: S.running });
+    const sum = key => v.groups.reduce((s, g) => s + g[key], 0);
+    const passed = sum("verified"), failed = sum("failed"), p = v.progress;
+    const all = passed && !v.matched && !failed && p.done === p.total;
     const status = el("p", { role: "status", className: "quiet" });
-    main.append(head("Verify", passed && !v.matched && !failed && v.progress.done === v.progress.total ? chip("ok", v.progress.no_checksum ? "Checked · some without checksum" : "Checked") : chip("pending", "Needs a check"), [el("b", {}, "B"), v.dest],
-      button("Signed report", ev => busy(ev.currentTarget, async () => {
-        // F-108: counts, plan fingerprint and audit chain head, signed with ML-DSA-65 and Ed25519.
-        try { const r = await call("signed_report"); status.textContent = `Saved ${r.path}. Signed by ${r.signer.slice(0, 16)}…; anyone can check it with swytchdrive report --verify.`; }
-        catch { status.textContent = "Couldn't sign the report. Check the keychain and the data folder."; }
-      })),
-      button("Export report", () => go("log")), run), status);
-    main.append(metrics([["Passed", n(passed)], ["Not passed yet", n(v.matched)], ["Failed", n(failed)], ["Held", n(v.progress.waiting)]]));
-    // Drive keeps no checksum for its own formats (Docs, Sheets, Slides…). Say what was checked.
-    if (v.progress.no_checksum) main.append(el("p", { className: "quiet small" },
-      `${n(v.progress.no_checksum)} passed ${v.progress.no_checksum === 1 ? "item is a Google file" : "items are Google files"} (Docs, Sheets, Slides…) that Drive keeps no checksum for. For ${v.progress.no_checksum === 1 ? "it" : "them"}, Verify confirms B has the copy, of the same type, owned by B. The content itself was not compared.`));
-    main.append(el("div", { className: "box" },
-      el("div", { className: "boxhead" }, el("h2", {}, "By folder")),
-      table(["Folder or file", "#Items", "#Verified", "Evidence", "Outcome"], v.groups.map(g => [{ name: g.name }, { num: n(g.items - g.skipped) }, { num: n(g.verified) }, evidence(g), outcome(g)]), "Verification by folder")));
-    if (unchecked.length) {
-      main.append(el("div", { className: "box", style: "margin-top:16px" },
-        el("div", { className: "boxhead" }, el("h2", {}, "Not passed yet"), el("span", { className: "sub" }, "A note means the last check found a difference")),
-        table(["Item", "#Size", "Status", "Why"], unchecked.slice(0, 50).map(r => [{ name: r.path }, { num: r.size }, statusChip(r.status), { note: r.note ?? "Not checked yet" }]))));
-    }
-    const unhashed = v.groups.reduce((s, g) => s + g.unhashed, 0);
-    if (unhashed) main.append(notice(`${n(unhashed)} copies have no checksum from Google (Docs, Sheets and similar). B owns them, but their content can't be compared byte for byte. Keep those originals.`, "warn"));
-    main.append(notice("Cleanup is optional and off by default. Review each group before moving originals to Trash.", ""));
+    const run = button(t(passed ? "verify.again" : "verify.check"), ev => busy(ev.currentTarget, async () => {
+      status.textContent = t("verify.checking");
+      await call("verify");
+      if (main.isConnected) go("verify", { focus: false });
+    }), { primary: !all, disabled: S.running });
+    main.append(head(jobName(v), null, null, run, button(t("report.save"), ev => saveReport(ev.currentTarget), { primary: !!all })), status);
+    // One sentence first: is it all there?
+    main.append(all ? el("p", { className: "state ok result" }, el("span", { className: "dot", ariaHidden: "true" }), el("span", {}, el("strong", {}, plural("verify.all", passed, { n: n(passed), to: v.dest })), el("br"), el("span", { className: "quiet" }, t(sum("transfer") ? "verify.unchangedCopies" : "verify.unchanged"))))
+      : failed ? alertBox("bad", plural("verify.failed", failed, { n: n(failed), total: n(p.total) }), t("verify.failedText"), button(t("verify.see"), () => go("move", { filter: "failed" })))
+        : alertBox("pending", passed ? plural("verify.some", v.matched, { n: n(v.matched), total: n(p.total) }) : t("verify.notYet"), t(passed ? "verify.someText" : "verify.notYetText")));
+    main.append(el("div", { className: "plain" }, table([t("plan.folder"), `#${t("scan.items")}`, `#${t("verify.checked")}`, `#${t("verify.google")}`, t("verify.result")],
+      v.groups.map(g => [{ name: g.name }, { num: n(g.items - g.skipped) }, { num: n(g.verified) }, { num: n(g.unhashed) }, outcome(g)]), t("verify.byFolder"))));
+    // Drive keeps no checksum for its own formats. Say what was checked instead.
+    const google = p.no_checksum || sum("unhashed");
+    if (google) main.append(el("p", { className: "quiet small prose" }, plural("verify.googleNote", google, { n: n(google) })));
+    if (v.rows.length && passed) main.append(el("div", { className: "sectionhead" }, el("h2", {}, t("verify.look"))), el("div", { className: "plain" },
+      table([t("scan.name"), t("move.folder"), t("verify.different")], v.rows.slice(0, 50).map(r => { const [name, folder] = splitPath(r.path); return [{ name }, { note: folder }, { note: r.note ?? t("verify.notChecked") }]; }), t("verify.look"))));
+    main.append(el("div", { className: "notice" }, el("div", { className: "grow" }, el("strong", {}, t("cleanup.ask")), el("br"), el("span", { className: "quiet" }, t("cleanup.askText"))), button(t("cleanup.review"), () => go("cleanup"), { disabled: !passed })));
   },
 };

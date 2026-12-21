@@ -237,11 +237,11 @@ export default {
     if (section === "approvals") {
       const info = await quiet("settings_info").catch(() => null);
       body.append(rows(
-        item("In the app", "Held moves wait on Approvals. Approve covers one exact plan; a changed plan needs a new approval."),
+        item("In the app", "Held files wait on Move, under Needs you. Approve covers one exact plan; a changed plan needs a new approval."),
         item("On your phone", el("div", { className: "row" }, el("span", {}, info?.telegram ? "Telegram is on" : "Off")),
           el("small", {}, "Turn on from a terminal: ", el("code", {}, "swytchdrive approvals telegram"))),
         item("Shortcuts", "No key approves or starts a move. Those always need a click on a reviewed dialog.")),
-        el("div", { className: "setfoot" }, button("Open Approvals", () => go("approvals"))));
+        el("div", { className: "setfoot" }, button("Open Move", () => go("move", { filter: "waiting" }))));
     }
 
     if (section === "data") {

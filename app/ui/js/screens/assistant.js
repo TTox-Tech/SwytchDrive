@@ -5,7 +5,7 @@ import { go } from "../app.js";
 import { agenticMode, chatOn } from "../gateway.js";
 import { askForm } from "../askform.js";
 import { startApproved, pauseMove, resumeMove } from "./move.js";
-import { statusPanel } from "./specwizard.js";
+import { statusPanel } from "./specstatus.js";
 import { eta } from "../eta.js";
 import { t, plural } from "../strings.js";
 
@@ -88,7 +88,7 @@ const WORK_LINKS = [[/scan_source|list_folder|job_status/, "inventory", "Open Sc
   [/check_accounts|save_endpoint|list_setups/, "accounts", "Open Connect"]];
 const workButton = tool => {
   const [, screen, label] = (tool && WORK_LINKS.find(([re]) => re.test(tool))) || [];
-  return screen ? el("button", { type: "button", className: "flat link", onclick: () => go(screen) }, label) : "";
+  return screen ? el("button", { type: "button", className: "flat link", onclick: () => go(screen, { review: screen === "plan" }) }, label) : "";
 };
 
 // Chats are saved per Swytchcode account by the app (F-95). The window only shows them.
@@ -306,7 +306,7 @@ export function mountChat(host) {
         el("div", { className: "actions" },
           button("Approve and start", ev => r.large ? confirmLarge(ev.currentTarget, r) : decide(ev.currentTarget, true), { primary: true, disabled: S.running }),
           button("Deny", ev => decide(ev.currentTarget, false)),
-          button("Review plan", () => go("plan"), { flat: true })));
+          button(t("plan.review"), () => go("plan", { review: true }), { flat: true })));
       box.setAttribute("aria-label", "Move request");
       thread.append(box);
     }

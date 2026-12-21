@@ -209,12 +209,13 @@ async function connectGoogle(side, email, out) {
 }
 
 /**
- * The whole account block. `saved` is the list of saved endpoints. Returns { view, submit },
+ * The whole account block. `saved` is the list of saved endpoints; `fresh` offers only a new account. Returns { view, submit },
  * where submit(out) does the connect or save and returns the line for the agent, or throws.
  */
-export function accountField(side, saved) {
+export function accountField(side, saved, { fresh: newOnly = false } = {}) {
   const existing = [];
-  if (S.accounts[side]) existing.push([`google:${S.accounts[side].email}`, `Google Drive · ${S.accounts[side].email}`]);
+  let place = null;
+  if (S.accounts[side] && !newOnly) existing.push([`google:${S.accounts[side].email}`, `Google Drive · ${S.accounts[side].email}`]);
   for (const e of saved) existing.push([`endpoint:${e.name}`, `${typeName(e.kind)} · ${e.name}${e.bucket ? ` (${e.bucket}${e.region && e.region !== "auto" ? `, ${e.region}` : ""})` : ""}`]);
 
   const fresh = el("div", { className: "askgroup" });
@@ -247,12 +248,14 @@ export function accountField(side, saved) {
     if (r.error) throw new Error(r.error);
     if (current.google) {
       await connectGoogle(side, r.email, out);
+      place = { kind: "google_drive", account: S.accounts[side]?.email ?? r.email };
       return `Google Drive · ${r.email} (connected)`;
     }
     const card = r.keys ? current.view.find(v => v.card)?.card : null;
     const bad = card?.check();
     if (bad) throw new Error(bad);
     const res = await quiet("save_endpoint", { fields: r.fields, role: side });
+    place = { kind: "endpoint", name: res.saved.name };
     const notes = [];
     const typed = card?.value();
     if (typed) {
@@ -263,5 +266,6 @@ export function accountField(side, saved) {
     if (res.approved === false) notes.push("not yet an approved destination: approve it in Settings › Storage endpoints");
     return `${typeName(type.value)} · ${res.saved.name} (${r.summary}), saved${notes.length ? `; ${notes.join("; ")}` : ""}`;
   };
-  return { view, submit };
+  /** What submit() connected or saved, as a place in the migration spec. */
+  return { view, submit, place: () => place };
 }
