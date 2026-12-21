@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-126 | 2026-12-21 | A spec could ask for delta runs, but Drive refused them, so keeping B in step meant copying everything again | Build plan B7b |
 | F-125 | 2026-12-21 | A crash during a mail import could leave a whole email in the clear on disk | Build plan B7b |
 | F-124 | 2026-12-21 | A spec could set one method for the whole move, though the Plan screen allowed one per folder | Build plan B7a |
 | F-123 | 2026-12-21 | A spec with conflicts "skip" was refused for Drive, so moving a folder again copied everything again | Build plan B7a |
@@ -127,6 +128,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-126 · A spec could ask for delta runs, but Drive refused them, so keeping B in step meant copying everything again
+- **Trigger.** Build plan B7b (delta pass).
+- **Cause.** `schedule: delta` was valid in the spec, but `plan --spec` refused it for Drive. The plan doc's first choice was Drive's changes feed (`changes.getStartPageToken`, `changes.list`); whether the Swytchcode catalog has those methods could not be checked from the build machine (swytchcode.com's catalog and `swy get` are not reachable there), so the fallback in the plan applies: a rescan compared with the last run.
+- **Fix.** Scans keep Drive's `modifiedTime`. A plan from a delta spec whose last run from the same spec finished leaves out every file that run copied with the same content (md5, or size and modified time for Google files), and everything it handed over by transfer (B owns the file, so its changes are B's). New and changed files go into the same root and folders in B (folders are reused, not made again); an earlier copy of a changed file stays, since nothing is replaced. With nothing new it says so and saves nothing. A finished run records when, and `swytchdrive spec` and the Agentic status panel show when the next run is due, with Scan for changes. Runs are never started unattended: each still needs the Start confirmation.
+- **Regression check.** `draft::tests::a_delta_plans_only_new_and_changed_files_and_reuses_bs_folders` (md5 edit, Google file edit, new file, transferred file seen again, delta after delta), e2e delta block (2 files, then 1 edit and 1 new file: 4 files, no new folders, then "Nothing new or changed"), desktop smoke (next run shown, then due with Scan for changes).
+- **Lesson.** When the better API can't be confirmed, ship the plain method that needs no new permission, and write down which one is running.
 
 ### F-125 · A crash during a mail import could leave a whole email in the clear on disk
 - **Trigger.** Build plan B7b ("Gmail temp files sealed with the vault").

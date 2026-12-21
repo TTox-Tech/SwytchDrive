@@ -70,6 +70,7 @@ export default {
     if (p.transfer) notes.push(notice(`${plural(p.transfer, "ownership request")} need B. B becomes the owner, A keeps editor access. Nothing is deleted from A.`, "", button("Review policies", () => go("settings", { tab: "policies" }), { flat: true })));
     if (!p.transfer) notes.push(notice("B gets its own copies. A keeps every original.", ""));
     if (p.copy_days > 1) notes.push(notice(`Google lets B take in 750 GB of copies a day, so the ${p.copy_size} of copies need at least ${p.copy_days} days. The move pauses at the limit, says when to resume, and loses nothing. Transfers don't count toward it.`, "warn"));
+    if (p.unchanged) notes.push(notice(`Delta run: ${plural(p.unchanged, "item")} unchanged since the last run are left out. New and changed files go into the same folders in B; an earlier copy of a changed file stays.`, ""));
     if (p.skipped.length) notes.push(el("details", { className: "notice" }, el("summary", {}, `${plural(p.excluded, "item")} stay in A`), el("ul", {}, ...p.skipped.map(s => el("li", { className: "small" }, s)))));
     main.append(...notes);
     S.job = { ...(S.job ?? {}), id: p.job };

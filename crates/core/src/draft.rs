@@ -18,6 +18,8 @@ pub struct Prepared {
     pub fit: Fit,
     /// The spec's conflict rule "skip" (see `Job::skip_existing`).
     pub skip_existing: bool,
+    /// The finished run a delta plan follows: its folders in B are reused.
+    pub base: Option<Job>,
     revision: String,
 }
 
@@ -33,7 +35,7 @@ pub fn prepare(ctx: &Ctx, mut plan: Plan, items: &[Item]) -> Result<Prepared> {
     let (source, dest) = (d.account(Role::Source)?, d.account(Role::Dest)?);
     ensure!(!dest.email.trim().is_empty() && !source.email.eq_ignore_ascii_case(&dest.email), "Source and destination are the same account.");
     let fit = plan.fit(&dest);
-    Ok(Prepared { plan, source, dest, fit, skip_existing: false, revision: library.revision })
+    Ok(Prepared { plan, source, dest, fit, skip_existing: false, base: None, revision: library.revision })
 }
 
 impl Prepared {
@@ -49,6 +51,9 @@ impl Prepared {
         job.rule_revision = self.revision.clone();
         job.spec = spec;
         job.skip_existing = self.skip_existing;
+        if let Some(base) = &self.base {
+            job.follow(base);
+        }
         job.save(&ctx.data_dir)?;
         crate::mcp::MoveRequest::clear(&ctx.data_dir)?;
         Ok(job)
@@ -80,12 +85,48 @@ pub fn exclude(plan: &mut Plan, items: &[Item], ids: &[String]) {
     }
 }
 
-/// The parts of a Drive spec this build can run. Says plainly what is not built yet.
+/// Leave out what the finished run `base` already did: a file copied with the same content
+/// (md5, or modified time and size for Google files), or handed over by transfer. Returns how
+/// many items are still to do and how many of those changed since. No Google call.
+pub fn only_changes(plan: &mut Plan, base: &Job) -> (usize, usize) {
+    // Done in the last run, or left out by it as unchanged (a delta after a delta).
+    let done: HashMap<&str, &crate::job::Entry> = base.entries.iter()
+        .filter(|e| matches!(e.status, crate::job::Status::Placed | crate::job::Status::Verified) || matches!(&e.action, Action::Skip(r) if r == UNCHANGED))
+        .map(|e| (e.item.id.as_str(), e))
+        .collect();
+    let (mut todo, mut changed) = (0, 0);
+    for p in &mut plan.items {
+        if !matches!(p.action, Action::Copy | Action::Transfer) {
+            continue;
+        }
+        match done.get(p.item.id.as_str()) {
+            // B owns the very file now: its changes are already B's.
+            Some(e) if e.action == Action::Transfer => p.action = Action::Skip(UNCHANGED.into()),
+            Some(e) if !differs(&e.item, &p.item) => p.action = Action::Skip(UNCHANGED.into()),
+            Some(_) => {
+                todo += 1;
+                changed += 1;
+            }
+            None => todo += 1,
+        }
+    }
+    (todo, changed)
+}
+
+pub const UNCHANGED: &str = "unchanged since the last run";
+
+fn differs(old: &Item, new: &Item) -> bool {
+    match (&old.md5, &new.md5) {
+        (Some(a), Some(b)) => a != b,
+        _ => old.bytes != new.bytes || (old.modified.is_some() && new.modified.is_some() && old.modified != new.modified),
+    }
+}
+
+/// The two Drive accounts of a Drive to Drive spec; object storage plans elsewhere.
 fn drive_parts(spec: &MigrationSpec) -> Result<(&str, &str)> {
     let (Place::GoogleDrive { account: a }, Place::GoogleDrive { account: b }) = (&spec.source, &spec.destination) else {
         bail!("This plans Google Drive to Google Drive. For object storage use `swytchdrive objects plan`.");
     };
-    ensure!(spec.schedule == Schedule::Once, "Delta runs for Drive are not built yet; use schedule once.");
     Ok((a, b))
 }
 
@@ -115,8 +156,19 @@ pub fn from_spec(ctx: &Ctx, spec: &MigrationSpec) -> Result<(Job, Prepared)> {
         let n = plan.count(|x| matches!(x, Action::Copy | Action::Transfer)) as u64;
         ensure!(n <= max, "The scope holds {n} items, over the spec's max_items {max}. Narrow the scope or raise the cap.");
     }
+    // A delta spec whose last run finished: plan only what is new or changed since then.
+    let base = match spec.schedule {
+        Schedule::Delta { .. } => Job::load(&ctx.data_dir)?
+            .filter(|j| j.spec.as_deref() == Some(spec.fingerprint().as_str()) && j.dest_root.is_some() && !j.needs_resume()),
+        Schedule::Once => None,
+    };
+    if let Some(base) = &base {
+        let (n, _) = only_changes(&mut plan, base);
+        ensure!(n > 0, "Nothing new or changed since the last run ({} items checked). Scan again later.", plan.items.len());
+    }
     let mut prepared = prepare(ctx, plan, &items)?;
     prepared.skip_existing = spec.conflicts == Conflicts::Skip;
+    prepared.base = base;
     ensure!(prepared.source.email.eq_ignore_ascii_case(a), "The connected source is {}, the spec says {a}. Connect the right account.", prepared.source.email);
     ensure!(prepared.dest.email.eq_ignore_ascii_case(b), "The connected destination is {}, the spec says {b}. Connect the right account.", prepared.dest.email);
     let job = prepared.save(ctx, Some(spec.fingerprint()))?;
@@ -137,6 +189,7 @@ mod tests {
             md5: Some("m".into()),
             owned_by_me: true,
             can_copy: true,
+            modified: None,
         }
     }
 
@@ -151,13 +204,57 @@ mod tests {
     }
 
     #[test]
-    fn drive_specs_say_what_is_not_built_yet() {
+    fn drive_specs_run_skip_and_delta_and_point_objects_elsewhere() {
         let base = r#"{"version":1,"name":"t","source":{"kind":"google_drive","account":"a@x.io"},"destination":{"kind":"google_drive","account":"b@x.io"}"#;
         let p = |extra: &str| MigrationSpec::parse(&format!("{base}{extra}}}")).unwrap();
         assert!(drive_parts(&p("")).is_ok());
         assert!(drive_parts(&p(r#","conflicts":"skip""#)).is_ok(), "skip leaves out what an earlier move copied");
-        assert!(drive_parts(&p(r#","schedule":{"kind":"delta","every_hours":6}"#)).unwrap_err().to_string().contains("not built yet"));
+        assert!(drive_parts(&p(r#","schedule":{"kind":"delta","every_hours":6}"#)).is_ok(), "later runs plan only what changed");
         let objects = MigrationSpec::parse(include_str!("../../../docs/schema/examples/s3-to-r2-delta.json")).unwrap();
         assert!(drive_parts(&objects).unwrap_err().to_string().contains("objects plan"));
+    }
+
+    #[test]
+    fn a_delta_plans_only_new_and_changed_files_and_reuses_bs_folders() {
+        use crate::job::Status;
+        use crate::plan::Mode;
+        let mut f = item("F", "root", true);
+        f.name = "Photos".into();
+        let file = |id: &str, md5: Option<&str>, modified: &str| Item { md5: md5.map(Into::into), modified: Some(modified.into()), ..item(id, "F", false) };
+        let first = vec![f.clone(), file("same", Some("m1"), "t1"), file("edited", Some("m2"), "t1"), file("doc", None, "t1"), file("given", Some("m4"), "t1")];
+        let mut base = Job::new(&Plan::build_with(&first, &[], Mode::Copy, &[("given".to_string(), Mode::Transfer)].into()), "a@x", "b@x");
+        base.dest_root = Some("rootB".into());
+        for e in &mut base.entries {
+            e.status = Status::Verified;
+            e.dest_id = Some(format!("b-{}", e.item.id));
+        }
+        // Later: one file edited (new md5), one Google file edited (new time), one new file,
+        // and the transferred file now shows up in A as not owned (A kept editor access).
+        let mut given = file("given", Some("m4"), "t2");
+        given.owned_by_me = false;
+        let now = vec![f, file("same", Some("m1"), "t1"), file("edited", Some("m2b"), "t2"), file("doc", None, "t2"), given, file("new", Some("m5"), "t2")];
+        let mut plan = Plan::build(&now, &[], Mode::Copy);
+        assert_eq!(only_changes(&mut plan, &base), (3, 2));
+        let act: HashMap<&str, &Action> = plan.items.iter().map(|p| (p.item.id.as_str(), &p.action)).collect();
+        assert_eq!(act["same"], &Action::Skip(UNCHANGED.into()));
+        assert_eq!(act["given"], &Action::Skip(UNCHANGED.into()), "B owns it: never copied back");
+        assert!([act["edited"], act["doc"], act["new"]].iter().all(|a| **a == Action::Copy));
+
+        let mut job = Job::new(&plan, "a@x", "b@x");
+        job.follow(&base);
+        assert_eq!((job.dest_root.as_deref(), job.delta_of.as_deref()), (Some("rootB"), Some(base.id.as_str())));
+        let e: HashMap<&str, &crate::job::Entry> = job.entries.iter().map(|e| (e.item.id.as_str(), e)).collect();
+        assert_eq!((e["F"].status, e["F"].dest_id.as_deref()), (Status::Placed, Some("b-F")), "the folder in B is reused");
+        assert!(e["edited"].note.as_deref().unwrap().starts_with("changed since the last run") && e["new"].note.is_none());
+        assert_eq!(job.progress().total, 4, "the folder and three files; unchanged items are left out");
+
+        // A delta after a delta: what this run left out as unchanged stays out.
+        for e in &mut job.entries {
+            if e.action == Action::Copy {
+                e.status = Status::Verified;
+            }
+        }
+        let mut again = Plan::build(&now, &[], Mode::Copy);
+        assert_eq!(only_changes(&mut again, &job), (0, 0));
     }
 }

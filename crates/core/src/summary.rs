@@ -90,7 +90,7 @@ mod tests {
     use crate::plan::PlanItem;
 
     fn item(id: &str, bytes: u64, md5: Option<&str>) -> Item {
-        Item { id: id.into(), name: id.into(), mime: "x".into(), parents: vec![], bytes, md5: md5.map(Into::into), owned_by_me: true, can_copy: true }
+        Item { id: id.into(), name: id.into(), mime: "x".into(), parents: vec![], bytes, md5: md5.map(Into::into), owned_by_me: true, can_copy: true, modified: None }
     }
 
     #[test]

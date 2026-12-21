@@ -645,6 +645,13 @@ with sync_playwright() as pl:
     # A spec the agent saves shows up without a reload (the app's file watcher).
     page.evaluate("window.specStore.spec.name='Agent spec'; events['agent-files'].forEach(fn=>fn({}))")
     panel.get_by_text("Agent spec", exact=True).wait_for()
+    # A delta spec whose last run finished: the panel says when the next check is due, then offers it.
+    page.evaluate("window.specStore.next_run = Math.floor(Date.now()/1000) + 86400; events['agent-files'].forEach(fn=>fn({}))")
+    panel.get_by_text("Next check due", exact=False).wait_for()
+    page.evaluate("window.specStore.next_run = Math.floor(Date.now()/1000) - 60; events['agent-files'].forEach(fn=>fn({}))")
+    panel.get_by_text("Due now: scan A, then build the plan again.", exact=False).wait_for()
+    assert panel.get_by_role("button", name="Scan for changes").is_visible()
+    page.evaluate("delete window.specStore.next_run")
     print("PASS Manual hides every chat surface; the wizard writes the spec, builds its plan; Agentic's panel shows it")
     # Settings holds what Setup no longer shows: workspace, device details, Drive app, Start/Stop.
     page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'connections'}))")

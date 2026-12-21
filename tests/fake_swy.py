@@ -200,7 +200,8 @@ def main():
         page = mine[start:start + 2]  # tiny pages to exercise paging
         res = {"files": [{"id": k, "name": files[k]["name"], "mimeType": files[k]["mime"], "parents": files[k]["parents"],
                           "quotaBytesUsed": str(files[k]["size"]), "md5Checksum": files[k]["md5"], "ownedByMe": True, "trashed": False,
-                          "capabilities": {"canCopy": True}, "appProperties": files[k].get("app", {})} for k in page]}
+                          "capabilities": {"canCopy": True}, "appProperties": files[k].get("app", {}),
+                          "modifiedTime": files[k].get("modified", "2026-01-01T00:00:00Z")} for k in page]}
         if start + 2 < len(mine):
             res["nextPageToken"] = str(start + 2)
         out({"status_code": 200, "data": res})

@@ -43,6 +43,10 @@ When you finish a batch: move its items out of the table above only once they ar
 
 21 December 2026. The Drive job is `job.db`: SQLite, each row sealed with the vault, one row written per step. Older `job.sdv` plans convert on first load. Progress events are sent at most every 250 ms. Verified with Rust tests (including a 200,000-item budget test) and e2e. Not yet verified: a real move's resume on the VM after an upgrade from a `job.sdv` plan.
 
+## Delta runs for Drive, crash-left email bodies (F-125, F-126)
+
+21 December 2026. A Drive spec with `schedule: delta` plans, after a finished run, only new and changed files (compared by md5, or size and modified time for Google files) into the same folders in B; `swytchdrive spec` and the status panel say when the next run is due. Runs still need Start; nothing runs unattended. It rescans A each time: Drive's changes feed is not used because the Swytchcode catalog could not be checked for `changes.list` from the build machine. Raw email bodies a crashed process left on disk are removed. Verified with Rust tests, e2e and the browser suite. Not yet verified: a real delta on Drive, and whether the catalog has the changes methods (ask Swytchcode).
+
 ## Error codes and the run screen (F-118, F-119)
 
 21 December 2026. Every error in the CLI, the app and the agent's tools ends with one `E-xxx: what to do` line from one catalogue (`swytchdrive errors`, docs/ERRORS.md). Move shows speed, time left and what it waits on, and the window sends a desktop notification when a move needs an approval, finishes, pauses or stops while it is not focused. Verified with Rust tests, e2e and the browser suite with mocked IPC. Not yet verified: notifications in the native WebKitGTK window (it may need the desktop's notification service) and codes on real Swytchcode and Google errors, whose wording the catalogue matches by substring.
