@@ -194,15 +194,17 @@ pub fn probe(data_dir: &Path, keep: &[&Path]) -> Lockdown {
         return open("cannot write the data folder");
     }
     let mut sh = Command::new("/bin/sh");
-    sh.args(["-c", "test ! -e \"$1\" && test -z \"$SWYTCHDRIVE_PASSPHRASE\"", "probe"]).arg(&marker);
+    // "inside" proves bubblewrap started the shell; only then does a failed test mean a leak.
+    sh.args(["-c", "echo inside; test ! -e \"$1\" && test -z \"$SWYTCHDRIVE_PASSPHRASE\"", "probe"]).arg(&marker);
     // Set on purpose: the sandbox must take it away.
     sh.env("SWYTCHDRIVE_PASSPHRASE", "probe");
-    let status = wrap(&sh, &private_paths(data_dir), keep).map(|mut c| c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status());
+    let out = wrap(&sh, &private_paths(data_dir), keep).map(|mut c| c.stderr(std::process::Stdio::null()).output());
     let _ = std::fs::remove_file(&marker);
-    match status {
-        Some(Ok(s)) if s.success() => Lockdown::Sandboxed,
+    match out {
+        Some(Ok(o)) if o.stdout != b"inside\n" => open("bubblewrap cannot start here (user namespaces may be off or restricted)"),
+        Some(Ok(o)) if o.status.success() => Lockdown::Sandboxed,
         Some(Ok(_)) => open("the sandbox still shows SwytchDrive's data"),
-        _ => open("bubblewrap cannot start here (user namespaces may be off)"),
+        _ => open("bubblewrap cannot start here (user namespaces may be off or restricted)"),
     }
 }
 
