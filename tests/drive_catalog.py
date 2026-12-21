@@ -16,6 +16,7 @@ ROUTES = {
     "drive.file.permissions.create": ("POST", "/files/{fileId}/permissions"),
     "drive.file.permissions.get": ("GET", "/files/{fileId}/permissions"),
     "drive.file.permissions.update": ("PATCH", "/files/{fileId}/permissions/{permissionId}"),
+    "drive.file.permissions.delete": ("DELETE", "/files/{fileId}/permissions/{permissionId}"),
 }
 
 
@@ -45,4 +46,4 @@ if __name__ == "__main__":
     missing = check(result.stdout)
     if missing:
         sys.exit("Missing or mismatched Drive routes: " + ", ".join(missing))
-    print("Drive catalog OK (9/9). No methods executed.")
+    print(f"Drive catalog OK ({len(ROUTES)}/{len(ROUTES)}). No methods executed.")

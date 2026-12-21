@@ -90,5 +90,17 @@
       },
       "expect": "allow"
     }
+  ],
+  "sd-revoke-only-our-shares": [
+    {
+      "tool": "drive.file.permissions.delete",
+      "args": {
+        "fileId": "planned-1",
+        "permissionId": "perm-b",
+        "$tenant": "swytchdrive-source",
+        "$http_method": "DELETE"
+      },
+      "expect": "allow"
+    }
   ]
 }

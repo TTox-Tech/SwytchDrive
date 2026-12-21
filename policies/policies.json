@@ -14,7 +14,8 @@
       "drive.file.update",
       "drive.file.permissions.create",
       "drive.file.permissions.get",
-      "drive.file.permissions.update"
+      "drive.file.permissions.update",
+      "drive.file.permissions.delete"
     ],
     "dest_accounts": {
       "file": "lists/dest_accounts.txt"
@@ -32,6 +33,9 @@
     ],
     "cleanup_files": {
       "file": "lists/cleanup_files.txt"
+    },
+    "revoke_permissions": {
+      "file": "lists/revoke_permissions.txt"
     }
   },
   "policies": [
@@ -65,9 +69,19 @@
         "drive.*"
       ],
       "when": {
-        "field": "$http_method",
-        "operator": "==",
-        "value": "DELETE"
+        "operator": "all",
+        "conditions": [
+          {
+            "field": "$http_method",
+            "operator": "==",
+            "value": "DELETE"
+          },
+          {
+            "field": "$tool",
+            "operator": "!=",
+            "value": "drive.file.permissions.delete"
+          }
+        ]
       },
       "action": {
         "type": "POLICY_BLOCKED",
@@ -79,6 +93,15 @@
           "tool": "drive.file.delete",
           "args": {
             "fileId": "x",
+            "$http_method": "DELETE"
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "drive.file.delete",
+          "args": {
+            "fileId": "planned-1",
+            "$tenant": "swytchdrive-source",
             "$http_method": "DELETE"
           },
           "expect": "block"
@@ -221,7 +244,7 @@
     },
     {
       "id": "sd-source-is-read-only",
-      "description": "Account A is only read, except the call that offers B ownership or read access, and an approved cleanup's trash call.",
+      "description": "Account A is only read, except the call that offers B ownership or read access, the call that takes that read access back after the copy, and an approved cleanup's trash call.",
       "target": [
         "drive.*"
       ],
@@ -245,6 +268,11 @@
             "field": "$tool",
             "operator": "!=",
             "value": "drive.file.permissions.create"
+          },
+          {
+            "field": "$tool",
+            "operator": "!=",
+            "value": "drive.file.permissions.delete"
           },
           {
             "operator": "any",
@@ -483,7 +511,8 @@
         "drive.file.copy.create",
         "drive.file.update",
         "drive.file.permissions.create",
-        "drive.file.permissions.update"
+        "drive.file.permissions.update",
+        "drive.file.permissions.delete"
       ],
       "when": {
         "operator": "all",
@@ -516,6 +545,57 @@
             "fileId": "not-in-any-plan",
             "$tenant": "swytchdrive-dest",
             "$http_method": "POST"
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "sd-revoke-only-our-shares",
+      "description": "Removing a permission is allowed only in A, only on a file of the current plan, and only for a permission id this move recorded when it shared the file with B (lists/revoke_permissions.txt, filled only while access is being taken back).",
+      "target": [
+        "drive.file.permissions.delete"
+      ],
+      "when": {
+        "operator": "any",
+        "conditions": [
+          {
+            "field": "$tenant",
+            "operator": "!=",
+            "value": "swytchdrive-source"
+          },
+          {
+            "field": "permissionId",
+            "operator": "not_in",
+            "value": {
+              "$list": "revoke_permissions"
+            }
+          }
+        ]
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "Only the read access this move gave B can be taken back",
+        "hint": "Nothing to retry: remove other access in Google Drive yourself."
+      },
+      "tests": [
+        {
+          "tool": "drive.file.permissions.delete",
+          "args": {
+            "fileId": "planned-1",
+            "permissionId": "someone-else",
+            "$tenant": "swytchdrive-source",
+            "$http_method": "DELETE"
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "drive.file.permissions.delete",
+          "args": {
+            "fileId": "planned-1",
+            "permissionId": "someone-else",
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "DELETE"
           },
           "expect": "block"
         }
