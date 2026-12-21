@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-125 | 2026-12-21 | A crash during a mail import could leave a whole email in the clear on disk | Build plan B7b |
 | F-124 | 2026-12-21 | A spec could set one method for the whole move, though the Plan screen allowed one per folder | Build plan B7a |
 | F-123 | 2026-12-21 | A spec with conflicts "skip" was refused for Drive, so moving a folder again copied everything again | Build plan B7a |
 | F-122 | 2026-12-21 | A big copy ran into Google's 750 GB a day limit with no warning, and Google's refusals looked like ordinary rate limits | Build plan B7a |
@@ -126,6 +127,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-125 · A crash during a mail import could leave a whole email in the clear on disk
+- **Trigger.** Build plan B7b ("Gmail temp files sealed with the vault").
+- **Cause.** A raw email is too big for one argument, so it goes to swy as a private temp file (0600, removed when the call returns). swy reads the file itself, so it can't be sealed; but a crash, kill or power cut between writing it and the end of the call left it behind for good.
+- **Fix.** The first body file a process writes sweeps the project folder for other processes' `.body-*` files older than the longest call (the swy timeout plus a minute) and removes them. The mail state itself was already sealed (`mail.sdv`, journal lines sealed).
+- **Regression check.** `swy::tests::bodies_left_by_a_crashed_process_are_removed_ours_are_kept`.
+- **Lesson.** Anything removed "after the call" needs a second path for when the call never ends.
 
 ### F-124 · A spec could set one method for the whole move, though the Plan screen allowed one per folder
 - **Trigger.** Build plan B7a (per-folder method).
