@@ -23,6 +23,9 @@ SwytchDrive has no database. A move needs one job record and one scan, so it use
 | Scan | `<data>/scan.sdv` | same | Yes (SDV2) |
 | Migration spec | `<data>/spec.json` (0600) | same | No (accounts and endpoint names only; schema [migration-spec.v1.json](schema/migration-spec.v1.json)) |
 | Swytchcode project | `<data>/swy-project/` | same | No (rules and lists only) |
+| Settings | `<data>/settings.json` (0600): `agent`, `mode`, `private_names` | same | No (no secrets) |
+| Last started plan | `<data>/last-started-plan.json`: the plan's fingerprint and, per item, a keyed 8-byte hash of its Drive id with its size; compared with the next agent move request (F-137) | same | No (no names or ids) |
+| Agent tool socket | `$XDG_RUNTIME_DIR/swytchdrive-tools-<id>/tools.sock` (folder 0700, socket 0600), while the app runs (F-136) | not used | n/a |
 | Method overrides | `<config>/methods.toml` | same | No |
 | Google tokens | `~/.swytchcode/credentials.db` (owned by Swytchcode) | `%USERPROFILE%\.swytchcode\credentials.db` | Swytchcode's choice; see [THREAT-MODEL.md](THREAT-MODEL.md) |
 
@@ -156,6 +159,7 @@ erDiagram
 |---|---|---|
 | `scan.sdv` | Next scan overwrites it | Delete the file |
 | `job.db` | Next plan, if the old job is finished | Delete the file to drop a half-done job |
+| `last-started-plan.json` | The next started plan overwrites it | Delete the file; the next agent request then shows no changes |
 | Google tokens | `disconnect` or Start fresh | `swytchdrive reset` (Drive and Gmail, both accounts), or `swytchdrive disconnect` |
 | Everything | | `swytchdrive reset --sign-out`, then delete the data folder and the `swytchdrive` keyring entries |
 
