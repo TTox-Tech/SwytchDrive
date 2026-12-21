@@ -52,7 +52,7 @@ function paintConsole() { document.querySelector("#transcript")?.paint(); }
 export default {
   hint: "Activity stays in memory until reload. Audit log retains governed calls.",
   render(main) {
-    const stream = el("div", { id: "activity", role: "log", ariaLabel: "App activity" });
+    const stream = el("div", { id: "activity", role: "log", ariaLabel: "App activity", tabIndex: 0 });
     let paused = false;
     const paint = () => {
       if (!stream.isConnected || paused) return;

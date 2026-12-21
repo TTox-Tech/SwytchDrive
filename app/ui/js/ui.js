@@ -172,7 +172,8 @@ export function table(headers, rows, caption) {
     if (c && typeof c === "object" && "name" in c) return el(tag, { className: "name", title: c.name }, c.name);
     return el(tag, {}, c ?? "");
   };
-  return el("div", { className: "scroller" }, el("table", {},
+  // A wide table scrolls sideways: keyboard users must be able to focus it to scroll (WCAG 2.1.1).
+  return el("div", { className: "scroller", tabIndex: 0, role: "region", ariaLabel: caption || headers.join(", ").replaceAll("#", "") }, el("table", {},
     caption ? el("caption", { className: "sr" }, caption) : null,
     el("thead", {}, el("tr", {}, ...headers.map(h => { const th = el("th", { scope: "col" }, h.replace(/^#/, "")); if (h.startsWith("#")) th.className = "num"; return th; }))),
     el("tbody", {}, ...rows.map(r => r instanceof Node ? r : el("tr", {}, ...r.map(c => cell(c, "td")))))));
