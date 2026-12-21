@@ -120,7 +120,7 @@ stateDiagram-v2
 
 - Create the root folder "From <source email>" in B once and store its id in `dest_root`.
 - Before each item, rebuild the map from A's folder ids to B's folder ids from entries already `Placed`, so a resumed run finds parents.
-- After every sub-step, call `save()`. This writes `job.sdv.tmp` and then renames it, so a crash never leaves a half-written file.
+- After every sub-step, write that entry's row in `job.db` (one SQLite transaction, sealed with SDV1), so a crash never leaves a half-written job.
 - On `Failed` or `Waiting`, the next run steps back to the last completed sub-step, using `dest_id` and `permission_id`, instead of starting over.
 - A `stop` flag (Ctrl-C in the CLI, Pause in the app) is checked between items.
 

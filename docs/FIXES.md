@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-121 | 2026-12-21 | The Drive job rewrote its whole sealed file every 500 items | B7a budget test |
 | F-120 | 2026-12-21 | Every item of a move recounted the whole plan for its progress event | B7a budget test |
 | F-119 | 2026-12-21 | The Move screen showed no speed or time left, nothing said what it waited on, and a finished move went unnoticed | Gap register v2 |
 | F-118 | 2026-12-21 | Errors were raw text with no code and no next step, worded differently by the CLI, the app and the agent | Gap register v2 |
@@ -122,6 +123,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-01 | 2026-12-12 | Ownership offers | e2e |
 
 ---
+
+### F-121 · The Drive job rewrote its whole sealed file every 500 items
+- **Trigger.** Build plan B7a ("Drive plan moves to SQLite").
+- **Cause.** The job was one sealed JSON snapshot plus a journal. Every 500 items the whole snapshot was sealed and written again under the workers' lock: on a 200,000-item move that is about 400 full rewrites of a file tens of MB in size, and the window read the snapshot and replayed the journal on every view.
+- **Fix.** The job is `job.db`, SQLite with a `head` row and one row per entry, each sealed with the vault (SDV1) as before, so names, ids and emails stay encrypted at rest without SQLCipher. One step is one row in one transaction (synchronous FULL, rollback journal, so no side files); a full save is one transaction, so readers see the old job or the new one. A plan from an earlier version is read once (journal replayed up to a torn line), written to `job.db`, and its old files removed. A row that fails to decrypt is refused, not skipped.
+- **Regression check.** `job::tests::an_old_plan_converts_once_and_each_step_is_one_sealed_row` (conversion, one row per step, no email in the clear, a changed row refused), `job::tests::a_big_job_saves_loads_and_steps_within_budget` (200,000 items; release on one core: about 1.4 s to save, 0.5 ms a step, 0.5 s to load), e2e.
+- **Lesson.** Store state at the grain it changes. Encrypting per row kept the privacy promise and made each write small.
 
 ### F-120 · Every item of a move recounted the whole plan for its progress event
 - **Trigger.** B7a budget work on a 200,000-item plan.

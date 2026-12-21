@@ -250,7 +250,7 @@ for k in ("f1", "f2", "f3"):
 s["files"] = {k: v for k, v in s["files"].items() if v["owner"] == "a@example.com"}
 json.dump(s, open(p, "w"))
 PY2
-rm -f "$SWYTCHDRIVE_HOME/job.sdv"
+rm -f "$SWYTCHDRIVE_HOME/job.db"
 $BIN plan --mode copy >/dev/null
 for i in $(seq 1 15); do
   FAKE_LOSE_COPY_REPLY_EVERY=3 move_yes > "$T/copy.txt" || true
@@ -268,7 +268,7 @@ ok "copy mode: lost replies never make a second copy"
 
 # Space check: a 2 GB destination can't take 5 GB.
 python3 -I -c "import json,sys;p=sys.argv[1];s=json.load(open(p));s['limits']['b@example.com']=2*(1<<30);[x.update(owner='a@example.com') for k,x in s['files'].items() if k in('f1','f2','f3')];json.dump(s,open(p,'w'))" "$FAKE_STATE"
-rm -f "$SWYTCHDRIVE_HOME/job.sdv"
+rm -f "$SWYTCHDRIVE_HOME/job.db"
 if $BIN plan --mode transfer >/dev/null 2>&1; then echo "FAIL: plan ignored space"; exit 1; fi
 ok "plan refuses when B is too small"
 
@@ -342,7 +342,7 @@ s["files"] = {k: dict(v, owner="a@example.com", perms={}, pending=None) for k, v
 json.dump(s, open(p, "w"))
 PY
 echo "b@example.com" > "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/dest_accounts.txt"
-rm -f "$SWYTCHDRIVE_HOME/job.sdv"; $BIN plan --mode copy >/dev/null; move_yes >/dev/null; $BIN verify | grep -q "^5 of 5 items verified"
+rm -f "$SWYTCHDRIVE_HOME/job.db"; $BIN plan --mode copy >/dev/null; move_yes >/dev/null; $BIN verify | grep -q "^5 of 5 items verified"
 trash_yes() { printf 'y\n' | script -qec "$BIN cleanup trash $1" /dev/null | tr -d '\r'; }
 trashed() { python3 -I -c "import json,sys;print(sorted(k for k,x in json.load(open(sys.argv[1]))['files'].items() if x.get('trashed')))" "$FAKE_STATE"; }
 if $BIN cleanup trash TR-01 >/dev/null 2>&1; then echo "FAIL: cleanup ran while off"; exit 1; fi
