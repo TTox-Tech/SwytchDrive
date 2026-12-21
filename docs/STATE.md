@@ -27,6 +27,10 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
 
+## Drive job in SQLite (F-120, F-121)
+
+21 December 2026. The Drive job is `job.db`: SQLite, each row sealed with the vault, one row written per step. Older `job.sdv` plans convert on first load. Progress events are sent at most every 250 ms. Verified with Rust tests (including a 200,000-item budget test) and e2e. Not yet verified: a real move's resume on the VM after an upgrade from a `job.sdv` plan.
+
 ## Error codes and the run screen (F-118, F-119)
 
 21 December 2026. Every error in the CLI, the app and the agent's tools ends with one `E-xxx: what to do` line from one catalogue (`swytchdrive errors`, docs/ERRORS.md). Move shows speed, time left and what it waits on, and the window sends a desktop notification when a move needs an approval, finishes, pauses or stops while it is not focused. Verified with Rust tests, e2e and the browser suite with mocked IPC. Not yet verified: notifications in the native WebKitGTK window (it may need the desktop's notification service) and codes on real Swytchcode and Google errors, whose wording the catalogue matches by substring.
