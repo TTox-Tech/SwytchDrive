@@ -517,4 +517,3 @@ mod tests {
         assert_eq!(find_url(r#"{"authorization_url":"javascript:alert(1)"}"#), None);
     }
 }
-
