@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-160 | 2026-12-22 | A saved storage endpoint could only be approved, tested or removed from a terminal | Gap UX-7 |
 | F-159 | 2026-12-22 | When something failed there was no local record of it to send in a bug report | Gap BE-12, open since B4 |
 | F-158 | 2026-12-22 | After a copy, B kept read access to every original in A for good | Maintainer decision during the gap audit |
 | F-157 | 2026-12-22 | A copy cost two billed Swytchcode calls per file: one share and one copy | Gap audit after the monthly limit ran out |
@@ -163,6 +164,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-160 · Storage endpoints needed a terminal
+- **Trigger.** Gap UX-7: the account form saved an endpoint, then told the person to run `swytchdrive objects allow …`; testing, adding keys later and removing one had no screen either.
+- **Cause.** Endpoints were built CLI-first in B5 and the app only gained the form.
+- **Fix.** Settings › Storage endpoints lists every saved endpoint as a card: type, bucket or region, whether its keys are in the keychain, and whether it is an approved destination. Test connection lists and reads once (counts only, nothing written); Approve as destination and Remove approval change the objects pack's list (a person's click, no agent tool); Add or Replace keys opens the masked key card straight into the keychain, with Forget keys; Forget asks in place and removes the file, keys and approval, refused while the saved spec uses the endpoint. Nothing in the storage changes. CLI parity: `swytchdrive objects endpoints` and `objects forget NAME`.
+- **Regression check.** `endpoints::tests::test_reads_a_local_endpoint_and_remove_forgets_it_unless_the_spec_uses_it`, the browser suite's "storage endpoints: test, approve, forget with an in-place confirm" (key card validation, the key not left in the page), e2e "objects endpoints lists saved endpoints; forget removes the file, keeps the storage". Screenshot: Settings › Storage endpoints.
+- **Lesson.** A step that ends with "now run this in a terminal" is a missing screen.
 
 ### F-159 · No local log of what failed
 - **Trigger.** Gap BE-12 (High), left open in B4: core and the app wrote no log at all, so a failed call, a refused agent tool or a crash left nothing a person could send in a bug report except a screenshot.
