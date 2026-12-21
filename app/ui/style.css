@@ -295,6 +295,8 @@ dialog { border-radius: 14px; border-color: var(--l); box-shadow: var(--lift); }
 .inset.ask { border-color: var(--a); background: var(--p); display: grid; gap: 10px; }
 .inset.ask .label { color: var(--a); }
 .inset.ask .lead { font-size: 17px; font-weight: 600; }
+.inset.ask .changes { font-family: var(--m); font-size: 13px; }
+.inset.ask .warn { color: var(--warn); }
 .inset .actions { gap: 8px; }
 .console { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; min-height: calc(100dvh - 260px); border: var(--edge); border-radius: var(--r-lg); background: var(--g); overflow: clip; }
 .console.withchats { max-width: 1180px; display: grid; grid-template-columns: minmax(220px, 290px) 1fr; flex-direction: row; }

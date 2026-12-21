@@ -5,6 +5,9 @@ import { go } from "../app.js";
 import { agenticMode, chatOn } from "../gateway.js";
 import { askForm } from "../askform.js";
 
+/** Decimal units, like Drive's storage page. */
+const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : plural(b, "byte");
+
 const NAMES = { hermes: "Hermes", openclaw: "OpenClaw" };
 
 // A model reply alone never starts a full scan. Large Drives take long and load the API quota.
@@ -257,11 +260,17 @@ export function mountChat(host, { roomy = false } = {}) {
     }
     // The request names the accounts of its plan. With either one signed out it can't run.
     if (C.request && S.accounts.source && S.accounts.dest) {
-      const box = card("ask", `${name} asks to move · plan ${C.request.fingerprint}`,
-        el("p", { className: "lead" }, C.request.summary),
+      const r = C.request, ch = r.changes;
+      const box = card("ask", `${name} asks to move · plan ${r.fingerprint}`,
+        el("p", { className: "lead" }, r.summary),
+        r.items_left ? el("p", {}, `Left to move: ${plural(r.items_left, "item")}, ${size(r.bytes_left)}.`) : null,
+        ch ? el("p", { className: "changes" }, (ch.added || ch.removed)
+          ? `Since the plan you last started (${ch.previous}): ${plural(ch.added, "item")} added (${size(ch.added_bytes)}), ${plural(ch.removed, "item")} removed (${size(ch.removed_bytes)}).`
+          : `Same items as the plan you last started (${ch.previous}), with different settings.`) : null,
+        r.large ? el("p", { className: "warn" }, "Large move: over 10 GB or 10,000 items. Approve asks you to confirm once more.") : null,
         el("small", {}, "Nothing moves until you approve. Approve covers only this exact plan; Telegram also asks if it is on. The policy pack still checks every call."),
         el("div", { className: "actions" },
-          button("Approve and start", ev => decide(ev.currentTarget, true), { primary: true, disabled: S.running }),
+          button("Approve and start", ev => r.large ? confirmLarge(ev.currentTarget, r) : decide(ev.currentTarget, true), { primary: true, disabled: S.running }),
           button("Deny", ev => decide(ev.currentTarget, false)),
           button("Review plan", () => go("plan"), { flat: true })));
       box.setAttribute("aria-label", "Move request");
@@ -294,10 +303,20 @@ export function mountChat(host, { roomy = false } = {}) {
     thread.scrollTop = thread.scrollHeight;
   };
 
-  const decide = (btn, approve) => busy(btn, async () => {
+  // Second confirmation for a large move (SE-6). The backend refuses it without this.
+  const confirmLarge = (btn, r) => {
+    const d = dialog({ title: "Start a large move?", body: [
+      el("p", {}, `This moves ${plural(r.items_left, "item")} (${size(r.bytes_left)}) into B. It can take days and uses B's storage.`),
+      el("p", {}, `Plan ${r.fingerprint}. Originals stay in A.`),
+    ], actions: [
+      button("Cancel", () => d.close()),
+      button(`Yes, move ${plural(r.items_left, "item")}`, () => { d.close(); decide(btn, true, true); }, { primary: true }),
+    ] });
+  };
+  const decide = (btn, approve, confirmedLarge = false) => busy(btn, async () => {
     try {
       const fingerprint = C.request?.fingerprint ?? "";
-      const plan = await quiet("agent_request_decide", { approve });
+      const plan = await quiet("agent_request_decide", { approve, confirmedLarge });
       C.request = null;
       note(approve ? `Approved the move · plan ${fingerprint}. Starting it.` : "Denied the move request. Nothing moved.", true);
       paintAll();

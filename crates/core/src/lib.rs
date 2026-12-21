@@ -5,6 +5,7 @@
 
 pub mod agent;
 pub mod approve;
+pub mod agent_guard;
 pub mod audit;
 pub mod bg;
 pub mod chats;
