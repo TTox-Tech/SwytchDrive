@@ -283,6 +283,55 @@ for name in ("a.jpg", "b.jpg", "notes.txt"):
 PY2
 ok "copy mode: lost replies never make a second copy"
 
+# Fewer calls per copy (F-157) and no access left behind (F-158): folder F holds f1 and G/f2, so
+# it is shared once; f3 sits at the top and gets its own share. Once every copy has landed, both
+# shares are taken back. A copy Google refuses while the folder share spreads falls back to a
+# file share in the same run. Without the delete method in the catalog, the move still finishes
+# and says what B can still read.
+fresh_copy() {
+  python3 -I - "$FAKE_STATE" <<'PY2'
+import json, sys
+p = sys.argv[1]; s = json.load(open(p))
+s["files"] = {k: v for k, v in s["files"].items() if k in ("F", "G", "f1", "f2", "f3")}
+for v in s["files"].values():
+    v.update(owner="a@example.com", perms={}, pending=None)
+for k in ("shares", "unshares", "lagged"):
+    s.pop(k, None)
+json.dump(s, open(p, "w"))
+PY2
+  rm -f "$SWYTCHDRIVE_HOME/job.db"
+  $BIN plan --mode copy >/dev/null
+}
+counts() { python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]));print(s.get('shares',0),s.get('unshares',0),sum(1 for k,x in s['files'].items() if k in('F','G','f1','f2','f3') and x['perms']),sum(1 for x in s['files'].values() if x['owner']=='b@example.com' and x['mime']!='application/vnd.google-apps.folder'))" "$FAKE_STATE"; }
+fresh_copy
+move_yes > "$T/share.txt"
+grep -q "^5 of 5 done" "$T/share.txt"
+test "$(counts)" = "2 2 0 3" || { echo "FAIL: shares, unshares, files B can still read, copies: $(counts)"; exit 1; }
+! grep -q "^ACCESS" "$T/share.txt"
+fresh_copy
+FAKE_SHARE_LAG=1 move_yes > "$T/share.txt"
+grep -q "^5 of 5 done" "$T/share.txt"
+test "$(counts)" = "3 3 0 3" || { echo "FAIL: lagging folder share: $(counts)"; exit 1; }
+SWYTCHDRIVE_SHARE_EACH_FILE=1 fresh_copy
+SWYTCHDRIVE_SHARE_EACH_FILE=1 move_yes > "$T/share.txt"
+test "$(counts)" = "3 3 0 3" || { echo "FAIL: one share per file: $(counts)"; exit 1; }
+# A catalog without the permission delete: the copy finishes, the shares stay and are named.
+python3 -I - "$FAKE_STATE" "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/tooling.json" <<'PY2'
+import json, sys
+s = json.load(open(sys.argv[1])); s["methods"].remove("drive.file.permissions.delete"); json.dump(s, open(sys.argv[1], "w"))
+t = json.load(open(sys.argv[2])); t["tools"].pop("drive.file.permissions.delete"); json.dump(t, open(sys.argv[2], "w"))
+PY2
+fresh_copy
+FAKE_NO_DELETE=1 move_yes > "$T/share.txt"
+grep -q "^5 of 5 done" "$T/share.txt"
+grep -q "^ACCESS    B can still read 2 of A's originals" "$T/share.txt"
+test "$(counts)" = "2 0 2 3" || { echo "FAIL: without delete: $(counts)"; exit 1; }
+# Setup again enables it; the next run takes the access back and copies nothing more.
+$BIN setup >/dev/null 2>&1 || true
+move_yes > "$T/share.txt"
+test "$(counts)" = "2 2 0 3" || { echo "FAIL: access left after setup: $(counts)"; exit 1; }
+ok "copy shares a whole folder once, falls back per file while it spreads, and takes all access back afterwards"
+
 # Space check: a 2 GB destination can't take 5 GB.
 python3 -I -c "import json,sys;p=sys.argv[1];s=json.load(open(p));s['limits']['b@example.com']=2*(1<<30);[x.update(owner='a@example.com') for k,x in s['files'].items() if k in('f1','f2','f3')];json.dump(s,open(p,'w'))" "$FAKE_STATE"
 rm -f "$SWYTCHDRIVE_HOME/job.db"
