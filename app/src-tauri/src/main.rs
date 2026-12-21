@@ -130,8 +130,7 @@ struct PendingLogin {
 async fn swytchcode_login() -> R<Option<PendingLogin>> {
     blocking(move || {
         let Some(link) = ctx()?.swy.login_start().map_err(e)? else { return Ok(None) };
-        // The demo relay accepts provider authorization only, not device links.
-        let manual = browser_handoff(link, manual_login() || demo_home(), swytchdrive_core::open_in_browser)?;
+        let manual = browser_handoff(link, manual_provider_login(), swytchdrive_core::open_in_browser)?;
         Ok(Some(PendingLogin { manual }))
     })
     .await
@@ -439,10 +438,24 @@ async fn connect(account: String) -> R<Option<String>> {
 
 fn browser_handoff(link: String, manual: bool, open: impl FnOnce(&str) -> anyhow::Result<()>) -> R<Option<String>> {
     if manual {
+        offer_link(&link);
         return Ok(Some(link));
     }
     open(&link).map_err(|_| "Browser launch failed.")?;
     Ok(None)
+}
+
+/// On the demo desktop no client may be listening for links. Copying the link hands it to the
+/// viewer: the browser view then opens it, and TigerVNC leaves it ready to paste.
+fn offer_link(link: &str) {
+    #[cfg(target_os = "linux")]
+    if demo_home() {
+        let link = link.to_owned();
+        gtk::glib::MainContext::default().invoke(move || {
+            gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(&link);
+        });
+    }
+    let _ = link;
 }
 
 fn manual_login() -> bool {
@@ -461,8 +474,20 @@ fn demo_home() -> bool {
     std::env::var("SWYTCHDRIVE_HOME").as_deref() == Ok("/data/swytchdrive")
 }
 
+/// True while a client is listening for sign-in links. A killed client can leave the pipe behind,
+/// and a link written there is lost, so ask the pipe itself: with no reader the open fails.
+#[cfg(unix)]
+fn listening(pipe: &std::path::Path) -> bool {
+    use rustix::fs::{fstat, open, FileType, Mode, OFlags};
+    open(pipe, OFlags::WRONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())
+        .is_ok_and(|fd| fstat(&fd).is_ok_and(|s| FileType::from_raw_mode(s.st_mode).is_fifo()))
+}
+
 fn relay_present() -> bool {
-    std::path::Path::new("/tmp/swytchdrive-browser/requests").exists()
+    #[cfg(unix)]
+    return listening(std::path::Path::new("/tmp/swytchdrive-browser/requests"));
+    #[cfg(not(unix))]
+    false
 }
 
 /// Polled by the UI after `connect`: succeeds once the right account is signed in.
@@ -1724,6 +1749,23 @@ mod tests {
         assert!(!super::use_private_link(false, false, true));
         assert!(super::use_private_link(false, true, false));
         assert!(!super::use_private_link(false, true, true));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_nobody_reads_is_not_a_listener() {
+        let dir = std::env::temp_dir().join(format!("sd-relay-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pipe = dir.join("requests");
+        assert!(!super::listening(&pipe));
+        assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+        assert!(!super::listening(&pipe), "left behind by a killed client");
+        let reader = std::fs::OpenOptions::new().read(true).write(true).open(&pipe).unwrap();
+        assert!(super::listening(&pipe));
+        drop(reader);
+        std::fs::write(dir.join("plain"), "").unwrap();
+        assert!(!super::listening(&dir.join("plain")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
