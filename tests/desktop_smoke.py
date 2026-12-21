@@ -1,4 +1,5 @@
 """UI regression test. From repo root run python3 tests/desktop_smoke.py with Playwright and Chromium."""
+import os
 from random import Random
 from pathlib import Path
 from shutil import which
@@ -122,6 +123,10 @@ with sync_playwright() as pl:
       if(name==='rotate_data_key') { window.dataKey = '8c21de07f4a9b310'; return {retired:'3f9a0c1d2e4b5a67', current:window.dataKey, rewritten:6}; }
       if(name==='settings_info') return {data_dir:'/data/swytchdrive',project:'/data/swytchdrive/swy-project',telegram:false};
       if(name==='list_endpoints') return window.endpoints ?? [];
+      if(name==='forget_endpoint_keys') { window.forgotKeys = opts.name; return null; }
+      if(name==='endpoint_test') return {listed:3,more:false,read_ok:true,guards_overwrite:true,keeps_metadata:true,pins_reads:false};
+      if(name==='endpoint_destination') { (window.endpoints ?? []).forEach(e => { if(e.name===opts.name) e.approved = opts.approved; }); return []; }
+      if(name==='endpoint_remove') { window.endpoints = (window.endpoints ?? []).filter(e => e.name!==opts.name); window.removedEndpoint = opts.name; return null; }
       // B6a: the saved spec. The fake checks nothing; the core's parser is tested in Rust and e2e.
       if(name==='spec_current') return window.specStore ?? null;
       if(name==='spec_save') {
@@ -1076,6 +1081,43 @@ with sync_playwright() as pl:
     assert page.locator("#data-key").inner_text() == "8c21de07f4a9b310"
     assert not errors, errors
     print("PASS data key id in Settings and rotation")
+
+    # UX-7: Settings › Storage endpoints tests, approves and forgets endpoints without a terminal.
+    page.evaluate("""window.endpoints=[{name:'archive',kind:'aws',bucket:'my-archive',region:'eu-west-1',path:'/d/endpoints/archive.toml',key_vars:['A','B'],keys_saved:true,approved:false},
+      {name:'disk',kind:'local',bucket:null,region:null,path:'/d/endpoints/disk.toml',key_vars:[],keys_saved:false,approved:true}];
+      import('/js/app.js').then(m=>m.go('settings',{tab:'storage'}))""")
+    page.get_by_role("heading", name="Storage endpoints").wait_for()
+    row = page.locator("article", has_text="my-archive")
+    row.get_by_text("Keys: Saved in keychain", exact=True).wait_for()
+    row.get_by_role("button", name="Test connection").click()
+    page.get_by_text("archive: connected. Listed 3 objects; read one object's first byte. Nothing was written.", exact=True).wait_for()
+    row.get_by_role("button", name="Approve as destination").click()
+    page.get_by_text("archive is an approved destination. Copies to it still need your Approve.", exact=True).wait_for()
+    page.locator("article", has_text="my-archive").get_by_role("button", name="Remove approval").wait_for()
+    row = page.locator("article", has_text="my-archive")
+    if os.environ.get("SMOKE_SHOTS"):
+        page.screenshot(path=os.path.join(os.environ["SMOKE_SHOTS"], "settings-storage-endpoints.png"))
+    page.get_by_role("article", name="disk").get_by_text("Keys: None needed", exact=True).wait_for()
+    assert page.get_by_role("article", name="disk").get_by_role("button", name="Add keys").count() == 0, "local disk takes no keys"
+    row.get_by_role("button", name="Replace keys").click()
+    row.get_by_label("Access key ID").fill("AKIAEXAMPLEEXAMPLE01")
+    row.get_by_role("button", name="Save to keychain").click()
+    page.get_by_text("Enter both the access key ID and the secret access key, or neither.", exact=True).wait_for()
+    row.get_by_label("Secret access key").fill("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
+    row.get_by_role("button", name="Save to keychain").click()
+    page.get_by_text("Keys for archive saved in this computer's keychain.", exact=True).wait_for()
+    assert page.evaluate("window.savedKeys") == {"name": "archive", "keyId": "AKIAEXAMPLEEXAMPLE01", "secret": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}
+    assert "wJalrXUtn" not in page.content(), "the key is not left in the page"
+    page.get_by_role("article", name="disk").get_by_role("button", name="Forget").click()
+    page.get_by_role("button", name="Cancel").click()
+    assert page.evaluate("window.removedEndpoint") is None
+    page.get_by_role("article", name="disk").get_by_role("button", name="Forget").click()
+    page.get_by_role("button", name="Forget disk").click()
+    page.get_by_text("disk forgotten.", exact=True).wait_for()
+    assert page.evaluate("window.removedEndpoint") == "disk" and page.get_by_role("article", name="disk").count() == 0
+    page.evaluate("window.endpoints=[]")
+    assert not errors, errors
+    print("PASS storage endpoints: test, approve, forget with an in-place confirm")
 
     # B6b: the run screen shows speed, time left and what it waits on; notifications only when unfocused, counts only.
     page.evaluate("""import('/js/state.js').then(m=>{m.S.job={id:'run1',source:'a@example.org',dest:'b@example.org',progress:{done:0,total:100,failed:0,waiting:0}}; m.S.running=true; m.S.progress=null;
