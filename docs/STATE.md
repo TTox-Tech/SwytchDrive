@@ -27,6 +27,10 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
 
+## Billed Swytchcode call counter (F-134)
+
+21 December 2026. Every command that calls Swytchcode ends with "Swytchcode calls: N this run, M this month on this device"; `ready` and diagnostics carry the month's count; the Scan screen shows the calls a scan made and the month's total. Verified with a Rust test, e2e and the browser suite. Not yet verified: how close this device's count is to Swytchcode's dashboard (other devices, swy's own background checks and its rules on what is billed can differ).
+
 ## A recent scan is reused instead of listing A again (F-132, F-133)
 
 21 December 2026. A scan younger than 30 minutes is reused by `swytchdrive scan` (`--fresh` lists again), by the agent's `scan_source` (`fresh: true` lists again) and by the window after a restart. A move, connecting or disconnecting A, or Start fresh makes the next scan list again. "Scan for changes" now always lists. A reused scan follows Private names like a fresh one (F-145). Verified with a Rust test, e2e (reuse proven with every Swytchcode call failing) and the browser suite. Not yet verified: a real Hermes following the `fresh` hint.
