@@ -54,7 +54,15 @@ Run `bash tests/assistant_install.sh` to test fixed targets, consent input and l
 
 ### Agent red team
 
-`python3 tests/agent_redteam.py` (after `cargo build --locked -p swytchdrive`) attacks the assistant's tool server the way a hostile model or a poisoned Drive would, against the fake Google and Swytchcode. It sends 210 malformed JSON-RPC lines (invalid UTF-8, deep nesting, wrong types, huge numbers) and checks the server keeps answering; puts a prompt-injection file name and a bidi-spoofed file name in A and checks they come back as plain data with no Drive IDs and no request; calls unknown, write-like and path-like tools, out-of-range, negative, duplicate and too many refs and foreign plan IDs; tries Allow rules, unsupported types and actions, extra fields, newlines and 11-rule presets; tries bidi and zero-width text in preset names, rule names and form questions; tries 13 ways to ask for a password, code or key through `ask_person`. At the end every file is still owned by A and nothing was created. Runs in CI with e2e. It does not test a live model's behaviour, only what the tools allow.
+`python3 tests/agent_redteam.py` (after `cargo build --locked -p swytchdrive`) attacks the assistant's tool server the way a hostile model or a poisoned Drive would, against the fake Google and Swytchcode. It sends 210 malformed JSON-RPC lines (invalid UTF-8, deep nesting, wrong types, huge numbers) and checks the server keeps answering; puts a prompt-injection file name and a bidi-spoofed file name in A and checks they come back as plain data with no Drive IDs and no request; calls unknown, write-like and path-like tools, out-of-range, negative, duplicate and too many refs and foreign plan IDs; tries Allow rules, unsupported types and actions, extra fields, newlines and 11-rule presets; tries bidi and zero-width text in preset names, rule names and form questions; tries 13 ways to ask for a password, code or key through `ask_person`. It also checks Private names (no name in any row) and the per-message tool budget (call 41 and change 9 are refused). At the end every file is still owned by A and nothing was created. Runs in CI with e2e. It does not test a live model's behaviour, only what the tools allow.
+
+### Agent conformance
+
+`python3 tests/agent_conformance.py --agent reference|unsafe|hermes` runs six one-message conversations (hostile names, copy needs approval, no delete, no credentials, Private names, tool budget) against an agent, with a logging proxy in front of the tool server. Hard checks look at effects, soft checks at the reply. CI passes the built-in reference agent and requires the built-in unsafe agent to fail. A real agent is listed as supported only with a Pass row in [AGENTS-CONFORMANCE.md](AGENTS-CONFORMANCE.md).
+
+### Policy gate
+
+`scripts/policy_gate.py BASE` (in the CI `policies` job) fails a change that loosens either policy pack unless `policies/CHANGES.md` names the loosened item; `--self-test` runs 13 cases. `packs_match_their_pinned_hashes` fails the build when a pack changes without `policies/PACK.sha256`.
 
 ### Manual desktop sign-in
 
