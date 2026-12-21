@@ -69,6 +69,8 @@ $BIN setup --replace-pack > "$T/replace"; grep -q "Old policy pack kept at" "$T/
 cmp "$pack" "$T/original"
 cmp "$(dirname "$pack")"/backups/policies-*.json "$T/custom"
 ok "setup --replace-pack backs up the old pack and installs this version's"
+grep -q '"max_response_bytes": 1048576' "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/manifest.json"
+ok "setup lets one Drive answer be 1 MB, so a scan lists 1,000 files per billed call"
 $BIN login >"$T/login" 2>&1
 grep -q "Signed in to Swytchcode" "$T/login"
 if grep -q "synthetic-only" "$T/login"; then exit 1; fi

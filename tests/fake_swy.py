@@ -107,6 +107,13 @@ def main():
     if argv[:2] == ["list", "methods"]:
         print("\n".join(s["methods"]))
         sys.exit(0)
+    if argv[0] == "get" and len(argv) > 1:
+        # Like swy get: the provider gets a manifest.json entry with default execution settings.
+        mf = os.path.join(".swytchcode", "integrations", "manifest.json")
+        os.makedirs(os.path.dirname(mf), exist_ok=True)
+        m = json.load(open(mf)) if os.path.exists(mf) else {}
+        m.setdefault(f"{argv[1]}.{argv[1]}@v3", {"version": "v3"})
+        json.dump(m, open(mf, "w"))
     if argv[0] in ("init", "get"):
         sys.exit(0)
     if argv[:2] == ["add", "method"]:
@@ -197,13 +204,24 @@ def main():
         if cap and size > cap:
             # like swy at max_response_bytes: a cut list, flagged in a header
             out({"status_code": 200, "headers": {"X-Swytchcode-Truncated": "true"}, "data": {"files": []}})
-        page = mine[start:start + 2]  # tiny pages to exercise paging
+        # Tiny pages exercise paging; FAKE_REAL_PAGES=1 pages like Drive (pageSize, at most 1000)
+        # so call counts match a real account.
+        step = min(size, 1000) if os.environ.get("FAKE_REAL_PAGES") else 2
+        page = mine[start:start + step]
         res = {"files": [{"id": k, "name": files[k]["name"], "mimeType": files[k]["mime"], "parents": files[k]["parents"],
                           "quotaBytesUsed": str(files[k]["size"]), "md5Checksum": files[k]["md5"], "ownedByMe": True, "trashed": False,
                           "capabilities": {"canCopy": True}, "appProperties": files[k].get("app", {}),
                           "modifiedTime": files[k].get("modified", "2026-01-01T00:00:00Z")} for k in page]}
-        if start + 2 < len(mine):
-            res["nextPageToken"] = str(start + 2)
+        if start + step < len(mine):
+            res["nextPageToken"] = str(start + step)
+        limit = int(os.environ.get("FAKE_MAX_BYTES", "0"))
+        if not limit and os.environ.get("FAKE_REAL_PAGES"):
+            mf = os.path.join(".swytchcode", "integrations", "manifest.json")
+            m = json.load(open(mf)) if os.path.exists(mf) else {}
+            limit = min([v.get("execution_policy", {}).get("max_response_bytes", 102400) for k, v in m.items() if k.startswith("google-drive")] or [102400])
+        if limit and len(json.dumps(res, ensure_ascii=False).encode()) > limit:
+            # like swy's max_response_bytes (100 KB by default): the answer is cut and flagged
+            out({"status_code": 200, "headers": {"X-Swytchcode-Truncated": "true"}, "data": {"files": []}})
         out({"status_code": 200, "data": res})
     if action == "files.create":
         k = f"n{len(files)}"
