@@ -81,6 +81,15 @@ impl Item {
 pub const SRC_TAG: &str = "swytchdrive_src";
 pub const JOB_TAG: &str = "swytchdrive_job";
 
+/// Files per listing page for swy's response limit (`None`: no limit).
+fn page_size_for(limit: Option<u64>) -> u32 {
+    match limit {
+        None => 1000,
+        // 500 bytes a file leaves room for long names: 100 KB gives 200, 1 MB gives 1,000.
+        Some(l) => ((l / 500).min(1000) as u32 / 25 * 25).max(25),
+    }
+}
+
 pub(crate) fn slow_down(code: u16, msg: &str) -> bool {
     code == 429 || (code == 403 && (msg.contains("rateLimitExceeded") || msg.contains("userRateLimitExceeded")))
 }
@@ -156,13 +165,14 @@ impl<'a> Drive<'a> {
 
     /// Every file matching `q`, page by page. Read-only.
     ///
-    /// Pages start at 200 files (about 60 KB of JSON with our field masks), under Swytchcode's
-    /// 100 KB response limit. If a page is still cut, the same page is asked for again at half
-    /// the size, down to 25: a cut page is never used.
+    /// Every page is a billed Swytchcode call. Pages are 1,000 files (Drive's maximum) when
+    /// setup raised swy's response limit to 1 MB, else 200 (about 60 KB of JSON with our field
+    /// masks, under the default 100 KB). If a page is still cut, the same page is asked for again
+    /// at half the size, down to 25, and later pages keep that size: a cut page is never used.
     fn list_all(&self, role: Role, q: &str, fields: &str, mut progress: impl FnMut(usize)) -> Result<Vec<Value>> {
         let mut files = Vec::new();
         let mut token: Option<String> = None;
-        let mut page_size: u32 = 200;
+        let mut page_size = page_size_for(self.swy.response_limit(&self.m.provider, &[&self.m.files_list]));
         loop {
             let mut params = vec![
                 ("q", q.to_string()),
@@ -354,6 +364,14 @@ mod tests {
         assert!(query_safe("1aB-_x9").is_ok());
         assert!(query_safe("x' or name contains 'a").is_err());
         assert!(query_safe("").is_err());
+    }
+
+    #[test]
+    fn pages_follow_the_response_limit() {
+        assert_eq!(page_size_for(Some(crate::swy::DEFAULT_RESPONSE_LIMIT)), 200);
+        assert_eq!(page_size_for(Some(crate::swy::RESPONSE_LIMIT as u64)), 1000);
+        assert_eq!(page_size_for(None), 1000);
+        assert_eq!(page_size_for(Some(1000)), 25);
     }
 
     #[test]
