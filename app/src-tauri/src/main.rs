@@ -42,7 +42,9 @@ impl Inventory {
 type R<T> = Result<T, String>;
 /// Every error the window shows carries its code and fix when the catalogue knows it (B6b).
 fn e<E: std::fmt::Display>(x: E) -> String {
-    swytchdrive_core::errors::explain(&format!("{x:#}"))
+    let msg = swytchdrive_core::errors::explain(&format!("{x:#}"));
+    swytchdrive_core::applog::warn(format!("command failed: {msg}"));
+    msg
 }
 
 /// Commands run on this runtime. Tokio gives it one worker per CPU, and the demo VM has one
@@ -1538,6 +1540,11 @@ fn fit_vnc(window: gtk::ApplicationWindow) {
 }
 
 fn main() {
+    swytchdrive_core::applog::set_source(match std::env::args().nth(1).as_deref() {
+        Some("mcp") => "mcp",
+        Some("bg-run") => "bg",
+        _ => "app",
+    });
     // Agentic mode: Hermes starts this binary as its only tool server. With --socket it is
     // only a bridge to the tools this app already serves; it opens no state of its own.
     #[cfg(unix)]
