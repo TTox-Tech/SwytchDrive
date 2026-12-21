@@ -193,7 +193,7 @@ The policy packs run in Swytchcode, outside the agent and outside the mover. Set
 
 | Pack | Policies | In short |
 |---|---|---|
-| [Drive and Gmail](policies/policies.json) | 17 | Only the methods a move needs. No writes to source files, apart from ownership offers and cleanup you review. No deletes, public links or outgoing mail. |
+| [Drive and Gmail](policies/policies.json) | 18 | Only the methods a move needs. No writes to source files, apart from ownership offers, removing the read access a copy gave B, and cleanup you review. No file deletes, public links or outgoing mail. |
 | [Object storage](policies/objects/policies.json) | 3 | Only copy batches, only to destinations you approved, only in the agreed batch shape. |
 
 Your team can add stricter rules in Policy Studio and see what they would hold before turning them on.
