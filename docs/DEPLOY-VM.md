@@ -304,7 +304,7 @@ podman build -f packaging/container/desktop.Containerfile -t swytchdrive-desktop
 podman save swytchdrive-desktop | gzip | ssh you@your-server 'gunzip | podman load'
 ```
 
-Once it's published you can instead pull it on the server. `scripts/vm-setup.sh` and `swytchdrive-demo` do this for you and always run the image by digest. If `cosign` is installed on the server, they first check that CI signed the image and stop if the signature does not check out; without it they say the signature was not checked (set `SWYTCHDRIVE_REQUIRE_SIGNED=1` to refuse instead). To check by hand, see [RELEASE.md](RELEASE.md#4-container-images).
+Once it's published you can instead pull it on the server. `scripts/vm-setup.sh` and `swytchdrive-demo` do this for you and always run the image by digest. They first check that CI signed the image and stop if the signature does not check out. When the server has no `cosign`, `vm-setup.sh` fetches cosign v3.1.5 into `~/.local/lib/swytchdrive/` (no sudo), the same version and SHA-256 as the step CI signs with, and hashes it again before every use; a download with the wrong hash is deleted. If it can't be fetched (or `SWYTCHDRIVE_COSIGN_INSTALL=0`), they say the signature was not checked (set `SWYTCHDRIVE_REQUIRE_SIGNED=1` to refuse instead). To check by hand, see [RELEASE.md](RELEASE.md#4-container-images).
 
 **Start it** (on the server):
 

@@ -34,6 +34,10 @@ B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one e
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
 
+## VM setup fetches a pinned cosign (F-162)
+
+22 December 2026. When the server has no `cosign`, `vm-setup.sh` and the demo launcher fetch cosign v3.1.5 into `~/.local/lib/swytchdrive/` with the SHA-256 CI's installer pins, so the image signature is checked on every update instead of being skipped. Verified with `tests/vm_update.sh` (fake download: wrong hash refused, good hash installed, reuse, tampered copy ignored). Not yet verified: the real download and `cosign verify` of a real signed image on the VM.
+
 ## Object storage plans from the spec (F-161)
 
 22 December 2026. A spec from one storage endpoint to another now plans like a Drive spec: `swytchdrive plan --spec`, the agent's `plan_from_spec` and the wizard's Build plan list both sides into `<data>/objects-plans/` and show the counts, route, skipped objects, the plan hash and the `objects copy … --approve` command. One prefix per plan, used on both sides; excludes and several prefixes are refused with a reason; `max_items` is enforced; nothing in either bucket changes. The agent hears counts and the route, never object keys, and can't start the copy. Verified with a Rust test on two local endpoints, e2e and the browser suite with mocked IPC. Not yet verified: real S3, GCS or Azure endpoints and the native window. Not built: starting, pausing and verifying the object copy from the window.
