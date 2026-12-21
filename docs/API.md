@@ -204,7 +204,7 @@ In Agentic mode Hermes starts the app binary as an MCP stdio server. Swytchcode 
 |---|---|---|
 | `status` | | Accounts, free space on B, saved plan counts, waiting request, busy flag |
 | `check_accounts` | | Both connections and the local rules (read-only) |
-| `scan_source` | | Scans A; returns a `scan_id` and top-level rows with `ref` numbers, never Drive IDs |
+| `scan_source` | `fresh` (optional) | Scans A in the background; returns a `scan_id` and top-level rows with `ref` numbers, never Drive IDs. A scan from the last 30 minutes comes back at once as done with `reused: true` unless `fresh` is true |
 | `list_folder` | `scan_id`, `ref?` | Up to 200 rows of one folder. With Private names on, rows carry `kind` instead of `name` |
 | `preview_copy_all` | | Counts for copying everything; saves nothing |
 | `draft_copy_plan` | `scan_id`, `refs` (1–200) | Saves a copy-only plan if it fits and the local rules allow it. Never transfer, never delete |

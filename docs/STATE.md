@@ -27,6 +27,10 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 When you finish a batch: move its items out of the table above only once they are verified live, add a dated section below for the new work (what works, how it was verified, what is not yet verified), and update this summary.
 
+## A recent scan is reused instead of listing A again (F-132, F-133)
+
+21 December 2026. A scan younger than 30 minutes is reused by `swytchdrive scan` (`--fresh` lists again), by the agent's `scan_source` (`fresh: true` lists again) and by the window after a restart. A move, connecting or disconnecting A, or Start fresh makes the next scan list again. "Scan for changes" now always lists. Verified with a Rust test, e2e (reuse proven with every Swytchcode call failing) and the browser suite. Not yet verified: a real Hermes following the `fresh` hint.
+
 ## Fewer billed Swytchcode calls per scan (F-131)
 
 21 December 2026. Setup raises swy's answer limit for the Drive provider to 1 MB (`manifest.json` `execution_policy.max_response_bytes`), so a listing asks for 1,000 files per call instead of 200. A scan of 11,000 items takes 12 calls instead of 56. Verified with Rust tests, e2e and a call-counting dry run against the fake. Not yet verified: the key of the Drive entry in a real `manifest.json` (it matches the provider slug or the `drive` namespace; with no match the scan keeps 200-file pages), and real swy honouring the raised limit.
