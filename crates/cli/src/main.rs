@@ -2,7 +2,7 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use swytchdrive_core::{
@@ -200,9 +200,9 @@ enum Cmd {
     #[command(subcommand)]
     Cleanup(CleanupCmd),
     /// Preview: copy between object stores (Amazon S3, Cloudflare R2, Oracle OCI, other
-    /// S3-compatible, local disk). Keys come from SWYTCHDRIVE_<ENDPOINT>_ACCESS_KEY_ID and
-    /// _SECRET_ACCESS_KEY. Copy only: never overwrites, never deletes. Every batch is checked by
-    /// Swytchcode policy first.
+    /// S3-compatible, Google Cloud Storage, Azure Blob, local disk). Keys come from the keychain
+    /// (`objects keys`) or the environment (see `objects check`). Copy only: never overwrites,
+    /// never deletes. Every batch is checked by Swytchcode policy first.
     #[command(subcommand)]
     Objects(ObjCmd),
 }
@@ -211,8 +211,9 @@ enum Cmd {
 enum ObjCmd {
     /// Install the Swytchcode provider and rule pack that check every copy batch. Run once.
     Setup,
-    /// Save a saved endpoint's access key pair in the OS keychain (read from stdin, one per
-    /// line), or --forget it. Keys there are used before environment variables.
+    /// Save a saved endpoint's secret in the OS keychain, or --forget it: an access key pair (one
+    /// per line), a GCS service account key file (`< key.json`) or an Azure account key or SAS
+    /// token. Keys there are used before environment variables.
     Keys { name: String, #[arg(long)] forget: bool },
     /// Put a destination endpoint on the approved list (or take it off with --remove).
     /// Copies to any other destination are blocked by Swytchcode policy.
@@ -247,7 +248,8 @@ enum ObjCmd {
         #[arg(long, default_value_t = swytchdrive_objects::run::DEFAULT_PARALLEL)]
         parallel: usize,
     },
-    /// Re-read every copied object from the destination and compare SHA-256.
+    /// Check every copied object at the destination: re-read and compare SHA-256, or compare the
+    /// service's checksum for a server-side copy.
     Verify { plan: std::path::PathBuf },
 }
 
@@ -353,9 +355,25 @@ fn objects(c: ObjCmd) -> Result<()> {
                 swytchdrive_core::endpoints::forget_keys(&saved)?;
                 println!("Keys for {name} removed from the keychain.");
             } else {
-                let id = read_stdin_secret("Access key ID: ")?;
-                let secret = read_stdin_secret("Secret access key: ")?;
-                swytchdrive_core::endpoints::save_keys(&data, &name, &id, &secret)?;
+                let saved = swytchdrive_core::endpoints::list(&data).into_iter().find(|x| x.name == name).context("No saved endpoint by that name.")?;
+                match (saved.kind.as_str(), saved.key_vars.first()) {
+                    ("gcs", _) => {
+                        // A key file is many lines: `swytchdrive objects keys <name> < key.json`.
+                        eprintln!("Service account key file (JSON), then end of input:");
+                        let mut json = String::new();
+                        std::io::stdin().lock().read_to_string(&mut json)?;
+                        swytchdrive_core::endpoints::save_keys(&data, &name, "", &json)?;
+                    }
+                    ("azure", Some(v)) => {
+                        let what = if v.ends_with("_SAS_TOKEN") { "SAS token: " } else { "Storage account key: " };
+                        swytchdrive_core::endpoints::save_keys(&data, &name, "", &read_stdin_secret(what)?)?;
+                    }
+                    _ => {
+                        let id = read_stdin_secret("Access key ID: ")?;
+                        let secret = read_stdin_secret("Secret access key: ")?;
+                        swytchdrive_core::endpoints::save_keys(&data, &name, &id, &secret)?;
+                    }
+                }
                 println!("Keys for {name} saved in the keychain.");
             }
         }
@@ -419,6 +437,19 @@ fn objects(c: ObjCmd) -> Result<()> {
             println!("From {} {from_prefix}", se.describe());
             println!("To   {} {to_prefix}", de.describe());
             println!("{} objects, {} to copy. {} skipped. Nothing changed yet.", sum.items, human_bytes(sum.bytes), sum.skipped);
+            let t = run::traffic(&plan, &ss, &ds)?;
+            match t.route {
+                swytchdrive_objects::store::Route::ServerSide => {
+                    println!("Route: server-side copy inside {}. No bytes pass through this machine.", se.describe());
+                    println!("Verify compares the service's checksums; it reads both copies only where the service keeps none.");
+                }
+                swytchdrive_objects::store::Route::Streamed => {
+                    println!("Route: streamed through this machine.");
+                    println!("  read from {:<12} {} ({})", se.name, human_bytes(t.source_reads), se.egress());
+                    println!("  write to {:<13} {}", de.name, human_bytes(t.dest_writes));
+                    println!("  verify reads back  {} ({})", human_bytes(t.verify_reads), de.egress());
+                }
+            }
             let hash = plan.hash()?;
             println!("Plan hash {hash}");
             println!("Copy it with: swytchdrive objects copy {} --approve {hash}", out.display());
