@@ -29,6 +29,11 @@ fn config() -> Arc<ClientConfig> {
         .clone()
 }
 
+/// The same provider for a library that asks for the process default (the updater's downloads).
+pub fn use_everywhere() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+}
+
 /// A ureq agent builder with this TLS setup. Use it for every HTTPS call instead of `ureq::post`.
 pub fn agent() -> ureq::AgentBuilder {
     ureq::AgentBuilder::new().tls_config(config())
