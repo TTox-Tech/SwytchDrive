@@ -156,6 +156,8 @@ with sync_playwright() as pl:
       }
       if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; if(window.noSpace) return {job:'', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, unchanged:0, skipped:[], shortcuts:0, others:window.savedSpec.scope.owned_only ? 0 : window.others ?? 0, left_behind:{copies:2,shared:1,shortcuts:0,google:0}, needed:'2 KB', free:'1 KB', margin:'1 GB', fits:false, copy_size:'2 KB', copy_days:0}; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], shortcuts:0, others:window.savedSpec.scope.owned_only ? 0 : window.others ?? 0, left_behind:{copies:2,shared:1,shortcuts:0,google:0}, needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true, copy_size:'1.6 TB', copy_days:3}; }
       if(name==='objects_plan_from_spec') { window.objectsPlan = opts; return {path:'/data/swytchdrive/objects-plans/5eed5eed5eed.db', source:'aws my-archive', dest:'r2 photos', prefix:'photos/', items:1200, bytes:3.4e9, skipped:2, skips:[['photos/a.jpg','photos/a.jpg is already in the destination with the same size; not copied again']], route:'streamed', source_reads:3.4e9, dest_writes:3.4e9, verify_reads:3.4e9, hash:'ab12cd34ef56'+'0'.repeat(52), command:'swytchdrive objects copy /data/swytchdrive/objects-plans/5eed5eed5eed.db --approve ab12cd34ef56'+'0'.repeat(52), notes:['An object already at the destination is never overwritten: it is listed as skipped.']}; }
+      if(name==='share_people') return window.peopleList ?? [{reach:'person',who:'asha@example.org',files:212,from:'edit',to:'edit'},{reach:'group',who:'team@example.org',files:96,from:'view',to:'edit'},{reach:'link',who:'',files:4,from:'view',to:'view'}];
+      if(name==='share_again') { window.sharedAgain = true; return [{path:'Photos/one.jpg',who:'team@example.org',why:'invalidSharingRequest'}]; }
       if(name==='filter_count') { window.counted = opts; return {items: opts.filter.types ? 1 : 2, size:'1 KB', of:2}; }
       if(name==='job_view' && window.trialView) return structuredClone(window.trialView);
       if(name==='objects_status') return window.objStatus ?? null;
@@ -907,6 +909,26 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Start move", exact=True).click()
     page.locator("dialog").get_by_text("1 file is shared with other people. Your copy starts private.", exact=True).wait_for()
     page.locator("dialog").get_by_role("button", name="Cancel", exact=True).click()
+    # F-212: pick who gets the same access to the copies. A public link can't be picked, and Google mails nobody unless asked.
+    page.get_by_role("button", name="Share again", exact=True).click()
+    page.get_by_role("heading", name="People who can open your files today").wait_for()
+    assert page.get_by_label("Access in the new account for Anyone with the link").is_disabled()
+    assert page.get_by_label("Access in the new account for asha@example.org").input_value() == "", "nobody is picked beforehand"
+    page.get_by_text("Differs by file", exact=True).wait_for()
+    assert not page.get_by_label("Let Google email these people about it").is_visible()
+    page.get_by_label("Access in the new account for asha@example.org").select_option("yes")
+    assert page.get_by_label("Let Google email these people about it").is_visible()
+    page.get_by_role("button", name="Add to plan", exact=True).click()
+    page.get_by_text("Shared again with 1 person", exact=True).wait_for()
+    assert page.evaluate("window.savedSpec.share") == {"people": ["asha@example.org"]}
+    page.get_by_role("button", name="Start move", exact=True).click()
+    page.locator("dialog").get_by_text("1 person gets access to the copies. Google sends no email.", exact=True).wait_for()
+    page.locator("dialog").get_by_role("button", name="Cancel", exact=True).click()
+    page.get_by_role("button", name="Change people", exact=True).click()
+    page.get_by_label("Access in the new account for asha@example.org").select_option("")
+    page.get_by_role("button", name="Add to plan", exact=True).click()
+    page.get_by_role("button", name="Share again", exact=True).wait_for()
+    assert page.evaluate("window.savedSpec.share === undefined")
     page.evaluate("window.others = 0")
     # Not enough space: say what is needed, and offer fewer folders instead of a start button.
     page.evaluate("window.noSpace = true; import('/js/app.js').then(m=>m.go('plan'))")
@@ -1587,6 +1609,14 @@ with sync_playwright() as pl:
     page.wait_for_function("window.started")
     assert page.evaluate("[window.copiedAgain, window.started]") == [{"ids": []}, {"plan": "run3", "first": None}]
     page.evaluate("import('/js/state.js').then(m=>{m.S.running=false})")
+    # F-212: access the move could not give is one of the last steps; a refusal is named with its reason.
+    page.evaluate("""window.trialView={id:'run4',source:'a@example.org',dest:'b@example.org',resumable:false,matched:0,rows:[],progress:{done:2,total:2,failed:0,waiting:0,shares_left:0,access_left:1},
+      groups:[{name:'Photos',items:2,verified:2,copy:2,transfer:0,failed:0,waiting:0,mismatch:0,skipped:0,unhashed:0}]}; import('/js/app.js').then(a=>a.go('verify'))""")
+    page.get_by_text("1 share is still missing.", exact=True).wait_for()
+    page.get_by_role("button", name="Share now", exact=True).click()
+    page.locator("dialog").get_by_role("cell", name="invalidSharingRequest", exact=True).wait_for()
+    page.locator("dialog").get_by_role("button", name="Done", exact=True).click()
+    page.evaluate("window.trialView=null; import('/js/state.js').then(m=>{m.S.job=null})")
     # F-203: a message whose import lost its answer waits for the person; each has three answers.
     page.evaluate("""window.mailJob={id:'mail1',source:'a@example.org',dest:'b@example.org',query:'',progress:{total:40,done:38,verified:0,failed:0,unsure:2,skipped:0},notes:[],unsure:[['m1','ab12@mail.example.org'],['m2',null]]};
       import('/js/state.js').then(m=>{m.S.accounts.source={email:'a@example.org'}; return import('/js/app.js')}).then(a=>a.go('mail'))""")

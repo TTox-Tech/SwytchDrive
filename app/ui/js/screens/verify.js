@@ -44,6 +44,13 @@ async function mismatches(v) {
 }
 const rowsTable = (rows, title) => table([t("scan.name"), t("move.folder"), t("verify.different")], rows.slice(0, 50).map(r => { const [name, folder] = splitPath(r.path); return [{ name }, { note: folder }, { note: r.note ?? t("verify.notChecked") }]; }), t(title));
 
+// Google or a rule said no: who, which copy, and the reason as it was given.
+function noAccess(rows) {
+  const d = dialog({ title: plural("share.refused", rows.length, { n: n(rows.length) }), body: [el("p", { className: "quiet" }, t("share.refusedText")), el("div", { className: "plain" }, table([t("share.person"), t("share.copy"), t("plan.reason")], rows.map(r => [{ name: r.who }, { note: r.path }, { note: r.why }]), t("share.last")))],
+    actions: [button(t("plan.done"), () => d.close(), { primary: true })] });
+  d.classList.add("roomy");
+}
+
 // Ready to use the new account: what is left to do, in order, each with its own way to do it.
 function lastSteps(v, passed) {
   const p = v.progress, step = (kind, title, text, act) => el("li", {}, el("div", { className: `state ${kind} grow` }, el("span", { className: "dot", ariaHidden: "true" }), el("div", {}, el("strong", {}, title), el("br"), el("span", { className: "quiet" }, text))), act ?? "");
@@ -52,6 +59,11 @@ function lastSteps(v, passed) {
   return el("section", { className: "last" }, el("h2", {}, t("last.title")), el("ul", { className: "lines box steps" },
     step("quiet", t("last.changes"), t("last.changesText", { from: v.source }), changes),
     p.shares_left ? step("pending", t("last.access"), plural("move.sharesLeft", p.shares_left, { n: n(p.shares_left), to: v.dest }), button(t("move.removeAccess"), ev => busy(ev.currentTarget, async () => { await call("remove_access"); go("verify", { focus: false }); }), { disabled: S.running })) : step("ok", t("last.noAccess"), t("last.noAccessText", { to: v.dest })),
+    p.access_left ? step("pending", t("share.last"), plural("share.left", p.access_left, { n: n(p.access_left) }), button(t("share.now"), ev => busy(ev.currentTarget, async () => {
+      const refused = await call("share_again");
+      await go("verify", { focus: false });
+      if (refused.length) noAccess(refused);
+    }), { disabled: S.running })) : "",
     step("quiet", t("last.cleanup"), t("cleanup.askText"), button(t("cleanup.review"), () => go("cleanup"), { disabled: !passed }))));
 }
 

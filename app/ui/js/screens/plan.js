@@ -107,18 +107,18 @@ function staying(p) {
 }
 
 // What Google does not let a copy bring along, counted for this plan, with the choice each one has.
-function keeps(p, rerender) {
+function keeps(p, rerender, large) {
   const b = p.left_behind, change = () => button(t("check.owner"), compareMethods, { flat: true });
   const rows = [
     p.others || D.ownedOnly ? ["check.others", p.others, D.ownedOnly ? "check.othersLeft" : "check.othersCopied", othersFlip(rerender)] : null,
-    b.shared ? ["check.shared", b.shared, "check.sharedText", ""] : null,
+    b.shared ? ["check.shared", b.shared, D.share.people.length && !large ? "check.sharedWith" : "check.sharedText", large ? "" : button(t(D.share.people.length ? "check.people" : "check.share"), () => go("people"), { flat: true })] : null,
     b.copies ? ["check.history", b.copies, "check.historyText", change()] : null,
     p.shortcuts ? ["check.shortcuts", p.shortcuts, "check.shortcutsText", ""] : null,
     b.shortcuts ? ["check.loose", b.shortcuts, "check.looseText", ""] : null,
     b.google ? ["check.google", b.google, "check.googleText", ""] : null,
   ].filter(Boolean);
   return rows.length ? el("section", {}, el("h2", {}, t("check.title")), el("div", { className: "plain" }, table([t("check.found"), `#${t("scan.items")}`, t("check.happens"), t("check.choice")],
-    rows.map(([k, count, text, act]) => [t(k), { num: n(count) }, { note: t(text) }, act]), t("check.title")))) : null;
+    rows.map(([k, count, text, act]) => [t(k), { num: n(count) }, { note: text === "check.sharedWith" ? plural("check.sharedWith", D.share.people.length, { n: n(D.share.people.length) }) : t(text) }, act]), t("check.title")))) : null;
 }
 
 // Files that belong to other people: B gets copies, unless the person leaves them out.
@@ -130,7 +130,8 @@ function confirmStart(p, name) {
   const d = dialog({ title: t("plan.startTitle"), body: [
     el("p", {}, p.transfer && p.copy ? plural("plan.startBoth", p.in_scope, what) : p.transfer ? plural("plan.startTransfer", p.in_scope, what) : plural("plan.startCopy", p.in_scope, what)),
     p.transfer ? el("p", {}, plural("plan.startAccept", p.transfer, { n: n(p.transfer), to })) : null,
-    p.left_behind.shared ? el("p", {}, plural("plan.sharedStart", p.left_behind.shared, { n: n(p.left_behind.shared) })) : null,
+    p.left_behind.shared && !D.share.people.length ? el("p", {}, plural("plan.sharedStart", p.left_behind.shared, { n: n(p.left_behind.shared) })) : null,
+    p.left_behind.shared && D.share.people.length ? el("p", {}, D.share.email ? plural("share.startEmail", D.share.people.length, { n: n(D.share.people.length) }) : plural("share.start", D.share.people.length, { n: n(D.share.people.length) })) : null,
     p.copy > TRY ? el("p", { className: "quiet" }, t("try.text", { n: TRY })) : null,
     el("p", { className: "quiet" }, t("plan.startPause"))].filter(Boolean), actions: [button(t("plan.cancel"), () => d.close()),
     p.copy > TRY ? button(t("try.start", { n: TRY }), () => { askToNotify(); d.close(); go("move", { start: true, plan: p.job, first: TRY }); }) : null, yes].filter(Boolean) });
@@ -226,7 +227,7 @@ export default {
         el("div", {},
           el("section", {}, el("div", { className: "sectionhead" }, el("h2", {}, t("plan.folders")), button(t("plan.whichLink"), compareMethods, { flat: true })), groupTable(p.groups, g => methodPick(g, rerender)),
             p.unchanged ? el("p", { className: "quiet small" }, plural("plan.unchanged", p.unchanged, { n: n(p.unchanged) })) : null, filtered() ? el("p", { className: "quiet small" }, t("filter.planned")) : null),
-          keeps(p, rerender),
+          keeps(p, rerender, large),
           large ? el("p", { className: "quiet small" }, t("plan.tooMany")) : options(rerender), staying(p)),
         summary(plural("plan.itemsSize", p.in_scope, { n: n(p.in_scope), size: p.needed }), [["connect.from", from], ["connect.to", to],
           ["plan.freeAfter", p.free_after ?? t("connect.noLimit")], ["plan.time", copyTime(p)],
