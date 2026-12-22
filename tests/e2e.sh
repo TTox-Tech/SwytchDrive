@@ -89,6 +89,21 @@ grep -q "Browser launch failed" "$T/failed"
 $BIN connect source --email a@example.com >"$T/sent" 2>&1
 if grep -q 'https://' "$T/sent" "$T/failed"; then exit 1; fi
 ok "connect A, reject failed opener and suppress private links"
+# F-234: another Swytchcode account signs in, and the project still names the first one's workspace.
+wsp() { python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); w=json.loads(sys.argv[2]); w is None or s.update(workspaces=w); json.dump(s, open(sys.argv[1], "w")); print(*sorted(s["workspaces"]))' "$FAKE_STATE" "${1:-null}"; }
+linked() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["workspace"])' "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/tooling.json"; }
+[ "$(wsp)" = swytchdrive ] && [ "$(linked)" = swytchdrive ]
+own=$(python3 -I -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["workspaces"]))' "$FAKE_STATE")
+wsp '{}' >/dev/null; $BIN connect source --email a@example.com >/dev/null 2>&1
+[ "$(wsp)" = swytchdrive ]; ok "an account without a workspace gets one by itself"
+wsp '{"team":"33333333-3333-4333-8333-333333333333","photos":"44444444-4444-4444-8444-444444444444"}' >/dev/null
+if $BIN connect source --email a@example.com >"$T/ws" 2>&1; then exit 1; fi; grep -q "E-113" "$T/ws"
+if $BIN setup >"$T/ws" 2>&1; then exit 1; fi; grep -q "these workspaces: team, photos" "$T/ws"
+if $BIN setup --workspace tema >"$T/ws" 2>&1; then exit 1; fi; grep -q 'no workspace named "tema"' "$T/ws"; [ "$(linked)" = swytchdrive ]
+$BIN setup --workspace photos >/dev/null; [ "$(linked)" = photos ]; $BIN connect source --email a@example.com >/dev/null 2>&1
+ok "an account with several is asked, a typo makes none, and the choice is used"
+wsp "$own" >/dev/null; $BIN connect source --email a@example.com >/dev/null 2>&1; [ "$(linked)" = swytchdrive ]; ok "the first account gets its own workspace back"
+SWYTCHDRIVE_HOME=$T/fresh $BIN setup >/dev/null; [ "$(SWYTCHDRIVE_HOME=$T/fresh linked)" = swytchdrive ]; ok "a first setup, already signed in, uses the account's workspace"
 $BIN connect dest --email B@Example.com >/dev/null; ok "connect B (email check ignores case)"
 $BIN status > "$T/st.txt" 2> "$T/st.err"; grep -q "20 GB plan" "$T/st.txt"; ok "status shows plan from limit"
 grep -q "^Swytchcode calls: 2 this run, [0-9]* this month on this device.$" "$T/st.err"
@@ -107,7 +122,7 @@ done
 python3 -I - "$T/report" <<'CHECK'
 import json, sys
 report = json.load(open(sys.argv[1]))
-assert report["production"] and report["workspace"] == "fixture"
+assert report["production"] and report["workspace"] == "swytchdrive"
 assert report["inventory"] == dict(files=2, subfolders=1, restricted=0, copy_bytes=5<<30)
 assert "example.com" not in str(report) and "a.jpg" not in str(report)
 CHECK
@@ -515,6 +530,8 @@ python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]));assert s['connecte
 ls "$SWYTCHDRIVE_HOME"/moves/*/*.head.sdv > /dev/null; ! grep -rqa "example\.com" "$SWYTCHDRIVE_HOME"/moves/*/*.sdv
 [ -s "$SWYTCHDRIVE_HOME/calls.log" ]; ok "reset keeps the move in history and the audit log"
 $BIN reset > /dev/null; ok "reset disconnects both accounts and is safe to repeat"
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"status","arguments":{}}}' | $BIN mcp 2>/dev/null > "$T/next"
+grep -q "ask_person now with these fields: source_account, dest_account" "$T/next"; ok "the agent is told to open the account form when none is connected"
 $BIN reset --sign-out | grep -q "signed out of Swytchcode"
 python3 -I -c "import json,sys;assert not json.load(open(sys.argv[1]))['logged_in']" "$FAKE_STATE"; ok "reset --sign-out ends the Swytchcode session"
 # Swytchcode out of reach: the local copies go, the waiting move request goes, and the reset

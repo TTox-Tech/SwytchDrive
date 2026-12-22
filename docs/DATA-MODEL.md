@@ -24,6 +24,7 @@ SwytchDrive has no database. A move needs one job record and one scan, so it use
 | Scan | `<data>/scan.sdv` | same | Yes (SDV2) |
 | Migration spec | `<data>/spec.sdv` | same | Yes (SDV2; schema [migration-spec.v1.json](schema/migration-spec.v1.json)) |
 | Account in use | `<data>/account` (0600), a hash | same | No (a hash of the Swytchcode sign-in or workspace) |
+| Workspace of each account | `<data>/workspaces.sdv`, account hash to workspace name | same | Yes |
 | Past moves | `<data>/moves/<account>/<id>.sdv` (Gmail: `<id>.mail.sdv`) and `<id>.head.sdv`, specs beside them as `spec-<time>.sdv` | same | Yes |
 | Swytchcode project | `<data>/swy-project/` | same | No (rules and lists only) |
 | Settings | `<data>/settings.json` (0600): `agent`, `mode`, `private_names` | same | No (no secrets) |

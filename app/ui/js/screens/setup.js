@@ -5,6 +5,7 @@ import { el, button, quiet, busy, dialog, toggle } from "../ui.js";
 import { S, setAssistant, setMode } from "../state.js";
 import { AGENTS, connectAgent, autoStartHermes, chatOn, hideNames, seesLine } from "../gateway.js";
 import { go } from "../app.js";
+import { workspaceField } from "../workspace.js";
 import { t } from "../strings.js";
 
 const signedIn = d => !!(d?.session || d?.token || d?.environment);
@@ -120,21 +121,32 @@ export default {
     };
 
     // Installs the methods and the policy once. A pasted key stays in this closure only.
-    const prepare = async token => {
-      if (S.doctor?.configured && !token) return mode();
+    const prepare = async (token, pick = null) => {
+      const ready = S.doctor?.configured && !token && !pick;
       show("setup.prepTitle", t("setup.prepText"), el("p", { className: "state pending", role: "status" }, el("span", { className: "dot", ariaHidden: "true" }), t("setup.prepWait")));
       try {
-        await quiet("setup", { token, workspaceName: null });
+        // Set up already: only see that the workspace is one of the account now signed in.
+        const names = ready ? await quiet("check_workspace") : await quiet("setup", { token, workspaceName: pick?.name ?? null, create: !!pick?.create });
+        if (names) return workspace(token, names);
+        if (ready) return mode();
         await refresh();
         if (!S.doctor.configured || !signedIn(S.doctor)) throw t("setup.incomplete");
         mode();
       } catch (e) {
         const why = String(e);
+        if (ready && !/not signed in|refused/i.test(why)) return mode();
         if (why.startsWith("Policy pack differs.")) return rules(token);
         const text = setupProblem(why);
         if (token) return apiKey(text);
         show("setup.prepFailTitle", text, button(t("setup.again"), () => prepare(null), { primary: true }), button(t("setup.otherAccount"), signOut, { flat: true }));
       }
+    };
+    const workspace = (token, names) => {
+      const pick = workspaceField(names), out = el("p", { role: "status", className: "small bad" });
+      show("workspace.title", t("workspace.text"), pick.view,
+        button(t("setup.continue"), ev => busy(ev.currentTarget, async () => {
+          try { await prepare(token, pick.value()); } catch (e) { out.textContent = String(e); }
+        }), { primary: true }), out, foot(t("workspace.later")));
     };
     // The installed policy is from another version, or was edited. It is never replaced silently.
     const rules = token => {

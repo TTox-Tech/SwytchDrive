@@ -1,10 +1,11 @@
 // Settings: a list of sections on the left, plain rows on the right. A row says what is set and has
 // the buttons that change it. Accounts, storage and policies have their own places in the menu.
-import { el, button, chip, quiet, busy, head, line, lines, table, toggle, dialog, confirm, say, activity, n } from "../ui.js";
+import { el, button, chip, quiet, busy, head, line, lines, table, toggle, dialog, confirm, say, activity, n, connectionProblem } from "../ui.js";
 import { S, setAssistant } from "../state.js";
 import { AGENTS, agenticMode, askAgentKey, askGeminiKey, canStart, changeMode, codeBox, hideNames, installAgent, modelName, restartHermes, seesLine, signInChatGPT, startHermes, stopHermes } from "../gateway.js";
 import { allowGoogle } from "../addaccount.js";
 import { offerFreshStart } from "../fresh.js";
+import { chooseWorkspace } from "../workspace.js";
 import { askToNotify } from "../notify.js";
 import { setupProblem } from "./setup.js";
 import { go, showShortcuts } from "../app.js";
@@ -25,7 +26,6 @@ const act = (out, label, run, opts = {}) => button(label, ev => busy(ev.currentT
 }), opts);
 const guard = () => { if (S.running) throw t("settings.moveFirst"); };
 const text = (key, props = {}) => el("input", { type: "text", autocomplete: "off", spellcheck: false, ariaLabel: t(key), ...props });
-const field = (key, input) => el("label", { className: "field" }, el("span", {}, t(key)), input);
 
 export default {
   async render(main, opts = {}) {
@@ -45,7 +45,7 @@ export default {
 
 const PAGES = { swytchcode, agent, approvals, data, device, advanced };
 
-async function swytchcode() {
+async function swytchcode(out) {
   const [d, info, spent] = await Promise.all([quiet("doctor").catch(() => S.doctor ?? {}), quiet("settings_info").catch(() => null), readUsage()]);
   S.doctor = d;
   const signOut = () => confirm({ title: t("setup.outTitle"), text: t("setup.outText", { who: d.session ?? t("setup.thisAccount") }), yes: t("setup.out"), run: async () => {
@@ -72,17 +72,6 @@ async function swytchcode() {
     S.doctor = await quiet("doctor").catch(() => ({ ...d, token: false }));
     go(S.doctor.session || S.doctor.environment ? "settings" : "setup");
   } });
-  const workspace = () => {
-    const name = text("settings.workspaceName", { maxLength: 128 });
-    confirm({ title: t("settings.workspaceTitle"), text: [t("settings.workspaceText"), field("settings.workspaceName", name)], note: t("settings.workspaceNote"), yes: t("settings.change"), run: async () => {
-      if (!name.value.trim()) throw t("settings.workspaceEmpty");
-      guard();
-      await quiet("change_workspace", { name: name.value.trim() });
-      say(t("settings.workspaceDone"));
-      again();
-    } });
-    name.focus();
-  };
   const fresh = async () => {
     S.accounts = await quiet("accounts").catch(() => S.accounts);
     offerFreshStart({ unfinished: !!S.job?.resumable, onDone: signedOut => go(signedOut ? "setup" : "accounts") });
@@ -96,7 +85,10 @@ async function swytchcode() {
         : d.environment ? null : button(t("setup.browser"), () => go("setup", { browser: d.token }), { disabled: S.running })),
     line(t("setup.key"), t(d.token ? "accounts.keysSaved" : d.environment ? "settings.keyEnv" : "settings.keyNone"), t("settings.keyNote"),
       button(t(d.token ? "settings.replace" : "settings.add"), addKey, { disabled: S.running }), d.token ? button(t("settings.forget"), forgetKey, { disabled: S.running }) : null),
-    line(t("settings.workspace"), d.workspace || t("settings.workspaceDefault"), t("settings.workspaceHint"), button(t("settings.change"), workspace, { disabled: S.running })),
+    line(t("settings.workspace"), d.workspace || t("settings.workspaceDefault"), t("settings.workspaceHint"), button(t("settings.change"), ev => busy(ev.currentTarget, async () => {
+      out.textContent = "";
+      try { await chooseWorkspace(again); } catch (e) { out.textContent = connectionProblem(e); }
+    }), { disabled: S.running })),
     line(t("settings.usage"), spent ? usageOf(spent) : t("settings.unknown"), spent ? usageNote(spent) : null),
     line(t("settings.google"), t("settings.googleText"), t("settings.googleNote"), button(t("connect.gmailOpen"), allowGoogle, { disabled: !d.configured })),
     line(t("settings.folder"), el("code", {}, info?.project ?? t("settings.unknown")), t("settings.folderNote")),

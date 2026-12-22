@@ -31,6 +31,12 @@ pub(crate) enum Cmd {
         /// integrations/backups/ and install this version's pack.
         #[arg(long)]
         replace_pack: bool,
+        /// The Swytchcode workspace to use, when your account has several.
+        #[arg(long, value_name = "NAME")]
+        workspace: Option<String>,
+        /// Make that workspace if your account does not have it.
+        #[arg(long, requires = "workspace")]
+        create: bool,
     },
     /// Sign in to Swytchcode in your browser (instead of an API key).
     Login,
