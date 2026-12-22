@@ -114,7 +114,7 @@ pub fn device_seed() -> Result<zeroize::Zeroizing<[u8; 64]>> {
 
 /// The report body for the saved plan: counts, fingerprint and audit chain head. No names.
 pub fn body(data: &Path) -> Result<String> {
-    let job = crate::job::Job::load(data)?.context("No saved plan yet.")?;
+    let job = crate::job::Job::view(data)?.context("No saved plan yet.")?;
     let p = job.progress();
     let skipped = job.entries.iter().filter(|e| e.status == crate::job::Status::Skipped).count();
     let verified = job.entries.iter().filter(|e| e.status == crate::job::Status::Verified).count();

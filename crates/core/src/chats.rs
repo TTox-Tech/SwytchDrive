@@ -10,7 +10,9 @@ use crate::vault;
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// Messages kept per chat. Older ones stay readable in the file's earlier saves only until then.
 pub const MAX_MESSAGES: usize = 2000;
@@ -114,6 +116,25 @@ impl Store {
         Ok(chat)
     }
 
+    /// The chat, to list or search. Kept in this process until its file changes (F-216).
+    fn look(&self, id: &str) -> Result<Arc<Chat>> {
+        type Seen = (std::time::SystemTime, u64, Arc<Chat>);
+        static KEPT: LazyLock<Mutex<HashMap<PathBuf, Seen>>> = LazyLock::new(Default::default);
+        let path = self.path(id)?;
+        let meta = std::fs::metadata(&path)?;
+        let (at, len) = (meta.modified()?, meta.len());
+        let mut kept = KEPT.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((a, l, chat)) = kept.get(&path) {
+            if (*a, *l) == (at, len) {
+                return Ok(chat.clone());
+            }
+        }
+        kept.retain(|p, _| p.exists());
+        let chat = Arc::new(self.load(id)?);
+        kept.insert(path, (at, len, chat.clone()));
+        Ok(chat)
+    }
+
     pub fn save(&self, chat: &mut Chat) -> Result<()> {
         let path = self.path(&chat.id)?;
         if chat.messages.len() > MAX_MESSAGES {
@@ -208,7 +229,7 @@ impl Store {
         for entry in std::fs::read_dir(&self.dir)? {
             let name = entry?.file_name().to_string_lossy().into_owned();
             let Some(id) = name.strip_suffix(".sdv") else { continue };
-            let Ok(chat) = self.load(id) else { continue };
+            let Ok(chat) = self.look(id) else { continue };
             if let Some(q) = &query {
                 if !chat.title.to_lowercase().contains(q) && !chat.messages.iter().any(|m| m.text.to_lowercase().contains(q)) {
                     continue;
