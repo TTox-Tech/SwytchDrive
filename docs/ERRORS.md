@@ -15,6 +15,9 @@ Every error a person is likely to meet carries a code and the fix, in the CLI, t
 | E-109 | Item not found in Google | It was moved or deleted since the scan. Scan again, then plan again. |
 | E-110 | Response cut short | Nothing was acted on. Try again; the scan asks for smaller pages. |
 | E-111 | Took too long | Check the network, then try again. A move picks up where it stopped. |
+| E-112 | Saved API key refused | Forget the key in Settings, under Swytchcode, to use your browser sign-in, or replace it with a working key. |
+| E-113 | No workspace linked | Choose your workspace in Settings, under Swytchcode, then add the account again. |
+| E-114 | Swytchcode out of reach | Check the internet connection of this computer, then try again. |
 | E-201 | No scan yet | Scan the source account first: New move in the app, or `swytchdrive scan`. |
 | E-202 | Scan is out of date | Scan again so the plan uses the account that is connected now. |
 | E-203 | Source and destination are the same | Choose a different destination account. |

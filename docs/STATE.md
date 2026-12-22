@@ -4,6 +4,8 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
+22 December 2026. When a Google account can't be added, the app says why: the saved API key was refused, the sign-in is missing or expired, no workspace is linked, Swytchcode is out of reach, or another task is running (F-186). Settings names the sign-in in use when both a key and a browser sign-in exist. `swy` 2.28.5 doesn't tell which account an API key belongs to, so the app can't compare the two. Verified with the Rust tests and the desktop smoke test (Chromium, mocked IPC), not yet on the VM. Still open: Start fresh keeps the last plan, activity and logs on screen.
+
 22 December 2026. The demo launcher says when the passphrase was empty or wrong and asks again (F-185). Verified with `tests/vm_update.sh` (fake Podman), not yet on the VM.
 
 22 December 2026, first fixes from the full audit (F-179 to F-184). Taking the read shares back keeps access the destination already had. Approve counts only for the request on the card. Gmail answers can hold a whole message. The chat filter knows more key formats. A cut or deleted audit log shows. A disconnect is checked. Verified with the Rust tests, `tests/e2e.sh` and the other fake-based suites, and the desktop smoke test (Chromium, mocked IPC). Not verified live: Google returning `permissionIds` through Swytchcode, a large message through real Gmail, a real wrong-account disconnect. Still open from the audit: the agent sandbox leaves the home folder open, and the VM image runs the agent without one. Next: gate R with three files.

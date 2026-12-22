@@ -249,6 +249,11 @@ export function connectionProblem(error, polling = false) {
   if (message.includes("you typed") && message.includes("may still")) return t("signin.wrongKept");
   if (message.includes("wrong account") || message.includes("you typed")) return t("signin.wrong");
   if (message.includes("no usable https")) return t("signin.noLink");
+  if (message.includes("refused the saved api key")) return t("signin.keyRefused");
+  if (message.includes("not signed in to swytchcode")) return t("signin.signedOut");
+  if (message.includes("no swytchcode workspace")) return t("signin.noWorkspace");
+  if (message.includes("swytchcode can't be reached")) return t("signin.offline");
+  if (!polling && message.includes("swytchdrive is busy")) return t("signin.busy");
   if (message.includes("another swytchdrive")) return t("signin.moving");
   return polling ? null : t("signin.failed");
 }

@@ -87,7 +87,9 @@ async function swytchcode() {
     offerFreshStart({ unfinished: !!S.job?.resumable, onDone: signedOut => go(signedOut ? "setup" : "accounts") });
   };
   return lines(
-    line(t("connect.account"), d.session ?? t(d.token || d.environment ? "settings.withKey" : "settings.signedOut"), d.session ? t("settings.withBrowser") : null,
+    line(t("connect.account"), d.token || d.environment ? t("settings.withKey") : d.session ?? t("settings.signedOut"),
+      // swy uses a key before the browser sign-in, so the line names what is really in use.
+      !d.session ? null : d.token ? t("settings.keyWins", { who: d.session }) : d.environment ? null : t("settings.withBrowser"),
       d.session ? button(t("setup.out"), signOut, { disabled: S.running }) : d.token || d.environment ? null : button(t("setup.browser"), () => go("setup"))),
     line(t("setup.key"), t(d.token ? "accounts.keysSaved" : d.environment ? "settings.keyEnv" : "settings.keyNone"), t("settings.keyNote"),
       button(t(d.token ? "settings.replace" : "settings.add"), addKey, { disabled: S.running }), d.token ? button(t("settings.forget"), forgetKey, { disabled: S.running }) : null),

@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-186 | 2026-12-22 | Adding a Google account failed with one message for every reason, and Settings named the wrong sign-in | Maintainer, first run on the VM after PR 97 |
 | F-185 | 2026-12-22 | The demo launcher closed without a word when the passphrase was left empty | Maintainer, first launch on the VM after PR 97 |
 | F-184 | 2026-12-22 | SwytchDrive said an account was disconnected when it was not | Full audit of `main` (M8) |
 | F-183 | 2026-12-22 | Cutting the end off the audit log, or deleting it, still showed as intact | Full audit of `main` (H7) |
@@ -182,6 +183,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-186 · The real reason a Google account could not be added was hidden
+- **Symptom.** On the VM, **Add** answered "The sign-in could not start" after an API key and after a browser sign-in. Nothing said which of the two was used, or what Swytchcode refused.
+- **Cause.** `connection_failure` kept two codes and turned everything else into one sentence, also in the app log. `swy` uses a saved API key before the browser sign-in, but Settings showed the browser account as the one in use.
+- **Fix.** Our own words for a refused key, a missing or expired sign-in, no linked workspace, no network and a busy device (E-112 to E-114). The app log keeps swy's text without links or addresses. Settings says when the saved key is used in place of the browser sign-in.
+- **Not covered.** What failed on the VM is not confirmed yet. `swy whoami` only says "service token" for a key, so the app can't show whose key it is.
+- **Regression check.** `swy::tests::connection_failures_expose_only_known_codes`, desktop smoke "F-186".
+- **Lesson.** When a secret may be in an error, sort it into known reasons. Don't replace it with one sentence.
 
 ### F-185 · An empty passphrase closed the launcher silently
 - **Cause.** The update step of `vm-setup.sh` left with status 1 and no message on an empty passphrase, and gave one try only. Typing shows nothing, so a missed paste looked like a crash.

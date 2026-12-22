@@ -35,6 +35,12 @@ pub const CATALOGUE: &[Entry] = &[
         fix: "It was moved or deleted since the scan. Scan again, then plan again." },
     Entry { code: "E-110", matches: &["cut the response at its size limit"], title: "Response cut short",
         fix: "Nothing was acted on. Try again; the scan asks for smaller pages." },
+    Entry { code: "E-112", matches: &["refused the saved api key"], title: "Saved API key refused",
+        fix: "Forget the key in Settings, under Swytchcode, to use your browser sign-in, or replace it with a working key." },
+    Entry { code: "E-113", matches: &["no swytchcode workspace is linked"], title: "No workspace linked",
+        fix: "Choose your workspace in Settings, under Swytchcode, then add the account again." },
+    Entry { code: "E-114", matches: &["swytchcode can't be reached"], title: "Swytchcode out of reach",
+        fix: "Check the internet connection of this computer, then try again." },
     // 2xx: plans and moves
     Entry { code: "E-201", matches: &["no scan yet", "scan first", "scan the source first"], title: "No scan yet",
         fix: "Scan the source account first: New move in the app, or `swytchdrive scan`." },
