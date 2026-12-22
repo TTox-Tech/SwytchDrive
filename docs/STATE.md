@@ -4,6 +4,8 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
+22 December 2026. The CLI shortens account addresses in what it prints (F-233). Verified with the core tests, `tests/e2e.sh` and a local CodeQL run.
+
 22 December 2026. An image build that fails is tried once more after the base image registry answers again (F-232). The second try has not been seen working.
 
 22 December 2026. CI tries each image upload up to five times, because the registry refused uploads after two merges and `main` had no VM image (F-231). Checked with a scripted `docker`, not yet on `main`.

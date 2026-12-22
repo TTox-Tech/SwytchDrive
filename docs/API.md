@@ -257,7 +257,7 @@ Common messages:
 
 | Message | Cause | Fix |
 |---|---|---|
-| `you typed X but signed in as Y` | Wrong Google account in the browser | Connect again and pick the right account |
+| `you typed X but signed in as Y` | Wrong Google account in the browser. The CLI shortens both addresses | Connect again and pick the right account |
 | `source and destination are the same account` | A = B | Connect a different B |
 | `not enough space in B. Free up space or upgrade…` | B too small | Upgrade B's storage or pick less |
 | `a move is half done; finish it with swytchdrive move…` | A started job exists | Finish it, or delete `job.db` to start over |
