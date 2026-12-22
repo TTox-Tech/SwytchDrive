@@ -170,7 +170,7 @@ Setup, in order:
 
 ## 6. Desktop UI
 
-- Headless walkthrough: Xvfb + `xdotool` drives the debug build against the fake. It screenshots each screen into `docs/screenshots/`.
+- Headless walkthrough: Xvfb + `xdotool` drives the debug build against the fake.
 - `tests/desktop_smoke.py` ends with an axe-core 4.14.1 pass (WCAG 2.2 A and AA) on every screen in both views at 1280 and 640 px and on the shortcuts dialog; any violation fails (UX-8).
 - `tests/ui_strings.py`: every text key used exists in `app/ui/js/strings.js` and every key is used; no file gains inline sentences beyond `tests/ui_strings_baseline.json` (UX-9).
 - `scripts/check_vendor.py --fetch`: the vendored Tauri API and axe-core match their npm packages byte for byte.
