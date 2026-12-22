@@ -6,7 +6,7 @@ import { S } from "./state.js";
 import { t } from "./strings.js";
 
 export const LIMIT = 200;  // the most folders one spec can name
-const blank = () => ({ name: "", source: null, destination: null, include: [], exclude: [], conflicts: "keep_both", verify: "checksum", every: 0, max: null, ownedOnly: false, all: false });
+const blank = () => ({ name: "", source: null, destination: null, include: [], exclude: [], conflicts: "keep_both", verify: "checksum", every: 0, max: null, ownedOnly: false, filter: {}, all: false });
 export const D = blank();
 
 export const isDrive = p => p?.kind === "google_drive";
@@ -33,7 +33,7 @@ export async function openDraft() {
     if (spec && !S.picked.size && !D.include.length) {
       savedName = spec.name;
       Object.assign(D, { name: spec.name, source: spec.source, destination: spec.destination, conflicts: spec.conflicts, verify: spec.verify,
-        every: spec.schedule.kind === "delta" ? spec.schedule.every_hours : 0, max: spec.scope.max_items ?? null, ownedOnly: !!spec.scope.owned_only });
+        every: spec.schedule.kind === "delta" ? spec.schedule.every_hours : 0, max: spec.scope.max_items ?? null, ownedOnly: !!spec.scope.owned_only, filter: spec.scope.filter ?? {} });
       if (isDrive(spec.source)) {
         S.mode = spec.method;
         S.picked = new Set(spec.scope.include);
@@ -63,6 +63,7 @@ export function nameFrom(what, to) {
   return t("draft.name", { what: short.length > room ? `${short.slice(0, room - 1).join("")}…` : short.join(""), to });
 }
 
+export const filtered = () => Object.keys(D.filter).length > 0;
 export function toSpec() {
   const drive = route() === "drive", spec = {
     version: 1, name: moveName(), source: D.source, destination: D.destination, scope: { include: [...D.include], exclude: [...D.exclude] },
@@ -80,6 +81,7 @@ export function toSpec() {
   if (!drive) for (const k of ["include", "exclude"]) spec.scope[k] = spec.scope[k].map(p => `${p.replace(/^\/+|\/+$/g, "")}/`).filter(p => p !== "/");
   if (D.max) spec.scope.max_items = D.max;
   if (drive && D.ownedOnly) spec.scope.owned_only = true;
+  if (drive && filtered()) spec.scope.filter = D.filter;
   return spec;
 }
 export const tooMany = spec => spec.scope.include.length + spec.scope.exclude.length > LIMIT || Object.keys(spec.methods ?? {}).length > LIMIT;

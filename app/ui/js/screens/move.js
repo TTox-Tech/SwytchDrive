@@ -9,6 +9,7 @@ import { D, nameFrom, openDraft, route } from "../movedraft.js";
 import { storageMove, storageRuns } from "./storage.js";
 import { allowed, arm, armed, begin, byHand, clock, disarm, nextRun, onTime } from "../hours.js";
 import { alertBox } from "./plan.js";
+import { TRY, testing, trialPage } from "./trial.js";
 import { needsYou } from "./needsyou.js";
 
 const PAGE = 50;
@@ -17,7 +18,7 @@ let filter = "all", query = "", offset = 0, lastNotes = [], failure = null, refr
 let resumeAt = null, resumeTimer, resumedFrom = 0;
 
 const KIND = { pending: "quiet", shared: "pending", moved: "info", placed: "ok", verified: "ok", mismatch: "bad", skipped: "quiet", failed: "bad", waiting: "pending" };
-export const statusChip = s => chip(KIND[s] ?? "quiet", KIND[s] ? t(`status.${s}`) : s);
+export const statusChip = (s, words) => chip(KIND[s] ?? "quiet", words ?? (KIND[s] ? t(`status.${s}`) : s));
 export const splitPath = path => { const at = path.lastIndexOf("/"); return at < 0 ? [path, ""] : [path.slice(at + 1), path.slice(0, at).replaceAll("/", " / ")]; };
 /** The name of the move in the job file: the person's own, or its folders and where they go. */
 export const jobName = job => D.name && S.plan?.job === job.id ? D.name : nameFrom((job.groups ?? []).filter(g => g.items > g.skipped).map(g => g.name), job.dest ?? "");
@@ -34,7 +35,7 @@ listen("finished", ({ payload }) => {
   lastNotes = payload.notes;
   const p = payload.progress;
   // The chat shows the result on its own card.
-  if (currentScreen() !== "console") say(p.done === p.total ? t("move.finished") : t("move.pausedSaved"));
+  if (currentScreen() !== "console" && !testing()) say(p.done === p.total ? t("move.finished") : t("move.pausedSaved"));
   if (currentScreen() === "move") go("move", { focus: false });
 });
 listen("failed", ({ payload }) => {
@@ -126,6 +127,7 @@ async function loadLedger() {
 export async function startApproved(plan) {
   failure = null;
   S.progress = null;
+  S.trying = false;
   const started = await begin("drive", plan, async () => { await call("start_move", { plan }); S.running = true; });
   S.job = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 }).catch(() => null);
   return started;
@@ -169,11 +171,13 @@ export default {
   async render(main, opts = {}) {
     if (!S.running) await openDraft();
     if (storageRuns() || (!S.running && !opts.start && route() === "storage")) return storageMove(main);
-    if (opts.start && !S.running) { try { failure = null; S.progress = null; filter = "all"; await begin("drive", opts.plan, async () => { await call("start_move", { plan: opts.plan }); S.running = true; }); } catch (e) { failure = String(e); } }
+    if (opts.start && !S.running) { try { failure = null; S.progress = null; filter = "all"; const first = opts.first ?? null, now = first ? (_, __, run) => run() : begin;  // a test does not wait for the hours
+      await now("drive", opts.plan, async () => { await call("start_move", { plan: opts.plan, first }); S.running = true; S.trying = !!first; }); if (first) S.job = null; } catch (e) { failure = String(e); } }
     if (!S.job?.id && !S.running) {
       const v = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 }).catch(() => null);
       if (v) S.job = v;
     }
+    if (testing()) return trialPage(main, failure, () => go("move", { start: true, plan: S.job.id, first: TRY }));
     // A plan nobody started is not a paused move.
     const saved = S.job?.progress, held = !S.running && armed?.held && armed.kind === "drive" && armed.plan === S.job?.id && !failure, begun = held || S.running || failure || S.progress || S.job?.resumable || saved?.done || saved?.failed || saved?.waiting;
     if (!S.job?.id || !begun) {

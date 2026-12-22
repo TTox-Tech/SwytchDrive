@@ -6,6 +6,10 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 |---|---|---|---|
 | F-231 | 2026-12-22 | A new `main` twice had no VM image, because the registry refused the upload once | CI on `main` after PR 98 and PR 99 |
 | F-190 | 2026-12-22 | Start fresh kept showing the last move, and history from every Swytchcode account was one list | Maintainer, first run on the VM after PR 97 |
+| F-211 | 2026-12-22 | After a finished move nothing said what is left to do, and copying what changed since needed a repeat schedule | New screen 118 |
+| F-210 | 2026-12-22 | What a copy does not bring along was spread over three lines and a dialog | New screen 112 |
+| F-209 | 2026-12-22 | The only way to see if a move comes out right was to start all of it | New screens 115 and 116 |
+| F-208 | 2026-12-22 | Files could be chosen by folder only | New screen 113 |
 | F-207 | 2026-12-22 | A move could not be kept to the night or the weekend, a storage copy took the whole line, and a pause at Google's daily limit was forgotten when the window closed | Full audit of `main` (M5) |
 | F-206 | 2026-12-22 | A copy between storage accounts could be planned in the window but only started from a terminal, one folder at a time | Full audit of `main` (M13) |
 | F-205 | 2026-12-22 | An approved storage destination stayed approved when its bucket or account was changed | Full audit of `main` (M12) |
@@ -212,6 +216,22 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Not covered.** This sorts records. It does not protect them from someone with the same computer account and keychain. A key has no known owner, so its history goes by workspace: the same person sees two histories if they switch between a key and the browser. Gmail moves and the app log are not split.
 - **Regression check.** `history::tests::each_account_sees_its_own_past_moves`, `tests/e2e.sh` "reset keeps the move in history", desktop smoke "history".
 - **Lesson.** Store the owner with a record when it is written. It can't be added later.
+### F-211 · No last steps after a move
+
+**Fix:** Verify ends with the last steps: copy what changed since, take back access, clean up the originals. "Look for changes" scans again and plans only new and changed files against the finished run, also for a move that runs once. The new plan needs its own yes.
+
+### F-210 · What a copy leaves behind
+
+**Fix:** Plan has one table: files of other people, shared files, comments and older versions, shortcuts, and Google files without a checksum, each with its count, what happens and the choice there is.
+
+### F-209 · No test before the full move
+
+**Fix:** the start dialog offers to try 20 files first (`swytchdrive move --first N` on the command line). They are of different types and sizes, none over 1 GB, and go into their real folders. Each is checked and listed, then the full move starts from there and does not copy them again. A test leaves no read access open, and the plan can still be replaced after it. Changed owners are not tested.
+
+### F-208 · No filter by date, type or size
+
+**Fix:** Scan has Filters with a live count from the scan in hand. They are part of the spec (`scope.filter`), so the chat and the command line leave out the same files. Folders with nothing left in them are not made. A file Google gives no date for is never dropped by a date.
+
 ### F-207 · No hours, no speed limit
 
 **Problem:** a move ran from the click until the end. The wait after Google's daily limit lived only in the open window, and "Repeat" sounded as if later runs start alone.

@@ -23,7 +23,8 @@ listen("progress", ({ payload: p }) => {
 listen("finished", ({ payload }) => {
   const p = payload.progress;
   held = 0;
-  if (p.total && p.done === p.total) notify(t("notify.finished"), t("notify.finishedBody", p));
+  if (p.trial_total) notify(t("notify.tried"), t("notify.triedBody"));
+  else if (p.total && p.done === p.total) notify(t("notify.finished"), t("notify.finishedBody", p));
   else notify(t("notify.paused"), t(p.failed ? "notify.pausedFailedBody" : "notify.pausedBody", p));
 });
 listen("paused-until", () => { held = 0; notify(t("notify.paused"), t("notify.dailyLimit")); });

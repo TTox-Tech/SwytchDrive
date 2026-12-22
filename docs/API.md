@@ -76,7 +76,7 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `job_view` | `filter, query, offset, limit` | `JobView` | Filter `unchecked` selects placed files. `matched` counts every page. |
 | `scan` | | `Node[]` (top level) | Fills `AppState.scan` |
 | `children` | `folder?: string` | `Node[]` | Folder sizes include all children |
-| `plan` | `select: string[]`, `copy: bool` | `PlanView` | Saves the job only if it fits |
+| `plan` | `select: string[]`, `copy: bool`, `per`, `owned_only`, `filter` | `PlanView` | Saves the job only if it fits |
 | `assistant_cli` | which | found, desktop support | Presence only. Installation also requires KDialog or Zenity. |
 | `assistant_install` | which | null | Native confirmation, fixed installer, exit status and CLI presence. |
 | `hermes_sign_in` | none | null | Browser PKCE through the standard user installation, always in the managed profile. No credentials returned. |
@@ -91,7 +91,8 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `assistant_copy_preview` | none | report with copy_preview | Fresh full source scan, no job creation. Counts and quota only. |
 | `agent_port_open` | `which: "hermes"\|"openclaw"` | boolean | One TCP connect to 127.0.0.1 on 8642 or 18789 respectively, timeout 400 ms. No caller-supplied address, secrets, HTTP, polling or model inference. |
 | `agent_pick` | which, ask, scope | string[] | Up to 200 selected IDs or a small whole scan. Fixed endpoint and saved key only. |
-| `start_move` | `plan` (reviewed job ID) | `()` | Errors if already running |
+| `start_move` | `plan` (reviewed job ID), `first`: how many files to try first, or null | `()` | Errors if already running. With `first`, copies and checks only those files |
+| `filter_count` | `select`, `filter` (as `scope.filter` in the spec) | `{items, size, of}` | Counts from the scan in hand. No call |
 | `stop_move` | | `()` | Pauses after the current item |
 | `verify` | | `()` | Reload `job_view` for counts |
 | `objects_status` | | `Status \| null` | The storage copy the saved spec describes: counts, first failures, first differences |

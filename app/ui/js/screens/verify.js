@@ -44,6 +44,17 @@ async function mismatches(v) {
 }
 const rowsTable = (rows, title) => table([t("scan.name"), t("move.folder"), t("verify.different")], rows.slice(0, 50).map(r => { const [name, folder] = splitPath(r.path); return [{ name }, { note: folder }, { note: r.note ?? t("verify.notChecked") }]; }), t(title));
 
+// Ready to use the new account: what is left to do, in order, each with its own way to do it.
+function lastSteps(v, passed) {
+  const p = v.progress, step = (kind, title, text, act) => el("li", {}, el("div", { className: `state ${kind} grow` }, el("span", { className: "dot", ariaHidden: "true" }), el("div", {}, el("strong", {}, title), el("br"), el("span", { className: "quiet" }, text))), act ?? "");
+  // Scan again, then plan only what is new or changed since this run. The new plan needs its own yes.
+  const changes = button(t("last.look"), ev => busy(ev.currentTarget, async () => { S.trying = undefined; await go("inventory", { rescan: "fresh", then: "changes" }); }), { disabled: S.running || p.done !== p.total });
+  return el("section", { className: "last" }, el("h2", {}, t("last.title")), el("ul", { className: "lines box steps" },
+    step("quiet", t("last.changes"), t("last.changesText", { from: v.source }), changes),
+    p.shares_left ? step("pending", t("last.access"), plural("move.sharesLeft", p.shares_left, { n: n(p.shares_left), to: v.dest }), button(t("move.removeAccess"), ev => busy(ev.currentTarget, async () => { await call("remove_access"); go("verify", { focus: false }); }), { disabled: S.running })) : step("ok", t("last.noAccess"), t("last.noAccessText", { to: v.dest })),
+    step("quiet", t("last.cleanup"), t("cleanup.askText"), button(t("cleanup.review"), () => go("cleanup"), { disabled: !passed }))));
+}
+
 export default {
   async render(main) {
     if (!S.running) await openDraft();
@@ -79,6 +90,6 @@ export default {
     if (google) main.append(el("p", { className: "quiet small prose" }, plural("verify.googleNote", google, { n: n(google) })));
     if (v.rows.length && passed) main.append(el("div", { className: "sectionhead" }, el("h2", {}, t("verify.look"))), el("div", { className: "plain" },
       rowsTable(v.rows, "verify.look")));
-    main.append(el("div", { className: "notice" }, el("div", { className: "grow" }, el("strong", {}, t("cleanup.ask")), el("br"), el("span", { className: "quiet" }, t("cleanup.askText"))), button(t("cleanup.review"), () => go("cleanup"), { disabled: !passed })));
+    main.append(lastSteps(v, passed));
   },
 };

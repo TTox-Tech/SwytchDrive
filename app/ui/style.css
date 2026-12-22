@@ -70,6 +70,9 @@ kbd { display: inline-block; padding: 0 6px; border: var(--edge); border-radius:
 .tag { color: var(--q); }
 .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .row.tight { gap: 8px; margin: 14px 0; }
+.row.checks { gap: 0 18px; } .row.checks .tight { margin: 8px 0; }
+.last { margin-top: 32px; } .last .steps { margin-top: 10px; } .last .steps li { padding: 14px 16px; } .last .steps li:first-child { border-top: 0; }
+td button.flat { padding-inline: 0; text-align: start; text-decoration: underline; text-underline-offset: 3px; font-weight: 400; font-size: 13px; }
 .grow { flex: 1; min-width: 0; }
 
 /* Shell: the menu and one screen */

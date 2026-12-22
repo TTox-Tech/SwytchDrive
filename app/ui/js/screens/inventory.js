@@ -2,7 +2,8 @@
 import { el, button, chip, call, head, notice, icon, dialog, n } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
-import { D, forgetName, openDraft, moveName, movable, rereadDraft, route } from "../movedraft.js";
+import { D, filtered, forgetName, openDraft, moveName, movable, rereadDraft, route } from "../movedraft.js";
+import { whichFiles } from "./filters.js";
 import { t, plural } from "../strings.js";
 
 const open = new Set();          // folders expanded in this window
@@ -137,7 +138,7 @@ export default {
       return;
     }
     // "Scan for changes" lists the account again even with a scan in hand; other links reuse it.
-    if (opts.rescan === "fresh" || (opts.rescan && !S.scan)) return scan(main, opts.rescan === "fresh");
+    if (opts.rescan === "fresh" || (opts.rescan && !S.scan)) return scan(main, opts.rescan === "fresh", opts.then);
     if (!S.scan) {
       main.append(head(moveName()), el("div", { className: "blank" }, el("h2", {}, t("scan.emptyTitle")), el("p", { className: "quiet" }, t("scan.emptyText", { who: S.accounts.source.email })),
         el("div", { className: "actions" }, button(t("scan.start", { who: S.accounts.source.email }), () => { main.replaceChildren(); scan(main); }, { primary: true }), button(t("scan.sample"), () => go("try"))),
@@ -153,6 +154,7 @@ export default {
       el("div", { className: "toolbar" }, search, filter,
         button(t("scan.selectAll", { n: n(found.length) }), () => change(() => found.forEach(x => select(x, true)), render), { disabled: !found.length }),
         button(t("scan.invert"), () => change(() => found.forEach(x => select(x, !S.picked.has(x.id))), render), { flat: true, disabled: !found.length }),
+        button(t(filtered() ? "filter.on" : "filter.open"), () => whichFiles(render), { flat: !filtered() }),
         button(t("scan.saved"), () => savedSelections(render), { flat: true }),
         el("span", { className: "grow" }), scannedAt ? el("small", {}, t("scan.at", { at: scannedAt })) : null,
         button(t("scan.again"), () => { main.replaceChildren(); scan(main); }, { flat: true })),
@@ -170,7 +172,7 @@ export default {
   },
 };
 
-async function scan(main, repeat = false) {
+async function scan(main, repeat = false, then = null) {
   const out = el("div", { className: "blank", role: "status" }, el("h2", {}, t("scan.reading", { who: S.accounts.source.email })), el("p", { className: "quiet" }, t("scan.readingText")));
   main.append(head(moveName()), out);
   try {
@@ -184,5 +186,7 @@ async function scan(main, repeat = false) {
     out.replaceChildren(el("h2", {}, t("scan.partTitle")), el("p", { className: "quiet" }, t("scan.partText")), el("div", { className: "actions" }, button(t("scan.again"), () => { main.replaceChildren(); scan(main); }, { primary: true })));
     return;
   }
-  if (main.isConnected) go("inventory", { focus: false });
+  if (!main.isConnected) return;
+  if (then === "changes") { await openDraft(); return go("plan", { changes: true }); }
+  go("inventory", { focus: false });
 }

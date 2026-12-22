@@ -154,8 +154,10 @@ with sync_playwright() as pl:
         if(opts.save) { window.savedSpec = structuredClone(sp); window.specStore = v; }
         return v;
       }
-      if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; if(window.noSpace) return {job:'', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, unchanged:0, skipped:[], shortcuts:0, others:window.savedSpec.scope.owned_only ? 0 : window.others ?? 0, left_behind:{copies:2,shared:1,shortcuts:0}, needed:'2 KB', free:'1 KB', margin:'1 GB', fits:false, copy_size:'2 KB', copy_days:0}; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], shortcuts:0, others:window.savedSpec.scope.owned_only ? 0 : window.others ?? 0, left_behind:{copies:2,shared:1,shortcuts:0}, needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true, copy_size:'1.6 TB', copy_days:3}; }
+      if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; if(window.noSpace) return {job:'', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, unchanged:0, skipped:[], shortcuts:0, others:window.savedSpec.scope.owned_only ? 0 : window.others ?? 0, left_behind:{copies:2,shared:1,shortcuts:0,google:0}, needed:'2 KB', free:'1 KB', margin:'1 GB', fits:false, copy_size:'2 KB', copy_days:0}; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], shortcuts:0, others:window.savedSpec.scope.owned_only ? 0 : window.others ?? 0, left_behind:{copies:2,shared:1,shortcuts:0,google:0}, needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true, copy_size:'1.6 TB', copy_days:3}; }
       if(name==='objects_plan_from_spec') { window.objectsPlan = opts; return {path:'/data/swytchdrive/objects-plans/5eed5eed5eed.db', source:'aws my-archive', dest:'r2 photos', prefix:'photos/', items:1200, bytes:3.4e9, skipped:2, skips:[['photos/a.jpg','photos/a.jpg is already in the destination with the same size; not copied again']], route:'streamed', source_reads:3.4e9, dest_writes:3.4e9, verify_reads:3.4e9, hash:'ab12cd34ef56'+'0'.repeat(52), command:'swytchdrive objects copy /data/swytchdrive/objects-plans/5eed5eed5eed.db --approve ab12cd34ef56'+'0'.repeat(52), notes:['An object already at the destination is never overwritten: it is listed as skipped.']}; }
+      if(name==='filter_count') { window.counted = opts; return {items: opts.filter.types ? 1 : 2, size:'1 KB', of:2}; }
+      if(name==='job_view' && window.trialView) return structuredClone(window.trialView);
       if(name==='objects_status') return window.objStatus ?? null;
       if(name==='objects_start') { window.objStarted = opts; return null; }
       if(name==='objects_verify') { window.objVerified = (window.objVerified ?? 0) + 1; return null; }
@@ -868,7 +870,7 @@ with sync_playwright() as pl:
     assert page.evaluate("window.savedSpec") == {"version": 1, "name": "Photos to b@example.org", "source": {"kind": "google_drive", "account": "a@example.org"},
         "destination": {"kind": "google_drive", "account": "b@example.org"}, "scope": {"include": ["F1"], "exclude": []}, "method": "copy",
         "conflicts": "keep_both", "verify": "checksum", "schedule": {"kind": "once"}, "methods": {"F1": "transfer"}}
-    assert page.evaluate("window.planFromSpec") == {"hash": "5eed5eed5eed" + "0" * 52}
+    assert page.evaluate("window.planFromSpec") == {"hash": "5eed5eed5eed" + "0" * 52, "changes": False}
     page.get_by_text("At least 3 days, at 750 GB a day.", exact=False).wait_for()
     assert page.get_by_label("Check copies by").locator("option", has_text="Reading them back").is_disabled()  # Drive has no read-back check
     page.get_by_label("Repeat").select_option("24")
@@ -881,13 +883,27 @@ with sync_playwright() as pl:
     # F-202: files of other people are counted, and one click leaves them out. F-201: what a copy
     # does not bring along is said here and before the start.
     page.evaluate("window.others = 3; import('/js/app.js').then(m=>m.go('plan'))")
-    page.get_by_text("3 files belong to other people. You get copies of them.", exact=True).wait_for()
-    page.get_by_text("Comments and older versions", exact=True).wait_for()
+    page.get_by_role("row", name="Files of other people 3 You get copies of them").wait_for()
+    page.get_by_text("They stay with the original", exact=True).wait_for()
+    page.get_by_text("The copy starts private", exact=True).wait_for()
     page.get_by_role("button", name="Leave them out", exact=True).click()
-    page.get_by_text("Files that belong to other people are left out.", exact=True).wait_for()
+    page.get_by_text("They stay behind", exact=True).wait_for()
     assert page.evaluate("window.savedSpec.scope.owned_only") is True
     page.get_by_role("button", name="Copy them too", exact=True).click()
     page.wait_for_function("window.savedSpec.scope.owned_only === undefined")
+    # F-208: filters by date, type and size are counted while they are chosen and saved in the spec.
+    page.evaluate("import('/js/app.js').then(m=>m.go('inventory'))")
+    page.get_by_role("button", name="Filters", exact=True).click()
+    page.get_by_text("2 files, 1 KB, match, of 2.", exact=True).wait_for()
+    for kind in ("Documents", "Video", "Audio", "Archives", "Everything else"): page.get_by_label(kind, exact=True).uncheck()
+    page.get_by_text("1 file, 1 KB, matches, of 2.", exact=True).wait_for()
+    page.get_by_label("Changed from").fill("2020-01-01")
+    page.get_by_role("button", name="Use these filters").click()
+    page.get_by_role("button", name="Filters on", exact=True).wait_for()
+    page.evaluate("import('/js/app.js').then(m=>m.go('plan'))")
+    page.get_by_text("Your filters leave some files out.", exact=False).wait_for()
+    assert page.evaluate("window.savedSpec.scope.filter") == {"after": "2020-01-01", "types": ["photos"]}
+    page.evaluate("import('/js/movedraft.js').then(m=>{ m.D.filter = {} })")
     page.get_by_role("button", name="Start move", exact=True).click()
     page.locator("dialog").get_by_text("1 file is shared with other people. Your copy starts private.", exact=True).wait_for()
     page.locator("dialog").get_by_role("button", name="Cancel", exact=True).click()
@@ -1533,6 +1549,25 @@ with sync_playwright() as pl:
     page.evaluate("""Promise.all([import('/js/hours.js'),import('/js/state.js')]).then(([h,{S}])=>{ h.disarm(); h.saveHours(h.NONE); S.running=false; S.job=window.jobBefore; })""")
     assert not errors, errors
     print("PASS a move waits for its hours, starts in them and pauses when they end")
+    # F-209: a test copies a few files, checks them and lists the result; the full move starts from it.
+    page.evaluate("""import('/js/state.js').then(async m=>{ window.jobBefore=m.S.job; window.started=null; const row=(i,s,c=true)=>({id:`t${i}`,path:`Photos/${i}.jpg`,action:'copy',status:s,size:'2 MB',checksum:c,note:null});
+      window.trialRows=[row(1,'verified'),row(2,'verified',false)];
+      window.trialView={id:'run1',source:'a@example.org',dest:'b@example.org',resumable:false,matched:2,groups:[{name:'Photos',items:90,skipped:0}],progress:{done:0,total:90,failed:0,waiting:0,trial_total:2,trial_done:0},rows:window.trialRows};
+      m.S.running=false; m.S.progress=null; (await import('/js/app.js')).go('move',{start:true,plan:'run1',first:20}); })""")
+    page.wait_for_function("window.started && window.started.first === 20")
+    page.evaluate("events['progress'].forEach(fn => fn({payload: {done:1,total:90,failed:0,waiting:0,current:'x',trial_total:2,trial_done:1}}))")
+    page.get_by_text("1 of 2 items", exact=True).wait_for()
+    page.evaluate("events['finished'].forEach(fn => fn({payload: {progress:{done:2,total:90,failed:0,waiting:0,trial_total:2,trial_done:2}, notes:[]}}))")
+    page.get_by_text("All 2 test files are right", exact=True).wait_for()
+    page.get_by_text("Copied, no checksum", exact=True).wait_for()
+    page.get_by_role("button", name="Start the full move").click()
+    page.wait_for_function("window.started.first === null && window.started.plan === 'run1'")
+    page.evaluate("import('/js/state.js').then(m=>{ m.S.running=false; m.S.trying=true; window.trialRows[1].status='mismatch'; window.trialRows[1].note='other content'; return import('/js/app.js').then(a=>a.go('move')); })")
+    page.get_by_text("1 of 2 test files are not right", exact=True).wait_for()
+    page.get_by_text("other content", exact=True).wait_for()
+    page.evaluate("import('/js/state.js').then(m=>{ m.S.trying=undefined; window.trialView=null; m.S.job=window.jobBefore; })")
+    assert not errors, errors
+    print("PASS a test of a few files is checked before the full move")
     # F-158: a finished copy whose shares could not be taken back says so on the Move screen.
     page.evaluate("""import('/js/state.js').then(m=>{m.S.running=false; m.S.progress={done:5,total:5,failed:0,waiting:0,shares_left:2};
       return import('/js/app.js').then(a=>a.go('move'))})""")
@@ -1550,7 +1585,7 @@ with sync_playwright() as pl:
     page.get_by_role("cell", name="checksum differs", exact=True).wait_for()
     page.get_by_role("button", name="Copy again", exact=True).click()
     page.wait_for_function("window.started")
-    assert page.evaluate("[window.copiedAgain, window.started]") == [{"ids": []}, {"plan": "run3"}]
+    assert page.evaluate("[window.copiedAgain, window.started]") == [{"ids": []}, {"plan": "run3", "first": None}]
     page.evaluate("import('/js/state.js').then(m=>{m.S.running=false})")
     # F-203: a message whose import lost its answer waits for the person; each has three answers.
     page.evaluate("""window.mailJob={id:'mail1',source:'a@example.org',dest:'b@example.org',query:'',progress:{total:40,done:38,verified:0,failed:0,unsure:2,skipped:0},notes:[],unsure:[['m1','ab12@mail.example.org'],['m2',null]]};
