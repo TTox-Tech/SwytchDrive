@@ -8,6 +8,7 @@ import { rules, policy, history as changes } from "./screens/policies.js";
 import { rule, tryRules } from "./screens/rule.js";
 import inventory from "./screens/inventory.js";
 import plan from "./screens/plan.js";
+import people from "./screens/people.js";
 import move from "./screens/move.js";
 import verify from "./screens/verify.js";
 import connect from "./screens/connect.js";
@@ -22,7 +23,7 @@ import { chatOn, autoStartHermes } from "./gateway.js";
 import { usageMeter } from "./usage.js";
 import { t, applyStrings } from "./strings.js";
 
-const SCREENS = { console: consoleScreen, setup, welcome, connect, inventory, plan, move, verify, cleanup, mail, accounts, account, pairs,
+const SCREENS = { console: consoleScreen, setup, welcome, connect, inventory, plan, people, move, verify, cleanup, mail, accounts, account, pairs,
   rules, rule, try: tryRules, policy, history: changes, moves, calls, files, settings };
 // Five places. A place with several screens lists them under its title: steps on Console, tabs elsewhere.
 const STEPS = ["connect", "inventory", "plan", "move", "verify"];
@@ -34,7 +35,7 @@ const PLACES = {
   settings: ["settings"],
 };
 // Screens that belong to another one: Gmail is part of a Google source, one rule part of the rules.
-const PARENT = { mail: "connect", cleanup: "verify", account: "accounts", rule: "rules", try: "rules" };
+const PARENT = { mail: "connect", people: "plan", cleanup: "verify", account: "accounts", rule: "rules", try: "rules" };
 const placeOf = name => Object.keys(PLACES).find(p => PLACES[p].includes(PARENT[name] ?? name));
 let current = null;
 

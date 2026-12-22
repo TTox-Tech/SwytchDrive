@@ -193,7 +193,7 @@ dt { color: var(--q); } dd { margin: 0; overflow-wrap: anywhere; }
 .plain :is(td, th):first-child { padding-left: 0; } .plain :is(td, th):last-child { padding-right: 0; }
 .plain thead th { border-top: 0; } .plain tbody tr:last-child td { border-bottom: var(--edge); } .plain tbody tr:hover { background: none; }
 .plain + .small, .split dl + .small { margin-top: 12px; }
-.plain td.note { max-width: 420px; }
+.plain td.note { max-width: 420px; } .people td select { width: 100%; } .people td.note { min-width: 0; }
 .sidehead { display: grid; gap: 12px; padding: 14px 16px 16px; justify-items: start; } .sidehead > label { width: 100%; }
 .accounts .box { margin: 0; align-self: start; }
 .box > dl, dl.compact { padding: 8px 16px; border-top: var(--edge); } dl.compact { padding: 0; border: 0; }

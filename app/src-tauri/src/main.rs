@@ -1028,6 +1028,39 @@ async fn remove_access(app: tauri::AppHandle) -> R<usize> {
     .await
 }
 
+/// Who can open the files the saved plan copies. At most one listing of A per scan (F-212).
+#[tauri::command]
+async fn share_people() -> R<Vec<swytchdrive_core::people::Person>> {
+    blocking(move || {
+        let c = ctx()?;
+        let job = Job::load(&c.data_dir).map_err(e)?.ok_or("Build a plan first.")?;
+        Ok(swytchdrive_core::people::table(&job, &swytchdrive_core::people::listing(&c, |_| {}).map_err(e)?))
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct Refused {
+    path: String,
+    who: String,
+    why: String,
+}
+
+/// Give people the planned access the move did not get to, and say who is still without it.
+#[tauri::command]
+async fn share_again(app: tauri::AppHandle) -> R<Vec<Refused>> {
+    blocking(move || {
+        if app.state::<AppState>().running.load(Ordering::SeqCst) {
+            return Err("Pause the move first.".into());
+        }
+        let c = ctx()?;
+        let mut job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
+        job.share_again(&c.drive(), &c.data_dir, &std::sync::atomic::AtomicBool::new(false)).map_err(e)?;
+        Ok(job.access_refused().into_iter().take(200).map(|(path, who, why)| Refused { path, who, why }).collect())
+    })
+    .await
+}
+
 #[derive(Serialize)]
 struct GroupView {
     name: String,
@@ -1815,7 +1848,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, filter_count, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, copy_again, remove_access, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec, specs::objects_status, specs::objects_start, specs::objects_verify,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, filter_count, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, copy_again, remove_access, share_people, share_again, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec, specs::objects_status, specs::objects_start, specs::objects_verify,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, past_moves, resume_past, doctor, accounts, rules, settings_info, swytchcode_usage, export_audit, save_agent_key,
             calls, export_calls, audit_integrity, data_key, rotate_data_key, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
