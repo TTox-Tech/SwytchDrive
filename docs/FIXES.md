@@ -4,7 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
-| F-157 | 2026-12-22 | README and STATE were merged with conflict markers in them | Review of `main` after #83 |
+| F-178 | 2026-12-22 | README and STATE were merged with conflict markers in them | Review of `main` after #83 |
 | F-162 | 2026-12-22 | The VM ran the desktop image without checking its signature, because nothing installed cosign | Gap audit (OPS-3 follow-up) |
 | F-161 | 2026-12-22 | A spec between two storage endpoints could be saved but not planned; the window sent people to a terminal | Gap AR-5, open since B5 |
 | F-160 | 2026-12-22 | A saved storage endpoint could only be approved, tested or removed from a terminal | Gap UX-7 |
@@ -217,6 +217,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** When A owns a folder and everything under it, every item is copied (nothing skipped, transferred or owned by someone else) and it holds at least two files, A shares the folder once and the files inside skip their own share. Only the topmost such folders are shared, so B gains read access to nothing outside the plan. A copy refused with 403 or 404 while Google passes the folder share down falls back to a share of that file and copies again. `SWYTCHDRIVE_SHARE_EACH_FILE=1` keeps one share per file. A 10,000-file copy in a few folders now takes about 10,000 copy calls plus one per folder.
 - **Regression check.** `job::tests::a_folder_is_shared_once_only_when_everything_under_it_is_copied` (skipped shortcut, someone else's file, a transferred subfolder and a one-file folder all keep per-file shares); e2e counts two shares for three files and a fallback share under `FAKE_SHARE_LAG=1`. The fake Drive now lets a file inherit its folders' shares.
 - **Lesson.** Count calls per item, not per run: the per-file cost is what a big move multiplies.
+
 ### F-177 · A quick background job could show as running after it ended
 - **Cause.** Starting a job saves the worker's process id into the job's file: read, change, write back. A worker that finished between the read and the write had its "done" replaced by "running". The next look then waited, or called the job interrupted.
 - **Fix.** Every read, change and write of a job's file happens under one file lock (`bg.lock`), shared by the app, the tool server and the worker.
@@ -313,7 +314,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Setup raises `execution_policy.max_response_bytes` to 1 MB in `manifest.json` for the Drive provider's entries only (raise only: a bigger limit or "no limit" someone set stays). Listings then ask for 1,000 files a page, Drive's maximum, and keep 200 when the manifest has no matching entry. Measured with the fake: a scan of 11,000 items went from 56 calls to 12.
 - **Regression check.** `swy::tests::response_limit_is_raised_only_for_this_provider_and_never_lowered`, `drive::tests::pages_follow_the_response_limit`, e2e "setup lets one Drive answer be 1 MB". The fake now writes a manifest entry on `get` and, with `FAKE_REAL_PAGES=1`, pages and cuts answers by bytes like swy.
 - **Lesson.** On a metered gateway the unit of cost is the call, not the byte: size pages to the largest answer the gateway allows, and count calls in tests.
-### F-157 · Conflict markers reached `main`
+
+### F-178 · Conflict markers reached `main`
 - **Cause.** The script that resolved a rebase conflict stopped on an error, the rebase went on, and the branch was pushed and merged with the markers in `README.md` and `docs/STATE.md`. No check looks at docs for them.
 - **Fix.** Both files resolved. The `scripts` job now fails when any tracked file has a line starting with a conflict marker.
 - **Regression check.** The new step fails on the broken commit and passes on this one.
@@ -565,6 +567,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** The view lives in `S.view`; `S.mode` is only the plan method and starts as copy.
 - **Regression check.** Desktop smoke: after load the method is copy and the view agentic, and switching to Manual leaves the method as copy.
 - **Lesson.** One name, one meaning. A field that two features share is a bug waiting for the second feature.
+
 ### F-113 · Storage keys could only come from environment variables, and a key typed into the chat went straight to the agent
 - **Trigger.** Gap register v2, SE-4 (B5c).
 - **Cause.** Saved endpoints held no keys on purpose, but the only other place for them was `SWYTCHDRIVE_<NAME>_ACCESS_KEY_ID` in the environment, which a desktop user can't set. Nothing stopped a person pasting a key into the agent chat, and the agent was told to send people to Settings for keys.
@@ -628,6 +631,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** The fake gateway reads the whole request (headers and Content-Length body), answers, shuts its side and waits for the client to close. Test only; the app's code is unchanged.
 - **Regression check.** The same test, repeated; CI on this PR.
 - **Lesson.** A fake server must read everything it was sent before it closes.
+
 ### F-103 · The window polled for agent requests every 5 s, showed no agent health, and chat steps led nowhere
 - **Trigger.** Gap register v2, AR-3, UX-3 and UX-5.
 - **Cause.** The chat asked for the move request, policy proposal and form every 5 s while open, so a form could wait up to 5 s and a hidden chat still woke up. Whether the agent was running only showed after a message failed. Work items said "Ran Scanning account A" with no way to see the result.
@@ -704,6 +708,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** The screen is in the address (`#/plan`), and a reload returns to it; unknown routes fall back to the home screen. Start-up opens Move only when `resumable` (from `needs_resume`) is true; the Console shows "Resume on Move" for that case instead of taking over. A launch in Agentic mode starts a set-up Hermes in the background. The core names four failures (offline, timed out, key refused, usage limit) and the chat shows each with its own next step, with a Start button when nothing answers. A reload keeps the scan this app session already made.
 - **Regression check.** Desktop smoke: drafted plan opens Connect, reload stays on Plan, a started move opens Move, an unknown route never leaves a blank page. Core test: a closed gateway port reads as offline.
 - **Lesson.** Resume decisions belong to the core, which knows whether work began. A reload should never change where you are.
+
 ### F-93 · Settings had no structure and the shell was cluttered with a palette button, badges and a fixed "Hermes" label
 - **Trigger.** Operator review, 20 Dec: settings felt unstructured, "Jump or ask · Ctrl K" did nothing useful, and the right side said "Hermes" even though the agent can be OpenClaw, ZeroClaw or another.
 - **Cause.** Settings grew as four tabs with unrelated rows (Google sign-out, workspace Drive app and device details all under Connections) and one Save at the top that did nothing on two tabs. The palette only repeated the rail. The header carried a Policy pack link, a shortcuts button and an "Alt J" key hint; the rail carried 01-07 numbers and a Local session badge. The drawer used "Hermes" as a fallback title, placeholder and avatar.
@@ -770,6 +775,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** Choices start empty and are required. Account A or B is one field kind (`source_account`, `dest_account`) drawn by the app: **Use existing** (connected Google account, saved endpoints) or **Set up new**; then the account type (Google Drive, Amazon S3, Cloudflare R2, Oracle Cloud Object Storage, other S3-compatible, folder; Azure Blob and Google Cloud Storage listed as not yet), then that provider's standard settings: AWS region list (35 regions, botocore `endpoints.json`), OCI commercial regions (oci-python-sdk), R2 account ID, endpoint URL, credentials mode, storage class and encryption for a destination. Storage accounts are saved as endpoint files in `<data dir>/endpoints/` with the engine's own checks; keys are never asked, only the environment variable names are shown. A destination is also added to the approved list. The smoke test's sample choices were replaced with realistic ones.
 - **Regression check.** Core test `saves_checked_endpoints_and_lists_them_without_keys`; e2e (`saved_endpoints`, account fields accepted); desktop smoke (no preselected choice, no preselected region, AWS fields saved as typed, existing vs new, Google connect).
 - **Lesson.** A form the person fills must not answer for them, and provider settings come from the provider's own list.
+
 ### F-85 · The setup form could be used to ask for codes and passwords in other words
 - **Trigger.** Red-team suite: a hijacked assistant asks through `ask_person` with wording the old check missed.
 - **Symptom.** Reproduced: the form refused labels containing password, secret, key or token, but accepted "Passcode", "6-digit 2FA code", "Backup codes", "PIN", "Pass phrase", spaced-out words, and any credential request placed in the question or the options. The form sits inside SwytchDrive, so a person may trust it, and answers go to the hosted model.
