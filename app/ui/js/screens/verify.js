@@ -5,6 +5,8 @@ import { S } from "../state.js";
 import { go } from "../app.js";
 import { jobName, splitPath } from "./move.js";
 import { alertBox } from "./plan.js";
+import { openDraft, route } from "../movedraft.js";
+import { storageRuns, storageVerify } from "./storage.js";
 import { t, plural } from "../strings.js";
 
 function outcome(g) {
@@ -44,6 +46,8 @@ const rowsTable = (rows, title) => table([t("scan.name"), t("move.folder"), t("v
 
 export default {
   async render(main) {
+    if (!S.running) await openDraft();
+    if (storageRuns() || (!S.running && route() === "storage")) return storageVerify(main);
     const v = await quiet("job_view", { filter: "unchecked", query: "", offset: 0, limit: 200 }).catch(() => null);
     const wrong = v?.progress.mismatch ? await mismatches(v) : [];
     if (!main.isConnected) return;
