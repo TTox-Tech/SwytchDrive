@@ -296,7 +296,7 @@ static LOCKDOWN: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex:
 
 #[cfg(unix)]
 fn serve_tools(input: std::io::BufReader<std::os::unix::net::UnixStream>, output: std::os::unix::net::UnixStream) -> anyhow::Result<()> {
-    swytchdrive_core::mcp::serve(input, output)
+    swytchdrive_core::mcp::serve_with(input, output, super::chat::tool_answered)
 }
 
 fn tool_command() -> R<ToolCommand> {

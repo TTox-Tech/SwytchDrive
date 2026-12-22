@@ -30,6 +30,13 @@ pub struct Message {
     /// For a work item the agent did: the tool it ran, so the window can link to that screen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
+    /// How the assistant got to this reply: its thinking and each step, in order (F-188).
+    /// Shown to the person only. Later turns send the text, never this.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trace: Vec<crate::trace::Step>,
+    /// How long the reply took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub took_ms: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -139,16 +146,26 @@ impl Store {
                 one_line
             };
         }
-        chat.messages.push(Message { role: role.into(), text, at: crate::audit::now(), kind: kind.map(str::to_owned), tool: None });
+        chat.messages.push(Message { role: role.into(), text, at: crate::audit::now(), kind: kind.map(str::to_owned), tool: None, trace: vec![], took_ms: None });
         Ok(())
     }
 
     /// A step the agent ran, on the chat's timeline. The tool name is kept to a plain identifier.
     pub fn push_step(chat: &mut Chat, label: &str, tool: &str) -> Result<()> {
-        Self::push(chat, "assistant", &format!("Ran {label}"), Some("work"))?;
+        Self::push(chat, "assistant", label, Some("work"))?;
         let tool: String = tool.chars().filter(|c| c.is_ascii_alphanumeric() || "_.-".contains(*c)).take(80).collect();
         if let Some(m) = chat.messages.last_mut() {
             m.tool = (!tool.is_empty()).then_some(tool);
+        }
+        Ok(())
+    }
+
+    /// The assistant's reply with the trace that led to it.
+    pub fn push_reply(chat: &mut Chat, text: &str, trace: Vec<crate::trace::Step>, took_ms: u64) -> Result<()> {
+        Self::push(chat, "assistant", text, None)?;
+        if let Some(m) = chat.messages.last_mut() {
+            m.trace = trace;
+            m.took_ms = Some(took_ms);
         }
         Ok(())
     }
@@ -232,6 +249,8 @@ mod tests {
         Store::push(&mut chat, "assistant", "Scanning A.", None).unwrap();
         Store::push_step(&mut chat, "Scanning account A", "mcp_swytchdrive_scan_source<script>").unwrap();
         assert_eq!(chat.messages.last().unwrap().tool.as_deref(), Some("mcp_swytchdrive_scan_sourcescript"), "tool names stay plain identifiers");
+        let step = crate::trace::Step { kind: "thinking".into(), text: "Start with the photos.".into(), ..Default::default() };
+        Store::push_reply(&mut chat, "Scanned.", vec![step], 1500).unwrap();
         Store::push(&mut chat, "assistant", "Move request approved · plan ab12", Some("work")).unwrap();
         s.save(&mut chat).unwrap();
         let again = Store::open(&dir, &owner_key(Some("A@Example.org"), None)).unwrap();
@@ -240,7 +259,7 @@ mod tests {
         assert_eq!(back.title, "Move my Photos folder first please");
         assert_eq!(again.last().as_deref(), Some(chat.id.as_str()));
         let row = &again.list(None).unwrap()[0];
-        assert_eq!((row.messages, row.work, row.last_work.as_deref()), (2, 2, Some("Move request approved · plan ab12")));
+        assert_eq!((row.messages, row.work, row.last_work.as_deref()), (3, 2, Some("Move request approved · plan ab12")));
         assert_eq!(again.list(Some("PHOTOS")).unwrap().len(), 1);
         assert_eq!(again.list(Some("scanning a")).unwrap().len(), 1, "message text is searched too");
         assert!(again.list(Some("tax")).unwrap().is_empty());
