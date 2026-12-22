@@ -41,8 +41,9 @@ swytchdrive/
 | `methods` | `methods.rs` | Swytchcode canonical method ids, overridable by `methods.toml` | `toml` |
 | `drive` | `drive.rs` | Google Drive operations as typed calls | `swy`, `methods` |
 | `plan` | `plan.rs` | Turning a selection into ordered actions; fit check | `drive::Item` |
-| `job` | `job.rs` | Persistent, resumable execution and verification | `plan`, `drive`, `vault` |
+| `job` | `job.rs`, with `job/` for storage, single steps, shares and the daily limit | Persistent, resumable execution and verification | `plan`, `drive`, `vault` |
 | `vault` | `vault.rs` | Keyring secrets, at-rest encryption, hybrid PQ seal | RustCrypto crates, `keyring` |
+| `mcp` | `mcp.rs`, with `mcp/` for the form, scans, plans and policies | The tools the assistant can call | `job`, `spec`, `draft` |
 | `agent` | `agent.rs` | Asking a local assistant for a selection and validating it | `ureq` |
 
 ```mermaid
