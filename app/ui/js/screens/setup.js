@@ -13,7 +13,8 @@ const SAFE = /^(Workspace selection failed|Check the API key format|Project setu
 export const setupProblem = e => SAFE.test(String(e)) || String(e) === t("setup.incomplete") ? String(e) : t("setup.prepFailed");
 
 export default {
-  async render(main) {
+  // `browser`: from Settings, sign in with the browser in place of the saved key.
+  async render(main, { browser = false } = {}) {
     let visit = 0;  // a sign-in still waiting stops when the person moves to another step
     const show = (title, text, ...body) => {
       visit++;
@@ -27,7 +28,7 @@ export default {
     const link = (key, onclick) => el("button", { type: "button", className: "link", onclick }, t(key));
     const refresh = async () => { S.doctor = await quiet("doctor").catch(() => S.doctor ?? {}); };
 
-    const first = () => !S.doctor?.cli ? noCli() : S.doctor.locked ? locked() : signedIn(S.doctor) ? prepare(null) : signIn();
+    const first = () => !S.doctor?.cli ? noCli() : S.doctor.locked ? locked() : S.doctor.session && S.doctor.token ? choose() : signedIn(S.doctor) ? prepare(null) : signIn();
 
     const noCli = () => show("setup.cliTitle", t("setup.cliText"), el("code", {}, "npm i -g swytchcode"),
       button(t("setup.cliAgain"), ev => busy(ev.currentTarget, async () => { await refresh(); first(); }), { primary: true }));
@@ -47,12 +48,32 @@ export default {
       button(t("setup.browser"), ev => busy(ev.currentTarget, waitForBrowser), { primary: true }),
       button(t("setup.useKey"), apiKey), foot(t("setup.step1")));
 
+    // Two sign-ins can be two Swytchcode accounts, so the person says which one counts.
+    const choose = () => {
+      const out = el("p", { role: "status", className: "small bad" });
+      const use = (keep, label, primary) => button(t(label), ev => busy(ev.currentTarget, async () => {
+        try { await quiet("keep_sign_in", { keep }); location.reload(); } catch (e) { out.textContent = t(String(e).includes("is busy") ? "signin.busy" : "setup.whichFailed"); }
+      }), { primary });
+      show("setup.whichTitle", t("setup.whichText"),
+        el("dl", {}, el("div", {}, el("dt", {}, t("setup.whichBrowser")), el("dd", {}, S.doctor.session)),
+          el("div", {}, el("dt", {}, t("setup.key")), el("dd", {}, t("setup.whichKeyOwner")))),
+        use("browser", "setup.useBrowser", true), use("key", "setup.keepKey"), out, foot(t("setup.whichNote")));
+    };
+
+    // Signed in with the browser. Asked for from Settings, that sign-in replaces the key.
+    const signedInNow = async () => {
+      if (browser && S.doctor?.token && S.doctor.session) {
+        try { await quiet("keep_sign_in", { keep: "browser" }); return location.reload(); } catch { /* both are still there: ask */ }
+      }
+      first();
+    };
+
     const waitForBrowser = async () => {
       let pending;
       const mine = visit;
       try { pending = await quiet("swytchcode_login"); } catch { return failed(); }
       if (mine !== visit) return;
-      if (!pending) { await refresh(); return first(); }
+      if (!pending) { await refresh(); return signedInNow(); }
       const url = pending.manual;
       const copied = el("span", { role: "status" });
       // A link comes back only when no browser could be reached: then it is the way in, not a footnote.
@@ -65,14 +86,14 @@ export default {
       show("setup.waitTitle", t(url ? "setup.waitLink" : "setup.waitText"),
         el("p", { className: "state pending" }, el("span", { className: "dot", ariaHidden: "true" }), t("setup.waiting")),
         field, url ? button(t("setup.copyLink"), copy, { primary: true }) : button(t("setup.openAgain"), ev => busy(ev.currentTarget, waitForBrowser)),
-        button(t("setup.cancel"), signIn, { flat: true }), copied);
+        button(t("setup.cancel"), browser ? () => go("settings") : signIn, { flat: true }), copied);
       const now = visit, until = Date.now() + 10 * 60 * 1000;
       const poll = async () => {
         if (now !== visit || !main.isConnected) return;
         if (Date.now() > until) return failed();
         if (await quiet("swytchcode_session").catch(() => null)) {
           await refresh();
-          if (now === visit) first();
+          if (now === visit) signedInNow();
           return;
         }
         setTimeout(poll, 3000);
@@ -181,6 +202,6 @@ export default {
       go(chatOn() ? "console" : "connect");
     };
 
-    await first();
+    await (browser ? waitForBrowser() : first());
   },
 };

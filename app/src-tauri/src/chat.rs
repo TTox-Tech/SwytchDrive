@@ -43,7 +43,7 @@ fn store(c: &Ctx) -> R<Store> {
     let owner = match cached.as_ref() {
         Some((at, owner)) if at.elapsed() < Duration::from_secs(60) => owner.clone(),
         _ => {
-            let owner = swytchdrive_core::chats::owner_key(c.swy.session().as_deref(), workspace(c).as_deref());
+            let owner = swytchdrive_core::chats::owner_key(c.active_session().as_deref(), workspace(c).as_deref());
             *cached = Some((Instant::now(), owner.clone()));
             owner
         }

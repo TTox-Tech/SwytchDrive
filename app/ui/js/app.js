@@ -147,7 +147,8 @@ async function start() {
   // Read before anything navigates: go() rewrites the address.
   const routed = location.hash.replace(/^#\//, "").split("/")[0];
   S.doctor = await quiet("doctor").catch(() => ({ cli: null, token: false }));
-  if (!S.doctor.cli || S.doctor.locked || !S.doctor.configured || !(S.doctor.token || S.doctor.environment || S.doctor.session)) return go("setup");
+  if (!S.doctor.cli || S.doctor.locked || !S.doctor.configured || !(S.doctor.token || S.doctor.environment || S.doctor.session)
+    || (S.doctor.token && S.doctor.session)) return go("setup");
   try {
     S.job = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 });
     refreshChrome();

@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-187 | 2026-12-22 | A saved API key and a browser sign-in could both be on the device, and the app did not say which one counted | Maintainer, first run on the VM after PR 97 |
 | F-186 | 2026-12-22 | Adding a Google account failed with one message for every reason, and Settings named the wrong sign-in | Maintainer, first run on the VM after PR 97 |
 | F-185 | 2026-12-22 | The demo launcher closed without a word when the passphrase was left empty | Maintainer, first launch on the VM after PR 97 |
 | F-184 | 2026-12-22 | SwytchDrive said an account was disconnected when it was not | Full audit of `main` (M8) |
@@ -183,6 +184,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-187 · Two Swytchcode sign-ins at once
+- **Symptom.** After an API key and then a browser sign-in, nobody could tell which Swytchcode account the app was using.
+- **Cause.** The key and the browser session were stored side by side. `swy` silently uses the key. Chats were filed under the browser account even while the key was in use.
+- **Fix.** One sign-in at a time. `Ctx::keep_sign_in` keeps the chosen one, after checking that it is there, and removes the other. Setup asks when it finds both. Saving a key signs the browser out. **Sign in with browser** in Settings replaces the key once the sign-in worked. `Ctx::active_session` decides whose chats are shown.
+- **Not covered.** `swy` does not say whose key it is, so the app says that instead of comparing the accounts. A key from `SWYTCHCODE_TOKEN` is not ours to remove and still wins.
+- **Regression check.** `vault::tests::one_swytchcode_sign_in_is_kept`, desktop smoke "one Swytchcode sign-in".
+- **Lesson.** Two credentials for the same service need one owner and one visible answer to "which one is used".
 
 ### F-186 · The real reason a Google account could not be added was hidden
 - **Symptom.** On the VM, **Add** answered "The sign-in could not start" after an API key and after a browser sign-in. Nothing said which of the two was used, or what Swytchcode refused.

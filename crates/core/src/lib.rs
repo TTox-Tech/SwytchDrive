@@ -263,6 +263,38 @@ impl Ctx {
         }
     }
 
+    /// Whose browser sign-in Swytchcode calls run under. `None` with a key: swy uses the key
+    /// first, and does not say which account a key belongs to.
+    pub fn active_session(&self) -> Option<String> {
+        let key = self.swy.token.is_some() || std::env::var("SWYTCHCODE_TOKEN").is_ok_and(|v| !v.trim().is_empty());
+        if key { None } else { self.swy.session() }
+    }
+
+    /// Keep one Swytchcode sign-in on this device and remove the other. The one to keep must
+    /// be there first, so this never leaves the device without any.
+    pub fn keep_sign_in(&self, keep: SignIn) -> Result<()> {
+        let _lease = lease::Lease::take_for(&self.data_dir, "changing the Swytchcode sign-in")?;
+        match keep {
+            SignIn::Browser => {
+                if self.swy.session().is_none() {
+                    return Err(anyhow!("Not signed in to Swytchcode."));
+                }
+                vault::secret_delete("swytchcode-token")?;
+            }
+            SignIn::Key => {
+                if self.swy.token.is_none() {
+                    return Err(anyhow!("No API key is saved."));
+                }
+                if self.swy.session().is_some() {
+                    self.swy.logout()?;
+                }
+            }
+        }
+        // The other sign-in can have other Google accounts connected.
+        self.mark_scan_stale();
+        Ok(())
+    }
+
     /// Start fresh on this device: disconnect both Google accounts (Drive and Gmail), empty
     /// the destination share list and drop the assistant's waiting move request and question.
     /// With `sign_out`, also end the Swytchcode browser session and forget the saved key.
@@ -298,7 +330,7 @@ impl Ctx {
             out.failed.push("assistant's waiting request".into());
         }
         if sign_out {
-            if self.swy.session().is_some() && self.swy.run(&["logout"]).is_err() {
+            if self.swy.session().is_some() && self.swy.logout().is_err() {
                 out.failed.push("Swytchcode sign-out".into());
             }
             if vault::secret_delete("swytchcode-token").is_err() {
@@ -307,6 +339,14 @@ impl Ctx {
         }
         Ok(out)
     }
+}
+
+/// The two ways to be signed in to Swytchcode on a device.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SignIn {
+    Browser,
+    Key,
 }
 
 /// How a disconnect ended.
