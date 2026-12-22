@@ -29,6 +29,32 @@ pub fn redact(text: &str) -> (String, bool) {
     (out, changed)
 }
 
+/// Shorten every email address in a text (`dana.example@site.com` becomes `da…e@site.com`).
+/// Terminal output ends up in screenshots, scrollback and CI logs, so the CLI prints addresses
+/// like this. It shows them in full only where the person decides or asked for a list of them.
+pub fn short_addresses(text: &str) -> String {
+    let part = |c: char| c.is_alphanumeric() || "@._%+-".contains(c);
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(part) {
+        out.push_str(&rest[..start]);
+        let end = rest[start..].find(|c| !part(c)).map_or(rest.len(), |i| start + i);
+        out.push_str(&short_address(&rest[start..end]));
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn short_address(word: &str) -> String {
+    let Some((name, domain)) = word.split_once('@').filter(|(n, d)| !n.is_empty() && d.trim_end_matches('.').contains('.')) else {
+        return word.to_string();
+    };
+    let letters: Vec<char> = name.chars().collect();
+    let shown = if letters.len() > 4 { format!("{}{}…{}", letters[0], letters[1], letters[letters.len() - 1]) } else { format!("{}…", letters[0]) };
+    format!("{shown}@{domain}")
+}
+
 /// How the text joined a secret's name to the word after it.
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Join {
@@ -195,6 +221,15 @@ fn key_like(w: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn addresses_are_shortened_wherever_they_stand_in_a_text() {
+        assert_eq!(short_addresses("you typed dana.example@site.com but signed in as omar@old.example."), "you typed da…e@site.com but signed in as o…@old.example.");
+        assert_eq!(short_addresses("A  a@example.com  ->  B  (jörgen@example.com)"), "A  a…@example.com  ->  B  (jö…n@example.com)");
+        for same in ["", "no address here", "50% @ night", "@handle", "user@host", "E-109: 3 of 4 files, 1.5 GB"] {
+            assert_eq!(short_addresses(same), same);
+        }
+    }
 
     #[test]
     fn key_shapes_are_removed_and_normal_text_stays() {

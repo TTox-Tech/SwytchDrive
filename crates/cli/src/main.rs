@@ -13,6 +13,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use std::io::{BufRead, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use swytchdrive_core::redact::short_addresses;
 use swytchdrive_core::{
     agent, approve, drive::{AccountInfo, Item, Role}, human_bytes, job::{Job, Status}, objects_gate, plan::{Action, Mode, Plan}, summary, vault, Ctx,
 };
@@ -30,7 +31,7 @@ fn main() {
     });
     if args.get(1).map(String::as_str) == Some("bg-run") {
         if let Err(e) = swytchdrive_core::mcp::run_background(args.get(2).map(String::as_str).unwrap_or_default()) {
-            eprintln!("error: {e:#}");
+            eprintln!("error: {}", short_addresses(&format!("{e:#}")));
             std::process::exit(1);
         }
         return;
@@ -40,7 +41,7 @@ fn main() {
     if let Err(e) = r {
         let msg = swytchdrive_core::errors::explain(&format!("{e:#}"));
         swytchdrive_core::applog::error(format!("{} failed: {msg}", args.get(1).map(String::as_str).unwrap_or("command")));
-        eprintln!("error: {msg}");
+        eprintln!("error: {}", short_addresses(&msg));
         std::process::exit(1);
     }
 }
@@ -87,8 +88,8 @@ fn print_plan(plan: &Plan, a: &AccountInfo, b: &AccountInfo, fit: &swytchdrive_c
         None => format!("{} used", human_bytes(x.usage)),
     };
     println!("DRY RUN");
-    println!("A  {:<40} {:>24}", a.email, quota(a));
-    println!("B  {:<40} {:>24}", b.email, quota(b));
+    println!("A  {:<40} {:>24}", short_addresses(&a.email), quota(a));
+    println!("B  {:<40} {:>24}", short_addresses(&b.email), quota(b));
     println!("B  free space {:>52}", fit.free.map(human_bytes).unwrap_or_else(|| "unlimited".into()));
     println!();
     println!("{:<24} {:<20} {:>8} {:>11}   REVIEW", "SOURCE", "METHOD", "ITEMS", "SIZE");
@@ -164,7 +165,7 @@ fn show(role: Role, a: &AccountInfo) {
     println!(
         "{}: {}\n  {} · used {} (Drive {}, trash {}) · free {}",
         role.label(),
-        a.email,
+        short_addresses(&a.email),
         a.plan_label(),
         human_bytes(a.usage),
         human_bytes(a.usage_in_drive),
@@ -209,7 +210,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Login => {
             if let Some(who) = ctx.swy.session() {
-                println!("Signed in to Swytchcode as {who}.");
+                println!("Signed in to Swytchcode as {}.", short_addresses(&who));
                 if ctx.swy.token.is_some() {
                     println!("A saved API key is used before this sign-in. Remove it with `swytchdrive token --clear` to use the sign-in.");
                 }
@@ -226,7 +227,7 @@ fn run(cli: Cli) -> Result<()> {
             loop {
                 if let Some(who) = ctx.swy.session() {
                     let _ = ctx.note_account(Some(&who)); // busy: the app does it later
-                    println!("Signed in to Swytchcode as {who}.");
+                    println!("Signed in to Swytchcode as {}.", short_addresses(&who));
                     if vault::secret_get("swytchcode-token")?.is_some() {
                         println!("A saved API key is used before this sign-in. Remove it with `swytchdrive token --clear` to use the sign-in.");
                     }
@@ -316,7 +317,7 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 (None, None) => spec::load(&ctx.data_dir)?.context("No migration spec saved yet. Save one with `swytchdrive spec --set FILE`.")?,
             };
-            println!("{}\nspec {}", shown.summary(), shown.fingerprint());
+            println!("{}\nspec {}", short_addresses(&shown.summary()), shown.fingerprint());
             let last = Job::load(&ctx.data_dir)?.filter(|j| j.spec.as_deref() == Some(shown.fingerprint().as_str()));
             if let Some(at) = shown.next_run(last.and_then(|j| j.finished_at)) {
                 println!("next delta run due {} (scan, then `swytchdrive plan --spec`)", swytchdrive_core::audit::rfc3339(at));
@@ -433,13 +434,13 @@ fn run(cli: Cli) -> Result<()> {
                     println!("Note: {n}");
                 }
                 let hash = plan.hash()?;
-                println!("From spec {}\nPlan hash {hash}", spec.summary());
+                println!("From spec {}\nPlan hash {hash}", short_addresses(&spec.summary()));
                 println!("Copy it with: swytchdrive objects copy {} --approve {hash}", path.display());
                 return Ok(());
             }
             let (job, p) = swytchdrive_core::draft::from_spec(&ctx, &spec)?;
             print_plan(&p.plan, &p.source, &p.dest, &p.fit);
-            println!("From spec {}\nPlan {} bound to spec {}", spec.summary(), job.id, spec.fingerprint());
+            println!("From spec {}\nPlan {} bound to spec {}", short_addresses(&spec.summary()), job.id, spec.fingerprint());
             println!("No account data changed. To start, run swytchdrive move.");
         }
         Cmd::Plan { select, mode, owned_only, per, agent: agent_name, ask, agent_url, .. } => {
@@ -503,7 +504,7 @@ fn run(cli: Cli) -> Result<()> {
                 let Some(limit) = err.downcast_ref::<swytchdrive_core::job::DailyLimit>().filter(|_| wait) else {
                     return Err(err);
                 };
-                eprintln!("\n{limit}\nWaiting for it (Ctrl-C stops; `swytchdrive move` resumes later too)...");
+                eprintln!("\n{}\nWaiting for it (Ctrl-C stops; `swytchdrive move` resumes later too)...", short_addresses(&limit.to_string()));
                 // Sleep in short steps so Ctrl-C is answered at once; a minute of slack
                 // keeps the first copy after the wait from landing on the window's edge.
                 let until = limit.until + 60;
@@ -522,7 +523,7 @@ fn run(cli: Cli) -> Result<()> {
                 for e in job.entries.iter().filter(|e| e.status != Status::Verified && job.trial.contains(&e.item.id)) {
                     println!("  {}: {}", e.path, e.note.as_deref().unwrap_or("not copied"));
                 }
-                println!("TEST      {right} of {} files are right in {}. Run `swytchdrive move` for the full move; they are not copied again.", p.trial_total, job.dest_email);
+                println!("TEST      {right} of {} files are right in {}. Run `swytchdrive move` for the full move; they are not copied again.", p.trial_total, short_addresses(&job.dest_email));
                 return Ok(());
             }
             let p = job.progress();
@@ -611,7 +612,7 @@ fn run(cli: Cli) -> Result<()> {
             job.verify(&ctx.drive(), &ctx.data_dir)?;
             let checked = job.entries.iter().filter(|e| e.status == swytchdrive_core::job::Status::Verified).count();
             let p = job.progress();
-            println!("{checked} of {} items verified in {}.", p.total, job.dest_email);
+            println!("{checked} of {} items verified in {}.", p.total, short_addresses(&job.dest_email));
             if p.mismatch > 0 {
                 println!("DIFFERENT {} copies do not match their originals. Copy them again with `swytchdrive copy-again`.", p.mismatch);
                 for e in job.entries.iter().filter(|e| e.status == swytchdrive_core::job::Status::Mismatch).take(20) {
@@ -625,7 +626,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::CopyAgain => {
             let mut job = Job::load(&ctx.data_dir)?.context("no job")?;
             let n = job.copy_again(&ctx.data_dir, &[])?;
-            println!("{n} files will be copied again. Start with `swytchdrive move`. The copies made before stay in {}; remove them there if you want.", job.dest_email);
+            println!("{n} files will be copied again. Start with `swytchdrive move`. The copies made before stay in {}; remove them there if you want.", short_addresses(&job.dest_email));
         }
         Cmd::RemoveAccess => {
             let mut job = Job::load(&ctx.data_dir)?.context("no job")?;
@@ -633,7 +634,7 @@ fn run(cli: Cli) -> Result<()> {
             if left > 0 {
                 bail!("{left} files are still shared with {}. Try again, or remove the access in Google Drive.", job.dest_email);
             }
-            println!("{} can no longer read A's originals through this move.", job.dest_email);
+            println!("{} can no longer read A's originals through this move.", short_addresses(&job.dest_email));
         }
         Cmd::Pairs { add } => {
             use swytchdrive_core::pairs::{Book, State};

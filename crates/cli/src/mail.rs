@@ -42,7 +42,7 @@ pub(crate) fn mail_cmd(ctx: &Ctx, m: MailCmd) -> Result<()> {
             job.account = swytchdrive_core::history::current(&ctx.data_dir);
             job.save(&ctx.data_dir)?;
             println!("DRY RUN   mail");
-            println!("A  {a}  ->  B  {b}");
+            println!("A  {}  ->  B  {}", short_addresses(&a), short_addresses(&b));
             println!("Messages  {}{}", job.entries.len(), if query.is_empty() { String::new() } else { format!("   (search: {query})") });
             println!("Labels and dates are kept. Spam and trash stay in A. Nothing is sent, changed or deleted.");
             println!("No account data changed. To start, run swytchdrive mail move.");
@@ -73,7 +73,7 @@ pub(crate) fn mail_cmd(ctx: &Ctx, m: MailCmd) -> Result<()> {
             let p = job.progress();
             println!("{} of {} imported. {} failed. Run `swytchdrive mail move` again to retry.", p.done, p.total, p.failed);
             if p.unsure > 0 {
-                println!("UNSURE    {} messages were sent but the answer was lost. Look for them in {}, then run `swytchdrive mail settle --found there|missing|skip`.", p.unsure, job.dest_email);
+                println!("UNSURE    {} messages were sent but the answer was lost. Look for them in {}, then run `swytchdrive mail settle --found there|missing|skip`.", p.unsure, short_addresses(&job.dest_email));
             }
         }
         MailCmd::Verify => {
@@ -90,7 +90,7 @@ pub(crate) fn mail_cmd(ctx: &Ctx, m: MailCmd) -> Result<()> {
             None => println!("No mail plan yet."),
             Some(job) => {
                 let p = job.progress();
-                println!("{} -> {}: {} of {} imported, {} verified, {} failed", job.source_email, job.dest_email, p.done, p.total, p.verified, p.failed);
+                println!("{} -> {}: {} of {} imported, {} verified, {} failed", short_addresses(&job.source_email), short_addresses(&job.dest_email), p.done, p.total, p.verified, p.failed);
             }
         },
     }
