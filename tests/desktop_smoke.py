@@ -143,6 +143,10 @@ with sync_playwright() as pl:
       if(name==='export_diagnostics') return {count:12, path:'/data/swytchdrive/exports/diagnostics-20261220.json'};
       if(name==='data_key') return window.dataKey ??= '3f9a0c1d2e4b5a67';
       if(name==='rotate_data_key') { window.dataKey = '8c21de07f4a9b310'; return {retired:'3f9a0c1d2e4b5a67', current:window.dataKey, rewritten:6}; }
+      if(name==='updates_offered') return !!window.updates;
+      if(name==='update_check') { if (window.updates==='offline') throw 'synthetic-secret'; return window.updates==='new' ? {version:'0.2.0',notes:['Faster scans of large accounts','Paste works on remote screens']} : null; }
+      if(name==='update_install') { window.installed=opts; throw 'signature synthetic-secret'; }
+      if(name==='update_continues') return sessionStorage.getItem('continues');
       if(name==='settings_info') return {data_dir:'/data/swytchdrive',project:'/data/swytchdrive/swy-project',telegram:false,version:'0.9.0'};
       if(name==='list_endpoints') return window.endpoints ?? [];
       if(name==='forget_endpoint_keys') { window.forgotKeys = opts.name; return null; }
@@ -1339,6 +1343,16 @@ with sync_playwright() as pl:
     page.reload()
     page.wait_for_function("location.hash==='#/move'")  # an unknown route falls back, never a blank page
     assert not errors, errors
+    # F-229: the move an update paused goes on by itself, once, and only if the app says so.
+    assert page.evaluate("window.started === undefined")
+    page.evaluate("sessionStorage.setItem('continues', 'd1')")
+    page.reload()
+    page.wait_for_function("window.started?.plan === 'd1'")
+    page.wait_for_function("location.hash==='#/move'")
+    page.evaluate("sessionStorage.removeItem('continues')")
+    page.reload()
+    page.wait_for_function("location.hash==='#/move'")
+    assert page.evaluate("window.started === undefined") and not errors, errors
     print("PASS a drafted plan opens on the home screen, a reload keeps the screen, only a started move opens Move")
 
     # F-95: chats are saved, survive a reload, list on the left of the console, and reopen.
@@ -1449,6 +1463,25 @@ with sync_playwright() as pl:
     assert "synthetic-secret" not in page.locator("body").inner_text()
     page.evaluate("window.pastFails = false; window.past = undefined; window.mailLine = undefined; window.otherCalls = 0")
     print("PASS history: this account's moves and requests by day, an earlier move opens and resumes")
+    # F-229: updates are offered only by a build that can check them, and installed only from the dialog.
+    visit("settings"); page.evaluate(tab, "device")
+    page.get_by_role("group", name="Version").wait_for()
+    assert page.get_by_role("button", name="Check for updates").count() == 0
+    page.evaluate("window.updates = 'offline'")
+    visit("settings"); page.evaluate(tab, "device")
+    check = page.get_by_role("button", name="Check for updates")
+    check.click(); page.get_by_text("GitHub could not be reached.", exact=False).wait_for()
+    page.evaluate("window.updates = 'newest'"); check.click(); page.get_by_text("This is the newest version.", exact=True).wait_for()
+    page.evaluate("window.updates = 'new'"); check.click()
+    box = page.get_by_role("dialog", name="Version 0.2.0 is ready")
+    assert box.get_by_role("listitem").all_inner_texts() == ["Faster scans of large accounts", "Paste works on remote screens"]
+    assert page.evaluate("window.installed === undefined")
+    box.get_by_role("button", name="Install and restart").click()
+    box.get_by_text("The update was not installed.", exact=False).wait_for()
+    assert page.evaluate("window.installed.drive") is False and "synthetic-secret" not in page.locator("body").inner_text()
+    box.get_by_role("button", name="Later").click()
+    page.evaluate("window.updates = undefined")
+    print("PASS updates: offered only where they can be checked, installed only from the dialog")
     # F-107 to F-109: integrity check, signed report, diagnostics export.
     visit("calls")
     state = page.locator("#log-state")

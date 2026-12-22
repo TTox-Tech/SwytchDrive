@@ -9,7 +9,7 @@ import { rule, tryRules } from "./screens/rule.js";
 import inventory from "./screens/inventory.js";
 import plan from "./screens/plan.js";
 import people from "./screens/people.js";
-import move from "./screens/move.js";
+import move, { resumeMove } from "./screens/move.js";
 import verify from "./screens/verify.js";
 import connect from "./screens/connect.js";
 import cleanup from "./screens/cleanup.js";
@@ -171,6 +171,13 @@ async function start() {
   const home = chatOn() ? "console" : "connect";
   const back = Object.hasOwn(SCREENS, routed) && !GATES.includes(routed) ? routed : null;
   const open = () => go(back ?? (resumable ? "move" : home));
+  // The person chose this restart, so a move it paused goes on without another question.
+  const paused = resumable ? await quiet("update_continues").catch(() => null) : null;
+  if (paused) {
+    try { sessionStorage.setItem("fresh-asked", "1"); } catch { /* asked again after a reload */ }
+    try { await resumeMove(); } catch { /* the Move page says why and offers Resume */ }
+    return go("move");
+  }
   if (!await welcomeBack(open)) await open();
 }
 
