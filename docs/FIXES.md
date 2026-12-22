@@ -202,6 +202,27 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Not covered.** This sorts records. It does not protect them from someone with the same computer account and keychain. A key has no known owner, so its history goes by workspace: the same person sees two histories if they switch between a key and the browser. Gmail moves and the app log are not split.
 - **Regression check.** `history::tests::each_account_sees_its_own_past_moves`, `tests/e2e.sh` "reset keeps the move in history", desktop smoke "history".
 - **Lesson.** Store the owner with a record when it is written. It can't be added later.
+### F-193 · The VM kept the passphrase in the container's settings, in every old container
+- **Trigger.** Audit M18.
+- **Cause.** `vm-setup.sh` passed the passphrase as an environment variable. Container settings are saved to disk and shown by `podman inspect`, and each update kept one more old container with its image.
+- **Fix.** The passphrase goes in as a Podman secret: a file only the app's user can read, named by `SWYTCHDRIVE_PASSPHRASE_FILE`. Podman copies it into the container, so the store entry is removed after the start. An update keeps one previous container for `--rollback` and removes the numbered older ones and their images. An image from before this change says it reads no file (no label), and gets the variable.
+- **Regression check.** `tests/vm_update.sh` (fake Podman): the run command holds no passphrase, the store entry goes, only numbered leftovers are removed, an older image still starts. `vault::tests::the_passphrase_can_come_from_a_file`.
+- **Limits.** The first update to this version keeps the last old container for `--rollback`, and its settings hold the passphrase. The next update removes it.
+
+### F-192 · On the VM the agent ran with the app's rights
+- **Trigger.** Audit H6.
+- **Cause.** bubblewrap can't start in the image: the container has no capabilities and no user namespaces. Hermes ran as the same user, so it could open `/data` and read the passphrase in the app's environment.
+- **Fix.** The app limits Hermes with Landlock (`jail.rs`), which a process applies to itself without any rights. Hermes opens the system's programs, its own profile and the tool socket. The image's session bus can't start programs and has an address the sandbox refuses, and the display needs a cookie from the volume.
+- **Regression check.** `crates/cli/tests/agent_sandbox.rs` with Landlock alone. The image job runs `swytchdrive sandbox` in the finished image.
+- **Lesson.** Same user does not have to mean same access. Test the sandbox in the image that ships, not only on the build machine.
+
+### F-191 · The agent's sandbox left the home folder open
+- **Trigger.** Audit H5, reproduced: from inside, AWS keys and browser cookies could be read and `.bashrc` changed, and the check still said "sandboxed".
+- **Cause.** The sandbox started from the whole disk, writable, and hid a list of folders. Whatever the list missed was open. The check only looked for one file in the data folder.
+- **Fix.** It starts from nothing. bubblewrap adds the system's programs read-only, an empty home and `/tmp`, the agent's program files, its own profile and the tool socket; Landlock limits it again inside. With the person's own Hermes sign-in, only that sign-in stays in `~/.hermes`, because Hermes renews it there. Sign-in opens a browser and can't run inside, so it starts from a new folder each time, never from the profile the agent can write. A probe in the same box tries to read planted files, write to the real home, read the app's environment and reach the session bus, and "sandboxed" needs all of it to fail.
+- **Regression check.** `crates/cli/tests/agent_sandbox.rs` runs the real thing: both layers, one layer, a shared sign-in, and a reachable session bus that must not count as sandboxed. Hermes 0.21.5 was started in both, connected to the tools and reached the model's server.
+- **Limits.** Ubuntu 24.04 forbids what bubblewrap needs unless its AppArmor profile is installed. Landlock then works alone, and Settings says the agent can still reach the desktop session.
+- **Lesson.** List what is allowed, not what is hidden, and let the check try to break out.
 
 ### F-189 · The Swytchcode limit was not shown where calls are spent
 - **Trigger.** The maintainer asked for a small usage indicator on every screen where it matters, without repeating it.

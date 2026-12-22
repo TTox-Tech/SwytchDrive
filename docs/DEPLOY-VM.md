@@ -312,10 +312,12 @@ Once it's published you can instead pull it on the server. `scripts/vm-setup.sh`
 **Start it** (on the server):
 
 ```sh
-read -rsp "SwytchDrive passphrase: " SWYTCHDRIVE_PASSPHRASE && export SWYTCHDRIVE_PASSPHRASE; echo
+read -rsp "SwytchDrive passphrase: " P; echo; printf %s "$P" | podman secret create swytchdrive-passphrase -; unset P
 podman run -d --name swytchdrive-desktop -p 127.0.0.1:5901:5901 -p 127.0.0.1:6080:6080 \
   --read-only --cap-drop=all --security-opt no-new-privileges --memory 1g \
-  -v swytchdrive:/data -e SWYTCHDRIVE_PASSPHRASE swytchdrive-desktop
+  -v swytchdrive:/data --secret swytchdrive-passphrase,uid=10001,mode=0400 \
+  -e SWYTCHDRIVE_PASSPHRASE_FILE=/run/secrets/swytchdrive-passphrase swytchdrive-desktop
+podman secret rm swytchdrive-passphrase   # the container has its own copy, not shown by podman inspect
 podman exec swytchdrive-desktop cat /data/.vnc/password.txt   # the VNC password
 ```
 
