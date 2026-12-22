@@ -19,10 +19,10 @@ SwytchDrive copies objects between storage systems companies run: Amazon S3, Clo
 
 | Step | Command | Changes anything? |
 |---|---|---|
-| 0. Once | `swytchdrive objects setup`, then `swytchdrive objects allow <dest.toml>` (or Accounts › the account › Allow copies) for each approved destination | Local Swytchcode project only |
+| 0. Once | `swytchdrive objects setup`, then `swytchdrive objects allow <dest.toml>` (or Accounts › the account › Allow copies) for each approved destination. The approval covers the settings as they are now (F-205) | Local Swytchcode project only |
 | 1. Describe each side | an endpoint file (no secrets) | No |
 | 2. List | `swytchdrive objects ls` | No |
-| 3. Plan | `swytchdrive objects plan` streams both listings into a new plan file (SQLite), skips keys that already exist at the destination, prints a plan hash. A saved endpoint to endpoint spec does the same from `swytchdrive plan --spec`, the wizard's Build plan or the agent's `plan_from_spec`, into `<data>/objects-plans/` (one prefix per plan, F-161) | No |
+| 3. Plan | `swytchdrive objects plan` streams both listings into a new plan file (SQLite), skips keys that already exist at the destination, prints a plan hash. In the app, Plan does this and starts the copy. A saved endpoint to endpoint spec does the same from `swytchdrive plan --spec`, the wizard's Build plan or the agent's `plan_from_spec`, into `<data>/objects-plans/` (several folders and folders left out are fine, F-206) | No |
 | 4. Approve and copy | `swytchdrive objects copy <plan> --approve <hash>` asks Swytchcode before each batch, then streams each object, SHA-256 while reading | Writes new objects only |
 | 5. Verify | `swytchdrive objects verify <plan>` re-reads every streamed object from the destination, or compares the service's checksum for a server-side copy | No |
 
@@ -179,7 +179,7 @@ Swytchcode has no S3, R2 or OCI provider and `swy exec` does not carry file byte
 | Provider | Points at a listener SwytchDrive opens on 127.0.0.1 for each run. The installed manifest points at port 9, so a call without the run's address fails instead of reaching anything |
 | Grant | The listener answers only the exact intent the engine is about to send, once, with a fresh random grant. The engine copies the batch only if that grant comes back through `swy`. A call that a policy blocks never reaches the listener, so no grant exists |
 | Rule pack | `so-allow-copy-intents` allows only this method (anything else is denied). `so-approved-destinations` blocks destinations not on `lists/objects_destinations.txt`. `so-batch-shape` blocks empty or oversized batches |
-| Approved list | Changed only by a person: `swytchdrive objects allow`, saving a destination in the account form, or its page under Accounts. No assistant tool writes it |
+| Approved list | Holds each name with a hash of its settings, so a changed bucket or account needs a new approval. Changed only by a person: `swytchdrive objects allow`, saving a destination in the account form, or its page under Accounts. No assistant tool writes it |
 
 The pack and provider files live in `policies/objects/` and are installed into a separate Swytchcode project, `<data folder>/swy-objects`, so the Drive rules and the object rules never mix. Setup refuses to replace a `policies.json` there that differs from this build's. A refusal stops the copy before any byte of that batch moves, and the state file keeps what earlier batches finished.
 

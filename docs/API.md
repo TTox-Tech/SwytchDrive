@@ -94,6 +94,9 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `start_move` | `plan` (reviewed job ID) | `()` | Errors if already running |
 | `stop_move` | | `()` | Pauses after the current item |
 | `verify` | | `()` | Reload `job_view` for counts |
+| `objects_status` | | `Status \| null` | The storage copy the saved spec describes: counts, first failures, first differences |
+| `objects_start` | `plan`: plan hash | `()` | Starts, resumes or retries. Events `objects-progress`, `objects-finished`, `objects-failed`; `stop_move` pauses |
+| `objects_verify` | | `()` | Checks every copy, same events |
 | `copy_again` | `ids`: string[] | `number` | Files that did not match go back to waiting. Empty means all of them |
 | `remove_access` | | `number` still shared | Refused while a run is active |
 | `plan` `per` | IDs mapped to copy, transfer, review or exclude | | Nested overrides, with ancestor holds taking priority |
