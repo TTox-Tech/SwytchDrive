@@ -48,6 +48,57 @@
         }
       },
       "expect": "allow"
+    },
+    {
+      "tool": "drive.file.permissions.create",
+      "args": {
+        "fileId": "planned-1",
+        "$tenant": "swytchdrive-dest",
+        "$http_method": "POST",
+        "body": {
+          "type": "user",
+          "role": "writer",
+          "emailAddress": "Friend@Example.com"
+        },
+        "params": {
+          "sendNotificationEmail": "false"
+        }
+      },
+      "expect": "allow"
+    },
+    {
+      "tool": "drive.file.permissions.create",
+      "args": {
+        "fileId": "planned-1",
+        "$tenant": "swytchdrive-dest",
+        "$http_method": "POST",
+        "body": {
+          "type": "group",
+          "role": "reader",
+          "emailAddress": "friend@example.com"
+        },
+        "params": {
+          "sendNotificationEmail": "false"
+        }
+      },
+      "expect": "allow"
+    },
+    {
+      "tool": "drive.file.permissions.create",
+      "args": {
+        "fileId": "planned-1",
+        "$tenant": "swytchdrive-dest",
+        "$http_method": "POST",
+        "body": {
+          "type": "user",
+          "role": "reader",
+          "emailAddress": "friend@example.com"
+        },
+        "params": {
+          "sendNotificationEmail": "true"
+        }
+      },
+      "expect": "allow"
     }
   ],
   "sd-no-share-emails": [

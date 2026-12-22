@@ -213,9 +213,9 @@ You can add stricter rules under **Policies**. Each rule shows the files it woul
 | `sd-never-trash` | Trashing, except the one reviewed cleanup call on a verified original in A |
 | `sd-source-is-read-only` | Writes to A, apart from offering B ownership/read access and approved cleanup |
 | `sd-only-planned-files` | Writes to any file outside the plan you approved |
-| `sd-no-public-links` | Anyone-with-link, domain or group sharing |
-| `sd-share-only-to-destination` | Sharing with anyone except B |
-| `sd-no-share-emails` | Share notification emails |
+| `sd-no-public-links` | Anyone-with-link and domain sharing; groups, unless you picked one for the copies |
+| `sd-share-only-to-destination` | Sharing with anyone except B and the people you picked for the copies |
+| `sd-no-share-emails` | Share notification emails, unless you asked for them |
 | `sd-revoke-only-our-shares` | Taking away any access except the read share a copy gave B |
 | `sd-cleanup-trash-only` | Anything but Trash on a file open for cleanup |
 | `sd-write-speed-limit` | More than 300 writes a minute |
