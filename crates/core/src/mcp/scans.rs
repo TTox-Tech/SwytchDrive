@@ -51,7 +51,9 @@ pub(super) fn status(ctx: &Ctx) -> Result<Value> {
                "waiting": p.waiting, "started": j.needs_resume() || p.done > 0})
     });
     let request = MoveRequest::load(&ctx.data_dir)?.map(|r| json!({"plan_id": r.job_id, "summary": r.summary, "waiting_since": r.at}));
+    let missing: Vec<&str> = [("source_account", a.is_none()), ("dest_account", b.is_none())].into_iter().filter(|m| m.1).map(|m| m.0).collect();
     Ok(json!({
+        "next": (!missing.is_empty()).then(|| format!("Not connected yet. Call ask_person now with these fields: {}. The form signs the person in.", missing.join(", "))),
         "source": a.as_ref().map(|x| &x.email),
         "destination": b.as_ref().map(|x| &x.email),
         "destination_free_bytes": b.as_ref().and_then(|x| x.storage.free()),
