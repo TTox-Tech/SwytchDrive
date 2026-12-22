@@ -122,6 +122,7 @@ with sync_playwright() as pl:
       if(name==='setup' && window.packDiffers) { window.attempts++; throw 'Policy pack differs. The installed policy pack is from another SwytchDrive version or was edited. No rules replaced.'; }
       if(name==='setup') { window.workspace=opts.workspaceName; window.attempts++; throw 'synthetic-secret'; }
       if(name==='swytchcode_logout') { window.loggedOut=true; window.loggedIn=false; sessionStorage.setItem('signedOut','1'); return null; }
+      if(name==='keep_sign_in') { if (window.keepFails) throw 'Could not synthetic-secret'; sessionStorage.setItem('kept', opts.keep); if (opts.keep==='browser') { sessionStorage.removeItem('keySaved'); sessionStorage.removeItem('signedOut'); } else { sessionStorage.setItem('signedOut','1'); window.loggedIn=false; } return null; }
       if(name==='change_workspace') { window.workspace=opts.name; return null; }
       if(name==='export_calls' || name==='export_audit') { window.exported=[name, opts]; return {path:'/data/swytchdrive/exports/calls.csv', count:3}; }
       if(name==='calls') { window.callsAsked=opts; return {total:3, matched:3, rows:[{at:'2026-12-20T10:00:00Z',actor:'app',tool:'drive.files.copy',target:'item-1',decision:'ALLOW',result:'Succeeded',ms:120}]}; }
@@ -154,7 +155,7 @@ with sync_playwright() as pl:
       if(name==='save_endpoint_keys') { window.savedKeys = opts; return null; }
       if(name==='agent_ask_clear') { window.askReq=null; window.askCleared=(window.askCleared||0)+1; return null; }
       if(name==='replace_policy_pack') { window.packDiffers=false; window.packEdited=false; window.replaced=true; return 'policies-1.json'; }
-      if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:!!window.keySaved,locked:!!sessionStorage.getItem('locked'),session:sessionStorage.getItem('signedOut') && !window.loggedIn ? null : 'test'};
+      if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:!!window.keySaved || !!sessionStorage.getItem('keySaved'),locked:!!sessionStorage.getItem('locked'),session:sessionStorage.getItem('signedOut') && !window.loggedIn ? null : 'test'};
       if(name==='connect' && window.retry==='failed') throw 'Browser launch failed. synthetic-secret';
       if(name==='connect' && window.retry) return privateLink;
       if(name==='connect' && window.connectError) throw window.connectError;
@@ -582,6 +583,32 @@ with sync_playwright() as pl:
     page.wait_for_function("window.startedHermes")
     assert page.evaluate("window.startedHermes") == {"agentic": True}
     page.get_by_label("Message the agent").wait_for()
+    # F-187: a key and a browser sign-in together: the app asks, and one of them goes.
+    for button, kept in [("Use the browser sign-in", "browser"), ("Use the API key", "key")]:
+        page.evaluate("sessionStorage.setItem('keySaved','1'); sessionStorage.removeItem('signedOut')")
+        page.goto("http://localhost/index.html?demo")
+        page.reload()
+        page.get_by_role("heading", name="Which sign-in should SwytchDrive use?").wait_for()
+        page.get_by_text("Swytchcode does not say whose key it is.", exact=False).wait_for()
+        page.evaluate("window.keepFails=true")
+        page.get_by_role("button", name=button).click()
+        page.get_by_text("Could not change the sign-in.", exact=False).wait_for()
+        assert "synthetic-secret" not in page.locator("body").inner_text()
+        page.evaluate("window.keepFails=false")
+        page.get_by_role("button", name=button).click()
+        page.locator("#app:not(.gate)").or_(page.get_by_role("heading", name="Welcome back")).first.wait_for()
+        assert page.evaluate("sessionStorage.getItem('kept')") == kept
+    # From Settings with only a key: the browser sign-in takes the key's place.
+    page.evaluate("sessionStorage.removeItem('kept')")
+    page.evaluate("import('/js/app.js').then(m => m.go('settings'))")
+    page.get_by_role("button", name="Sign in with browser").click()
+    page.locator("#app:not(.gate)").or_(page.get_by_role("heading", name="Welcome back")).first.wait_for()
+    assert page.evaluate("sessionStorage.getItem('kept')") == "browser"
+    page.evaluate("sessionStorage.removeItem('keySaved'); sessionStorage.removeItem('kept'); sessionStorage.removeItem('signedOut')")
+    page.goto("http://localhost/index.html?demo")
+    page.reload()
+    page.get_by_label("Message the agent").wait_for()
+    print("PASS one Swytchcode sign-in: asks when there are two, a failure keeps both, Settings can switch to the browser")
     print("PASS first run: sign-in, waiting and API key steps, Not you?, existing Hermes sign-in reused, Agentic opens the chat")
     # The agent asks for missing setup with a small form docked right above the message box.
     page.evaluate("""window.askReq={question:'How should this move run?',at:'t1',fields:[

@@ -203,6 +203,17 @@ impl Swy {
         browser_session(&String::from_utf8_lossy(&out.stdout))
     }
 
+    /// End swy's own browser sign-in on this device. A saved API key is not part of it.
+    pub fn logout(&self) -> Result<()> {
+        let mut c = Command::new(&self.bin);
+        c.arg("logout").env("SWYTCHCODE_NO_TELEMETRY", "1").env_remove("SWYTCHCODE_TOKEN");
+        let ended = output_within(c, RUN_TIMEOUT, None).is_ok_and(|out| out.status.success());
+        if !ended || self.session().is_some() {
+            return Err(anyhow!("Could not sign out of Swytchcode. Check the CLI."));
+        }
+        Ok(())
+    }
+
     /// Start swy's browser sign-in (device code). Answers its prompts (no usage data; has an
     /// account) and returns the link to open, or None when already signed in. swy keeps
     /// waiting in the background until the browser step is done; poll `session`.

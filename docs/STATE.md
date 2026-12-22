@@ -4,7 +4,9 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
-22 December 2026. When a Google account can't be added, the app says why: the saved API key was refused, the sign-in is missing or expired, no workspace is linked, Swytchcode is out of reach, or another task is running (F-186). Settings names the sign-in in use when both a key and a browser sign-in exist. `swy` 2.28.5 doesn't tell which account an API key belongs to, so the app can't compare the two. Verified with the Rust tests and the desktop smoke test (Chromium, mocked IPC), not yet on the VM. Still open: Start fresh keeps the last plan, activity and logs on screen.
+22 December 2026. SwytchDrive uses one Swytchcode sign-in at a time (F-187). With a browser sign-in and a saved API key together, it asks which one to use and removes the other from this computer. Saving a key signs the browser out, and Settings can switch from a key to the browser. Chats are filed under the browser account only while that sign-in is in use. Verified with the Rust tests (scripted `swy`) and the desktop smoke test (Chromium, mocked IPC). Not verified: `swy logout` and the switch on the VM.
+
+22 December 2026. When a Google account can't be added, the app says why: the saved API key was refused, the sign-in is missing or expired, no workspace is linked, Swytchcode is out of reach, or another task is running (F-186). `swy` 2.28.5 doesn't tell which account an API key belongs to, so the app can't compare the two. Verified with the Rust tests and the desktop smoke test (Chromium, mocked IPC), not yet on the VM. Still open: Start fresh keeps the last plan, activity and logs on screen.
 
 22 December 2026. The demo launcher says when the passphrase was empty or wrong and asks again (F-185). Verified with `tests/vm_update.sh` (fake Podman), not yet on the VM.
 

@@ -827,6 +827,9 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Login => {
             if let Some(who) = ctx.swy.session() {
                 println!("Signed in to Swytchcode as {who}.");
+                if ctx.swy.token.is_some() {
+                    println!("A saved API key is used before this sign-in. Remove it with `swytchdrive token --clear` to use the sign-in.");
+                }
                 return Ok(());
             }
             match ctx.swy.login_start()? {

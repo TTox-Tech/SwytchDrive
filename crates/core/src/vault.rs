@@ -528,6 +528,44 @@ mod tests {
         }
     }
 
+    /// F-187: keeping one Swytchcode sign-in removes the other, and only once the kept one is there.
+    #[cfg(unix)]
+    #[test]
+    fn one_swytchcode_sign_in_is_kept() {
+        use crate::{methods::Methods, swy::Swy, Ctx, SignIn};
+        use std::os::unix::fs::PermissionsExt;
+        let home = Home::new("correct horse");
+        let dir = home.dir.path();
+        // Signed in while the file `in` exists. A key in the environment would be a mistake here.
+        let (bin, signed_in) = (dir.join("swy"), dir.join("in"));
+        std::fs::write(&bin, format!("#!/bin/sh\n[ -z \"$SWYTCHCODE_TOKEN\" ] || exit 9\ncase $1 in\nwhoami) [ -f '{0}' ] && printf 'auth: user session\\nemail: a@example.org\\nsession: valid\\n' ;;\nlogout) rm -f '{0}' ;;\nesac\nexit 0\n", signed_in.display())).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let open = || Ctx {
+            data_dir: dir.into(),
+            config_dir: dir.into(),
+            swy: Swy { bin: bin.clone(), project: dir.into(), token: secret_get("swytchcode-token").unwrap(), audit_dir: None, env: vec![] },
+            methods: Methods::load(&dir.join("methods.toml")).unwrap(),
+        };
+        let both = || {
+            std::fs::write(&signed_in, "").unwrap();
+            secret_set("swytchcode-token", "key").unwrap();
+        };
+
+        both();
+        assert_eq!(open().active_session(), None, "a key is used first");
+        open().keep_sign_in(SignIn::Browser).unwrap();
+        assert_eq!(secret_get("swytchcode-token").unwrap(), None);
+        assert_eq!(open().active_session().as_deref(), Some("a@example.org"));
+        assert!(open().keep_sign_in(SignIn::Key).is_err(), "no key to keep");
+        assert!(signed_in.exists());
+
+        both();
+        open().keep_sign_in(SignIn::Key).unwrap();
+        assert!(!signed_in.exists());
+        assert!(open().keep_sign_in(SignIn::Browser).is_err(), "no browser sign-in to keep");
+        assert_eq!(secret_get("swytchcode-token").unwrap().as_deref(), Some("key"));
+    }
+
     #[test]
     fn passphrase_lock_round_trip() {
         let home = Home::new("correct horse");

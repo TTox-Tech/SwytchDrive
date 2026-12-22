@@ -181,6 +181,10 @@ async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
         }
         if let Some(t) = candidate {
             vault::secret_set("swytchcode-token", t).map_err(|_| "Unlock credential storage and retry.")?;
+            // One sign-in at a time. If this fails, the window finds both and asks which to keep.
+            if c.swy.session().is_some() && c.swy.logout().is_err() {
+                swytchdrive_core::applog::warn("the browser sign-in stayed after a key was saved");
+            }
         }
         Ok(())
     })
@@ -317,8 +321,19 @@ async fn swytchcode_logout() -> R<()> {
         let c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         if c.swy.session().is_some() {
-            c.swy.run(&["logout"]).map_err(|_| "Could not sign out of Swytchcode. Check the CLI.")?;
+            c.swy.logout().map_err(e)?;
         }
+        Ok(())
+    })
+    .await
+}
+
+/// Both a key and a browser sign-in were found: keep the one the person chose.
+#[tauri::command]
+async fn keep_sign_in(keep: swytchdrive_core::SignIn) -> R<()> {
+    blocking(move || {
+        ctx()?.keep_sign_in(keep).map_err(e)?;
+        chat::forget_owner();
         Ok(())
     })
     .await
@@ -1667,7 +1682,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
             calls, export_calls, audit_integrity, data_key, rotate_data_key, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
