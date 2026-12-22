@@ -52,7 +52,7 @@ function noAccess(rows) {
 }
 
 // Ready to use the new account: what is left to do, in order, each with its own way to do it.
-function lastSteps(v, passed) {
+function lastSteps(v, passed, more) {
   const p = v.progress, step = (kind, title, text, act) => el("li", {}, el("div", { className: `state ${kind} grow` }, el("span", { className: "dot", ariaHidden: "true" }), el("div", {}, el("strong", {}, title), el("br"), el("span", { className: "quiet" }, text))), act ?? "");
   // Scan again, then plan only what is new or changed since this run. The new plan needs its own yes.
   const changes = button(t("last.look"), ev => busy(ev.currentTarget, async () => { S.trying = undefined; await go("inventory", { rescan: "fresh", then: "changes" }); }), { disabled: S.running || p.done !== p.total });
@@ -64,7 +64,8 @@ function lastSteps(v, passed) {
       await go("verify", { focus: false });
       if (refused.length) noAccess(refused);
     }), { disabled: S.running })) : "",
-    step("quiet", t("last.cleanup"), t("cleanup.askText"), button(t("cleanup.review"), () => go("cleanup"), { disabled: !passed }))));
+    step("quiet", t("last.cleanup"), t("cleanup.askText"), button(t("cleanup.review"), () => go("cleanup"), { disabled: !passed })),
+    more ? step("quiet", t("pairs.last"), t("pairs.lastText", { n: n(more) }), button(t("pairs.open"), () => go("pairs"))) : ""));
 }
 
 export default {
@@ -73,6 +74,7 @@ export default {
     if (storageRuns() || (!S.running && route() === "storage")) return storageVerify(main);
     const v = await quiet("job_view", { filter: "unchecked", query: "", offset: 0, limit: 200 }).catch(() => null);
     const wrong = v?.progress.mismatch ? await mismatches(v) : [];
+    const list = await quiet("pair_progress").catch(() => null), more = list?.lines.length > 1 ? list.lines.filter(l => l.state !== "verified").length : 0;
     if (!main.isConnected) return;
     if (!v || !(v.progress.done || wrong.length)) {
       main.append(head(t("nav.verify")), notice(t("verify.nothing"), "", button(t("plan.openMove"), () => go("move"))));
@@ -102,6 +104,6 @@ export default {
     if (google) main.append(el("p", { className: "quiet small prose" }, plural("verify.googleNote", google, { n: n(google) })));
     if (v.rows.length && passed) main.append(el("div", { className: "sectionhead" }, el("h2", {}, t("verify.look"))), el("div", { className: "plain" },
       rowsTable(v.rows, "verify.look")));
-    main.append(lastSteps(v, passed));
+    main.append(lastSteps(v, passed, more));
   },
 };

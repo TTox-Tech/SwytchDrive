@@ -423,6 +423,50 @@ async fn save_drive_pair(workspace_name: String, revision: String, index: Option
     .await
 }
 
+#[derive(Serialize)]
+struct PairLine {
+    #[serde(flatten)]
+    line: swytchdrive_core::pairs::Line,
+    size_text: Option<String>,
+}
+
+#[derive(Serialize)]
+struct PairList {
+    lines: Vec<PairLine>,
+    items: usize,
+    size: String,
+}
+
+/// Where the move of every saved pair stands (F-213). No Google call.
+#[tauri::command]
+async fn pair_progress() -> R<PairList> {
+    blocking(move || {
+        let c = ctx()?;
+        let name = workspace(&c).ok_or("Workspace unavailable")?;
+        let lines = swytchdrive_core::pairs::Book::read(&c.data_dir, &name).and_then(|b| b.progress(&c.data_dir)).map_err(e)?;
+        Ok(PairList {
+            items: lines.iter().filter_map(|l| l.items).sum(),
+            size: human_bytes(lines.iter().filter_map(|l| l.size).fold(0, u64::saturating_add)),
+            lines: lines.into_iter().map(|line| PairLine { size_text: line.size.map(human_bytes), line }).collect(),
+        })
+    })
+    .await
+}
+
+/// Add pairs from the text of a CSV file the person picked.
+#[tauri::command]
+async fn add_drive_pairs(text: String) -> R<swytchdrive_core::pairs::Added> {
+    blocking(move || {
+        if text.len() > 1024 * 1024 {
+            return Err("The file is larger than 1 MB. Is it the right one?".into());
+        }
+        let c = ctx()?;
+        let name = workspace(&c).ok_or("Workspace unavailable")?;
+        swytchdrive_core::pairs::Book::add_csv(&c.data_dir, &name, &text).map(|(_, added)| added).map_err(e)
+    })
+    .await
+}
+
 fn ready(c: &Ctx) -> bool {
     workspace(c).is_some() && c.swy.missing_methods(&c.methods.all()).is_empty()
         && std::fs::read_to_string(c.swy.policy_file("policies.json")).is_ok_and(|s| s == c.methods.policies(swytchdrive_core::POLICIES))
@@ -1848,7 +1892,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, filter_count, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, copy_again, remove_access, share_people, share_again, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec, specs::objects_status, specs::objects_start, specs::objects_verify,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, pair_progress, add_drive_pairs, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, filter_count, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, copy_again, remove_access, share_people, share_again, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec, specs::objects_status, specs::objects_start, specs::objects_verify,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, past_moves, resume_past, doctor, accounts, rules, settings_info, swytchcode_usage, export_audit, save_agent_key,
             calls, export_calls, audit_integrity, data_key, rotate_data_key, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,

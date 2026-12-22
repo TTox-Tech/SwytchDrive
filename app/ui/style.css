@@ -143,6 +143,8 @@ tbody tr { transition: background var(--motion-row) ease-out; }
 .progress .track { margin: 10px 0 18px; }
 .pct { font-size: 28px; line-height: 34px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.figures.spaced { margin: 4px 0 24px; }
+input[type=file]::file-selector-button { font: inherit; color: inherit; background: none; border: 0; border-right: 1px solid var(--b); padding: 0 12px 0 0; margin-right: 12px; }
 .figures strong { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 20px; }
 #prog-wait { min-height: 18px; margin: 10px 0 14px; }
 

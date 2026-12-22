@@ -38,6 +38,8 @@ with sync_playwright() as pl:
       }
       if(name==='scan') { window.scans=(window.scans||0)+1; return {files:1,size:'1 KB',restricted:0,top:[{id:'F9',name:'Fresh',folder:true,files:1,size:'1 KB'}], calls:12}; }
       if(name==='drive_pairs') return window.book ??= {workspace:'demo',revision:'',pairs:[]};
+      if(name==='pair_progress') return {items:window.pairStates ? 23331 : 0, size:window.pairStates ? '41 GB' : '0 B', lines:(window.book?.pairs ?? []).map((p,i)=>[p,i]).filter(([p])=>!p.archived).map(([,i])=>({index:i, state:window.pairStates?.[i]?.[0] ?? 'waiting', items:window.pairStates?.[i]?.[1] ?? null}))};
+      if(name==='add_drive_pairs') { window.csv = opts.text; const seen = opts.text.trim().split('\\n').map(l=>l.split(',')); seen.filter(c=>c[1]).forEach(c=>book.pairs.push({name:c[0],source:c[0],dest:c[1],archived:false})); return {added:seen.filter(c=>c[1]).length, already:0, wrong:seen.filter(c=>!c[1]).map((c,i)=>({line:i+3,text:c[0],why:'needs two email addresses'}))}; }
       if(name==='save_drive_pair') {
         if(opts.workspaceName!=='demo' || opts.revision!==book.revision) throw 'stale';
         book.pairs[opts.index ?? book.pairs.length]=opts.pair;
@@ -276,6 +278,19 @@ with sync_playwright() as pl:
     popup.get_by_text("takes the place of b@example.org", exact=False).wait_for()
     press("Cancel", popup)
     assert page.evaluate("import('/js/state.js').then(m=>m.S.accounts.dest.email)") == "b@example.org"
+    # F-213: many accounts from a CSV file. Wrong lines are named, each account says where it stands, and the next one starts with its own sign-in.
+    press("Add from CSV")
+    popup.locator("input[type=file]").set_input_files({"name": "team.csv", "mimeType": "text/csv", "buffer": b"asha@old.example,asha@new.example\nravi@old.example,ravi@new.example\nomar@old.example\n"})
+    press("Add pairs", popup)
+    popup.get_by_role("cell", name="needs two email addresses", exact=True).wait_for()
+    press("Done", popup)
+    page.evaluate("window.pairsBefore = book; window.book = {...book, pairs: book.pairs.filter(p => p.source.endsWith('old.example'))}; window.pairStates = [['verified', 14020], ['waiting', null]]")
+    visit("pairs")
+    page.locator("tbody tr").filter(has_text="asha@old.example").get_by_text("Verified", exact=True).wait_for()
+    press("Go on with ravi@old.example")
+    assert popup.get_by_label("Google account email").input_value() == "ravi@old.example"
+    press("Cancel", popup)
+    page.evaluate("window.book = window.pairsBefore; window.pairStates = null")
     print("PASS saved pairs: new, duplicate, two different emails, archive, restore, rename, use")
     # Signing in to Google: the one-time link never shows unless no browser could be opened.
     page.evaluate("window.googleBoth={source:null,dest:null}")
