@@ -52,12 +52,16 @@ fn runtime_rules(input: &str) -> R<serde_json::Value> {
 }
 
 #[tauri::command]
-pub async fn studio_update(rule: Rule, operation: String, revision: String) -> R<Library> {
+pub async fn studio_update(rule: Rule, operation: String, revision: String, replaces: Option<Rule>) -> R<Library> {
     blocking(move || {
         let c = ctx()?;
         let _lease = Lease::take(&c.data_dir).map_err(e)?;
         let mut library = Library::load(&c.data_dir).map_err(e)?;
         library.check_revision(&revision).map_err(e)?;
+        if operation == "forget" {
+            library.forget(&c.data_dir, &rule).map_err(e)?;
+            return Ok(library);
+        }
         if operation != "save" {
             if let Some(job) = Job::load(&c.data_dir).map_err(e)? {
                 if job.needs_resume() {
@@ -66,7 +70,10 @@ pub async fn studio_update(rule: Rule, operation: String, revision: String) -> R
             }
             c.swy.validate_drive_policy(&c.methods).map_err(e)?;
         }
-        library.update(&c.data_dir, rule, &operation).map_err(e)?;
+        match replaces {
+            Some(old) if operation == "activate" => library.replace(&c.data_dir, &old, rule).map_err(e)?,
+            _ => library.update(&c.data_dir, rule, &operation).map_err(e)?,
+        }
         Ok(library)
     })
     .await
