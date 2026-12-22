@@ -494,7 +494,7 @@ These are proposed commands for SwytchDrive. No CLI is installed by this kit.
 $ swytchdrive plan
 DRY RUN   SD-0248   v1
 A  de…l@example.com                         200.0 GB used / 2,000 GB
-B  dev.archive@example.com                   64.0 GB used / 2,000 GB
+B  de…e@example.com                           64.0 GB used / 2,000 GB
 B  free space                             1,936.0 GB
 
 SOURCE           METHOD                 ITEMS        SIZE   REVIEW
