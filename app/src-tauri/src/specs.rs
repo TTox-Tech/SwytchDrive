@@ -53,14 +53,14 @@ pub async fn spec_save(spec: serde_json::Value, save: bool) -> R<SpecView> {
 /// Build and save the Drive plan the saved spec describes. `hash` must be the spec the person
 /// reviewed: a spec changed elsewhere since (by the agent or the CLI) is refused.
 #[tauri::command]
-pub async fn plan_from_spec(hash: String) -> R<PlanView> {
+pub async fn plan_from_spec(hash: String, changes: Option<bool>) -> R<PlanView> {
     blocking(move || {
         let c = ctx()?;
         let s = spec::load(&c.data_dir).map_err(e)?.ok_or("No migration spec saved yet.")?;
         if s.fingerprint() != hash {
             return Err("The spec changed since you reviewed it. Review it again.".into());
         }
-        let prepared = swytchdrive_core::draft::prepare_spec(&c, &s).map_err(e)?;
+        let prepared = swytchdrive_core::draft::prepare_run(&c, &s, changes.unwrap_or(false)).map_err(e)?;
         // A plan that does not fit is shown with what is missing, and never saved as a job.
         let job = if prepared.fit.fits { prepared.save(&c, Some(hash)).map_err(e)?.id } else { String::new() };
         Ok(plan_view(job, &prepared.plan, &prepared.fit))

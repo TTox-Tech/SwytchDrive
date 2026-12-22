@@ -99,6 +99,10 @@ pub struct Job {
     /// The Swytchcode account that planned it (see `history`). None in plans from before F-190.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// Source ids of the files tried first (F-209). Set while only those were copied, empty once
+    /// the full move started: until then the plan can still be replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trial: Vec<String>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -120,6 +124,11 @@ pub struct Progress {
     /// Read shares this move gave B on A's originals that are still in place (F-158).
     #[serde(default)]
     pub shares_left: usize,
+    /// Files tried first, and how many of them are in B (F-209). 0 outside a test.
+    #[serde(default)]
+    pub trial_total: usize,
+    #[serde(default)]
+    pub trial_done: usize,
     pub current: String,
 }
 
@@ -157,7 +166,7 @@ impl Job {
                 replaced: vec![],
             })
             .collect();
-        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, dest_permission: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None, account: None }
+        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, dest_permission: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None, account: None, trial: vec![] }
     }
 
     /// The saved job: a SQLite file whose rows are each sealed with the vault, so file names,
@@ -313,6 +322,9 @@ impl Job {
     }
 
     pub fn needs_resume(&self) -> bool {
+        if !self.trial.is_empty() {
+            return false; // only a test ran; the person decides again
+        }
         let p = self.progress();
         p.done + p.mismatch < p.total && (self.dest_root.is_some() || self.entries.iter().any(|e|
             e.tries > 0 || !matches!(e.status, Status::Pending | Status::Skipped)))
@@ -337,7 +349,39 @@ impl Job {
             }
         }
         p.shares_left = self.open_shares();
+        for e in self.entries.iter().filter(|e| self.trial.contains(&e.item.id)) {
+            p.trial_total += 1;
+            p.trial_done += usize::from(matches!(e.status, Status::Placed | Status::Verified));
+        }
         p
+    }
+
+    /// Up to `n` files to try first: every type in turn, small to large within a type, and
+    /// nothing over 1 GB. Only copies, because a changed owner is not a test. The same plan
+    /// always gives the same files, so a paused test goes on with them.
+    fn sample(&self, n: usize) -> Vec<String> {
+        let mut by_kind: std::collections::BTreeMap<(crate::filter::Kind, bool), Vec<&Entry>> = Default::default();
+        for e in self.entries.iter().filter(|e| e.action == Action::Copy && e.item.bytes <= 1_000_000_000) {
+            by_kind.entry((crate::filter::Kind::of(&e.item.mime), e.item.md5.is_none())).or_default().push(e);
+        }
+        let share = n.div_ceil(by_kind.len().max(1));
+        let mut queues: Vec<Vec<&Entry>> = by_kind.into_values().map(|mut list| {
+            list.sort_by_key(|e| e.item.bytes);
+            // Evenly spaced first, then the rest, so a type with few files leaves its room to others.
+            let step = (list.len() / share).max(1);
+            let (mut spread, rest): (Vec<_>, Vec<_>) = list.into_iter().enumerate().partition(|(i, _)| i % step == 0);
+            spread.extend(rest);
+            spread.into_iter().map(|(_, e)| e).rev().collect()
+        }).collect();
+        let mut out = Vec::new();
+        while out.len() < n && queues.iter().any(|q| !q.is_empty()) {
+            for q in queues.iter_mut().filter(|q| !q.is_empty()) {
+                if out.len() < n {
+                    out.extend(q.pop().map(|e| e.item.id.clone()));
+                }
+            }
+        }
+        out
     }
 
     /// Ownership offers waiting for B, in plan order. This is the exact list a review shows.
@@ -548,6 +592,12 @@ impl Job {
     /// Run (or resume) the move. Stops cleanly when `stop` is set. Safe to call again.
     /// The plan's file ids are open for writing only while this runs.
     pub fn run(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, on_progress: impl FnMut(&Progress) + Send) -> Result<()> {
+        self.run_first(d, dir, stop, None, on_progress)
+    }
+
+    /// Copy only `first` files of different types and sizes, with the folders above them, before
+    /// the whole move (F-209). The full move goes on from there and does not copy them again.
+    pub fn run_first(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, first: Option<usize>, on_progress: impl FnMut(&Progress) + Send) -> Result<()> {
         let _lease = crate::lease::Lease::take_for(dir, "copying files")?;
         let saved = Self::load(dir)?.ok_or_else(|| anyhow!("No saved Drive plan"))?;
         if saved.id != self.id {
@@ -555,6 +605,13 @@ impl Job {
         }
         *self = saved;
         crate::studio::Library::load(dir)?.check_revision(&self.rule_revision)?;
+        let trial = first.map_or_else(Vec::new, |n| self.sample(n));
+        ensure!(first.is_none() || !trial.is_empty(), "Nothing to try first: this plan has no file to copy.");
+        ensure!(first.is_none() || !self.needs_resume(), "The full move already started. Resume it.");
+        if trial != self.trial {
+            self.trial = trial;
+            self.save(dir)?;
+        }
         d.swy.validate_drive_policy(d.m)?;
         // A transfer changes owners in A: the next scan lists A again (F-132).
         crate::mark_scan_stale(dir);
@@ -604,6 +661,10 @@ impl Job {
         let root = self.dest_root.clone().unwrap();
         let open = |e: &Entry| !matches!(e.status, Status::Placed | Status::Verified | Status::Skipped | Status::Mismatch);
 
+        // A test run touches its files and the folders above them, nothing else.
+        let only = (!self.trial.is_empty()).then(|| self.with_parents(|e| self.trial.contains(&e.item.id)));
+        let wanted = |i: usize| only.as_ref().is_none_or(|o| o.contains(&i));
+
         let planned: HashSet<String> = self.entries.iter().filter(|e| e.action == Action::Folder).map(|e| e.item.id.clone()).collect();
 
         // Phase 1: folders, one at a time and in plan order, so a parent always exists first.
@@ -613,7 +674,7 @@ impl Job {
             if self.entries[i].action != Action::Folder {
                 continue;
             }
-            if open(&self.entries[i]) {
+            if wanted(i) && open(&self.entries[i]) {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
@@ -630,7 +691,7 @@ impl Job {
 
         // Share whole folders once where that opens nothing outside the plan (F-157). A failed
         // share costs nothing more: the files inside fall back to one share each.
-        let shares = self.folder_shares();
+        let shares = if only.is_some() { Vec::new() } else { self.folder_shares() };
         let copies_left = self.entries.iter().any(|e| e.action == Action::Copy && open(e));
         for &i in shares.iter().filter(|_| copies_left) {
             if stop.load(Ordering::Relaxed) {
@@ -667,7 +728,7 @@ impl Job {
         let had: Vec<Option<bool>> = self.entries.iter().map(|e| self.b_had(e)).collect();
         let mut todo = Vec::new();
         for (i, (e, had)) in self.entries.iter_mut().zip(had).enumerate() {
-            if matches!(e.action, Action::Folder | Action::Shortcut) || !open(e) {
+            if matches!(e.action, Action::Folder | Action::Shortcut) || !open(e) || !wanted(i) {
                 continue;
             }
             match parent_of(e, &folders, &planned, &root) {
@@ -739,7 +800,9 @@ impl Job {
             });
         }
         if failure.lock().unwrap().is_none() && !stop.load(Ordering::Relaxed) {
-            self.shortcuts(d, dir, stop, &folders, &planned, &root)?;
+            if only.is_none() {
+                self.shortcuts(d, dir, stop, &folders, &planned, &root)?;
+            }
             self.revoke_shares(d, dir, false)?;
         }
         let p = self.progress();

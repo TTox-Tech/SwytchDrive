@@ -6,7 +6,7 @@ use std::io::{BufRead, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use swytchdrive_core::{
-    agent, approve, drive::{AccountInfo, Item, Role}, human_bytes, job::Job, objects_gate, plan::{Action, Mode, Plan}, summary, vault, Ctx,
+    agent, approve, drive::{AccountInfo, Item, Role}, human_bytes, job::{Job, Status}, objects_gate, plan::{Action, Mode, Plan}, summary, vault, Ctx,
 };
 
 #[derive(Parser)]
@@ -93,6 +93,10 @@ enum Cmd {
         /// instead of stopping. Ctrl-C still stops.
         #[arg(long)]
         wait: bool,
+        /// Copy and check only this many files of different types and sizes first. The full
+        /// move goes on from there.
+        #[arg(long, value_name = "FILES", value_parser = clap::value_parser!(u8).range(1..=100))]
+        first: Option<u8>,
     },
     /// Check the destination against the plan.
     Verify,
@@ -1136,10 +1140,11 @@ fn run(cli: Cli) -> Result<()> {
             p.save(&ctx, None)?;
             println!("No account data changed. To start, run swytchdrive move.");
         }
-        Cmd::Move { wait } => {
+        Cmd::Move { wait, first } => {
             let mut job = Job::load(&ctx.data_dir)?.context("no plan; run `swytchdrive plan` first")?;
             if let Some(tg) = approve::Telegram::load()? {
-                let summary = format!("SwytchDrive move request. {}", approve::describe(&job));
+                let only = first.map(|n| format!("Only {n} files first, to try. ")).unwrap_or_default();
+                let summary = format!("SwytchDrive move request. {only}{}", approve::describe(&job));
                 let fp = approve::fingerprint(&job);
                 eprintln!("Waiting for Approve on Telegram (plan {fp}, 10 min)...");
                 match tg.ask(&summary, &fp, std::time::Duration::from_secs(600))? {
@@ -1147,6 +1152,9 @@ fn run(cli: Cli) -> Result<()> {
                     d => bail!("not approved ({d:?}); nothing was moved"),
                 }
             } else {
+                if let Some(n) = first {
+                    eprintln!("Only {n} files first, to try. The full plan:");
+                }
                 confirm_start(&job)?;
             }
             let stop = Arc::new(AtomicBool::new(false));
@@ -1161,7 +1169,7 @@ fn run(cli: Cli) -> Result<()> {
             }
             swytchdrive_core::agent_guard::remember_started(&ctx.data_dir, &job)?;
             loop {
-                let r = job.run(&ctx.drive(), &ctx.data_dir, &stop, |p| {
+                let r = job.run_first(&ctx.drive(), &ctx.data_dir, &stop, first.map(usize::from), |p| {
                     eprint!("\r{}/{} done, {} failed, {} waiting  {:<60.60}", p.done, p.total, p.failed, p.waiting, p.current);
                 });
                 let Err(err) = r else { break };
@@ -1181,6 +1189,15 @@ fn run(cli: Cli) -> Result<()> {
                 eprintln!("Going on with the move.");
             }
             eprintln!();
+            if first.is_some() && !stop.load(Ordering::Relaxed) {
+                let p = job.verify(&ctx.drive(), &ctx.data_dir)?;
+                let right = job.entries.iter().filter(|e| e.status == Status::Verified && job.trial.contains(&e.item.id)).count();
+                for e in job.entries.iter().filter(|e| e.status != Status::Verified && job.trial.contains(&e.item.id)) {
+                    println!("  {}: {}", e.path, e.note.as_deref().unwrap_or("not copied"));
+                }
+                println!("TEST      {right} of {} files are right in {}. Run `swytchdrive move` for the full move; they are not copied again.", p.trial_total, job.dest_email);
+                return Ok(());
+            }
             let p = job.progress();
             for e in job.entries.iter().filter(|e| e.note.is_some() && !matches!(e.action, Action::Skip(_))).take(20) {
                 println!("  {}: {}", e.path, e.note.as_deref().unwrap_or_default());

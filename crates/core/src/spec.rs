@@ -62,6 +62,9 @@ pub struct Scope {
     /// Drive only: leave out files other people own (they are copied otherwise).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub owned_only: bool,
+    /// Drive only: which files go, by date, type and size. Absent when empty.
+    #[serde(default, skip_serializing_if = "crate::filter::Filter::is_empty")]
+    pub filter: crate::filter::Filter,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,6 +184,8 @@ impl MigrationSpec {
         if let Some(m) = self.scope.max_items {
             ensure!(m >= 1, "max_items must be at least 1");
         }
+        ensure!(drive_source || self.scope.filter.is_empty(), "filters by date, type and size work only from Google Drive");
+        self.scope.filter.check()?;
         if self.method == Method::Transfer && !both_drive {
             bail!("transfer (ownership) works only from Google Drive to Google Drive");
         }
@@ -226,6 +231,9 @@ impl MigrationSpec {
         let mut cap = self.scope.max_items.map(|m| format!(", at most {m} items")).unwrap_or_default();
         if self.scope.owned_only {
             cap += ", only files the source owns";
+        }
+        if !self.scope.filter.is_empty() {
+            cap += &format!(", {}", self.scope.filter.describe());
         }
         if !self.methods.is_empty() {
             let n = self.methods.len();

@@ -63,6 +63,8 @@ pub struct LeftBehind {
     pub shared: usize,
     /// Shortcuts that point outside the plan.
     pub shortcuts: usize,
+    /// Copied Google Docs, Sheets and Slides: Drive keeps no checksum to compare them by.
+    pub google: usize,
 }
 
 impl Plan {
@@ -145,6 +147,7 @@ impl Plan {
         let copies = self.items.iter().filter(|p| p.action == Action::Copy);
         LeftBehind {
             copies: copies.clone().count(),
+            google: copies.clone().filter(|p| p.item.mime.starts_with("application/vnd.google-apps.")).count(),
             shared: copies.clone().filter(|p| p.item.permission_ids.as_ref().is_some_and(|ids| ids.len() > 1)).count(),
             shortcuts: self.items.iter().filter(|p| matches!(&p.action, Action::Skip(r) if r == LOOSE_SHORTCUT)).count(),
         }
@@ -243,7 +246,7 @@ mod tests {
         assert_eq!((act(&p, "l1"), act(&p, "l2")), (Action::Shortcut, Action::Shortcut));
         assert_eq!((act(&p, "l3"), act(&p, "l4")), (Action::Skip(LOOSE_SHORTCUT.into()), Action::Skip(LOOSE_SHORTCUT.into())));
         assert_eq!((p.others(), p.bytes()), (1, 12));
-        assert_eq!(p.left_behind(), LeftBehind { copies: 2, shared: 1, shortcuts: 2 });
+        assert_eq!(p.left_behind(), LeftBehind { copies: 2, shared: 1, shortcuts: 2, google: 0 });
         p.leave_out_others();
         assert_eq!((p.others(), p.bytes(), act(&p, "theirs")), (0, 5, Action::Skip(OTHERS.into())));
         assert_eq!(act(&p, "l2"), Action::Skip(LOOSE_SHORTCUT.into()), "its file stays, so it stays too");
