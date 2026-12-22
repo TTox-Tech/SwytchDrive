@@ -166,6 +166,6 @@ Grounded in [RESEARCH.md](RESEARCH.md) (R1–R4).
 - [ ] Untrusted text (file names, assistant output) shown with `textContent` only
 - [ ] No secrets in logs, errors or reports
 - [ ] A new boundary (process, socket, port, store or remote service) gets a row in §3 and its threats in §4
-- [ ] Anything the agent can newly reach is a tool in `mcp.rs` with a red-team case, counts against the tool budget, and respects Private names
+- [ ] Anything the agent can newly reach is a tool in `mcp.rs` or `mcp/` with a red-team case, counts against the tool budget, and respects Private names
 - [ ] A policy pack change updates `policies/PACK.sha256`; a loosening is named in `policies/CHANGES.md`
 - [ ] `cargo clippy -D warnings`, `cargo test`, `tests/e2e.sh` and `cargo audit` pass
