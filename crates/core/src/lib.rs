@@ -125,6 +125,11 @@ impl Ctx {
         Some((self.load_scan().ok()?, age))
     }
 
+    /// List A, with its shared drives when the person asked for them.
+    pub fn list_source(&self, progress: impl FnMut(usize)) -> Result<Vec<drive::Item>> {
+        self.drive().scan(drive::Role::Source, settings::Settings::load(&self.data_dir).shared_drives, progress)
+    }
+
     /// The next scan must list A again (the saved one stays for `ls` and the plan screens).
     pub fn mark_scan_stale(&self) {
         mark_scan_stale(&self.data_dir);

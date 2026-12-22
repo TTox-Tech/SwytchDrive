@@ -129,13 +129,14 @@ impl Plan {
     }
 
     /// Files in this plan that someone else owns: B gets a copy, A never owned them (F-202).
+    /// A shared drive's files have no owner, so they are not someone else's.
     pub fn others(&self) -> usize {
-        self.items.iter().filter(|p| p.action == Action::Copy && !p.item.owned_by_me).count()
+        self.items.iter().filter(|p| p.action == Action::Copy && someone_elses(&p.item)).count()
     }
 
     /// Leave out the files other people own.
     pub fn leave_out_others(&mut self) {
-        for p in self.items.iter_mut().filter(|p| p.action == Action::Copy && !p.item.owned_by_me) {
+        for p in self.items.iter_mut().filter(|p| p.action == Action::Copy && someone_elses(&p.item)) {
             p.action = Action::Skip(OTHERS.into());
         }
         self.settle_shortcuts();
@@ -193,6 +194,10 @@ pub const LOOSE_SHORTCUT: &str = "shortcut to something outside this plan";
 pub const OTHERS: &str = "owned by someone else, left out";
 const TOO_BIG: &str = "over Google's 750 GB limit for one copy; transfer ownership instead";
 
+fn someone_elses(item: &Item) -> bool {
+    !item.owned_by_me && item.drive.is_none()
+}
+
 fn decide(item: &Item, mode: Mode) -> Action {
     if item.is_folder() {
         return Action::Folder;
@@ -203,6 +208,7 @@ fn decide(item: &Item, mode: Mode) -> Action {
     let too_big = item.bytes > DAILY_COPY_LIMIT;
     if !item.owned_by_me {
         return match () {
+            _ if !item.can_copy && item.drive.is_some() => Action::Skip("copying is blocked for this file".into()),
             _ if !item.can_copy => Action::Skip("owned by someone else and copying is blocked".into()),
             _ if too_big => Action::Skip(TOO_BIG.into()),
             _ => Action::Copy,
@@ -250,6 +256,21 @@ mod tests {
         p.leave_out_others();
         assert_eq!((p.others(), p.bytes(), act(&p, "theirs")), (0, 5, Action::Skip(OTHERS.into())));
         assert_eq!(act(&p, "l2"), Action::Skip(LOOSE_SHORTCUT.into()), "its file stays, so it stays too");
+    }
+
+    #[test]
+    fn a_shared_drives_files_are_always_copied_and_are_nobody_elses() {
+        let at = |id: &str, parent: &str, folder: bool| Item { drive: Some("D".into()), ..it(id, parent, folder, 5, false) };
+        let mut blocked = at("no", "D", false);
+        blocked.can_copy = false;
+        let items = [Item { parents: vec![], ..at("D", "", true) }, at("f", "D", true), at("x", "f", false), blocked, it("theirs", "root", false, 7, false)];
+        let mut p = Plan::build(&items, &[], Mode::Transfer);
+        let act = |p: &Plan, id: &str| p.items.iter().find(|i| i.item.id == id).unwrap().action.clone();
+        assert_eq!((act(&p, "x"), act(&p, "D"), p.others()), (Action::Copy, Action::Folder, 1));
+        assert_eq!(act(&p, "no"), Action::Skip("copying is blocked for this file".into()));
+        assert_eq!(p.items.iter().find(|i| i.item.id == "x").unwrap().path, "D/f/x");
+        p.leave_out_others();
+        assert_eq!((act(&p, "x"), p.others()), (Action::Copy, 0));
     }
 
     /// Performance budget (gap OP-2): a 200,000-item Drive must plan in seconds, even in a debug

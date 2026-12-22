@@ -583,8 +583,8 @@ fn rows(items: &[Item], parent: Option<u64>, private: bool) -> Result<Vec<Value>
         })
         .take(MAX_ROWS)
         .map(|(n, i)| match private {
-            true => json!({"ref": n, "kind": kind(i), "folder": i.is_folder(), "bytes": i.bytes, "owned_by_source": i.owned_by_me}),
-            false => json!({"ref": n, "name": i.name, "folder": i.is_folder(), "bytes": i.bytes, "owned_by_source": i.owned_by_me}),
+            true => json!({"ref": n, "kind": kind(i), "folder": i.is_folder(), "bytes": i.bytes, "owned_by_source": i.owned_by_me, "in_shared_drive": i.drive.is_some()}),
+            false => json!({"ref": n, "name": i.name, "folder": i.is_folder(), "bytes": i.bytes, "owned_by_source": i.owned_by_me, "in_shared_drive": i.drive.is_some()}),
         })
         .collect())
 }
@@ -647,7 +647,7 @@ pub fn run_background(id: &str) -> Result<()> {
         crate::bg::Kind::Scan => {
             let items = {
                 let _lease = Lease::take_for(&ctx.data_dir, crate::bg::Kind::Scan.label())?;
-                ctx.drive().scan(Role::Source, |n| progress(n as u64))?
+                ctx.list_source(|n| progress(n as u64))?
             };
             ctx.save_scan(&items)?;
             Ok(scan_result(&items))

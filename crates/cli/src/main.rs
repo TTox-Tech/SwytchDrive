@@ -59,7 +59,14 @@ enum Cmd {
     Preflight { #[arg(long)] folder: Option<String> },
     /// Read-only scan of everything in the source Drive. A scan from the last 30 minutes is
     /// reused (each listing page is a billed Swytchcode call) unless you pass --fresh.
-    Scan { #[arg(long)] fresh: bool },
+    Scan {
+        #[arg(long)]
+        fresh: bool,
+        /// Also list the shared drives the source account is a member of: `on` or `off`. Kept for
+        /// later scans; changing it lists the account again.
+        #[arg(long, value_parser = ["on", "off"])]
+        shared_drives: Option<String>,
+    },
     /// Show the top level of the scan (ids to use with `plan --select`).
     Ls { #[arg(long)] folder: Option<String> },
     /// Build the move plan and check it fits in the destination. Nothing changes yet.
@@ -1062,15 +1069,18 @@ fn run(cli: Cli) -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&report)?);
             eprintln!("Local policies validated. Workspace enforcement remains unverified.");
         }
-        Cmd::Scan { fresh } => {
-            let reused = if fresh { None } else { ctx.reusable_scan() };
+        Cmd::Scan { fresh, shared_drives } => {
+            if let Some(v) = &shared_drives {
+                swytchdrive_core::settings::Settings::set_shared_drives(&ctx.data_dir, v == "on")?;
+            }
+            let reused = if fresh || shared_drives.is_some() { None } else { ctx.reusable_scan() };
             let items = match reused {
                 Some((items, age)) => {
                     eprintln!("Using the scan from {}: nothing listed again. Run `swytchdrive scan --fresh` if A changed since.", swytchdrive_core::ago(age));
                     items
                 }
                 None => {
-                    let items = ctx.drive().scan(Role::Source, |n| eprint!("\rscanned {n} items"))?;
+                    let items = ctx.list_source(|n| eprint!("\rscanned {n} items"))?;
                     eprintln!();
                     save_scan(&ctx, &items)?;
                     items

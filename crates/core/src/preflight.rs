@@ -126,7 +126,7 @@ impl Ctx {
             Some(match self.reusable_scan() {
                 Some((items, _)) => items,
                 None => {
-                    let items = drive.scan(Role::Source, |_| {})?;
+                    let items = self.list_source(|_| {})?;
                     let (a, b) = (drive.account(Role::Source)?, drive.account(Role::Dest)?);
                     ensure!(source.email == a.email && dest.email == b.email, "Accounts changed while scanning");
                     items

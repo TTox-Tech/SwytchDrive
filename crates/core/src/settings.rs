@@ -37,6 +37,9 @@ pub struct Settings {
     /// names, and the selection helper is off.
     #[serde(default)]
     pub private_names: bool,
+    /// Scan also lists the shared drives the source account is a member of (F-214).
+    #[serde(default)]
+    pub shared_drives: bool,
 }
 
 fn none() -> String {
@@ -45,7 +48,7 @@ fn none() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { agent: none(), mode: Mode::Agentic, stored: false, private_names: false }
+        Settings { agent: none(), mode: Mode::Agentic, stored: false, private_names: false, shared_drives: false }
     }
 }
 
@@ -60,7 +63,8 @@ impl Settings {
         let agent = raw["agent"].as_str().filter(|a| AGENTS.contains(a)).unwrap_or("none").to_owned();
         let mode = serde_json::from_value(raw["mode"].clone()).unwrap_or_default();
         let private_names = raw["private_names"].as_bool().unwrap_or(false);
-        Settings { agent, mode, stored: true, private_names }
+        let shared_drives = raw["shared_drives"].as_bool().unwrap_or(false);
+        Settings { agent, mode, stored: true, private_names, shared_drives }
     }
 
     /// Turn Private names on or off, keeping everything else.
@@ -68,6 +72,14 @@ impl Settings {
         let mut s = Settings::load(data);
         s.private_names = on;
         s.stored = true;
+        s.save(data)?;
+        Ok(s)
+    }
+
+    /// Whether the next scan lists shared drives too, keeping everything else.
+    pub fn set_shared_drives(data: &Path, on: bool) -> Result<Settings> {
+        let mut s = Settings::load(data);
+        s.shared_drives = on;
         s.save(data)?;
         Ok(s)
     }

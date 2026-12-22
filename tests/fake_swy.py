@@ -27,7 +27,8 @@ DRIVE_ACTIONS = {
     "drive.file.permissions.create": "permissions.create",
     "drive.file.permissions.get": "permissions.list",
     "drive.file.permissions.update": "permissions.update",
-    "drive.file.permissions.delete": "permissions.delete"
+    "drive.file.permissions.delete": "permissions.delete",
+    "drive.drive.list": "drives.list"
 }
 
 
@@ -216,7 +217,19 @@ def main():
     if fid in cleanup and action != "files.get" and not exact_trash:
         out({"message": "A file open for cleanup can only be moved to Trash in A"}, 6)
 
+    # A file in a shared drive has no owner. Members of the drive see it, and only calls that say
+    # they know shared drives find it, as Google does it.
+    drives, knows = s.get("drives", {}), f["param"].get("supportsAllDrives") == "true"
+    if action == "drives.list":
+        out({"data": {"drives": [{"id": k, "name": d["name"]} for k, d in drives.items() if me in d["members"]]}})
+    if fid in files and files[fid].get("drive") and not knows:
+        out({"status_code": 404, "message": "File not found"}, 4)
+    if action == "permissions.create" and fid in files and files[fid].get("drive") and drives[files[fid]["drive"]].get("closed"):
+        out({"status_code": 403, "message": "sharingRestrictionNotAllowed"}, 4)
+
     def can_see(x, depth=0):
+        if x.get("drive") and me in drives[x["drive"]]["members"]:
+            return True
         # Like Drive, a file inherits the shares of the folders it sits in.
         if x["owner"] == me or me in x["perms"].values():
             return True
@@ -228,6 +241,8 @@ def main():
                       "storageQuota": {"limit": str(s["limits"][me]), "usage": str(used), "usageInDrive": str(used), "usageInDriveTrash": "0"}}})
     if action == "files.list":
         mine = [k for k, x in files.items() if x["owner"] == me and not x.get("trashed")]
+        if f["param"].get("corpora") == "allDrives" and knows and f["param"].get("includeItemsFromAllDrives") == "true":
+            mine += [k for k, x in files.items() if x.get("drive") and me in drives[x["drive"]]["members"]]
         q = f["param"].get("q", "")
         import re
         for key, val in re.findall(r"appProperties has \{ key='([^']*)' and value='([^']*)' \}", q):
@@ -254,12 +269,13 @@ def main():
         people = (lambda x: {"permissions": access(x)}) if "permissions(" in f["param"].get("fields", "") else (lambda x: {})
         def ids(x, depth=0):
             # The owner, the file's own shares and those of the folders it sits in.
-            got = {pid_of(x["owner"]), *x["perms"]}
+            got = {*([pid_of(x["owner"])] if x["owner"] else []), *x["perms"]}
             return got.union(*(ids(files[p], depth + 1) for p in x["parents"] if p in files and depth < 100))
         # FAKE_NO_PERMISSION_IDS=1: a listing that does not say who can open a file.
         who = (lambda x: {}) if os.environ.get("FAKE_NO_PERMISSION_IDS") else (lambda x: {"permissionIds": sorted(ids(x))})
         res = {"files": [{**who(files[k]), **people(files[k]), "id": k, "name": files[k]["name"], "mimeType": files[k]["mime"], "parents": files[k]["parents"],
-                          "quotaBytesUsed": str(files[k]["size"]), "md5Checksum": files[k]["md5"], "ownedByMe": True, "trashed": False,
+                          "quotaBytesUsed": str(files[k]["size"]), "md5Checksum": files[k]["md5"], "ownedByMe": files[k]["owner"] == me, "trashed": False,
+                          **({"driveId": files[k]["drive"], "quotaBytesUsed": "0", "size": str(files[k]["size"])} if files[k].get("drive") else {}),
                           "capabilities": {"canCopy": True}, "appProperties": files[k].get("app", {}),
                           "modifiedTime": files[k].get("modified", "2026-01-01T00:00:00Z"),
                           **{key: files[k][key] for key in ("description", "starred", "shortcutDetails") if files[k].get(key)}} for k in page]}
@@ -288,7 +304,7 @@ def main():
         out({"data": {"id": k}})
     if action == "permissions.create":
         x = files[fid]
-        if x["owner"] != me:
+        if x["owner"] != me and not x.get("drive"):
             out({"message": "forbidden"}, 4)
         def listed(name):
             at = os.path.join(lists, name)
