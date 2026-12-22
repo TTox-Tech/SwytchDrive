@@ -193,7 +193,7 @@ mod tests {
     use crate::plan::{Action, Mode, Plan, PlanItem};
 
     fn a_job(dir: &Path, begun: bool) -> Job {
-        let item = crate::drive::Item { id: "f1".into(), name: "a.txt".into(), mime: "text/plain".into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true, modified: None, permission_ids: None };
+        let item = crate::drive::Item { id: "f1".into(), name: "a.txt".into(), mime: "text/plain".into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true, modified: None, permission_ids: None, ..Default::default() };
         let mut job = Job::new(&Plan { mode: Mode::Copy, items: vec![PlanItem { item, action: Action::Copy, path: "Work/a.txt".into() }] }, "a@x", "b@x");
         job.account = current(dir);
         if begun {

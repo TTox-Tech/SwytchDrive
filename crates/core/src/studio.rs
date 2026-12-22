@@ -260,6 +260,7 @@ pub fn restrict(
             entry.action = Action::Skip(format!("{} · {}", r.effect, r.name));
         }
     }
+    plan.settle_shortcuts();
     Ok(())
 }
 
@@ -282,6 +283,7 @@ mod tests {
             can_copy: true,
             modified: None,
             permission_ids: None,
+            ..Default::default()
         };
         let file = Item {
             id: "f".into(),

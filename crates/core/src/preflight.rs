@@ -169,6 +169,7 @@ mod tests {
             can_copy: true,
             modified: None,
             permission_ids: None,
+            ..Default::default()
         };
         let dest = crate::drive::AccountInfo {
             email: "b".into(),
@@ -196,6 +197,7 @@ mod tests {
             can_copy: true,
             modified: None,
             permission_ids: None,
+            ..Default::default()
         };
         let file = Item {
             id: "f".into(),

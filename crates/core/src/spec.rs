@@ -59,6 +59,9 @@ pub struct Scope {
     /// Stop planning past this many items (a pilot, or a safety cap).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_items: Option<u64>,
+    /// Drive only: leave out files other people own (they are copied otherwise).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owned_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,6 +224,9 @@ impl MigrationSpec {
             (i, e) => format!("{i} selected, {e} excluded"),
         };
         let mut cap = self.scope.max_items.map(|m| format!(", at most {m} items")).unwrap_or_default();
+        if self.scope.owned_only {
+            cap += ", only files the source owns";
+        }
         if !self.methods.is_empty() {
             let n = self.methods.len();
             cap += &if n == 1 { ", 1 folder with its own method".to_string() } else { format!(", {n} folders with their own method") };

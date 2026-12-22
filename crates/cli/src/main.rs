@@ -69,6 +69,9 @@ enum Cmd {
         select: Vec<String>,
         #[arg(long, value_enum, default_value = "copy")]
         mode: ModeArg,
+        /// Leave out files other people own. They are copied otherwise.
+        #[arg(long)]
+        owned_only: bool,
         /// A different method for one folder and what's inside it: --method <id>=copy|transfer
         #[arg(long = "method", value_parser = parse_method)]
         per: Vec<(String, ModeArg)>,
@@ -81,7 +84,7 @@ enum Cmd {
         agent_url: Option<String>,
         /// Build the plan from the saved migration spec (`swytchdrive spec`) and bind it to the
         /// spec's hash. Takes no other plan flags.
-        #[arg(long, conflicts_with_all = ["select", "mode", "per", "agent"])]
+        #[arg(long, conflicts_with_all = ["select", "mode", "per", "agent", "owned_only"])]
         spec: bool,
     },
     /// Run (or resume) the move. Ctrl-C stops safely after the current file.
@@ -93,6 +96,10 @@ enum Cmd {
     },
     /// Check the destination against the plan.
     Verify,
+    /// Copy again the files whose copy did not match in Verify. The copies made before stay.
+    CopyAgain,
+    /// Take back the read access the move gave the destination, now, even if it is not finished.
+    RemoveAccess,
     /// Review the ownership requests waiting for B and accept them as B.
     Approve,
     /// Show the audit log: one line per call with its rule decision and result.
@@ -293,8 +300,28 @@ enum MailCmd {
     Move,
     /// Check each imported message exists in B.
     Verify,
+    /// Say what happened to messages whose import lost its answer: `there` (count them as
+    /// imported), `missing` (import them again) or `skip`. All of them, or only `--id`.
+    Settle { #[arg(long, value_enum)] found: FoundArg, #[arg(long)] id: Vec<String> },
     /// Progress of the mail move.
     Status,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum FoundArg {
+    There,
+    Missing,
+    Skip,
+}
+
+impl From<FoundArg> for swytchdrive_core::mail::Found {
+    fn from(f: FoundArg) -> Self {
+        match f {
+            FoundArg::There => Self::There,
+            FoundArg::Missing => Self::Missing,
+            FoundArg::Skip => Self::Skip,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -600,6 +627,14 @@ fn print_plan(plan: &Plan, a: &AccountInfo, b: &AccountInfo, fit: &swytchdrive_c
             println!("BLOCK    {} ({r})", p.path);
         }
     }
+    let others = plan.others();
+    if others > 0 {
+        println!("OTHERS   {others} of these files belong to other people and will be copied. Leave them out with --owned-only.");
+    }
+    let left = plan.left_behind();
+    if left.copies > 0 {
+        println!("COPIES   Comments and older versions stay with the originals.{}", if left.shared > 0 { format!(" {} files are shared with other people; the copies start private.", left.shared) } else { String::new() });
+    }
     let transfers = plan.count(|x| *x == Action::Transfer);
     if transfers > 0 {
         println!("REQUIRES APPROVAL   B must accept {transfers} ownership requests.");
@@ -710,8 +745,7 @@ fn mail_cmd(ctx: &Ctx, m: MailCmd) -> Result<()> {
         MailCmd::Plan { query } => {
             let _lease = swytchdrive_core::lease::Lease::take(&ctx.data_dir)?;
             if let Some(old) = MailJob::load(&ctx.data_dir)? {
-                let p = old.progress();
-                if old.has_uncertain_import() || (p.done > 0 && p.done + p.failed < p.total) {
+                if old.half_done() {
                     bail!("a mail move is half done; finish it with `swytchdrive mail move`");
                 }
             }
@@ -755,11 +789,19 @@ fn mail_cmd(ctx: &Ctx, m: MailCmd) -> Result<()> {
             }
             let p = job.progress();
             println!("{} of {} imported. {} failed. Run `swytchdrive mail move` again to retry.", p.done, p.total, p.failed);
+            if p.unsure > 0 {
+                println!("UNSURE    {} messages were sent but the answer was lost. Look for them in {}, then run `swytchdrive mail settle --found there|missing|skip`.", p.unsure, job.dest_email);
+            }
         }
         MailCmd::Verify => {
             let mut job = MailJob::load(&ctx.data_dir)?.context("no mail move yet")?;
             let p = job.verify(&ctx.mail(), &ctx.data_dir)?;
             println!("{} of {} messages verified in B. {} failed.", p.verified, p.total, p.failed);
+        }
+        MailCmd::Settle { found, id } => {
+            let mut job = MailJob::load(&ctx.data_dir)?.context("no mail move yet")?;
+            let n = job.answer(&ctx.data_dir, &id, found.into())?;
+            println!("{n} messages settled. {} still unsure.", job.progress().unsure);
         }
         MailCmd::Status => match MailJob::load(&ctx.data_dir)? {
             None => println!("No mail plan yet."),
@@ -1058,7 +1100,7 @@ fn run(cli: Cli) -> Result<()> {
             println!("From spec {}\nPlan {} bound to spec {}", spec.summary(), job.id, spec.fingerprint());
             println!("No account data changed. To start, run swytchdrive move.");
         }
-        Cmd::Plan { select, mode, per, agent: agent_name, ask, agent_url, .. } => {
+        Cmd::Plan { select, mode, owned_only, per, agent: agent_name, ask, agent_url, .. } => {
             let items = load_scan(&ctx)?;
             let mut select = select;
             if let Some(name) = agent_name {
@@ -1074,7 +1116,10 @@ fn run(cli: Cli) -> Result<()> {
             }
             let mode: Mode = mode.into();
             let per = per.into_iter().map(|(id, m)| (id, m.into())).collect();
-            let plan = Plan::build_with(&items, &select, mode, &per);
+            let mut plan = Plan::build_with(&items, &select, mode, &per);
+            if owned_only {
+                plan.leave_out_others();
+            }
             let p = swytchdrive_core::draft::prepare(&ctx, plan, &items)?;
             print_plan(&p.plan, &p.source, &p.dest, &p.fit);
             p.save(&ctx, None)?;
@@ -1209,9 +1254,28 @@ fn run(cli: Cli) -> Result<()> {
             let checked = job.entries.iter().filter(|e| e.status == swytchdrive_core::job::Status::Verified).count();
             let p = job.progress();
             println!("{checked} of {} items verified in {}.", p.total, job.dest_email);
+            if p.mismatch > 0 {
+                println!("DIFFERENT {} copies do not match their originals. Copy them again with `swytchdrive copy-again`.", p.mismatch);
+                for e in job.entries.iter().filter(|e| e.status == swytchdrive_core::job::Status::Mismatch).take(20) {
+                    println!("  {}: {}", e.path, e.note.as_deref().unwrap_or_default());
+                }
+            }
             if p.no_checksum > 0 {
                 println!("{} of them are Google Docs, Sheets or other files Drive keeps no checksum for: B has them, same type, owned by B; their content was not compared.", p.no_checksum);
             }
+        }
+        Cmd::CopyAgain => {
+            let mut job = Job::load(&ctx.data_dir)?.context("no job")?;
+            let n = job.copy_again(&ctx.data_dir, &[])?;
+            println!("{n} files will be copied again. Start with `swytchdrive move`. The copies made before stay in {}; remove them there if you want.", job.dest_email);
+        }
+        Cmd::RemoveAccess => {
+            let mut job = Job::load(&ctx.data_dir)?.context("no job")?;
+            let left = job.remove_access(&ctx.drive(), &ctx.data_dir)?;
+            if left > 0 {
+                bail!("{left} files are still shared with {}. Try again, or remove the access in Google Drive.", job.dest_email);
+            }
+            println!("{} can no longer read A's originals through this move.", job.dest_email);
         }
         Cmd::Report { verify: Some(file), signer, .. } => {
             let signed: swytchdrive_core::report::Signed = serde_json::from_slice(&std::fs::read(&file)?).context("not a signed report")?;

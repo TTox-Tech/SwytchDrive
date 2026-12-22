@@ -690,6 +690,10 @@ struct PlanView {
     copy_days: u64,
     /// Delta runs: items left out because the last run already has them.
     unchanged: usize,
+    shortcuts: usize,
+    /// Copies of files other people own; `owned_only` leaves them out.
+    others: usize,
+    left_behind: swytchdrive_core::plan::LeftBehind,
 }
 
 /// What the Plan screen shows for a built plan. `job` is empty when it was not saved.
@@ -697,7 +701,7 @@ fn plan_view(job: String, p: &Plan, fit: &swytchdrive_core::plan::Fit) -> PlanVi
     PlanView {
         job,
         groups: summary::of_plan(p).into_iter().map(Into::into).collect(),
-        in_scope: p.count(|x| matches!(x, Action::Transfer | Action::Copy)),
+        in_scope: p.count(|x| matches!(x, Action::Transfer | Action::Copy | Action::Shortcut)),
         excluded: p.count(|x| matches!(x, Action::Skip(r) if r != swytchdrive_core::draft::UNCHANGED)),
         folders: p.count(|x| *x == Action::Folder),
         transfer: p.count(|x| *x == Action::Transfer),
@@ -707,6 +711,9 @@ fn plan_view(job: String, p: &Plan, fit: &swytchdrive_core::plan::Fit) -> PlanVi
             _ => None,
         }).take(50).collect(),
         unchanged: p.count(|x| matches!(x, Action::Skip(r) if r == swytchdrive_core::draft::UNCHANGED)),
+        shortcuts: p.count(|x| *x == Action::Shortcut),
+        others: p.others(),
+        left_behind: p.left_behind(),
         needed: human_bytes(fit.needed),
         free: fit.free.map(human_bytes),
         free_after: fit.free.map(|f| human_bytes(f.saturating_sub(fit.needed))),
@@ -719,7 +726,7 @@ fn plan_view(job: String, p: &Plan, fit: &swytchdrive_core::plan::Fit) -> PlanVi
 
 /// Build the plan for the ticked ids and check B's space. Saves it if it fits. Changes nothing in Drive.
 #[tauri::command]
-async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, String>>, app: tauri::AppHandle) -> R<PlanView> {
+async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, String>>, owned_only: Option<bool>, app: tauri::AppHandle) -> R<PlanView> {
     blocking(move || {
         let state = app.state::<AppState>();
         let c = ctx()?;
@@ -730,7 +737,10 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
             return Err("scan first".into());
         }
         let library = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
-        let p = studio::scoped(items, &select, copy, per.unwrap_or_default(), &library.active)?;
+        let mut p = studio::scoped(items, &select, copy, per.unwrap_or_default(), &library.active)?;
+        if owned_only.unwrap_or(false) {
+            p.leave_out_others();
+        }
         if !p.items.iter().any(|i| matches!(i.action, Action::Copy | Action::Transfer)) {
             return Err("No eligible files. Review holds, exclusions and active local rules.".into());
         }
@@ -957,6 +967,33 @@ async fn verify() -> R<()> {
     .await
 }
 
+/// Plan another copy of the files Verify refused. `start_move` then makes them.
+#[tauri::command]
+async fn copy_again(ids: Vec<String>, app: tauri::AppHandle) -> R<usize> {
+    blocking(move || {
+        if app.state::<AppState>().running.load(Ordering::SeqCst) {
+            return Err("Wait for the current run to stop.".into());
+        }
+        let c = ctx()?;
+        Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?.copy_again(&c.data_dir, &ids).map_err(e)
+    })
+    .await
+}
+
+/// Take back the read access this move gave the destination, finished or not. Returns how many
+/// shares are still there.
+#[tauri::command]
+async fn remove_access(app: tauri::AppHandle) -> R<usize> {
+    blocking(move || {
+        if app.state::<AppState>().running.load(Ordering::SeqCst) {
+            return Err("Pause the move first.".into());
+        }
+        let c = ctx()?;
+        Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?.remove_access(&c.drive(), &c.data_dir).map_err(e)
+    })
+    .await
+}
+
 #[derive(Serialize)]
 struct GroupView {
     name: String,
@@ -970,6 +1007,7 @@ struct GroupView {
     verified: usize,
     failed: usize,
     waiting: usize,
+    mismatch: usize,
     unhashed: usize,
 }
 impl From<summary::Group> for GroupView {
@@ -986,6 +1024,7 @@ impl From<summary::Group> for GroupView {
             verified: g.verified,
             failed: g.failed,
             waiting: g.waiting,
+            mismatch: g.mismatch,
             unhashed: g.unhashed,
         }
     }
@@ -1024,6 +1063,7 @@ fn action_name(a: &Action) -> &'static str {
         Action::Folder => "folder",
         Action::Transfer => "transfer",
         Action::Copy => "copy",
+        Action::Shortcut => "shortcut",
         Action::Skip(_) => "skip",
     }
 }
@@ -1046,6 +1086,7 @@ fn row_matches(x: &swytchdrive_core::job::Entry, filter: &str, query: &str) -> b
         "failed" => x.status == Status::Failed,
         "waiting" => x.status == Status::Waiting,
         "unchecked" => x.status == Status::Placed,
+        "mismatch" => x.status == Status::Mismatch,
         "done" => matches!(x.status, Status::Placed | Status::Verified),
         "skipped" => x.status == Status::Skipped,
         _ => true,
@@ -1555,6 +1596,8 @@ struct MailView {
     progress: swytchdrive_core::mail::MailProgress,
     /// Failed messages: Gmail id and why. No subjects or senders.
     notes: Vec<(String, String)>,
+    /// Sent, answer lost: Gmail id in the old mailbox and the Message-ID to search for, if any.
+    unsure: Vec<(String, Option<String>)>,
 }
 
 fn mail_view(j: &swytchdrive_core::mail::MailJob) -> MailView {
@@ -1564,8 +1607,24 @@ fn mail_view(j: &swytchdrive_core::mail::MailJob) -> MailView {
         dest: j.dest_email.clone(),
         query: j.query.clone(),
         progress: j.progress(),
-        notes: j.entries.iter().filter_map(|x| Some((x.id.clone(), x.note.clone()?))).take(50).collect(),
+        notes: j.entries.iter().filter_map(|x| Some((x.id.clone(), x.note.clone()?))).filter(|x| !j.unsure().any(|u| u.id == x.0)).take(50).collect(),
+        unsure: j.unsure().take(50).map(|x| (x.id.clone(), x.message_id.clone())).collect(),
     }
+}
+
+/// The person looked for unsure messages in the new mailbox: there, missing or skip.
+#[tauri::command]
+async fn mail_settle(ids: Vec<String>, found: swytchdrive_core::mail::Found, app: tauri::AppHandle) -> R<MailView> {
+    blocking(move || {
+        if app.state::<AppState>().running.load(Ordering::SeqCst) {
+            return Err("Wait for the current run to stop.".into());
+        }
+        let c = ctx()?;
+        let mut job = swytchdrive_core::mail::MailJob::load(&c.data_dir).map_err(e)?.ok_or("no mail move yet")?;
+        job.answer(&c.data_dir, &ids, found).map_err(e)?;
+        Ok(mail_view(&job))
+    })
+    .await
 }
 
 /// List the messages in A to move (read-only) and save the plan.
@@ -1580,8 +1639,7 @@ async fn mail_plan(query: String, app: tauri::AppHandle) -> R<MailView> {
         let c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         if let Some(old) = MailJob::load(&c.data_dir).map_err(e)? {
-            let p = old.progress();
-            if old.has_uncertain_import() || (p.done > 0 && p.done + p.failed < p.total) {
+            if old.half_done() {
                 return Err("A mail move is half done. Resume it before planning a new one.".into());
             }
         }
@@ -1722,11 +1780,11 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, copy_again, remove_access, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, past_moves, resume_past, doctor, accounts, rules, settings_info, swytchcode_usage, export_audit, save_agent_key,
             calls, export_calls, audit_integrity, data_key, rotate_data_key, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
-            mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify
+            mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify, mail_settle
         ])
         .build(tauri::generate_context!())
         .expect("failed to start SwytchDrive")

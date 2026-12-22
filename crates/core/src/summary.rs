@@ -20,6 +20,8 @@ pub struct Group {
     pub verified: usize,
     pub failed: usize,
     pub waiting: usize,
+    /// Copies in B that verify refused.
+    pub mismatch: usize,
     /// Copies with no source checksum: verify can only confirm B owns them.
     pub unhashed: usize,
 }
@@ -31,6 +33,7 @@ impl Group {
             (true, true) => "Transfer and copy",
             (true, false) => "Transfer ownership",
             (false, true) => "Copy",
+            (false, false) if self.items > self.skipped => "Shortcut",
             (false, false) => "Not moved",
         }
     }
@@ -51,6 +54,7 @@ fn add(groups: &mut Vec<Group>, path: &str, item: &Item, action: &Action, status
                 g.unhashed += 1;
             }
         }
+        Action::Shortcut => {}
         Action::Skip(_) => {
             g.items += 1;
             g.skipped += 1;
@@ -64,6 +68,7 @@ fn add(groups: &mut Vec<Group>, path: &str, item: &Item, action: &Action, status
         Some(Status::Verified) => g.verified += 1,
         Some(Status::Failed) => g.failed += 1,
         Some(Status::Waiting) => g.waiting += 1,
+        Some(Status::Mismatch) => g.mismatch += 1,
         _ => {}
     }
 }
@@ -90,7 +95,7 @@ mod tests {
     use crate::plan::PlanItem;
 
     fn item(id: &str, bytes: u64, md5: Option<&str>) -> Item {
-        Item { id: id.into(), name: id.into(), mime: "x".into(), parents: vec![], bytes, md5: md5.map(Into::into), owned_by_me: true, can_copy: true, modified: None, permission_ids: None }
+        Item { id: id.into(), name: id.into(), mime: "x".into(), parents: vec![], bytes, md5: md5.map(Into::into), owned_by_me: true, can_copy: true, modified: None, permission_ids: None, ..Default::default() }
     }
 
     #[test]

@@ -5,10 +5,10 @@
 //! Lost replies: before an import we journal "sending" with the message's Message-ID. If the
 //! answer is lost, the next run searches B for that Message-ID before importing again.
 
-use crate::drive::{jitter, slow_down, Role};
+use crate::drive::Role;
 use crate::methods::MailMethods;
 use crate::swy::{Call, Swy, SwyError};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -29,17 +29,7 @@ pub struct Mail<'a> {
 
 impl Mail<'_> {
     fn exec(&self, tool: &str, role: Role, call: Call) -> std::result::Result<Value, SwyError> {
-        let mut wait_ms: u64 = 1000;
-        for attempt in 0.. {
-            match self.swy.exec(tool, role.tenant(), &call) {
-                Err(SwyError::Http(code, msg)) if attempt < 6 && slow_down(code, &msg) => {
-                    std::thread::sleep(std::time::Duration::from_millis(wait_ms + jitter(wait_ms)));
-                    wait_ms = (wait_ms * 2).min(32_000);
-                }
-                r => return r,
-            }
-        }
-        unreachable!()
+        self.swy.exec_patient(tool, role.tenant(), &call)
     }
 
     fn me() -> Vec<(&'static str, String)> {
@@ -173,8 +163,11 @@ pub fn message_id(raw_b64: &str) -> Option<String> {
 #[serde(rename_all = "lowercase")]
 pub enum MailStatus {
     Pending,
-    /// The import was sent; its answer may have been lost.
+    /// The import was sent; its answer may have been lost. When B can't be searched for it, the
+    /// person says what happened (see `MailJob::answer`).
     Sending,
+    /// Left out by the person.
+    Skipped,
     Imported,
     Verified,
     Failed,
@@ -195,7 +188,24 @@ pub struct MailProgress {
     pub done: usize,
     pub verified: usize,
     pub failed: usize,
+    /// Sent, answer lost, and not found in B: the person has to look (F-203).
+    pub unsure: usize,
+    pub skipped: usize,
 }
+
+/// What the person found when they looked for an unsure message in B.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Found {
+    /// It is there: count it as imported.
+    There,
+    /// It is not there: import it again.
+    Missing,
+    /// Leave it out.
+    Skip,
+}
+
+const UNSURE: &str = "sent, but the answer was lost; look for it in the destination mailbox";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MailJob {
@@ -269,8 +279,36 @@ impl MailJob {
         Ok(Some(job))
     }
 
-    pub fn has_uncertain_import(&self) -> bool {
-        self.entries.iter().any(|e| e.status == MailStatus::Sending)
+    /// Started and not finished, so a new plan would lose track of it.
+    pub fn half_done(&self) -> bool {
+        let p = self.progress();
+        p.unsure > 0 || (p.done > 0 && p.done + p.failed + p.skipped < p.total)
+    }
+
+    /// Messages whose import may or may not have happened.
+    pub fn unsure(&self) -> impl Iterator<Item = &MailEntry> {
+        self.entries.iter().filter(|e| e.status == MailStatus::Sending)
+    }
+
+    /// The person looked in B: settle the unsure messages `ids`, or all of them when empty.
+    /// Nothing is imported here; "missing" ones go with the next run.
+    pub fn answer(&mut self, dir: &Path, ids: &[String], found: Found) -> Result<usize> {
+        let _lease = crate::lease::Lease::take_for(dir, "settling unsure mail")?;
+        let saved = Self::load(dir)?.context("No saved mail plan.")?;
+        anyhow::ensure!(saved.id == self.id, "Mail plan changed. Review the current plan first.");
+        *self = saved;
+        let mut n = 0;
+        for e in self.entries.iter_mut().filter(|e| e.status == MailStatus::Sending && (ids.is_empty() || ids.contains(&e.id))) {
+            (e.status, e.note) = match found {
+                Found::There => (MailStatus::Imported, Some("seen in the destination by you".into())),
+                Found::Missing => (MailStatus::Pending, None),
+                Found::Skip => (MailStatus::Skipped, Some("skipped by you".into())),
+            };
+            n += 1;
+        }
+        anyhow::ensure!(n > 0, "No message is waiting for your answer.");
+        self.save(dir)?;
+        Ok(n)
     }
 
     pub fn progress(&self) -> MailProgress {
@@ -283,7 +321,9 @@ impl MailJob {
                     p.verified += 1
                 }
                 MailStatus::Failed => p.failed += 1,
-                _ => {}
+                MailStatus::Sending => p.unsure += 1,
+                MailStatus::Skipped => p.skipped += 1,
+                MailStatus::Pending => {}
             }
         }
         p
@@ -348,7 +388,7 @@ impl MailJob {
             if stop.load(Ordering::SeqCst) {
                 break;
             }
-            if matches!(self.entries[i].status, MailStatus::Imported | MailStatus::Verified) {
+            if matches!(self.entries[i].status, MailStatus::Imported | MailStatus::Verified | MailStatus::Skipped) {
                 continue;
             }
             // An import whose answer was lost: look for it in B before sending it again.
@@ -364,7 +404,11 @@ impl MailJob {
                         continue;
                     }
                 }
-                bail!("Import outcome uncertain. Check the destination Gmail before proceeding. No unique Message-ID match, so this message was not resent.");
+                // No single match: sending it again could make a duplicate. It waits for the
+                // person's answer, and the rest of the mail goes on.
+                self.entries[i].note = Some(UNSURE.into());
+                self.journal(dir, i)?;
+                continue;
             }
             let step = (|| -> std::result::Result<String, SwyError> {
                 let (raw, ids) = mail.get_raw(&self.entries[i].id)?;
@@ -380,6 +424,12 @@ impl MailJob {
                     e.status = MailStatus::Imported;
                     e.dest_id = Some(dest);
                     e.note = None;
+                }
+                // Our own speed policy refused it for longer than we wait: it was not sent.
+                Err(err @ SwyError::Wait(..)) => {
+                    e.status = MailStatus::Pending;
+                    self.save(dir)?;
+                    bail!("{err}");
                 }
                 // The rule or Google said no to this message: record it and go on.
                 Err(SwyError::Blocked(_)) if e.status == MailStatus::Sending => {
