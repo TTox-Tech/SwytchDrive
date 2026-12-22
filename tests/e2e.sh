@@ -293,8 +293,9 @@ fresh_copy() {
 import json, sys
 p = sys.argv[1]; s = json.load(open(p))
 s["files"] = {k: v for k, v in s["files"].items() if k in ("F", "G", "f1", "f2", "f3")}
-for v in s["files"].values():
-    v.update(owner="a@example.com", perms={}, pending=None)
+for k, v in s["files"].items():
+    v.update(owner="a@example.com", perms={}, pending=None,
+             parents=[{"F": "rootA", "f1": "F", "G": "F", "f2": "G", "f3": "rootA"}[k]])
 for k in ("shares", "unshares", "lagged"):
     s.pop(k, None)
 json.dump(s, open(p, "w"))
@@ -315,6 +316,40 @@ test "$(counts)" = "3 3 0 3" || { echo "FAIL: lagging folder share: $(counts)"; 
 SWYTCHDRIVE_SHARE_EACH_FILE=1 fresh_copy
 SWYTCHDRIVE_SHARE_EACH_FILE=1 move_yes > "$T/share.txt"
 test "$(counts)" = "3 3 0 3" || { echo "FAIL: one share per file: $(counts)"; exit 1; }
+# F-179: B could open f1 and all of G before the move. That access is not ours: nothing new is
+# shared for them, only f3 is, and after the move B can still open what it could before.
+before_access() {
+  python3 -I - "$FAKE_STATE" <<'PY2'
+import hashlib, json, sys
+p = sys.argv[1]; s = json.load(open(p)); b = "b@example.com"
+for k in ("f1", "G"):
+    s["files"][k]["perms"] = {"p-" + hashlib.sha1(b.encode()).hexdigest()[:6]: b}
+json.dump(s, open(p, "w"))
+PY2
+}
+kept() { python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]));print(*sorted(k for k,x in s['files'].items() if x['owner']=='a@example.com' and x['perms']))" "$FAKE_STATE"; }
+for how in "" 1; do
+  fresh_copy
+  before_access
+  FAKE_NO_PERMISSION_IDS=$how $BIN scan --fresh >/dev/null
+  rm -f "$SWYTCHDRIVE_HOME/job.db"
+  $BIN plan --mode copy >/dev/null
+  move_yes > "$T/share.txt"
+  grep -q "^5 of 5 done" "$T/share.txt"
+  test "$(kept)" = "G f1" || { echo "FAIL: B's own access after the move (no ids: '$how'): $(kept)"; exit 1; }
+done
+fresh_copy
+$BIN scan --fresh >/dev/null
+rm -f "$SWYTCHDRIVE_HOME/job.db"; $BIN plan --mode copy >/dev/null
+ok "access B had before the move is still there after it"
+# F-179: one file Google won't copy must not keep a whole folder open to B. The retry shares again.
+FAKE_FAIL_COPY=f2 move_yes > "$T/share.txt"
+grep -q "^4 of 5 done. 1 failed" "$T/share.txt"
+test -z "$(kept)" || { echo "FAIL: B can still open after a failed copy: $(kept)"; exit 1; }
+move_yes > "$T/share.txt"
+grep -q "^5 of 5 done" "$T/share.txt"
+test -z "$(kept)" || { echo "FAIL: B can still open after the retry: $(kept)"; exit 1; }
+ok "a failed copy leaves no share open, and its retry works"
 # A catalog without the permission delete: the copy finishes, the shares stay and are named.
 python3 -I - "$FAKE_STATE" "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/tooling.json" <<'PY2'
 import json, sys

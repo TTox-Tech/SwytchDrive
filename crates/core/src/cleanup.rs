@@ -231,7 +231,7 @@ mod tests {
 
     fn entry(id: &str, path: &str, action: Action, status: Status, md5: Option<&str>, owned: bool) -> Entry {
         Entry {
-            item: Item { id: id.into(), name: id.into(), mime: "image/jpeg".into(), parents: vec![], bytes: 1, md5: md5.map(Into::into), owned_by_me: owned, can_copy: true, modified: None },
+            item: Item { id: id.into(), name: id.into(), mime: "image/jpeg".into(), parents: vec![], bytes: 1, md5: md5.map(Into::into), owned_by_me: owned, can_copy: true, modified: None, permission_ids: None },
             path: path.into(),
             action,
             status,
@@ -245,7 +245,7 @@ mod tests {
     }
 
     fn job(entries: Vec<Entry>) -> Job {
-        Job { rule_revision: String::new(), id: "j".into(), source_email: "a@x".into(), dest_email: "b@x".into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None }
+        Job { rule_revision: String::new(), id: "j".into(), source_email: "a@x".into(), dest_email: "b@x".into(), dest_root: None, dest_permission: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None }
     }
 
     #[test]

@@ -842,6 +842,7 @@ mod tests {
             owned_by_me: true,
             can_copy: true,
             modified: None,
+            permission_ids: None,
         };
         let items = vec![item("root", vec!["drive".into()], true), item("a", vec!["root".into()], false)];
         assert_eq!(rows(&items, None, false).unwrap().len(), 1);
