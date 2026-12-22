@@ -57,7 +57,7 @@ fn load(data_dir: &Path, name: &str) -> Result<Endpoint> {
     let saved = crate::endpoints::list(data_dir)
         .into_iter()
         .find(|e| e.name == name)
-        .with_context(|| format!("No saved endpoint called {name}. Add it in Settings › Storage endpoints first."))?;
+        .with_context(|| format!("No saved endpoint called {name}. Add it under Accounts first."))?;
     Endpoint::load(Path::new(&saved.path))
 }
 
