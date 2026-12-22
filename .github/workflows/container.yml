@@ -182,7 +182,9 @@ jobs:
           docker top sdd -o pid,user,args | tee top.txt
           test "$banner" = RFB
           grep -q swytchdrive-app top.txt
-          ! awk 'NR > 1 && $2 == "root"' top.txt | grep -q .
+          if awk 'NR > 1 && $2 == "root"' top.txt | grep -q .; then echo "::error::something runs as root"; exit 1; fi
+          # The agent, as the app starts it here: no /data, no app environment, no session bus.
+          docker exec sdd swytchdrive sandbox
           docker rm -f sdd
       - name: Trivy image scan (fail on fixable HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

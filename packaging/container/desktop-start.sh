@@ -13,7 +13,13 @@ if [ ! -s "$HOME/.vnc/passwd" ]; then
   echo "New VNC password saved in the volume. Show it with:"
   echo "  podman exec swytchdrive-desktop cat /data/.vnc/password.txt"
 fi
-Xvnc :1 -geometry "${SWYTCHDRIVE_GEOMETRY:-1100x780}" -depth 24 -rfbport 5901 \
+# The display accepts only programs that hold this cookie. The agent runs as the same user but
+# can't read the volume, so it can't watch the window or type into it.
+export XAUTHORITY="$HOME/.vnc/Xauthority"
+cookie=$(head -c 16 /dev/urandom | od -An -v -to1 | tr -d '\n' | sed 's/  */\\/g')
+# One entry in the Xauthority format: any host, display "", name (18 bytes), key (16 bytes).
+printf "\\377\\377\\000\\000\\000\\000\\000\\022MIT-MAGIC-COOKIE-1\\000\\020$cookie" > "$XAUTHORITY"
+Xvnc :1 -auth "$XAUTHORITY" -geometry "${SWYTCHDRIVE_GEOMETRY:-1100x780}" -depth 24 -rfbport 5901 \
   -SecurityTypes VncAuth -PasswordFile "$HOME/.vnc/passwd" -AlwaysShared=0 -NeverShared=1 \
   -AcceptSetDesktopSize=1 -nolisten tcp &
 vnc=$!
@@ -28,6 +34,6 @@ i=0; while [ ! -e /tmp/.X11-unix/X1 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1))
 # Keep the window up: if it is closed, open it again. A move in progress continues from its
 # journal either way.
 while kill -0 "$vnc" 2>/dev/null; do
-  SWYTCHDRIVE_FIT_VNC=1 dbus-run-session -- swytchdrive-app || true
+  SWYTCHDRIVE_FIT_VNC=1 dbus-run-session --config-file=/etc/swytchdrive/session-bus.conf -- swytchdrive-app || true
   sleep 1
 done
