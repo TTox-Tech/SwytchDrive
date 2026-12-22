@@ -202,6 +202,29 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Not covered.** This sorts records. It does not protect them from someone with the same computer account and keychain. A key has no known owner, so its history goes by workspace: the same person sees two histories if they switch between a key and the browser. Gmail moves and the app log are not split.
 - **Regression check.** `history::tests::each_account_sees_its_own_past_moves`, `tests/e2e.sh` "reset keeps the move in history", desktop smoke "history".
 - **Lesson.** Store the owner with a record when it is written. It can't be added later.
+### F-197 · Published texts were behind the policy packs
+- **Trigger.** Audit, low findings.
+- **Cause.** The README listed 12 Drive policies of 13 and said every `DELETE` is blocked, while the read shares a copy gave B can be taken back. The agent was told that Google Cloud Storage and Azure Blob are missing.
+- **Fix.** The texts match. `tests/docs_match.py` compares the README's counts and table with the packs, and what the agent is told with the storage kinds the app has.
+
+### F-196 · A failed upload to the registry failed the whole image run
+- **Trigger.** "unknown blob" at the image push, twice on `main`.
+- **Cause.** The registry sometimes loses a layer during an upload. The job gave up after one try.
+- **Fix.** The push is tried three times. A new push sends the missing layer again.
+
+### F-195 · The image shipped a picture library with a known hole that no scanner reported
+- **Trigger.** Audit M17: Pillow 13.0.0, CVE-2026-137940, no fixed version.
+- **Cause.** The scanners read `Cargo.lock`, the packages of the finished image and GitHub's list, and none of them reported it.
+- **Fix.** Pillow is out of the image. Hermes uses it only to resize pictures, which this app never sends. OSV now reads the image's Python list on every pull request and every night.
+- **Regression check.** OSV fails on the old list (GHSA-rr9w-vmjp-9cg9) and passes on the new one. Hermes 0.21.5 starts and answers without Pillow.
+
+### F-194 · A changed download could bring its own checksum, and two CI checks could not fail
+- **Trigger.** Audit M14, M15, M16.
+- **Cause.** `fetch-swy.mjs` read the expected hash from the registry it downloaded from; rustup's came from beside the file. The "nothing runs as root" check used a negated command, whose result the shell ignores. The object storage policy test skipped itself in the main job, because its setting was on a later step.
+- **Fix.** The hashes of all four `swy` packages and of rustup are in the repository. The root check is an `if` that exits. The setting covers the whole job, and in CI a skipped test fails.
+- **Regression check.** One changed character in a hash stops the download. The policy test fails in CI mode without the setting and passes with it.
+- **Lesson.** Break a check once on purpose. One that has never been red proves nothing.
+
 ### F-193 · The VM kept the passphrase in the container's settings, in every old container
 - **Trigger.** Audit M18.
 - **Cause.** `vm-setup.sh` passed the passphrase as an environment variable. Container settings are saved to disk and shown by `podman inspect`, and each update kept one more old container with its image.

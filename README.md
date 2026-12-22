@@ -39,7 +39,7 @@ Every provider call passes [Swytchcode](https://swytchcode.com) policy first.
 
 - **Nothing moves without you.** Approve is bound to the hash of one exact plan. Change the plan and the approval is void.
 - **The agent can't do damage.** It scans and drafts. It has no tool to start a move, delete, share or loosen a rule.
-- **Your originals stay.** Copy is the default, and policy blocks every `DELETE`.
+- **Your originals stay.** Copy is the default, and policy blocks deleting any file or email.
 - **You get evidence.** Each item is checked at the destination, the audit log is hash-chained, and the move report is signed with ML-DSA-65 and Ed25519.
 - **It survives a crash.** Progress is saved after every file. Run it again and it carries on.
 
@@ -90,7 +90,7 @@ No release is published yet. [CI](.github/workflows/ci.yml) builds these package
 | Server, app window over SSH | `ghcr.io/ttox-tech/swytchdrive-desktop` with Hermes inside ([demo](#run-the-demo-on-a-server)) | same |
 | macOS | planned | planned |
 
-No 32-bit builds: Swytchcode ships no 32-bit CLI. The Swytchcode CLI is bundled, pinned to 2.28.5 and checked against npm's sha512.
+No 32-bit builds: Swytchcode ships no 32-bit CLI. The Swytchcode CLI is bundled, pinned to 2.28.5 and checked against a hash kept in this repository.
 
 <details>
 <summary><b>Build from source</b></summary>
@@ -203,18 +203,19 @@ You can add stricter rules under **Policies**. Each rule shows the files it woul
 </p>
 
 <details>
-<summary><b>The 12 Drive policies</b></summary>
+<summary><b>The 13 Drive policies</b></summary>
 
 | Policy | Stops |
 |---|---|
 | `sd-allow-only-migration-methods` | Any method a move doesn't need (fail-closed allowlist) |
-| `sd-never-delete` | Any `DELETE` |
+| `sd-never-delete` | Deleting a file, a folder or a share, apart from the read shares a copy gave B |
 | `sd-never-trash` | Trashing, except the one reviewed cleanup call on a verified original in A |
 | `sd-source-is-read-only` | Writes to A, apart from offering B ownership/read access and approved cleanup |
 | `sd-only-planned-files` | Writes to any file outside the plan you approved |
 | `sd-no-public-links` | Anyone-with-link, domain or group sharing |
 | `sd-share-only-to-destination` | Sharing with anyone except B |
 | `sd-no-share-emails` | Share notification emails |
+| `sd-revoke-only-our-shares` | Taking away any access except the read share a copy gave B |
 | `sd-cleanup-trash-only` | Anything but Trash on a file open for cleanup |
 | `sd-write-speed-limit` | More than 300 writes a minute |
 | `sd-no-copy-loops` | Copying the same file more than twice a day |
