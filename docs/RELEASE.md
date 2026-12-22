@@ -8,7 +8,8 @@ How a SwytchDrive release is built, signed and checked. Gap OPS-2 and OPS-3 in t
 - [2. What a release contains](#2-what-a-release-contains)
 - [3. Check a download](#3-check-a-download)
 - [4. Container images](#4-container-images)
-- [5. Not done yet](#5-not-done-yet)
+- [5. Updates from inside the app](#5-updates-from-inside-the-app)
+- [6. Not done yet](#6-not-done-yet)
 
 ## 1. Cut a release
 
@@ -16,8 +17,10 @@ How a SwytchDrive release is built, signed and checked. Gap OPS-2 and OPS-3 in t
 2. Run the release checklist in [ACCESSIBILITY.md](ACCESSIBILITY.md#2-release-checklist-keyboard-orca-zoom) on the Linux build.
 3. Tag the signed `main` commit and push the tag:
    ```sh
-   git tag -s v0.2.0 -m "SwytchDrive v0.2.0" && git push origin v0.2.0
+   git tag -s v0.2.0 -m "SwytchDrive v0.2.0" -m "- Faster scans of large accounts
+   - Paste works on remote screens" && git push origin v0.2.0
    ```
+   The lines that start with `- ` are the changes people see in the release and in the app.
 4. CI runs every check on the tag. If all pass, the `release` job in `ci.yml` creates a **draft** GitHub release. A tag that does not match the app version fails the job.
 5. Run `updpkgsums` in `packaging/arch` and commit the checksum it writes, so the Arch package builds only from that tag's exact content.
 6. Read the draft, check one download as in section 3, then publish it by hand.
@@ -31,6 +34,7 @@ The container workflow publishes `ghcr.io/ttox-tech/swytchdrive:v0.2.0` and `ghc
 | `*.deb`, `*.rpm`, `*.AppImage` | Linux installers, x64 and arm64 |
 | `*.msi`, `*-setup.exe` | Windows installers, x64 (MSI and NSIS) and arm64 (NSIS) |
 | `swytchdrive-<tag>-<platform>[.exe]` | The CLI on its own |
+| `latest.json` | What installed apps read when they look for an update, once the update key exists (section 5) |
 | `SHA256SUMS` | SHA-256 of every file above |
 | `SHA256SUMS.sigstore.json` | Keyless cosign signature of `SHA256SUMS`, made by the tag's `ci.yml` run |
 | `swytchdrive-<tag>.cdx.json` | CycloneDX SBOM of the source tree, lock files, vendored JavaScript and the bundled `swy` |
@@ -64,8 +68,22 @@ gh attestation verify oci://ghcr.io/ttox-tech/swytchdrive-desktop:latest -R TTox
 
 Images built before 22 December 2026 have no signature.
 
-## 5. Not done yet
+## 5. Updates from inside the app
 
-- **In-app updater (OPS-2b).** Tauri's updater needs a signing key pair that only the maintainer holds: the private key as the `TAURI_SIGNING_PRIVATE_KEY` repository secret, the public key in `tauri.conf.json`. Until both exist, the app does not check for updates and a release is installed by hand.
+Settings, This computer, "Check for updates" asks GitHub for the newest published release and installs it when the person says so (F-229). The app never looks by itself. The row is shown only by an installed package that has a public key; the VM image is updated by its launcher.
+
+One-time setup, by the maintainer:
+
+1. Make the key pair on your own computer, with a password, and keep a copy offline. Without the private key no installed app can ever be updated again.
+   ```sh
+   npx @tauri-apps/cli@2.13.0 signer generate -w ~/.tauri/swytchdrive.key
+   ```
+2. Save the private key and its password as the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Only the build of a version tag reads them.
+3. Put the content of `~/.tauri/swytchdrive.key.pub` into `plugins.updater.pubkey` in `app/src-tauri/tauri.conf.json`, in a normal PR.
+
+From then on a tag's release also holds `latest.json`, with a signature for every installer. The release fails if an installer has no signature, or one from another key or for another version. An app installs a file only if it is signed for exactly the version that was announced, so an old release can't be passed off as a new one.
+
+## 6. Not done yet
+
 - **macOS** builds and notarisation.
 - **Windows code signing** (Authenticode). Windows shows an unknown-publisher warning until a certificate is bought.
