@@ -3,8 +3,10 @@
 //!
 //! The lines form a hash chain (F-107): each event carries the SHA-256 of the line before it,
 //! so removing, reordering or editing a line in the middle shows up in `verify`. Lines cut off
-//! at the end can't be seen from the log alone; the signed move report carries the chain head
-//! for that.
+//! at the end can't be seen from the log alone, so `calls.head` keeps the line count and the
+//! last line's hash, sealed with the data key, and the keychain remembers that a log was
+//! started here (F-183). Putting back an older copy of both files still passes: only a signed
+//! move report, which carries the chain head, shows that.
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -65,18 +67,92 @@ fn last_line(f: &mut std::fs::File) -> Result<Option<String>> {
     }
 }
 
+const HEAD: &str = "calls.head";
+const HEAD_PURPOSE: &str = "audit-head";
+
+/// Where the log ended after the last append.
+#[derive(Serialize, Deserialize)]
+struct Head {
+    lines: usize,
+    hash: String,
+    /// When lines were first found missing. Stays, so later appends can't hide it.
+    cut: Option<String>,
+}
+
+/// The keychain entry that says a log was started in this folder.
+fn started(dir: &Path) -> String {
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_owned());
+    format!("audit-started-{}", &line_hash(&dir.to_string_lossy())[..16])
+}
+
+/// None: no head and none was ever written here (a log from an older version, or no log).
+/// Some(None): there was one and it is gone or doesn't open.
+fn read_head(dir: &Path) -> Option<Option<Head>> {
+    match std::fs::read(dir.join(HEAD)) {
+        Ok(b) => Some(crate::vault::unlock_for(HEAD_PURPOSE, &b).ok().and_then(|p| serde_json::from_slice(&p).ok())),
+        Err(_) => crate::vault::secret_get(&started(dir)).ok().flatten().map(|_| None),
+    }
+}
+
+/// Whether the log still holds every line the head knows. More lines are fine: a crash can
+/// come between the log write and the head write.
+fn cut_since(head: &Option<Option<Head>>, text: &str) -> bool {
+    match head {
+        None => false,
+        Some(None) => true,
+        Some(Some(h)) => h.cut.is_some() || h.lines.checked_sub(1).and_then(|i| text.lines().nth(i)).is_none_or(|l| line_hash(l) != h.hash),
+    }
+}
+
+fn write_head(dir: &Path, head: &Head) -> Result<()> {
+    let tmp = dir.join("calls.head.tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(&crate::vault::lock_for(HEAD_PURPOSE, &serde_json::to_vec(head)?)?)?;
+    f.sync_all()?;
+    std::fs::rename(tmp, dir.join(HEAD))?;
+    Ok(())
+}
+
+fn ends_torn(f: &mut std::fs::File) -> Result<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+    if f.metadata()?.len() == 0 {
+        return Ok(false);
+    }
+    f.seek(SeekFrom::End(-1))?;
+    let mut last = [0];
+    f.read_exact(&mut last)?;
+    Ok(last != *b"\n")
+}
+
 /// Append one event, chained to the line before it. A torn last line (crash mid-write) is
 /// skipped when reading. Every process appends under one file lock, so the chain never forks.
 pub fn append(dir: &Path, ev: &Event) -> Result<()> {
     use base64::Engine;
     let mut f = std::fs::OpenOptions::new().create(true).read(true).append(true).open(dir.join(FILE))?;
     f.lock()?;
+    let head = read_head(dir);
     let prev = last_line(&mut f)?.map_or_else(|| GENESIS.to_owned(), |l| line_hash(&l));
+    let (lines, cut) = match &head {
+        // The usual case: the log ends where the last append left it. No full read.
+        Some(Some(h)) if h.cut.is_none() && h.hash == prev => (h.lines, None),
+        _ => {
+            let text = std::fs::read_to_string(dir.join(FILE))?;
+            let since = head.as_ref().and_then(|h| h.as_ref()).and_then(|h| h.cut.clone());
+            (text.lines().count(), since.or_else(|| cut_since(&head, &text).then(now)))
+        }
+    };
     let ev = Event { prev: Some(prev), ..ev.clone() };
     let line = base64::engine::general_purpose::STANDARD.encode(crate::vault::lock_for(PURPOSE, &serde_json::to_vec(&ev)?)?);
-    f.write_all(line.as_bytes())?;
-    f.write_all(b"\n")?;
+    // A torn line keeps its own line, so it doesn't swallow this one.
+    if ends_torn(&mut f)? {
+        f.write_all(b"\n")?;
+    }
+    f.write_all(format!("{line}\n").as_bytes())?;
     f.sync_data()?;
+    write_head(dir, &Head { lines: lines + 1, hash: line_hash(&line), cut })?;
+    if head.is_none() {
+        crate::vault::secret_set(&started(dir), "1").ok(); // no keychain: the head alone still guards the log
+    }
     Ok(())
 }
 
@@ -100,13 +176,15 @@ pub struct Integrity {
     pub before_chain: usize,
     pub unreadable: usize,
     pub breaks: Vec<usize>,
+    /// Lines are missing from the end, or the whole log was deleted or replaced.
+    pub cut: bool,
     /// SHA-256 of the last line: the value a report signs so a cut-off tail shows too.
     pub head: Option<String>,
 }
 
 impl Integrity {
     pub fn intact(&self) -> bool {
-        self.breaks.is_empty()
+        self.breaks.is_empty() && !self.cut
     }
 }
 
@@ -114,12 +192,16 @@ impl Integrity {
 /// point at it, so a torn line from a crash is not a break but a removed or edited line is.
 pub fn verify(dir: &Path) -> Result<Integrity> {
     use base64::Engine;
-    let text = match std::fs::read_to_string(dir.join(FILE)) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+    // Locked, so the log and its head are read from the same moment.
+    let (text, head) = match std::fs::File::open(dir.join(FILE)) {
+        Ok(f) => {
+            f.lock_shared()?;
+            (std::io::read_to_string(&f)?, read_head(dir))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (String::new(), read_head(dir)),
         Err(e) => return Err(e.into()),
     };
-    let mut out = Integrity { lines: 0, before_chain: 0, unreadable: 0, breaks: vec![], head: None };
+    let mut out = Integrity { lines: 0, before_chain: 0, unreadable: 0, breaks: vec![], cut: cut_since(&head, &text), head: None };
     let mut prev: Option<String> = None;
     let mut chained = false;
     for (i, line) in text.lines().enumerate() {
@@ -294,7 +376,55 @@ mod tests {
         assert!(!verify(dir.path()).unwrap().intact());
         // No log at all is an empty, intact chain.
         let empty = tempfile::tempdir().unwrap();
-        assert_eq!(verify(empty.path()).unwrap(), Integrity { lines: 0, before_chain: 0, unreadable: 0, breaks: vec![], head: None });
+        assert_eq!(verify(empty.path()).unwrap(), Integrity { lines: 0, before_chain: 0, unreadable: 0, breaks: vec![], cut: false, head: None });
+        std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
+    }
+
+    #[test]
+    fn lines_cut_from_the_end_and_a_deleted_log_show_and_stay_shown() {
+        let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+        let ev = |t: &str| Event { at: now(), actor: "A".into(), tool: t.into(), target: None, decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 1, prev: None };
+        let filled = || {
+            let dir = tempfile::tempdir().unwrap();
+            for t in ["a", "b", "c"] {
+                append(dir.path(), &ev(t)).unwrap();
+            }
+            assert!(verify(dir.path()).unwrap().intact());
+            dir
+        };
+        // The last line goes: the chain itself still holds, the head shows it, and so does every
+        // check after the next append.
+        let dir = filled();
+        let log = dir.path().join(FILE);
+        let text = std::fs::read_to_string(&log).unwrap();
+        let two: String = text.lines().take(2).map(|l| format!("{l}\n")).collect();
+        std::fs::write(&log, &two).unwrap();
+        let i = verify(dir.path()).unwrap();
+        assert!(i.breaks.is_empty() && i.cut && !i.intact(), "{i:?}");
+        for t in ["d", "e"] {
+            append(dir.path(), &ev(t)).unwrap();
+            assert!(verify(dir.path()).unwrap().cut);
+        }
+        // The log goes, then the log and its head. A fresh start doesn't hide it.
+        let dir = filled();
+        std::fs::remove_file(dir.path().join(FILE)).unwrap();
+        assert!(verify(dir.path()).unwrap().cut);
+        std::fs::remove_file(dir.path().join(HEAD)).unwrap();
+        assert!(verify(dir.path()).unwrap().cut);
+        append(dir.path(), &ev("d")).unwrap();
+        assert!(verify(dir.path()).unwrap().cut);
+        // A crash after the log write, before the head write: one line more than the head knows.
+        let dir = filled();
+        let head = std::fs::read(dir.path().join(HEAD)).unwrap();
+        append(dir.path(), &ev("d")).unwrap();
+        std::fs::write(dir.path().join(HEAD), head).unwrap();
+        assert!(verify(dir.path()).unwrap().intact());
+        // A crash in the middle of a line: the next event gets its own line and is readable.
+        std::fs::OpenOptions::new().append(true).open(dir.path().join(FILE)).unwrap().write_all(b"AAAA").unwrap();
+        append(dir.path(), &ev("e")).unwrap();
+        assert!(verify(dir.path()).unwrap().intact());
+        assert_eq!(read(dir.path()).unwrap().last().unwrap().tool, "e");
         std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
     }
 }

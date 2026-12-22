@@ -56,6 +56,7 @@ fn collect(dir: &Path) -> Result<Vec<(std::path::PathBuf, String, Kind)>> {
         ("studio.sdv", "studio", Kind::Whole),
         ("mail.sdv", "mail-job", Kind::Whole),
         ("mail.log", "mail-journal", Kind::Lines),
+        ("calls.head", "audit-head", Kind::Whole),
     ] {
         let p = dir.join(name);
         if p.is_file() {
@@ -137,7 +138,7 @@ mod tests {
         let old = key_of(&dir.join("scan.sdv"));
 
         let r = rotate(dir).unwrap();
-        assert_eq!(r.rewritten, 4);
+        assert_eq!(r.rewritten, 5);
         assert_ne!(r.retired, r.current);
         vault::forget_keys();
         assert_ne!(key_of(&dir.join("scan.sdv")), old);

@@ -824,6 +824,8 @@ const en = {
   "calls.broken": "The log was changed",
   "calls.brokenAt": "The log does not add up at line {n}",
   "calls.brokenText": "A line was removed, moved or edited outside SwytchDrive. Lines before it are still proven.",
+  "calls.cut": "Lines are missing from the log",
+  "calls.cutText": "The end of the log was cut off, or the log was deleted or replaced outside SwytchDrive. The lines that are left still follow each other.",
   "calls.proven": "Proven",
   "calls.doubt": "In doubt",
   "calls.lines": "Lines {a} to {b}",

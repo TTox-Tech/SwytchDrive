@@ -107,7 +107,7 @@ The mouse selection is never sent. `SWYTCHDRIVE_CLIPBOARD=off` stops TigerVNC fr
 | T9 | — | Information disclosure | File names sent to telemetry | `SWYTCHCODE_NO_TELEMETRY=1` on every call | Low |
 | T10 | TB4 | Information disclosure | Assistant URL points to a remote server | Loopback-only check; refused otherwise | Low |
 | T11 | TB3 | Denial of service | Runaway loop burns quota or hits Google limits | `sd-write-speed-limit` (300/min), `sd-no-copy-loops` | Low |
-| T12 | — | Repudiation | "What did it do to my files?" | Per-item log in the job; report export, optionally sealed | Low |
+| T12 | — | Repudiation | "What did it do to my files?" | Per-item log in the job; report export, optionally sealed; a hash-chained call log whose end is recorded apart, so a cut or deleted log shows (F-107, F-183). An older copy of both files put back is only shown by a signed report saved earlier | Low |
 | T13 | TB5 | Tampering | Crash mid-write corrupts the job | Write to `.tmp`, then atomic rename | Low |
 | T14 | TB6 | Information disclosure / Elevation | The agent (or a plugin it loads) reads the data folder, `~/.swytchcode` or the keyring | Tools served by the app over a private socket; the gateway gets no SwytchDrive variables, Swytchcode token or session bus; bubblewrap hides those folders, checked by a probe; Settings › Agent shows the state (F-136) | Low with bubblewrap, **Medium** without (container images, Windows, macOS) |
 | T15 | TB6 | Denial of service | The agent loops on tools | 40 calls and 8 successful changes per message from the person (F-137) | Low |
