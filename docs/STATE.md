@@ -4,6 +4,8 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
+22 December 2026. CI tries each image upload up to five times, because the registry refused uploads after two merges and `main` had no VM image (F-231). Checked with a scripted `docker`, not yet on `main`.
+
 22 December 2026. History belongs to the Swytchcode account in use (F-190). Activity lists its past moves and requests by day, and says when another account's are left out. An unfinished earlier move can be taken up again. Start fresh puts the move and the spec in that history and clears the scan. Records from before this change name no account and say so. Verified with the Rust tests, `tests/e2e.sh` and the desktop smoke test (Chromium, mocked IPC), not yet on the VM. Still open: Gmail moves have no history, and the app log is not split by account.
 
 22 December 2026, the agent's thinking and the Swytchcode limit (F-188, F-189). The chat shows thinking and steps in order while the agent works and keeps them with the reply. One small indicator shows the calls used against the plan's limit on each screen that spends calls. Verified with the Rust tests and the desktop smoke test (Chromium, mocked IPC), and the plan file with `swy` 2.28.5 against a local fake server. Not verified: a real agent's thinking in the window, a real account's limit, the native window.
