@@ -8,13 +8,13 @@ Move between two personal Google accounts. Let the operator inspect the work bef
 
 Scan → choose folders → expand a folder → choose a method. Copy and Change owner inherit until overridden. Hold for me and Leave out hold the entire subtree, even when a child has a different method. Bulk changes affect every ticked folder, including filtered ones. Saved selections keeps up to 20 drafts in memory for this scan. Using one never starts a move. Undo reverses one edit. A new scan clears them. Plan writes the selection, methods and options as the one saved spec, and builds from it. Inventory totals describe the source. Plan shows effective methods after restrictions and ownership fallback.
 
-Policy Studio → Builder or JSON → Save version → Impact → Review activation. Select a real inventory scope for Impact. The backend evaluates existing restrictions first and shows additional holds and up to 25 exclusion reasons. Activation is device-wide across future Drive plans, including other selections. It never starts a job. In Rules, validate the installed pack or retire a local rule with confirmation. History restores a draft for review. Block and Review both exclude matching files. A Review hold is not a Swytchcode approval request. Folder matches use case-insensitive substring search over known parent names in the last scan. Extensions come from names. Folder creation, Gmail and cleanup are outside these file filters.
+Policies → Your rules → New rule. The form has five fields: name, folder text, file type, what it applies to, and Hold for review or Leave out. Beside it, the last scan shows how many files the rule would keep out and up to 25 of them. Save, keep off stores a version. Save and turn on asks first. A rule applies to every later Drive plan on this computer and never starts a move. Editing a rule that is on replaces it in one step. Turning a rule on or off drops the plan built before it. Both decisions keep matching files out; a hold is not a Swytchcode approval request. Folder text matches any part of the folder names in the last scan, in any case. File types come from file names. Folder creation, Gmail and cleanup are outside these rules. Swytchcode policy lists the installed pack in words, compares it with this version, and can back up and replace a different one. History lists each change with its time, and Open brings that version back into the form.
 
 Assistant draft sends the instruction to the selected gateway. Inspect its response before loading it. Ordinary chat receives counts and conversation history. Propose selection additionally shares names, sizes, temporary references and hierarchy. Check the gateway's upstream configuration before sharing metadata. The assistant cannot activate a rule.
 
 ## Desktop rehearsal
 
-Open Scan → Try with test folders or Security Center → Sample folders. Edit methods for six examples, save one in-memory preset and choose Test against draft. Policy Studio offers a visual draft, local JSON, templates and up to 20 encrypted versions. Simulation uses case-insensitive folder substrings, extension and method. Review and Exclude hold examples out first. Rehearse migration steps through a synthetic scope, checkpoint, verification and report. No Drive access, durable approval, hash verification or agent dispatch occurs in this path.
+Policies → Try your rules runs the rules that are on over six made-up files. Change the action of a file to see the decision change. Nothing reaches a scan, a plan, an account or the agent. Scan → Try with test folders fills the scan with made-up folders.
 
 **Live inventory.** Shift-click selects eligible siblings. Matching and inversion operate on filtered top-level names. Bulk methods affect all selected roots, even hidden ones. Selecting a parent supersedes loaded child selections. Choose nested overrides in the Method column. Undo reverts the last inventory edit. Review method overrides and final counts in Plan. Destination mapping remains sample-only.
 
@@ -37,10 +37,10 @@ Open Scan → Try with test folders or Security Center → Sample folders. Edit 
 | Setup | First run | One question per page: sign in, then agent or Manual. | Tab order |
 | Menu | Console | The move itself. Agentic: the chat. Manual: the move page, on the step it was left at | Alt+1 |
 | Console steps | Connect, Scan, Plan, Move, Verify | Links under the title, the open one underlined. Gmail opens from Connect once a Google source is connected. Move shows how many items need you. Clean up opens from Verify | n/a |
-| Menu | Accounts | A and B, browser sign-in, storage and reconnect | Alt+2 |
-| Menu | Policies | Tabs: Your rules, Safety check | Alt+3 |
-| Menu | Activity | Tabs: Log, Commands | Alt+4 |
-| Menu, bottom | Settings | Categories on the left; each one saves on its own | Alt+5 |
+| Menu | Accounts | Tabs: Accounts, Saved pairs. Google accounts and storage in one list, with a page for each | Alt+2 |
+| Menu | Policies | Tabs: Your rules, Swytchcode policy, History. The safety check opens from Swytchcode policy | Alt+3 |
+| Menu | Activity | Tabs: Moves, Every call, Files | Alt+4 |
+| Menu, bottom | Settings | Swytchcode, Agent, Approvals, Data and privacy, This computer, Advanced. Each row saves on its own | Alt+5 |
 | Title row on Console | Agentic / Manual | Agentic opens the chat. Shown only when an agent is set | n/a |
 
 The chat is on Console only. A reply keeps running while another screen is open. There is no top bar, side panel or status bar.
@@ -590,6 +590,6 @@ HELD   Grouped review unavailable. Use the configured approval channel.
 
 ### Local review controls
 
-Policy Studio → Rules can undo the most recent activation or retirement after review. Saving a draft preserves this undo. Rollback changes the revision and requires a rebuilt plan. Unfinished jobs block active rule changes.
+To take back a rule change, open the earlier version in Policies → History, or use the switch in Your rules. Every change of a rule that is on needs a rebuilt plan. An unfinished move blocks these changes.
 
-Assistant proposals share names, sizes and temporary references for checked entries or, with no checks, the whole scan up to 200 entries including folders. Applying a proposal replaces the checked set. Review folder descendants and overrides before starting. Switching assistants clears the conversation and unsaved key. Use Settings → Assistant to replace, test or forget a saved gateway key.
+Assistant proposals share names, sizes and temporary references for checked entries or, with no checks, the whole scan up to 200 entries including folders. Applying a proposal replaces the checked set. Review folder descendants and overrides before starting. Switching assistants clears the conversation and unsaved key. Settings → Agent → Setup replaces, tests or forgets the saved connection key.

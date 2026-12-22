@@ -4,6 +4,8 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
+22 December 2026, window redesign, part 4 (F-175). Accounts, Policies, Activity and Settings have their new screens, so every screen follows the new layout. Rules have a history with times and are edited in one step. Verified with the desktop smoke test (Chromium, mocked IPC), axe and the rule library tests. Not verified: the native window, real accounts, a real agent. Still open: Telegram approval is set up from a terminal, and Activity keeps only the current move.
+
 22 December 2026, window redesign, part 3 (F-174). Connect, Scan, Plan, Move and Verify are one move page over one saved spec, for Google and storage. The spec wizard is gone. Needs you is a filter on Move, and Clean up opens from Verify. Verified with the desktop smoke test (Chromium, mocked IPC) and axe. Not verified: the native window, a real move started from the new Plan page. Still open: storage copies start from a terminal, Drive to storage cannot run, and the app keeps one move, not a history.
 
 22 December 2026, window redesign, part 2 (F-173). First run is one question per step. The chat fills Console, and an approved move runs inside it. Verified with the desktop smoke test (Chromium, mocked IPC) and axe. Not verified: the native window, a real `swy login`, a real agent.
