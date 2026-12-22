@@ -7,6 +7,8 @@ import { askForm } from "../askform.js";
 import { startApproved, pauseMove, resumeMove } from "./move.js";
 import { statusPanel } from "./specstatus.js";
 import { eta } from "../eta.js";
+import { liveTrace, savedTrace } from "../trace.js";
+import { usageMeter } from "../usage.js";
 import { t, plural } from "../strings.js";
 
 /** Decimal units, like Drive's storage page. */
@@ -31,7 +33,7 @@ const paintAll = () => { for (const p of [...painters]) p(); };
 const statuses = new Set();
 const waited = () => C.busy && C.since ? ` ${Math.round((Date.now() - C.since) / 1000)} s` : "";
 const tick = () => { for (const s of [...statuses]) s.isConnected ? (s.firstChild ? s.firstChild.textContent = C.status + waited() : null) : statuses.delete(s); };
-setInterval(() => { if (!C.busy) return; tick(); if ([...(C.live?.steps.values() ?? [])].some(st => st.status === "running")) paintAll(); }, 1000);
+setInterval(() => { if (!C.busy) return; tick(); if (C.live?.trace.some(s => s.status === "running")) paintAll(); }, 1000);
 function useChat(key) {
   if (C.key === key) return;
   Object.assign(C, { key, chatId: null, chats: [], query: "", renaming: null, loaded: false, history: [], ask: null, queued: null, review: null, proposal: null, proposalScan: null, original: [], request: null, limited: false, status: "", busy: false });
@@ -39,18 +41,22 @@ function useChat(key) {
 }
 
 // While a reply streams in, the app sends what the assistant is doing: answer text, thinking
-// (when the provider shares it) and each tool step. Shown live, then replaced by the saved reply.
-const freshLive = () => ({ text: "", thinking: "", steps: new Map(), note: "", open: false });
+// (what the provider shares of it) and each tool step. Shown live, then kept with the reply.
+const freshLive = () => ({ text: "", trace: [], note: "", view: liveTrace(workButton) });
 let liveFrame = 0;
 listen("chat-live", ({ payload: p }) => {
   if (!C.busy || !C.live || (C.chatId && p.chat !== C.chatId)) return;
   const L = C.live;
   if (p.kind === "text") L.text += p.text;
-  else if (p.kind === "thinking") L.thinking += p.text;
+  else if (p.kind === "thinking") {
+    if (L.trace.at(-1)?.kind === "thinking") L.trace.at(-1).text += p.text; else L.trace.push({ kind: "thinking", text: p.text });
+  }
   else if (p.kind === "status") L.note = p.text;
   else if (p.kind === "tool") {
-    L.steps.set(p.id || p.tool, { label: p.label || p.tool, tool: p.tool, status: p.status, since: L.steps.get(p.id || p.tool)?.since ?? Date.now() });
-    if (p.status === "running") C.status = `${p.label || p.tool}…`;
+    let s = L.trace.findLast(x => x.id === p.id);
+    if (!s) L.trace.push(s = { id: p.id, since: Date.now() });
+    Object.assign(s, { kind: "tool", text: p.text, tool: p.tool, status: p.status, outcome: p.outcome, ms: p.ms });
+    C.status = p.status === "running" ? `${p.text}…` : t("chat.waiting", { name: NAMES[S.assistant] });
   }
   if (!liveFrame) liveFrame = requestAnimationFrame(() => { liveFrame = 0; paintAll(); });
 });
@@ -86,7 +92,7 @@ const workButton = tool => {
 };
 
 // Chats are saved per Swytchcode account by the app (F-95). The window only shows them.
-const asHistory = chat => (chat?.messages ?? []).map(m => [m.role, m.text, m.kind ?? null, m.tool ?? null]);
+const asHistory = chat => (chat?.messages ?? []).map(m => [m.role, m.text, m.kind ?? null, m.tool ?? null, m.trace ?? null, m.took_ms ?? null]);
 async function refreshChats() {
   const query = C.query || null;
   const list = await quiet("chat_list", { query }).catch(() => null);
@@ -129,8 +135,10 @@ export function mountChat(host) {
     button(t("chat.stop"), () => {
       // Closes the stream, which ends the assistant's run. A step that already ran stays done.
       quiet("chat_stop").catch(() => {});
+      const trace = C.live?.trace.map(s => s.status === "running" ? { ...s, status: "failed", ms: Date.now() - s.since } : s), ms = Date.now() - C.since;
       C.turn++; C.busy = false; C.since = 0; C.live = null;
       note(t("chat.stoppedReply"));
+      C.history.at(-1).splice(3, 3, null, trace, ms);
       C.status = ""; paintAll(); ask.focus();
     }));
   statuses.add(status);
@@ -162,7 +170,7 @@ export function mountChat(host) {
       onDismiss: async () => { await quiet("agent_ask_clear").catch(() => {}); C.ask = null; paintAll(); ask.focus(); } })] : []));
   };
   // The side of the page shows who is speaking; a screen reader hears it.
-  const say = text => el("div", { className: "msg" }, el("span", { className: "sr" }, name), el("p", {}, text));
+  const say = (text, trace, ms) => el("div", { className: "msg" }, el("span", { className: "sr" }, name), savedTrace(trace, ms, workButton), el("p", {}, text));
   /** A card in the conversation: title, content, then its buttons in a row of their own. */
   const card = (label, ...kids) => el("div", { className: "box card" }, el("h2", {}, label), ...kids);
 
@@ -221,7 +229,14 @@ export function mountChat(host) {
     for (const part of [thread, askSlot, composer]) part.hidden = !!C.listing;
     ask.placeholder = !name ? "" : t(C.ask ? "chat.hintAsk" : S.running ? "chat.hintMove" : C.history.length ? "chat.hintReply" : "chat.hintNew");
   };
+  // Follow new text only when the end is in view: reading further up is never interrupted. A new
+  // message, chat or question for the person always comes into view.
+  let seen = "";
   const paint = () => {
+    const at = thread.scrollTop, had = thread.contains(document.activeElement) ? document.activeElement : null;
+    const now = JSON.stringify([C.chatId, C.turn, C.loaded, C.request, C.policy, C.proposal?.length, C.limited, C.offline]);
+    const follow = seen !== now || thread.scrollHeight - at - thread.clientHeight < 60;
+    seen = now;
     thread.replaceChildren();
     paintTop();
     paintAsk();
@@ -249,20 +264,17 @@ export function mountChat(host) {
       el("ul", {}, ...["copy", "storage", "changed", "rule", "space"].map(k =>
         el("li", {}, button(t(`starter.${k}`), () => { ask.value = t(`starter.${k}Ask`); ask.focus(); }, { flat: true }))))));
     if (!C.loaded) thread.append(el("p", { className: "quiet small" }, t("chat.opening")));
-    for (const [w, text, kind, tool] of (C.review ? C.history.slice(0, -1) : C.history)) thread.append(
+    // The steps of a reply are listed in its trace, so their own lines would say it twice.
+    const traced = i => { while (C.history[i]?.[2] === "work" && C.history[i][3]) i++; return C.history[i]?.[4]?.length; };
+    for (const [i, [w, text, kind, tool, trace, ms]] of (C.review ? C.history.slice(0, -1) : C.history).entries()) if (!(kind === "work" && tool && traced(i))) thread.append(
       kind === "work" ? el("p", { className: "work small" }, el("span", {}, text), workButton(tool))
-        : w === "user" ? el("div", { className: "msg you" }, el("span", { className: "sr" }, t("chat.you")), el("p", {}, text)) : say(text));
+        : w === "user" ? el("div", { className: "msg you" }, el("span", { className: "sr" }, t("chat.you")), el("p", {}, text)) : say(text, trace, ms));
     if (C.busy && C.live) {
       const L = C.live;
-      const steps = [...L.steps.values()];
-      const thinking = L.thinking ? el("details", { className: "thinking", open: L.open, ontoggle: ev => { L.open = ev.currentTarget.open; } },
-        el("summary", {}, t("chat.thinking")), el("p", {}, L.thinking)) : "";
+      L.view.update(L.trace);
       thread.append(el("div", { className: "msg live", ariaBusy: "true" }, el("span", { className: "sr" }, name),
-        steps.length ? el("ul", { className: "steps" }, ...steps.map(st => el("li", { className: st.status },
-          el("span", { className: "dot", ariaHidden: "true" }),
-          el("span", {}, st.label), st.status === "running" ? el("small", {}, ` ${Math.round((Date.now() - st.since) / 1000)} s`) : ""))) : "",
-        thinking,
-        L.text ? el("p", {}, L.text) : !steps.length && !L.thinking ? el("p", { className: "quiet" }, L.note || t("chat.working", { name })) : ""));
+        L.view.box,
+        L.text ? el("p", {}, L.text) : !L.trace.length ? el("p", { className: "quiet" }, L.note || t("chat.working", { name })) : ""));
     }
     if (C.review) {
       thread.append(card(t("chat.result"),
@@ -329,7 +341,8 @@ export function mountChat(host) {
     }
     thread.append(moveCard);
     paintMove();
-    thread.scrollTop = thread.scrollHeight;
+    thread.scrollTop = follow ? thread.scrollHeight : at;
+    if (had?.isConnected && document.activeElement !== had) had.focus({ preventScroll: true });
   };
 
   // Second confirmation for a large move (SE-6). The backend refuses it without this.
@@ -453,7 +466,7 @@ export function mountChat(host) {
           } catch {
             note(t("chat.checkFailed"));
           }
-        } else C.history.push(["assistant", reply, null]);
+        } else C.history.push(["assistant", reply, null, null, turnResult.trace, turnResult.took_ms]);
         refreshChats();
         await checkRequest();
       }
@@ -529,7 +542,7 @@ export function mountChat(host) {
   };
   const sendButton = button(t("chat.send"), () => send("chat"), { disabled: !name });
   const pickButton = button(t("chat.suggest"), () => send("pick"), { disabled: !name, flat: true, title: t("chat.suggestTitle") });
-  const composer = el("div", { className: "composer" }, ask, el("div", { className: "composerfoot" }, health, status, el("div", { className: "actions" }, pickButton, sendButton)));
+  const composer = el("div", { className: "composer" }, ask, el("div", { className: "composerfoot" }, health, status, el("div", { className: "actions" }, usageMeter(), pickButton, sendButton)));
   host.classList.add("chat");
   host.append(top, statusPanel(), thread, askSlot, composer, side);
   const tracked = () => { if (!thread.isConnected) { painters.delete(tracked); return; } paint(); paintSide(); };

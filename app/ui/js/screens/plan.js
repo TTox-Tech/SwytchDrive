@@ -5,6 +5,7 @@ import { S } from "../state.js";
 import { go, refreshChrome } from "../app.js";
 import { askToNotify } from "../notify.js";
 import { D, openDraft, moveName, nameFrom, placeName, route, toSpec, tooMany, isDrive } from "../movedraft.js";
+import { callsLeft } from "../usage.js";
 import { t, plural } from "../strings.js";
 
 let built = null;  // storage plan last built, with the spec hash it came from
@@ -156,7 +157,12 @@ export default {
         groupTable(p.groups, g => methodPick(g, rerender)), el("p", { className: "quiet small" }, t("plan.noSpaceHint")));
       return;
     }
+    // Every item takes at least one Swytchcode call, so a plan bigger than what is left can't finish.
+    const left = await callsLeft();
+    if (!main.isConnected) return;
+    const short = left !== null && left < p.in_scope;
     main.replaceChildren(head(moveName(), null, null, button(t("plan.start"), () => confirmStart(p, moveName()), { primary: true })),
+      short ? alertBox("pending", t("plan.calls", { need: n(p.in_scope), left: n(left) }), t("plan.callsText")) : "",
       el("div", { className: "split" },
         el("div", {},
           el("section", {}, el("div", { className: "sectionhead" }, el("h2", {}, t("plan.folders")), button(t("plan.whichLink"), compareMethods, { flat: true })), groupTable(p.groups, g => methodPick(g, rerender)),

@@ -36,7 +36,7 @@ with sync_playwright() as pl:
         window.checked=true;
         return {workspace:'fixture',production:true,destination_free:1073741824};
       }
-      if(name==='scan') { window.scans=(window.scans||0)+1; return {files:1,size:'1 KB',restricted:0,top:[{id:'F9',name:'Fresh',folder:true,files:1,size:'1 KB'}], calls:12, month_calls:40}; }
+      if(name==='scan') { window.scans=(window.scans||0)+1; return {files:1,size:'1 KB',restricted:0,top:[{id:'F9',name:'Fresh',folder:true,files:1,size:'1 KB'}], calls:12}; }
       if(name==='drive_pairs') return window.book ??= {workspace:'demo',revision:'',pairs:[]};
       if(name==='save_drive_pair') {
         if(opts.workspaceName!=='demo' || opts.revision!==book.revision) throw 'stale';
@@ -93,6 +93,7 @@ with sync_playwright() as pl:
       if(name==='chat_note') { const [d, c] = chatFor(opts.id); c.messages.push({role:'assistant',text:opts.text,kind:opts.work?'work':null}); keep(d, c); return c.id; }
       if(name==='chat_stop') { window.stoppedChat = true; return null; }
       if(name==='chat_delete') { const d = db(); delete d[opts.id]; put(d); window.deletedChat = opts.id; return null; }
+      if(name==='swytchcode_usage') { window.usageReads = (window.usageReads || 0) + 1; return window.usage ?? {month:'2026-12', used:40, limit:null, plan:null, here:40, reached:false}; }
       if(name==='agent_chat') {
         let [d, c] = chatFor(opts.chat);
         if (!c.messages.some(m=>m.role==='user')) c.title = opts.text.slice(0, 60);
@@ -101,7 +102,7 @@ with sync_playwright() as pl:
         c.messages.push({role:'user',text:sentText}); keep(d, c);
         window.chatArgs={...opts, history:c.messages.map(m=>[m.role,m.text])};
         window.stoppedChat = false; window.liveChat = c.id;
-        const finish = reply => { if (window.stoppedChat) throw 'assistant stopped: you stopped this reply'; [d, c] = chatFor(c.id); if (!['CHECK_DRIVE','PREVIEW_COPY_ALL'].includes(reply)) c.messages.push({role:'assistant',text:reply}); keep(d, c); return {chat:c.id, reply, keys_removed: sentText !== opts.text}; };
+        const finish = reply => { if (window.stoppedChat) throw 'assistant stopped: you stopped this reply'; [d, c] = chatFor(c.id); if (!['CHECK_DRIVE','PREVIEW_COPY_ALL'].includes(reply)) c.messages.push(...(window.stepRows ?? []), {role:'assistant',text:reply,...(window.trace ? {trace:window.trace, took_ms:34000} : {})}); keep(d, c); return {chat:c.id, reply, trace:window.trace ?? [], took_ms:34000, keys_removed: sentText !== opts.text}; };
         if(window.reply==='LIMIT') { c.messages.pop(); keep(d, c); throw 'usage limit: the model provider refused more requests for now'; }
         if(window.reply==='HANG') return new Promise(r=>window.release=r).then(finish);
         return finish(window.reply);
@@ -131,7 +132,7 @@ with sync_playwright() as pl:
       if(name==='export_diagnostics') return {count:12, path:'/data/swytchdrive/exports/diagnostics-20261220.json'};
       if(name==='data_key') return window.dataKey ??= '3f9a0c1d2e4b5a67';
       if(name==='rotate_data_key') { window.dataKey = '8c21de07f4a9b310'; return {retired:'3f9a0c1d2e4b5a67', current:window.dataKey, rewritten:6}; }
-      if(name==='settings_info') return {data_dir:'/data/swytchdrive',project:'/data/swytchdrive/swy-project',telegram:false,version:'0.9.0',month_calls:40};
+      if(name==='settings_info') return {data_dir:'/data/swytchdrive',project:'/data/swytchdrive/swy-project',telegram:false,version:'0.9.0'};
       if(name==='list_endpoints') return window.endpoints ?? [];
       if(name==='forget_endpoint_keys') { window.forgotKeys = opts.name; return null; }
       if(name==='endpoint_test') return {listed:3,more:false,read_ok:true,guards_overwrite:true,keeps_metadata:true,pins_reads:false};
@@ -474,16 +475,21 @@ with sync_playwright() as pl:
     assert box.is_disabled()
     # F-96: the steps, thinking and text stream in while the reply is pending.
     live = "(p) => window.events['chat-live'].forEach(f => f({payload: {chat: window.liveChat, ...p}}))"
-    page.evaluate(f"({live})({{kind:'tool', id:'c1', tool:'scan_source', label:'Listing the source account', status:'running'}})")
-    page.locator(".thread .live .steps li.running", has_text="Listing the source account").wait_for()
-    page.wait_for_function("document.querySelector('#main [role=status]').textContent.startsWith('Listing the source account…')")  # the status line names the running step
-    page.evaluate(f"({live})({{kind:'tool', id:'c1', tool:'scan_source', label:'Listing the source account', status:'completed'}})")
+    page.evaluate(f"({live})({{kind:'thinking', text:'**Looking at the source**\\n\\nFirst I need '}})")
+    page.evaluate(f"({live})({{kind:'thinking', text:'the <i>top</i> folders.'}})")
+    # F-188: thinking is open while the agent works, in order with its steps, as text only.
+    page.locator(".live .trace strong", has_text="Looking at the source").wait_for()
+    page.locator(".live .trace").get_by_text("First I need the <i>top</i> folders.", exact=True).wait_for()
+    step = "id:'c1', kind:'tool', tool:'mcp_swytchdrive_scan_source', text:'Scan the source'"
+    page.evaluate(f"({live})({{{step}, status:'running', ms:0}})")
+    page.locator(".live .trace [data-status=running]", has_text="Scan the source").wait_for()
+    page.wait_for_function("document.querySelector('#main [role=status]').textContent.startsWith('Scan the source…')")  # the status line names the running step
+    page.evaluate(f"({live})({{{step}, status:'completed', outcome:'1,204 files, 3.2 GB', ms:2100}})")
     page.evaluate(f"({live})({{kind:'thinking', text:'There are two top folders.'}})")
     page.evaluate(f"({live})({{kind:'text', text:'Partial <b>answer</b>'}})")
     page.get_by_text("Partial <b>answer</b>").wait_for()  # shown as text, never as HTML
-    page.locator(".thread .live .steps li.completed").wait_for()
-    page.get_by_text("Thinking", exact=True).click()
-    page.get_by_text("There are two top folders.").wait_for()
+    page.locator(".live .trace [data-status=completed]").get_by_text("1,204 files, 3.2 GB").wait_for()
+    assert page.locator(".live .trace li").evaluate_all("l => l.map(x => x.className)") == ["thinking", "tool", "thinking"]
     visit("verify")
     page.get_by_text("1 of 201 items needs another look", exact=True).wait_for()
     page.keyboard.press("Alt+1")
@@ -493,7 +499,62 @@ with sync_playwright() as pl:
     page.evaluate("window.release('LATE REPLY'); window.reply='Asked.'")
     page.wait_for_timeout(300)
     assert page.get_by_text("LATE REPLY").count() == 0
-    print("PASS slow reply: other screens work, live steps, thinking and text stream in, Stop ends the reply and frees the box")
+    # What it did before Stop stays with the reply, folded.
+    page.locator(".msg .trace summary").last.click()
+    page.locator(".msg .trace").last.get_by_text("There are two top folders.").wait_for()
+    # A finished reply keeps its trace, also after a reload, and its steps are not listed twice.
+    page.evaluate("""window.trace=[{kind:'thinking',text:'The copy needs 3 GB.'},{kind:'tool',text:'Build the plan',tool:'draft_copy_plan',status:'completed',outcome:'1,204 files, 3.2 GB',ms:2000},
+      {kind:'tool',text:'Ask you to approve the move',tool:'request_move',status:'failed',outcome:'The plan changed.',ms:10}];
+      window.stepRows=[{role:'assistant',text:'Build the plan',kind:'work',tool:'draft_copy_plan'}]; window.reply='The plan is ready.'""")
+    box.fill("plan it"); box.press("Enter")
+    for again in (False, True):
+        if again:
+            page.reload()
+        page.get_by_text("The plan is ready.", exact=True).wait_for()
+        fold = page.locator(".msg .trace").last
+        assert fold.get_attribute("open") is None and page.locator(".thread .work", has_text="Build the plan").count() == 0
+        fold.get_by_text("Thought for 34 s, 2 steps", exact=True).click()
+        fold.get_by_text("The copy needs 3 GB.").wait_for()
+        fold.locator("[data-status=failed]").get_by_text("The plan changed.").wait_for()
+    # Reading further up is not interrupted by new text.
+    page.evaluate("window.reply='HANG'")
+    box = page.get_by_label("Message the agent")
+    box.fill("one more"); box.press("Enter")
+    page.get_by_role("button", name="Stop", exact=True).wait_for()
+    page.evaluate(f"({live})({{kind:'text', text:'line\\n'.repeat(80)}})")
+    page.wait_for_function("(t => t.scrollTop > 200 && t.scrollHeight - t.scrollTop - t.clientHeight < 2)(document.querySelector('.thread'))")
+    page.evaluate("document.querySelector('.thread').scrollTop = 40")
+    page.evaluate(f"({live})({{kind:'text', text:'line\\n'.repeat(20)}})")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.querySelector('.thread').scrollTop") == 40
+    page.get_by_role("button", name="Stop", exact=True).click()
+    # F-189: the usage indicator is in one place, says the number in words, and warns near the limit.
+    assert page.locator(".usage").count() == 1
+    page.locator(".composer .usage").get_by_text("Swytchcode 40 calls", exact=True).wait_for()
+    page.evaluate("window.usage={month:'2026-12', used:850, limit:1000, plan:'Free', here:40, reached:false}; events['agent-files'].forEach(f => f({}))")
+    meter = page.locator(".composer .usage > button")
+    meter.get_by_text("Swytchcode 85%", exact=True).wait_for()
+    assert meter.get_attribute("aria-label") == "Swytchcode 85%, 850 of 1,000 calls this month. Show details"
+    meter.click()
+    pop = page.locator(".usagepop")
+    pop.get_by_text("Free plan. 40 from this computer. Starts again on 1 January.", exact=True).wait_for()
+    pop.get_by_text("Close to the limit.", exact=False).wait_for()
+    inside = pop.bounding_box()
+    assert inside["x"] >= 0 and inside["y"] >= 0 and inside["y"] + inside["height"] <= meter.bounding_box()["y"], inside
+    page.keyboard.press("Escape")
+    pop.wait_for(state="hidden")
+    meter.click()
+    pop.get_by_role("button", name="Every call").click()
+    page.wait_for_function("location.hash === '#/calls'")
+    assert page.locator(".usage").count() == 1
+    page.wait_for_timeout(1000)
+    reads = page.evaluate("window.usageReads")
+    page.evaluate("for (let i = 0; i < 500; i++) events['agent-files'].forEach(f => f({}))")
+    page.wait_for_timeout(500)
+    assert page.evaluate("window.usageReads") - reads <= 1, "a fast move must not read the count for every file"
+    page.keyboard.press("Alt+1")
+    print("PASS the trace stays with its reply, scrolling up is left alone, one Swytchcode usage indicator per screen")
+    print("PASS slow reply: other screens work, steps, thinking and text stream in, Stop ends the reply and frees the box")
     page.evaluate("localStorage.removeItem('assistant-mode'); localStorage.removeItem('assistant'); sessionStorage.removeItem('settings')")
     # F-78: a browser session is enough in the demo container too; Setup no longer reopens every launch.
     page.goto("http://localhost/index.html?demo")
@@ -832,7 +893,7 @@ with sync_playwright() as pl:
     page.evaluate("import('/js/state.js').then(m=>{m.S.scan ??= {files:1,size:'1 KB',restricted:0,top:[]}})")
     panel.get_by_role("button", name="Scan for changes").click()
     page.wait_for_function("window.scans === 1")
-    page.get_by_text("This month: 40 from this computer.", exact=False).wait_for()
+    page.get_by_text("This scan used 12 Swytchcode calls.", exact=True).wait_for()
     page.evaluate("import('/js/app.js').then(m=>m.go('console'))")
     page.evaluate("delete window.specStore.next_run")
     print("PASS Manual hides every chat surface; the move page writes the spec, builds its plan; Agentic's panel shows it")
@@ -861,7 +922,7 @@ with sync_playwright() as pl:
     page.evaluate(tab, "connections")
     page.get_by_text("/data/swytchdrive/swy-project", exact=True).wait_for()
     setrow = lambda label: page.locator("#main .line").filter(has=page.get_by_text(label, exact=True)).first
-    setrow("Usage this month").get_by_text("40 calls from this computer").wait_for()
+    setrow("Usage this month").get_by_text("40 calls", exact=True).wait_for()
     # F-186: with a saved key and a browser sign-in, the account line names the one in use.
     page.evaluate("window.keySaved=true")
     page.evaluate(tab, "connections")

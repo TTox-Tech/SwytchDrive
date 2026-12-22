@@ -270,13 +270,18 @@ main:has(> .chat) { padding: 0; max-width: none; }
 .card .warn { color: var(--warn); }
 .moveline { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .moveline .left { margin-left: auto; }
-.live .steps { list-style: none; margin: 0; padding: 12px 16px; display: grid; gap: 8px; border: 1px solid var(--c); border-radius: var(--r-lg); }
-.live .steps li { display: flex; align-items: center; gap: 8px; }
-.live .steps li small { margin-left: auto; }
-.live .steps .completed .dot { background: var(--ok); } .live .steps .failed .dot { background: var(--bad); } .live .steps .running .dot { background: var(--warn); }
-.thinking { color: var(--q); }
-.thinking summary { cursor: pointer; font-size: 13px; }
-.thinking p { margin: 6px 0 0; max-height: 240px; overflow: auto; }
+/* Thinking and steps of a reply, on one line down the side */
+.trace { margin-bottom: 10px; color: var(--q); font-size: 14px; }
+.trace[hidden] { display: none; }
+.trace summary { cursor: pointer; font-size: 13px; width: fit-content; min-height: 24px; }
+.trace ol { list-style: none; margin: 6px 0 0 5px; padding: 0; border-left: 1px solid var(--c); display: grid; gap: 12px; }
+.trace li { padding-left: 16px; min-width: 0; }
+.trace li p { margin: 0 0 8px; } .trace li p:last-child { margin: 0; } .trace strong { color: var(--t); font-weight: 600; }
+.trace .tool { display: flex; align-items: baseline; gap: 8px; color: var(--t); position: relative; }
+.trace .tool .dot { position: absolute; left: -3.5px; top: 8px; box-shadow: 0 0 0 3px var(--g); }
+.trace .tool > div { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.trace .tool small, .trace .tool .link { color: var(--q); font-size: 13px; } .trace .tool > small { margin-left: auto; flex: none; }
+.trace [data-status=completed] .dot { background: var(--ok); } .trace [data-status=failed] .dot { background: var(--bad); } .trace [data-status=running] .dot { background: var(--warn); }
 .thread .work { display: flex; gap: 8px; align-items: center; color: var(--q); }
 button.link { border: 0; padding: 0; min-height: 24px; color: inherit; text-decoration: underline; text-underline-offset: 3px; font-weight: 400; font-size: inherit; }
 .composer { margin: 12px var(--side) 20px; border: 1px solid var(--b); border-radius: var(--r-lg); padding: 10px 10px 10px 14px; }
@@ -287,6 +292,18 @@ button.link { border: 0; padding: 0; min-height: 24px; color: inherit; text-deco
 .composerfoot > [role=status] { flex: 1; justify-content: space-between; flex-wrap: nowrap; }
 .health { display: flex; gap: 8px; align-items: center; color: var(--q); }
 .health[data-state=running] .dot { background: var(--ok); }
+
+/* Swytchcode calls this month */
+.usage { display: flex; }
+.usage[hidden] { display: none; }
+.usage > button { display: flex; align-items: center; gap: 6px; color: var(--q); font-size: 13px; font-weight: 400; white-space: nowrap; padding: 0 8px; }
+.usage circle { stroke: var(--b); } .usage circle.used { stroke: var(--q); }
+.usage[data-state=near] circle.used { stroke: var(--warn); } .usage[data-state=near] > button { color: var(--warn); }
+.usage[data-state=full] circle.used { stroke: var(--bad); } .usage[data-state=full] > button { color: var(--bad); }
+.usagepop { position: fixed; inset: auto; margin: 0; width: 300px; padding: 14px 16px; border: 1px solid var(--c); border-radius: var(--r-lg); background: var(--p); color: var(--t); box-shadow: var(--lift); font-size: 14px; }
+.usagepop p { margin: 8px 0 0; } .usagepop .track { margin: 8px 0 0; } .usagepop .link { margin-top: 10px; } .usagepop .warn { color: var(--warn); } .usagepop .bad { color: var(--bad); }
+.usage[data-state=near] .fill { background: var(--warn); } .usage[data-state=full] .fill { background: var(--bad); }
+.usagehead { display: flex; justify-content: space-between; gap: 8px; }
 
 /* Saved chats: one row each */
 .chats { padding: 22px 32px; overflow: auto; flex: 1; }

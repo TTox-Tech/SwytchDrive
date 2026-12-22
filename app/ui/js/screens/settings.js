@@ -8,6 +8,7 @@ import { offerFreshStart } from "../fresh.js";
 import { askToNotify } from "../notify.js";
 import { setupProblem } from "./setup.js";
 import { go, showShortcuts } from "../app.js";
+import { readUsage, usageOf, usageNote } from "../usage.js";
 import { t } from "../strings.js";
 
 const SECTIONS = ["swytchcode", "agent", "approvals", "data", "device", "advanced"];
@@ -45,7 +46,7 @@ export default {
 const PAGES = { swytchcode, agent, approvals, data, device, advanced };
 
 async function swytchcode() {
-  const [d, info] = await Promise.all([quiet("doctor").catch(() => S.doctor ?? {}), quiet("settings_info").catch(() => null)]);
+  const [d, info, spent] = await Promise.all([quiet("doctor").catch(() => S.doctor ?? {}), quiet("settings_info").catch(() => null), readUsage()]);
   S.doctor = d;
   const signOut = () => confirm({ title: t("setup.outTitle"), text: t("setup.outText", { who: d.session ?? t("setup.thisAccount") }), yes: t("setup.out"), run: async () => {
     guard();
@@ -96,7 +97,7 @@ async function swytchcode() {
     line(t("setup.key"), t(d.token ? "accounts.keysSaved" : d.environment ? "settings.keyEnv" : "settings.keyNone"), t("settings.keyNote"),
       button(t(d.token ? "settings.replace" : "settings.add"), addKey, { disabled: S.running }), d.token ? button(t("settings.forget"), forgetKey, { disabled: S.running }) : null),
     line(t("settings.workspace"), d.workspace || t("settings.workspaceDefault"), t("settings.workspaceHint"), button(t("settings.change"), workspace, { disabled: S.running })),
-    line(t("settings.usage"), info ? t("settings.usageCalls", { n: n(info.month_calls) }) : t("settings.unknown"), t("settings.usageNote")),
+    line(t("settings.usage"), spent ? usageOf(spent) : t("settings.unknown"), spent ? usageNote(spent) : null),
     line(t("settings.google"), t("settings.googleText"), t("settings.googleNote"), button(t("connect.gmailOpen"), allowGoogle, { disabled: !d.configured })),
     line(t("settings.folder"), el("code", {}, info?.project ?? t("settings.unknown")), t("settings.folderNote")),
     line(t("fresh.start"), t("settings.freshText"), null, button(t("fresh.start"), ev => busy(ev.currentTarget, fresh), { disabled: S.running })));

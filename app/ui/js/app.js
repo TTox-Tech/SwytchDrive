@@ -19,6 +19,7 @@ import consoleScreen from "./screens/console.js";
 import { welcome } from "./fresh.js";
 import { newChat } from "./screens/assistant.js";
 import { chatOn, autoStartHermes } from "./gateway.js";
+import { usageMeter } from "./usage.js";
 import { t, applyStrings } from "./strings.js";
 
 const SCREENS = { console: consoleScreen, setup, welcome, connect, inventory, plan, move, verify, cleanup, mail, accounts, account, pairs,
@@ -90,10 +91,12 @@ const held = () => el("span", { className: "count", title: t("shell.held") }, S.
 setFrame(() => {
   const place = placeOf(current), screens = PLACES[place] ?? [];
   // In Agentic the chat runs the steps, so Console itself shows no links.
-  if (place === "console") return { end: viewSwitch(), under: current === "console" && chatOn() ? null : links(STEPS, "steps", t("shell.steps")) };
+  // The chat has the usage indicator next to its message box, every other step in its title row.
+  if (place === "console") return current === "console" && chatOn() ? { end: viewSwitch(), under: null }
+    : { end: [usageMeter(), viewSwitch()], under: links(STEPS, "steps", t("shell.steps")) };
   // A page under another one, such as a single rule, has its own title and no tabs.
   if (screens.length < 2 || !screens.includes(current)) return {};
-  return { place: t(`place.${place}`), under: links(screens, "tabs", t("shell.sections")) };
+  return { place: t(`place.${place}`), end: current === "calls" ? usageMeter({ log: false }) : null, under: links(screens, "tabs", t("shell.sections")) };
 });
 
 /** Counts on the menu and the tabs. Called after anything changes the job. */

@@ -560,10 +560,8 @@ struct ScanView {
     size: String,
     restricted: usize,
     top: Vec<Node>,
-    /// Billed Swytchcode calls this scan made (0 when a saved scan was reused), and this
-    /// device's total this month (F-134).
+    /// Billed Swytchcode calls this scan made (0 when a saved scan was reused, F-134).
     calls: u64,
-    month_calls: u64,
 }
 
 /// Scan A (read-only) and return the totals and the top level.
@@ -580,7 +578,6 @@ async fn scan(app: tauri::AppHandle) -> R<ScanView> {
         let mut view = scan_view(&items)?;
         // One more for the account check below.
         view.calls = swytchdrive_core::usage::this_run().saturating_sub(before) + 1;
-        view.month_calls = swytchdrive_core::usage::this_month(&c.data_dir).calls + 1;
         // Saved encrypted too, so a spec, the CLI and the agent build from the same scan.
         c.save_scan(&items).map_err(e)?;
         let inventory = Inventory { source, items };
@@ -605,7 +602,6 @@ async fn scan_saved(app: tauri::AppHandle) -> R<Option<ScanView>> {
         let Ok(source) = c.drive().account(Role::Source) else { return Ok(None) };
         let mut view = scan_view(&items)?;
         view.calls = 1;
-        view.month_calls = swytchdrive_core::usage::this_month(&c.data_dir).calls;
         *state.scan.lock().unwrap() = Inventory { source: source.email, items };
         Ok(Some(view))
     })
@@ -623,7 +619,6 @@ fn scan_view(items: &[Item]) -> R<ScanView> {
         restricted: plan.count(|a| matches!(a, Action::Skip(_))),
         top,
         calls: 0,
-        month_calls: 0,
     })
 }
 
@@ -1191,17 +1186,22 @@ struct SettingsInfo {
     project: String,
     telegram: bool,
     version: &'static str,
-    /// Billed Swytchcode calls this month from this computer (F-134).
-    month_calls: u64,
 }
 
 #[tauri::command]
 async fn settings_info() -> R<SettingsInfo> {
     blocking(|| {
         let c = ctx()?;
-        Ok(SettingsInfo { data_dir: c.data_dir.display().to_string(), project: c.swy.project.display().to_string(), telegram: swytchdrive_core::approve::Telegram::load().map_err(e)?.is_some(), version: env!("CARGO_PKG_VERSION"), month_calls: swytchdrive_core::usage::this_month(&c.data_dir).calls })
+        Ok(SettingsInfo { data_dir: c.data_dir.display().to_string(), project: c.swy.project.display().to_string(), telegram: swytchdrive_core::approve::Telegram::load().map_err(e)?.is_some(), version: env!("CARGO_PKG_VERSION") })
     })
     .await
+}
+
+/// Swytchcode calls this month against the plan's limit, for the small indicator (F-189). Reads
+/// two small files: no swy process and no call.
+#[tauri::command]
+async fn swytchcode_usage() -> R<swytchdrive_core::usage::Meter> {
+    blocking(|| Ok(swytchdrive_core::usage::meter(&ctx()?.data_dir))).await
 }
 
 /// Spreadsheet apps run cells that start with these. Prefix a quote so they stay text.
@@ -1683,7 +1683,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
             assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec,
-            assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, export_audit, save_agent_key,
+            assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, swytchcode_usage, export_audit, save_agent_key,
             calls, export_calls, audit_integrity, data_key, rotate_data_key, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
             mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify
