@@ -91,8 +91,8 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `stop_move` | | `()` | Pauses after the current item |
 | `verify` | | `()` | Reload `job_view` for counts |
 | `plan` `per` | IDs mapped to copy, transfer, review or exclude | | Nested overrides, with ancestor holds taking priority |
-| `studio_library` | none | active rules, versions, revision | Encrypted studio.sdv, up to 64 active rules and 20 versions |
-| `studio_update` | rule, operation, revision | library | Save, activate or retire under writer lock. Activation and retirement validate the installed pack and change the revision |
+| `studio_library` | none | active rules, versions, changes, revision | Encrypted studio.sdv, up to 64 active rules, 20 versions and 100 changes with their time |
+| `studio_update` | rule, operation, revision, `replaces`? | library | `save`, `activate`, `retire` or `forget` under writer lock. `activate` with `replaces` swaps a rule that is on in one write. Changes to active rules validate the installed pack and change the revision. `forget` drops the saved versions of a rule that is off |
 | `studio_validate` | none | success or error | Installed pack comparison and local validation only |
 | `studio_preview` | rule, select, copy, per | counts and sample | Read-only planner evaluation on the last scan |
 | `studio_suggest` | which, instruction | validated draft | No persistence or activation |
@@ -109,7 +109,7 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `mail_verify` | | `MailView` | |
 | `ownership_review` | | `{ id, actor, source, rows: [{ item, path }] }` or `null` | The exact list B reviews; `id` changes if the list does |
 | `accept_ownership` | `review` | `number` accepted | Refused if the list changed since `ownership_review`, or while a run is active |
-| `calls` | `decision`, `offset`, `limit` | `{ total, matched, rows: Event[] }` newest first | `decision`: `all`, `ALLOW`, `BLOCK`, `REQUIRES APPROVAL`, `UNAVAILABLE` |
+| `calls` | `decision`, `query`?, `offset`, `limit` | `{ total, matched, rows: Event[] }` newest first | `decision`: `all`, `ALLOW`, `BLOCK`, `REQUIRES APPROVAL`, `UNAVAILABLE`. `query` matches the target id or the method |
 | `export_calls` | `format`: `csv`\|`jsonl` | `{ count, path }` | Redacted: ids, tools and outcomes only |
 
 Types:

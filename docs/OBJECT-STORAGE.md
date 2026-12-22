@@ -19,7 +19,7 @@ SwytchDrive copies objects between storage systems companies run: Amazon S3, Clo
 
 | Step | Command | Changes anything? |
 |---|---|---|
-| 0. Once | `swytchdrive objects setup`, then `swytchdrive objects allow <dest.toml>` (or Settings › Storage endpoints › Approve as destination) for each approved destination | Local Swytchcode project only |
+| 0. Once | `swytchdrive objects setup`, then `swytchdrive objects allow <dest.toml>` (or Accounts › the account › Allow copies) for each approved destination | Local Swytchcode project only |
 | 1. Describe each side | an endpoint file (no secrets) | No |
 | 2. List | `swytchdrive objects ls` | No |
 | 3. Plan | `swytchdrive objects plan` streams both listings into a new plan file (SQLite), skips keys that already exist at the destination, prints a plan hash. A saved endpoint to endpoint spec does the same from `swytchdrive plan --spec`, the wizard's Build plan or the agent's `plan_from_spec`, into `<data>/objects-plans/` (one prefix per plan, F-161) | No |
@@ -179,7 +179,7 @@ Swytchcode has no S3, R2 or OCI provider and `swy exec` does not carry file byte
 | Provider | Points at a listener SwytchDrive opens on 127.0.0.1 for each run. The installed manifest points at port 9, so a call without the run's address fails instead of reaching anything |
 | Grant | The listener answers only the exact intent the engine is about to send, once, with a fresh random grant. The engine copies the batch only if that grant comes back through `swy`. A call that a policy blocks never reaches the listener, so no grant exists |
 | Rule pack | `so-allow-copy-intents` allows only this method (anything else is denied). `so-approved-destinations` blocks destinations not on `lists/objects_destinations.txt`. `so-batch-shape` blocks empty or oversized batches |
-| Approved list | Changed only by a person: `swytchdrive objects allow`, saving a destination in the account form, or Settings › Storage endpoints. No assistant tool writes it |
+| Approved list | Changed only by a person: `swytchdrive objects allow`, saving a destination in the account form, or its page under Accounts. No assistant tool writes it |
 
 The pack and provider files live in `policies/objects/` and are installed into a separate Swytchcode project, `<data folder>/swy-objects`, so the Drive rules and the object rules never mix. Setup refuses to replace a `policies.json` there that differs from this build's. A refusal stops the copy before any byte of that batch moves, and the state file keeps what earlier batches finished.
 
