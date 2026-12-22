@@ -103,6 +103,8 @@ cargo build --release -p swytchdrive            # the CLI
 npx @tauri-apps/cli@2.13.0 build                # the desktop app
 ```
 
+On Linux, `scripts/swytchdrive-native` does all of this and opens the window. It builds again only when the checkout changed, and keeps its data in `~/.local/share/swytchdrive-native`. Link it to run it from anywhere: `ln -sfn "$PWD/scripts/swytchdrive-native" ~/.local/bin/swytchdrive-native`.
+
 </details>
 
 ## Quick start
