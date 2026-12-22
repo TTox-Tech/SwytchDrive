@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-184 | 2026-12-22 | SwytchDrive said an account was disconnected when it was not | Full audit of `main` (M8) |
 | F-183 | 2026-12-22 | Cutting the end off the audit log, or deleting it, still showed as intact | Full audit of `main` (H7) |
 | F-182 | 2026-12-22 | Most kinds of keys pasted into the chat were sent to the model and saved | Full audit of `main` (H4) |
 | F-181 | 2026-12-22 | Gmail messages over about 75 KB failed to move | Full audit of `main` (H3) |
@@ -180,6 +181,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-184 · A disconnect that did not happen looked done
+- **Cause.** `swy auth disconnect` asks "[y/N]" first. Disconnect, and the sign-in with the wrong Google account, sent no answer, so swy stopped, and the result was ignored. Only Start fresh answered it (F-92).
+- **Fix.** All of them now share the Start fresh steps: answer the question, then check. When Swytchcode does not confirm it, the message says that the account may still be connected.
+- **Regression check.** The fake now asks and does nothing without a "y". `tests/e2e.sh` signs in with the wrong account and checks that it is gone, and that a failed disconnect is said.
+- **Lesson.** When a command gets a confirmation prompt, look for every place that calls it.
 
 ### F-183 · A shortened or deleted audit log passed the check
 - **Cause.** Each line points at the one before it, so nothing pointed at the last line. An empty log was a valid chain.

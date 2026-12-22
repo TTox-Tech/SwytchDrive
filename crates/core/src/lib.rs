@@ -181,8 +181,8 @@ impl Ctx {
     pub fn confirm(&self, role: Role, expected_email: &str) -> Result<drive::AccountInfo> {
         let info = self.drive().account(role)?;
         if !info.email.eq_ignore_ascii_case(expected_email.trim()) {
-            self.disconnect(role).ok();
-            return Err(anyhow!("you typed {} but signed in as {}; disconnected, please try again", expected_email.trim(), info.email));
+            let ended = self.disconnect(role);
+            return Err(wrong_account(expected_email, &info.email, ended));
         }
         if role == Role::Source {
             self.mark_scan_stale();
@@ -218,8 +218,8 @@ impl Ctx {
     pub fn confirm_mail(&self, role: Role, expected_email: &str) -> Result<(String, u64)> {
         let (email, total) = self.mail().profile(role)?;
         if !email.eq_ignore_ascii_case(expected_email.trim()) {
-            self.swy.run(&["auth", "disconnect", &self.methods.mail.provider, "--tenant", role.tenant()]).ok();
-            return Err(anyhow!("you typed {} but signed in to Gmail as {email}; disconnected, please try again", expected_email.trim()));
+            let ended = self.end_connection(role, &self.methods.mail.provider);
+            return Err(wrong_account(expected_email, &email, ended));
         }
         Ok((email, total))
     }
@@ -229,7 +229,38 @@ impl Ctx {
         if role == Role::Source {
             self.mark_scan_stale();
         }
-        self.swy.run(&["auth", "disconnect", &self.methods.provider, "--tenant", role.tenant()]).map(|_| ())
+        self.end_connection(role, &self.methods.provider)
+    }
+
+    fn end_connection(&self, role: Role, provider: &str) -> Result<()> {
+        match self.drop_account(role, provider) {
+            Dropped::Yes => Ok(()),
+            Dropped::HereOnly => Err(anyhow!("The {} account was removed from this device, but Swytchcode could not be reached and may still have it connected. Try again when you are online and signed in.", role.label())),
+            Dropped::NotHere | Dropped::Unsure => Err(anyhow!("The {} account may still be connected: Swytchcode did not confirm the disconnect. Try again.", role.label())),
+        }
+    }
+
+    /// Disconnect one account and say what is certain about it. An account that was never
+    /// connected counts as gone.
+    fn drop_account(&self, role: Role, provider: &str) -> Dropped {
+        let args = ["auth", "disconnect", provider, "--tenant", role.tenant()];
+        let err = match self.swy.run_confirmed(&args) {
+            Ok(_) => return Dropped::Yes,
+            Err(e) => e.to_string(),
+        };
+        if not_connected(&err) {
+            return Dropped::Yes;
+        }
+        if unreachable(&err) {
+            let here = [args.as_slice(), &["--local"]].concat();
+            return if self.swy.run_confirmed(&here).is_ok() { Dropped::HereOnly } else { Dropped::NotHere };
+        }
+        // swy's wording can change: a provider that is no longer listed is gone, whatever the
+        // disconnect said.
+        match self.swy.run(&["auth", "status", "--tenant", role.tenant()]) {
+            Ok(listed) if !lists_provider(&listed, provider) => Dropped::Yes,
+            _ => Dropped::Unsure,
+        }
     }
 
     /// Start fresh on this device: disconnect both Google accounts (Drive and Gmail), empty
@@ -245,32 +276,15 @@ impl Ctx {
         self.mark_scan_stale();
         let mut out = Fresh::default();
         for role in [Role::Source, Role::Dest] {
-            let mut unsure = Vec::new();
             for provider in [&self.methods.provider, &self.methods.mail.provider] {
-                let err = match self.swy.run_confirmed(&["auth", "disconnect", provider, "--tenant", role.tenant()]) {
-                    Ok(_) => continue,
-                    Err(e) => e.to_string(),
-                };
-                if not_connected(&err) {
-                    continue;
-                }
-                if unreachable(&err) {
-                    if self.swy.run_confirmed(&["auth", "disconnect", provider, "--tenant", role.tenant(), "--local"]).is_err() {
+                match self.drop_account(role, provider) {
+                    Dropped::Yes => {}
+                    Dropped::HereOnly => out.server_kept = true,
+                    Dropped::NotHere => {
                         out.failed.push(format!("{} {provider} (this device)", role.label()));
+                        out.server_kept = true;
                     }
-                    out.server_kept = true;
-                    continue;
-                }
-                unsure.push(provider.as_str());
-            }
-            // swy's wording can change: a provider that is no longer listed is gone, whatever
-            // the disconnect said.
-            if !unsure.is_empty() {
-                let listed = self.swy.run(&["auth", "status", "--tenant", role.tenant()]).ok();
-                for provider in unsure {
-                    if listed.as_deref().is_none_or(|l| lists_provider(l, provider)) {
-                        out.failed.push(format!("{} {provider}", role.label()));
-                    }
+                    Dropped::Unsure => out.failed.push(format!("{} {provider}", role.label())),
                 }
             }
         }
@@ -292,6 +306,23 @@ impl Ctx {
             }
         }
         Ok(out)
+    }
+}
+
+/// How a disconnect ended.
+enum Dropped {
+    Yes,
+    /// Gone from this device; Swytchcode was out of reach and may still have it.
+    HereOnly,
+    /// Swytchcode was out of reach and the local copy did not go either.
+    NotHere,
+    Unsure,
+}
+
+fn wrong_account(typed: &str, got: &str, ended: Result<()>) -> anyhow::Error {
+    match ended {
+        Ok(()) => anyhow!("you typed {} but signed in as {got}; disconnected, please try again", typed.trim()),
+        Err(e) => anyhow!("you typed {} but signed in as {got}. {e}", typed.trim()),
     }
 }
 
