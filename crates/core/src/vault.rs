@@ -45,8 +45,14 @@ fn rand_bytes<const N: usize>() -> [u8; N] {
 // ---------- keychain (or encrypted files on headless machines) ----------
 
 /// Headless mode: no keychain, so secrets are files sealed with the passphrase key (mode 0600).
+/// The VM container gets it as a mounted secret (SWYTCHDRIVE_PASSPHRASE_FILE), so it is in no
+/// container setting and no process's environment.
 fn passphrase() -> Option<String> {
-    std::env::var("SWYTCHDRIVE_PASSPHRASE").ok().filter(|p| !p.is_empty())
+    let typed = std::env::var("SWYTCHDRIVE_PASSPHRASE").ok().filter(|p| !p.is_empty());
+    typed.or_else(|| {
+        let text = std::fs::read_to_string(std::env::var_os("SWYTCHDRIVE_PASSPHRASE_FILE")?).ok()?;
+        Some(text.trim_end_matches(['\r', '\n']).to_owned()).filter(|p| !p.is_empty())
+    })
 }
 
 fn secret_file(name: &str) -> Result<std::path::PathBuf> {
@@ -328,7 +334,7 @@ fn unlock_v1(data: &[u8]) -> Result<Vec<u8>> {
         // Before rotation existed there was one keychain key; it is the first data key.
         1 => (first_key()?, &data[5..]),
         2 => {
-            let p = std::env::var("SWYTCHDRIVE_PASSPHRASE").map_err(|_| anyhow!("this file needs SWYTCHDRIVE_PASSPHRASE"))?;
+            let p = passphrase().ok_or_else(|| anyhow!("this file needs SWYTCHDRIVE_PASSPHRASE"))?;
             let salt: [u8; 16] = data.get(5..21).ok_or_else(|| anyhow!("truncated"))?.try_into()?;
             (passphrase_key(&p, &salt)?, &data[21..])
         }
@@ -503,6 +509,21 @@ mod tests {
         std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
         assert_eq!(opened.unwrap(), b"locked before the crypto crate upgrade");
         assert!(wrong.is_err());
+    }
+
+    #[test]
+    fn the_passphrase_can_come_from_a_file() {
+        let _env = TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let f = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(f.path(), "from a file\n").unwrap();
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE_FILE", f.path());
+        std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
+        let from_file = passphrase();
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "typed");
+        let typed = passphrase();
+        std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
+        std::env::remove_var("SWYTCHDRIVE_PASSPHRASE_FILE");
+        assert_eq!((from_file.as_deref(), typed.as_deref()), (Some("from a file"), Some("typed")));
     }
 
     /// A fresh home and passphrase, with a clean key cache; restored on drop.
