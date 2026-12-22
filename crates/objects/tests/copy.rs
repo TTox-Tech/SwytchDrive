@@ -386,7 +386,7 @@ fn every_batch_is_checked_first_and_a_refusal_stops_before_any_byte() {
     assert!(format!("{err:#}").contains("batch 2"), "{err:#}");
     assert_eq!(dst.list("q/").unwrap().len(), 100);
     let first = &gate.1[0];
-    assert_eq!((first.objects, first.dest.as_str(), first.dest_kind.as_str(), first.job_id.as_str()), (100, "disk-b", "local", p.hash().unwrap().as_str()));
+    assert_eq!((first.objects, first.dest.split('@').next().unwrap(), first.dest_kind.as_str(), first.job_id.as_str()), (100, "disk-b", "local", p.hash().unwrap().as_str()));
     assert_eq!(gate.1[1].objects, 50);
 
     // Allowed later: the run resumes and asks only about what is left.

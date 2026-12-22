@@ -19,7 +19,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use swytchdrive_objects::run::{Gate, Intent};
+use swytchdrive_objects::{run::{Gate, Intent}, Endpoint};
 
 pub const PROVIDER: &str = "swytchdrive.engine";
 pub const VERSION: &str = "1.0.0";
@@ -92,7 +92,8 @@ fn merge_json(file: &Path, path: &[&str], value: Value) -> Result<()> {
     Ok(())
 }
 
-/// The destinations a person approved, by endpoint name.
+/// The destinations a person approved: `<name>@<hash of its settings>`, see [`Endpoint::approval`].
+/// An entry from before F-205 is a bare name and no longer allows anything.
 pub fn destinations(swy: &Swy) -> Result<Vec<String>> {
     match std::fs::read_to_string(swy.policy_file(DEST_LIST)) {
         Ok(s) => Ok(s.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()),
@@ -101,18 +102,27 @@ pub fn destinations(swy: &Swy) -> Result<Vec<String>> {
     }
 }
 
-/// Add (or with `remove`, take away) a destination on the approved list. A person's action only:
-/// no assistant tool calls this.
-pub fn set_destination(swy: &Swy, name: &str, remove: bool) -> Result<Vec<String>> {
-    ensure!(
-        !name.is_empty() && name.len() <= 32 && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
-        "endpoint name must be 1-32 characters of a-z, 0-9 or -"
-    );
+/// The endpoint name of an entry on the approved list.
+pub fn name_of(entry: &str) -> &str {
+    entry.split('@').next().unwrap_or(entry)
+}
+
+/// Approve this endpoint, as it is set up now, as a copy destination. A person's action only: no
+/// assistant tool calls this.
+pub fn approve(swy: &Swy, e: &Endpoint) -> Result<Vec<String>> {
+    e.check()?;
+    change(swy, &e.name, Some(e.approval()))
+}
+
+/// Take the approval back, whatever settings it was given for.
+pub fn withdraw(swy: &Swy, name: &str) -> Result<Vec<String>> {
+    change(swy, name, None)
+}
+
+fn change(swy: &Swy, name: &str, entry: Option<String>) -> Result<Vec<String>> {
     let mut list = destinations(swy)?;
-    list.retain(|n| n != name);
-    if !remove {
-        list.push(name.to_string());
-    }
+    list.retain(|n| name_of(n) != name);
+    list.extend(entry);
     list.sort();
     swy.set_list(DEST_LIST, &list.iter().map(String::as_str).collect::<Vec<_>>())?;
     Ok(list)
@@ -295,12 +305,18 @@ mod tests {
     fn destinations_are_validated_and_kept_sorted() {
         let dir = tempfile::tempdir().unwrap();
         let swy = Swy { bin: PathBuf::new(), project: dir.path().to_owned(), token: None, audit_dir: None, env: vec![] };
-        assert_eq!(set_destination(&swy, "r2-b", false).unwrap(), ["r2-b"]);
-        assert_eq!(set_destination(&swy, "aws-a", false).unwrap(), ["aws-a", "r2-b"]);
-        assert_eq!(set_destination(&swy, "aws-a", false).unwrap(), ["aws-a", "r2-b"], "no duplicates");
-        assert_eq!(set_destination(&swy, "r2-b", true).unwrap(), ["aws-a"]);
-        assert!(set_destination(&swy, "Evil\nname", false).is_err());
-        assert_eq!(destinations(&swy).unwrap(), ["aws-a"]);
+        let disk = |name: &str, root: &str| -> Endpoint { serde_json::from_value(json!({"name": name, "kind": "local", "root": root})).unwrap() };
+        let (a, b) = (disk("aws-a", "/x"), disk("r2-b", "/y"));
+        swy.set_list(DEST_LIST, &["aws-a"]).unwrap();
+        assert_eq!(approve(&swy, &b).unwrap(), ["aws-a".to_string(), b.approval()]);
+        assert_eq!(approve(&swy, &a).unwrap(), [a.approval(), b.approval()], "replaces the old bare name");
+        // The same name pointing somewhere else is not approved, and approving it drops the old one.
+        let moved = disk("aws-a", "/elsewhere");
+        assert!(!destinations(&swy).unwrap().contains(&moved.approval()));
+        assert_eq!(approve(&swy, &moved).unwrap(), [moved.approval(), b.approval()]);
+        assert_eq!(withdraw(&swy, "r2-b").unwrap(), [moved.approval()]);
+        assert!(approve(&swy, &disk("Evil\nname", "/z")).is_err());
+        assert_eq!(destinations(&swy).unwrap(), [moved.approval()]);
     }
 
     #[test]

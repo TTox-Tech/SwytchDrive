@@ -24,6 +24,15 @@ pub struct Saved {
     /// the access key pair for S3, one service account key for GCS, the account key or SAS token
     /// for Azure. None for local disk or when this machine's own identity is used.
     pub key_vars: Vec<String>,
+    /// The entry on the approved destination list that stands for these exact settings.
+    #[serde(skip)]
+    pub approval: String,
+}
+
+/// The saved endpoint itself.
+pub fn load(data_dir: &Path, name: &str) -> Result<Endpoint> {
+    let saved = list(data_dir).into_iter().find(|e| e.name == name).with_context(|| format!("No saved endpoint called {name}. Add it under Accounts first."))?;
+    Endpoint::load(Path::new(&saved.path))
 }
 
 fn describe(e: &Endpoint, path: &Path) -> Saved {
@@ -39,6 +48,7 @@ fn describe(e: &Endpoint, path: &Path) -> Saved {
         region,
         path: path.display().to_string(),
         key_vars: if e.ambient() { vec![] } else { e.secret_vars() },
+        approval: e.approval(),
     }
 }
 

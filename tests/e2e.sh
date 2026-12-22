@@ -661,9 +661,10 @@ grep -qE "^1 objects, .* to copy\. 1 skipped\. Nothing changed yet\.$" "$T/obj-p
 grep -qE "^Copy it with: swytchdrive objects copy .*/objects-plans/[0-9a-f]{12}\.db --approve [0-9a-f]{64}$" "$T/obj-plan.txt"
 [ "$(ls "$T/new/photos")" = "b.jpg" ] || { echo "FAIL: planning wrote to the destination"; exit 1; }
 [ "$(stat -c %a "$SWYTCHDRIVE_HOME/objects-plans")" = 700 ]
-printf '{"version":1,"name":"Too many","source":{"kind":"endpoint","name":"old"},"destination":{"kind":"endpoint","name":"new"},"scope":{"include":["photos/","docs/"]}}' > "$T/obj-two.json"
+mkdir -p "$T/old/docs"; echo dd > "$T/old/docs/d.txt"
+printf '{"version":1,"name":"Two folders","source":{"kind":"endpoint","name":"old"},"destination":{"kind":"endpoint","name":"new"},"scope":{"include":["photos/","docs/"],"exclude":["docs/tmp/"]}}' > "$T/obj-two.json"
 $BIN spec --set "$T/obj-two.json" > /dev/null
-if $BIN plan --spec > "$T/obj-two.txt" 2>&1; then echo "FAIL: two prefixes planned"; exit 1; fi
-grep -q "one prefix at a time" "$T/obj-two.txt"
-ok "plan --spec builds an object storage plan between endpoints, writes nothing, refuses what one plan can't express"
+$BIN plan --spec > "$T/obj-two.txt" || { cat "$T/obj-two.txt"; exit 1; }
+grep -qE "^2 objects, .* to copy\. 1 skipped\." "$T/obj-two.txt" || { cat "$T/obj-two.txt"; exit 1; }
+ok "plan --spec builds an object storage plan between endpoints, writes nothing, takes several folders and leaves some out"
 echo "all e2e tests passed"

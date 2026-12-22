@@ -2,6 +2,7 @@
 //! recorded per object in the plan file, never overwrites, verify by re-reading.
 
 use crate::{
+    keys::Scope,
     plan::{Item, Plan},
     store::{Copied, Route, Store},
 };
@@ -140,9 +141,18 @@ pub fn traffic(plan: &Plan, src: &Store, dst: &Store) -> Result<Traffic> {
 /// List both sides straight into a new plan file and finish it. A failure leaves an unfinished
 /// file that can't be copied from.
 pub fn plan(path: &std::path::Path, source: &crate::Endpoint, dest: &crate::Endpoint, src_prefix: &str, dst_prefix: &str, src: &Store, dst: &Store) -> Result<Plan> {
+    plan_scoped(path, source, dest, src_prefix, dst_prefix, Default::default(), src, dst)
+}
+
+/// The same for some folders only. Lists just those folders at the source.
+#[allow(clippy::too_many_arguments)]
+pub fn plan_scoped(path: &std::path::Path, source: &crate::Endpoint, dest: &crate::Endpoint, src_prefix: &str, dst_prefix: &str, scope: Scope, src: &Store, dst: &Store) -> Result<Plan> {
     ensure!(src.name == source.name && dst.name == dest.name, "stores do not match the endpoints");
-    let mut p = Plan::create(path, source.clone(), dest.clone(), src_prefix, dst_prefix)?;
-    src.list_pages(src_prefix, |page| p.add_source(page))?;
+    let folders = if scope.include.is_empty() { vec![src_prefix.to_string()] } else { scope.include.clone() };
+    let mut p = Plan::create_scoped(path, source.clone(), dest.clone(), src_prefix, dst_prefix, scope)?;
+    for f in &folders {
+        src.list_pages(f, |page| p.add_source(page))?;
+    }
     dst.list_pages(dst_prefix, |page| p.add_dest(page))?;
     p.finish()?;
     Ok(p)
@@ -172,7 +182,7 @@ pub fn copy(plan: &Plan, approved: &str, src: &Store, dst: &Store, gate: &mut dy
             source: plan.source().name.clone(),
             source_kind: plan.source().kind().into(),
             source_bucket: plan.source().bucket().into(),
-            dest: plan.dest().name.clone(),
+            dest: plan.dest().approval(),
             dest_kind: plan.dest().kind().into(),
             dest_bucket: plan.dest().bucket().into(),
             dest_prefix: plan.dst_prefix().into(),
@@ -269,6 +279,11 @@ pub struct Verify {
 /// Check every copied object at the destination against what was recorded during the copy: re-read
 /// and compare SHA-256 for a streamed copy, compare the service's checksum for a server-side one.
 pub fn verify(plan: &Plan, dst: &Store) -> Result<Verify> {
+    verify_with(plan, dst, &AtomicBool::new(false), |_| {})
+}
+
+/// The same, reporting how many were checked, and stopping early when asked to.
+pub fn verify_with(plan: &Plan, dst: &Store, stop: &AtomicBool, mut on_progress: impl FnMut(u64)) -> Result<Verify> {
     plan.hash()?;
     let mut v = Verify::default();
     let mut after = 0;
@@ -277,6 +292,9 @@ pub fn verify(plan: &Plan, dst: &Store) -> Result<Verify> {
         let Some(last) = page.last() else { break };
         after = last.0.seq;
         for (item, want) in &page {
+            if stop.load(Ordering::SeqCst) {
+                return Ok(v);
+            }
             let ok = dst.matches(&item.dst, item.bytes, want).unwrap_or(false);
             plan.mark_verified(item.seq, ok)?;
             if ok {
@@ -287,6 +305,7 @@ pub fn verify(plan: &Plan, dst: &Store) -> Result<Verify> {
                     v.mismatched.push(item.dst.clone());
                 }
             }
+            on_progress(v.ok + v.mismatched_total);
         }
     }
     v.missing = plan.summary()?.items - plan.counts()?.0;

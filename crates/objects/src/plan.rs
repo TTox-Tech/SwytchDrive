@@ -7,7 +7,7 @@
 
 use crate::{
     endpoint::Endpoint,
-    keys::{check_prefix, map_key},
+    keys::{check_prefix, map_key, Scope},
     store::{hex, Obj},
 };
 use anyhow::{bail, ensure, Context, Result};
@@ -69,6 +69,9 @@ struct Header {
     dest: Endpoint,
     src_prefix: String,
     dst_prefix: String,
+    /// Left out of the file when it is everything, so older plans keep their hash.
+    #[serde(default, skip_serializing_if = "Scope::is_all")]
+    scope: Scope,
 }
 
 pub struct Plan {
@@ -79,6 +82,12 @@ pub struct Plan {
 impl Plan {
     /// Start a new plan file. Refuses to touch an existing file.
     pub fn create(path: &Path, source: Endpoint, dest: Endpoint, src_prefix: &str, dst_prefix: &str) -> Result<Plan> {
+        Self::create_scoped(path, source, dest, src_prefix, dst_prefix, Scope::default())
+    }
+
+    /// The same, for some folders under the source prefix only. The scope names whole source keys.
+    pub fn create_scoped(path: &Path, source: Endpoint, dest: Endpoint, src_prefix: &str, dst_prefix: &str, scope: Scope) -> Result<Plan> {
+        scope.check()?;
         check_prefix(src_prefix)?;
         check_prefix(dst_prefix)?;
         source.check()?;
@@ -89,7 +98,7 @@ impl Plan {
             .with_context(|| format!("creating {}", path.display()))?;
         tune(&conn)?;
         conn.execute_batch(SCHEMA)?;
-        let header = Header { version: VERSION, source, dest, src_prefix: src_prefix.into(), dst_prefix: dst_prefix.into() };
+        let header = Header { version: VERSION, source, dest, src_prefix: src_prefix.into(), dst_prefix: dst_prefix.into(), scope };
         conn.execute("INSERT INTO meta (k, v) VALUES ('header', ?1)", [serde_json::to_string(&header)?])?;
         Ok(Plan { conn, header })
     }
@@ -130,7 +139,8 @@ impl Plan {
 
     /// Record one page of the source listing.
     pub fn add_source(&mut self, page: &[Obj]) -> Result<()> {
-        self.add("src", page)
+        let taken: Vec<Obj> = page.iter().filter(|o| self.header.scope.takes(&o.key)).cloned().collect();
+        self.add("src", &taken)
     }
 
     /// Record one page of what already exists under the destination prefix.
@@ -210,6 +220,7 @@ impl Plan {
             let (seq, src, dst, bytes): (i64, String, String, i64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
             ensure!(bytes >= 0, "plan item {src} has a negative size");
             ensure!(map_key(&src, &self.header.src_prefix, &self.header.dst_prefix)? == dst, "plan item {src} does not follow the plan's prefixes");
+            ensure!(self.header.scope.takes(&src), "plan item {src} is outside the plan's folders");
             ensure!(last_src.as_deref().is_none_or(|l| l < src.as_str()), "plan items are out of order at {src}");
             h.update(serde_json::to_vec(&(seq, &src, &dst, bytes))?);
             h.update(b"\n");
@@ -277,8 +288,22 @@ impl Plan {
     }
 
     pub fn mark_verified(&self, seq: i64, ok: bool) -> Result<()> {
-        self.conn.prepare_cached("UPDATE items SET verified = ?2 WHERE seq = ?1")?.execute(params![seq, ok as i64])?;
+        self.conn.prepare_cached("UPDATE items SET verified = ?2 WHERE seq = ?1")?.execute(params![seq, if ok { 1 } else { -1 }])?;
         Ok(())
+    }
+
+    /// (checked and equal, checked and different)
+    pub fn checked(&self) -> Result<(u64, u64)> {
+        Ok(self.conn.query_row("SELECT COALESCE(SUM(verified = 1), 0), COALESCE(SUM(verified = -1), 0) FROM items WHERE state = 'done'", [], |r| {
+            Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64))
+        })?)
+    }
+
+    /// The first `limit` copies that did not match when they were checked.
+    pub fn different(&self, limit: usize) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare("SELECT dst FROM items WHERE state = 'done' AND verified = -1 ORDER BY seq LIMIT ?1")?;
+        let rows = st.query_map([limit as i64], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// (done, failed, bytes done)
