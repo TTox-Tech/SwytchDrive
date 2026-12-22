@@ -94,12 +94,40 @@ refresh_opener() {
   [[ ! -r $fresh ]] || cmp -s -- "$fresh" "$opener" || install -Dm755 -- "$fresh" "$opener"
 }
 
+# The passphrase goes in as a file only the app's user can read, never as a container setting:
+# those show in "podman inspect" and stay on disk with every old container. Podman copies the
+# secret into the new container, so its own copy is removed right after.
+SECRET=swytchdrive-passphrase
+drop_secret() { podman secret rm "$SECRET" >/dev/null 2>&1 || true; }
+
 browser_mount=()
 launch() {
+  local pass=(-e SWYTCHDRIVE_PASSPHRASE) status=0
+  if [[ $(podman image inspect --format '{{index .Labels "tech.ttox.swytchdrive.passphrase-file"}}' "$1" 2>/dev/null) == 1 ]]; then
+    drop_secret
+    printf %s "$SWYTCHDRIVE_PASSPHRASE" | podman secret create "$SECRET" - >/dev/null || return 1
+    pass=(--secret "$SECRET,uid=10001,gid=10001,mode=0400" -e "SWYTCHDRIVE_PASSPHRASE_FILE=/run/secrets/$SECRET")
+  else
+    echo "This older image keeps the passphrase in the container's settings." >&2
+  fi
   podman run -d --name "$NAME" -p 127.0.0.1:5901:5901 -p 127.0.0.1:6080:6080 \
     --read-only --cap-drop=all --security-opt no-new-privileges --memory 1g \
-    -e SWYTCHDRIVE_GEOMETRY=1280x800 -e SWYTCHDRIVE_PASSPHRASE \
-    "${browser_mount[@]}" -v swytchdrive:/data "$1" >/dev/null
+    -e SWYTCHDRIVE_GEOMETRY=1280x800 "${pass[@]}" \
+    "${browser_mount[@]}" -v swytchdrive:/data "$1" >/dev/null || status=1
+  drop_secret
+  return "$status"
+}
+
+# One previous container stays for --rollback. Older ones held the passphrase and an image each.
+# The data is in the volume, which this never touches.
+clean_old() {
+  local old image
+  { podman ps -a --format '{{.Names}}' | grep -E "^$NAME-(history|failed)-[0-9]+\$" || true; } | while read -r old; do
+    image=$(podman inspect --format '{{.Image}}' "$old")
+    podman rm "$old" >/dev/null || continue
+    podman rmi "$image" >/dev/null 2>&1 || true   # still used by another container: kept
+    echo "Removed the old container $old."
+  done
 }
 
 healthy() {
@@ -162,7 +190,7 @@ if type -P podman >/dev/null && podman container exists "$NAME"; then
       read -rsp "Existing SwytchDrive passphrase (nothing shows while you type): " SWYTCHDRIVE_PASSPHRASE || { echo; break; }
       echo
       if [[ -z $SWYTCHDRIVE_PASSPHRASE ]]; then echo "Nothing was typed."; continue; fi
-      if printf '%s\n' "$SWYTCHDRIVE_PASSPHRASE" | podman exec -i "$NAME" sh -c 'IFS= read -r supplied && [ "$supplied" = "$SWYTCHDRIVE_PASSPHRASE" ]'; then verified=1; break; fi
+      if printf '%s\n' "$SWYTCHDRIVE_PASSPHRASE" | podman exec -i "$NAME" sh -c 'IFS= read -r supplied && [ "$supplied" = "${SWYTCHDRIVE_PASSPHRASE:-$(cat "$SWYTCHDRIVE_PASSPHRASE_FILE" 2>/dev/null)}" ]'; then verified=1; break; fi
       echo "That is not the passphrase of the running app."
     done
     (( verified )) || { echo "Could not verify passphrase. No changes made."; exit 1; }
@@ -192,6 +220,7 @@ if type -P podman >/dev/null && podman container exists "$NAME"; then
       podman rename "$NAME-previous" "$NAME-history-$(date +%s)"
     fi
     podman rename "$backup" "$NAME-previous"
+    clean_old
     echo "Updated. Previous container retained. VNC on localhost:5901, browser view on localhost:6080."
     exit 0
   fi

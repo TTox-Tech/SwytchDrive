@@ -3,7 +3,8 @@
 #
 # Build:  podman build -f packaging/container/desktop.Containerfile -t swytchdrive-desktop .
 # Run:    podman run -d --name swytchdrive-desktop -p 127.0.0.1:5901:5901 -p 127.0.0.1:6080:6080 \
-#           -v swytchdrive:/data -e SWYTCHDRIVE_PASSPHRASE swytchdrive-desktop
+#           -v swytchdrive:/data --secret swytchdrive-passphrase,uid=10001,mode=0400 \
+#           -e SWYTCHDRIVE_PASSPHRASE_FILE=/run/secrets/swytchdrive-passphrase swytchdrive-desktop
 #
 # Ubuntu base: it ships WebKitGTK 4.1 and TigerVNC from its own archive, so no third-party
 # apt repository is trusted (apt checks the archive's signatures). Behind a proxy that only
@@ -151,13 +152,17 @@ COPY --from=swy /swy /usr/local/bin/swy
 COPY --from=hermes /opt/hermes /opt/hermes
 COPY --from=hermes /opt/webvnc /opt/webvnc
 COPY packaging/container/webvnc/ /opt/webvnc/www/
+COPY packaging/container/session-bus.conf /etc/swytchdrive/session-bus.conf
 COPY packaging/container/desktop-start.sh /usr/local/bin/swytchdrive-desktop
 # HOME=/data keeps Swytchcode's credentials.db, our job state and the VNC password on one volume.
 # WebKit's own bubblewrap sandbox cannot start inside an unprivileged container; the container
-# is the sandbox here, and the page it renders is only SwytchDrive's bundled UI.
+# is the sandbox here, and the page it renders is only SwytchDrive's bundled UI. The agent is
+# different: the app limits it with Landlock, so it can't open /data or the app's environment.
 ENV HOME=/data SWYTCHDRIVE_HOME=/data/swytchdrive SWYTCHDRIVE_SWY=/usr/local/bin/swy \
     DISPLAY=:1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 \
     LIBGL_ALWAYS_SOFTWARE=1 PYTHONDONTWRITEBYTECODE=1
+# vm-setup.sh passes the passphrase as a mounted file only to images that say they read it.
+LABEL tech.ttox.swytchdrive.passphrase-file=1
 USER 10001:10001
 WORKDIR /data
 VOLUME ["/data"]

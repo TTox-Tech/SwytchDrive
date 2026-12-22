@@ -26,13 +26,15 @@ case $1 in
       *Mounts*) echo swytchdrive ;;
       *) echo current ;;
     esac ;;
-  image) if [[ $* == *Digest* ]]; then echo "sha256:$(printf %064d 0)"; else echo "$TARGET"; fi ;;
+  image) if [[ $* == *passphrase-file* ]]; then echo "${LABEL-1}"; elif [[ $* == *Digest* ]]; then echo "sha256:$(printf %064d 0)"; else echo "$TARGET"; fi ;;
   volume) if [[ $2 == exists ]]; then exit "${VOLUME_STATUS:-0}"; fi; echo /fake ;;
   exec) if [[ $2 == -i ]]; then read -r input; [[ $input == test ]]; fi ;;
   unshare) [[ $TARGET != busy && ${BUSY:-0} != 1 ]] || exit 1; echo locked; read -r release ;;
+  secret) if [[ $2 == create ]]; then [[ $(cat) == test ]]; fi ;;
+  ps) printf '%s\n' swytchdrive-desktop swytchdrive-desktop-previous ${OLD:-} ;;
   run) [[ $TARGET != broken ]] ;;
   top) echo swytchdrive-app ;;
-  pull|stop|start|rename) exit 0 ;;
+  pull|stop|start|rename|rm|rmi) exit 0 ;;
   *) exit 1 ;;
 esac
 STUB
@@ -52,6 +54,16 @@ if check busy --update; then exit 1; fi
 check fresh --update
 grep -q '^run .*swytchdrive:/data fresh' "$TRACE"
 grep -q '^rename .* swytchdrive-desktop-previous' "$TRACE"
+# M18: the passphrase goes in as a secret file and its store entry is gone again afterwards.
+grep -q '^run .*--secret swytchdrive-passphrase,uid=10001,gid=10001,mode=0400 ' "$TRACE"
+! grep -Eq '^run .*-e SWYTCHDRIVE_PASSPHRASE( |=)' "$TRACE" || exit 1
+[[ $(grep -E '^(secret|run) ' "$TRACE" | tail -1) == "secret rm swytchdrive-passphrase" ]]
+# Only numbered leftovers of this container go. The previous one and anything else stay.
+OLD="swytchdrive-desktop-history-17 swytchdrive-desktop-failed-9 swytchdrive-desktop-mine other" check fresh --update
+[[ $(grep '^rm ' "$TRACE") == $'rm swytchdrive-desktop-history-17\nrm swytchdrive-desktop-failed-9' ]]
+# An image from before this gets the variable, or it could not start.
+LABEL= check fresh --rollback 2>/dev/null
+grep -q '^run .*-e SWYTCHDRIVE_PASSPHRASE ' "$TRACE"
 if check broken --update; then exit 1; fi
 grep -q '^start swytchdrive-desktop$' "$TRACE"
 # F-185: an empty or wrong passphrase is said and asked again. Three misses or a closed input change nothing.
