@@ -338,6 +338,8 @@ impl MailJob {
             bail!("No saved mail plan. Review a new plan first.");
         }
         self.validate_accounts(mail)?;
+        // Here and not only at sign-in, so a mailbox connected by an older version gets it too.
+        mail.swy.raise_response_limit(&mail.m.provider, &mail.m.all(), crate::swy::MAIL_RESPONSE_LIMIT)?;
         let a_names = mail.user_labels(Role::Source)?;
         // B's labels by name, so a label made by an earlier run (or by the user) is reused.
         let mut b_names: HashMap<String, String> = mail.user_labels(Role::Dest)?.into_iter().map(|(id, name)| (name, id)).collect();

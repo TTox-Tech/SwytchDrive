@@ -372,7 +372,14 @@ def gmail(s, action, f, tenant, me):
         m = box["messages"].get(f["input"]["id"])
         if not m:
             out({"status_code": 404, "message": "Not Found"}, 4)
-        out({"data": {"id": f["input"]["id"], "raw": m["raw"], "labelIds": m["labels"]}})
+        res = {"id": f["input"]["id"], "raw": m["raw"], "labelIds": m["labels"]}
+        # like swy's max_response_bytes: 100 KB unless the manifest says otherwise, 0 is no limit
+        mf = os.path.join(".swytchcode", "integrations", "manifest.json")
+        entries = json.load(open(mf)) if os.path.exists(mf) else {}
+        limit = min([v.get("execution_policy", {}).get("max_response_bytes", 102400) for k, v in entries.items() if k.startswith("gmail")] or [102400])
+        if limit > 0 and len(json.dumps(res)) > limit:
+            out({"status_code": 200, "headers": {"X-Swytchcode-Truncated": "true"}, "data": {}})
+        out({"data": res})
     if action == "labels.list":
         out({"data": {"labels": [{"id": k, "name": v, "type": "user"} for k, v in box["labels"].items()] +
                       [{"id": "INBOX", "name": "INBOX", "type": "system"}]}})
