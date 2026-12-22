@@ -46,8 +46,8 @@ with TemporaryDirectory() as home:
         src = json.loads(Path(sys.argv[2]).read_text())["tools"]
         file = config / "tooling.json"
         sandbox = json.loads(file.read_text())
-        # Removing B's read access afterwards is optional (F-158); a catalog without it still runs moves.
-        optional = {"drive.file.permissions.delete"}
+        # Removing B's read access afterwards (F-158) and the names of shared drives (F-214) are optional; a catalog without it still runs moves.
+        optional = {"drive.file.permissions.delete", "drive.drive.list"}
         missing = [n for n in pack["lists"]["drive_methods"] if n not in src and n not in optional]
         if missing:
             sys.exit("Catalog lacks " + ", ".join(missing))

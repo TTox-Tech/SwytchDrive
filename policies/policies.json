@@ -15,7 +15,8 @@
       "drive.file.permissions.create",
       "drive.file.permissions.get",
       "drive.file.permissions.update",
-      "drive.file.permissions.delete"
+      "drive.file.permissions.delete",
+      "drive.drive.list"
     ],
     "dest_accounts": {
       "file": "lists/dest_accounts.txt"
