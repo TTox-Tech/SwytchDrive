@@ -155,6 +155,9 @@ with sync_playwright() as pl:
       }
       if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; if(window.noSpace) return {job:'', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, unchanged:0, skipped:[], shortcuts:0, others:window.savedSpec.scope.owned_only ? 0 : window.others ?? 0, left_behind:{copies:2,shared:1,shortcuts:0}, needed:'2 KB', free:'1 KB', margin:'1 GB', fits:false, copy_size:'2 KB', copy_days:0}; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], shortcuts:0, others:window.savedSpec.scope.owned_only ? 0 : window.others ?? 0, left_behind:{copies:2,shared:1,shortcuts:0}, needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true, copy_size:'1.6 TB', copy_days:3}; }
       if(name==='objects_plan_from_spec') { window.objectsPlan = opts; return {path:'/data/swytchdrive/objects-plans/5eed5eed5eed.db', source:'aws my-archive', dest:'r2 photos', prefix:'photos/', items:1200, bytes:3.4e9, skipped:2, skips:[['photos/a.jpg','photos/a.jpg is already in the destination with the same size; not copied again']], route:'streamed', source_reads:3.4e9, dest_writes:3.4e9, verify_reads:3.4e9, hash:'ab12cd34ef56'+'0'.repeat(52), command:'swytchdrive objects copy /data/swytchdrive/objects-plans/5eed5eed5eed.db --approve ab12cd34ef56'+'0'.repeat(52), notes:['An object already at the destination is never overwritten: it is listed as skipped.']}; }
+      if(name==='objects_status') return window.objStatus ?? null;
+      if(name==='objects_start') { window.objStarted = opts; return null; }
+      if(name==='objects_verify') { window.objVerified = (window.objVerified ?? 0) + 1; return null; }
       if(name==='save_endpoint') { window.savedEndpoint=opts; const f=opts.fields, n=f.name.toUpperCase().replaceAll('-','_');
         const vars = f.kind==='gcs' ? [`SWYTCHDRIVE_${n}_GCS_CREDENTIALS`] : f.kind==='azure' ? [`SWYTCHDRIVE_${n}_AZURE_${f.sas?'SAS_TOKEN':'ACCOUNT_KEY'}`] : [`SWYTCHDRIVE_${n}_ACCESS_KEY_ID`,`SWYTCHDRIVE_${n}_SECRET_ACCESS_KEY`];
         return {saved:{name:f.name,kind:f.provider ?? f.kind,key_vars:f.ambient_credentials ? [] : vars,path:'/data/endpoints/x.toml'},approved:true}; }
@@ -936,9 +939,44 @@ with sync_playwright() as pl:
     page.get_by_text("Through this computer", exact=True).wait_for()
     page.get_by_text("Which ones are skipped").click()
     page.get_by_text("photos/a.jpg is already in the destination", exact=False).wait_for()
+    page.get_by_text("Start it from a terminal instead").click()
     page.get_by_text("--approve ab12cd34ef56", exact=False).wait_for()
     if os.environ.get("SMOKE_SHOTS"):
         page.screenshot(path=os.path.join(os.environ["SMOKE_SHOTS"], "spec-objects-plan.png"))
+    # F-206: the copy starts, pauses, resumes and is checked here, with the hash that was shown.
+    page.evaluate("window.endpoints.find(e => e.name==='r2-b').approved=false; window.endpoints.find(e => e.name==='r2-b').changed=true; import('/js/app.js').then(m=>m.go('plan'))")
+    page.get_by_text("The settings of this account changed").wait_for()
+    assert page.get_by_role("button", name="Start the copy").is_disabled()
+    page.get_by_role("button", name="Allow copies").click()
+    page.wait_for_function("[...document.querySelectorAll('button')].some(b => b.textContent==='Start the copy' && !b.disabled)")
+    page.evaluate("window.objStatus={hash:'ab12cd34ef56'+'0'.repeat(52),source:'archive',dest:'r2-b',items:1200,bytes:3.4e9,done:0,failed:0,bytes_done:0,skipped:2,verified:0,different:0,failures:[],differ:[]}")
+    page.get_by_role("button", name="Start the copy").click()
+    page.get_by_text("1,200 items, 3.4 GB, are copied to r2-b.", exact=False).wait_for()
+    page.get_by_role("dialog").get_by_role("button", name="Start the copy").click()
+    page.get_by_role("button", name="Pause", exact=True).wait_for()
+    assert page.evaluate("window.objStarted") == {"plan": "ab12cd34ef56" + "0" * 52}
+    page.evaluate("window.events['objects-progress'].forEach(f => f({payload:{phase:'copy',done:600,failed:1,total:1200,bytes_done:1.7e9,current:'photos/2024/b.jpg'}}))")
+    page.get_by_text("600 of 1,200", exact=False).first.wait_for()
+    page.get_by_text("1.7 GB of 3.4 GB", exact=True).wait_for()
+    page.evaluate("Object.assign(window.objStatus,{done:1199,failed:1,bytes_done:3.39e9,failures:[['photos/2024/b.jpg','the source changed']]}); window.events['objects-finished'].forEach(f => f({payload:window.objStatus}))")
+    page.get_by_text("the source changed", exact=True).wait_for()
+    page.get_by_role("button", name="Retry 1 item").click()
+    page.get_by_role("button", name="Pause", exact=True).wait_for()
+    page.evaluate("Object.assign(window.objStatus,{done:1200,failed:0,bytes_done:3.4e9,failures:[]}); window.events['objects-finished'].forEach(f => f({payload:window.objStatus}))")
+    page.get_by_role("button", name="Verify", exact=True).last.click()
+    page.get_by_role("button", name="Check now").click()
+    page.evaluate("window.events['objects-progress'].forEach(f => f({payload:{phase:'verify',done:300}}))")
+    page.get_by_text("300 of 1,200", exact=False).first.wait_for()
+    page.evaluate("Object.assign(window.objStatus,{verified:1199,different:1,differ:['photos/2024/c.jpg']}); window.events['objects-finished'].forEach(f => f({payload:window.objStatus}))")
+    page.get_by_text("1 copy is not what was sent").wait_for()
+    page.get_by_text("c.jpg", exact=True).wait_for()
+    # A finished copy is not planned over without asking.
+    page.evaluate("import('/js/app.js').then(m=>m.go('plan'))")
+    page.evaluate("import('/js/movedraft.js').then(m=>{m.D.include=['photos','docs/']})")
+    page.evaluate("import('/js/app.js').then(m=>m.go('plan', {fresh:true}))")
+    page.wait_for_function("window.savedSpec.scope.include.join() === 'photos/,docs/'")
+    page.evaluate("window.objStatus=null")
+    print("PASS a storage copy starts from the window, pauses, retries, is checked, and asks again when the destination's settings changed")
     page.locator("#view-switch").get_by_role("button", name="Agentic", exact=True).click()
     page.evaluate("window.endpoints=[]; window.specStore=null; import('/js/movedraft.js').then(m=>Object.assign(m.D, {source:null, destination:null, include:[], name:''}))")
     print("PASS an endpoint spec builds its object storage plan in the window: counts, route, skips, hash and the copy command")

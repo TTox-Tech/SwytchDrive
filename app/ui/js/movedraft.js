@@ -54,7 +54,7 @@ export async function openDraft() {
 export function moveName() {
   if (D.name.trim()) return D.name.trim();
   const names = [...S.picked].map(id => S.nodes.get(id)?.name).filter(Boolean);
-  const what = route() === "storage" ? [...D.include] : names;
+  const what = route() === "storage" ? D.include.map(p => p.replace(/\/+$/, "")) : names;
   return what.length || route() === "storage" ? nameFrom(what, placeName(D.destination)) : t("draft.new");
 }
 export function nameFrom(what, to) {
@@ -76,6 +76,8 @@ export function toSpec() {
     const own = Object.entries(S.per).filter(([, m]) => m === "copy" || m === "transfer");
     if (own.length) spec.methods = Object.fromEntries(own);
   }
+  // "photos" typed without its slash still means the folder.
+  if (!drive) for (const k of ["include", "exclude"]) spec.scope[k] = spec.scope[k].map(p => `${p.replace(/^\/+|\/+$/g, "")}/`).filter(p => p !== "/");
   if (D.max) spec.scope.max_items = D.max;
   if (drive && D.ownedOnly) spec.scope.owned_only = true;
   return spec;

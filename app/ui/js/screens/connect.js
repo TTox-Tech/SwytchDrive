@@ -48,7 +48,7 @@ function side(name, endpoints, rerender) {
   box.append(facts([["connect.status", ready ? chip("ok", t("connect.ready")) : chip("pending", t("connect.keyMissing"))],
     ["connect.type", typeName(e.kind)], e.bucket ? ["connect.bucket", e.bucket] : null,
     ["connect.access", name === "source" ? t("connect.reads") : t(e.approved ? "connect.adds" : "connect.notApproved")]]));
-  if (name === "dest" && !e.approved) box.append(el("div", { className: "boxfoot" }, el("small", {}, t("connect.approveText")),
+  if (name === "dest" && !e.approved) box.append(el("div", { className: "boxfoot" }, el("small", {}, t(e.changed ? "storageMove.changedText" : "connect.approveText")),
     button(t("connect.approve"), ev => busy(ev.currentTarget, async () => { await call("endpoint_destination", { name: e.name, approved: true }); rerender(); }))));
   return box;
 }

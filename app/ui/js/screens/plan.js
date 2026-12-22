@@ -5,11 +5,11 @@ import { S } from "../state.js";
 import { go, refreshChrome } from "../app.js";
 import { askToNotify } from "../notify.js";
 import { D, openDraft, moveName, nameFrom, placeName, route, toSpec, tooMany, isDrive } from "../movedraft.js";
+import { confirmStorage, storageStatus, size } from "./storage.js";
 import { callsLeft } from "../usage.js";
 import { t, plural } from "../strings.js";
 
 let built = null;  // storage plan last built, with the spec hash it came from
-const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`;
 const facts = rows => el("dl", {}, ...rows.filter(Boolean).map(([k, v]) => el("div", {}, el("dt", {}, t(k)), el("dd", {}, v))));
 const summary = (title, rows) => el("aside", { className: "box summary", ariaLabel: t("plan.summary") }, el("div", { className: "boxhead" }, el("h2", {}, title)), facts(rows));
 
@@ -109,12 +109,20 @@ async function agentPlan(main) {
     el("p", { className: "quiet small" }, t("plan.fromAgent")));
 }
 
-async function storagePlan(main, rerender) {
+async function storagePlan(main, rerender, opts) {
   const wait = el("p", { role: "status", className: "quiet" }, t("plan.listing"));
   main.append(wait);
-  let p;
+  let p, target;
   try {
     const v = await quiet("spec_save", { spec: toSpec(), save: true });
+    // A new plan would forget what this copy already did, so that is the person's choice.
+    const begun = built?.spec === v.hash || opts.fresh ? null : await storageStatus();
+    if (begun?.done || begun?.failed) {
+      main.replaceChildren(head(moveName(), null, null, button(t("storageMove.newPlan"), () => { built = null; go("plan", { focus: false, fresh: true }); }), button(t("plan.openMove"), () => go("move"), { primary: true })),
+        notice(t(begun.done === begun.items ? "storageMove.finished" : "storageMove.begun", { done: n(begun.done), total: n(begun.items) })));
+      return;
+    }
+    target = (await quiet("list_endpoints").catch(() => [])).find(e => e.name === D.destination.name);
     if (built?.spec !== v.hash) built = { spec: v.hash, plan: await quiet("objects_plan_from_spec", { hash: v.hash }) };
     p = built.plan;
   } catch (e) {
@@ -122,8 +130,10 @@ async function storagePlan(main, rerender) {
     return;
   }
   if (!main.isConnected) return;
-  const cmd = button(t("specPlan.copyCmd"), async () => { try { await navigator.clipboard.writeText(p.command); say(t("specPlan.copied")); } catch { /* the command stays selectable */ } }, { primary: true });
-  main.replaceChildren(head(moveName(), null, null, button(t("plan.again"), () => { built = null; rerender(); })),
+  const cmd = button(t("specPlan.copyCmd"), async () => { try { await navigator.clipboard.writeText(p.command); say(t("specPlan.copied")); } catch { /* the command stays selectable */ } });
+  const allowed = target?.approved, allow = button(t("connect.approve"), ev => busy(ev.currentTarget, async () => { await call("endpoint_destination", { name: target.name, approved: true }); rerender(); }), { primary: true });
+  main.replaceChildren(head(moveName(), null, null, button(t("plan.again"), () => { built = null; rerender(); }), p.items ? button(t("plan.startStorage"), () => confirmStorage(p, placeName(D.destination)), { primary: true, disabled: !allowed }) : null),
+    allowed || !target ? "" : alertBox("pending", t(target.changed ? "storageMove.changed" : "connect.notApproved"), t(target.changed ? "storageMove.changedText" : "connect.approveText"), allow),
     el("div", { className: "split" },
       el("div", {},
         el("section", {}, el("h2", {}, t("plan.what")), el("div", { className: "plain" }, table([t("plan.folder"), `#${t("scan.items")}`, `#${t("scan.size")}`], [[{ name: p.prefix || t("draft.everything") }, { num: n(p.items) }, { num: size(p.bytes) }], ...(p.skipped ? [[t("plan.already"), { num: n(p.skipped) }, ""]] : [])], t("plan.what"))),
@@ -132,7 +142,7 @@ async function storagePlan(main, rerender) {
           ? facts([["plan.path", t("plan.pathStream")], ["plan.reads", size(p.source_reads)], ["plan.writes", size(p.dest_writes)], ["plan.check", size(p.verify_reads)]])
           : facts([["plan.path", t("plan.pathServer")]]), ...p.notes.map(x => el("p", { className: "quiet small" }, x))),
         options(rerender),
-        el("section", { className: "objplan" }, el("h2", {}, t("plan.startStorage")), el("p", { className: "quiet" }, t("specPlan.start")), el("pre", { className: "cmd" }, el("code", { className: "mono" }, p.command)), cmd)),
+        el("details", { className: "stay" }, el("summary", {}, t("storageMove.terminal")), el("p", { className: "quiet small" }, t("specPlan.start")), el("pre", { className: "cmd" }, el("code", { className: "mono" }, p.command)), cmd)),
       summary(plural("plan.itemsSize", p.items, { n: n(p.items), size: size(p.bytes) }), [["connect.from", placeName(D.source)], ["connect.to", placeName(D.destination)], ["plan.originals", t("plan.originalsStay")], ["plan.id", el("code", {}, p.hash.slice(0, 12))]])));
 }
 
@@ -143,7 +153,7 @@ export default {
     if (opts.review) return agentPlan(main);
     await openDraft();
     if (!main.isConnected) return;
-    if (route() === "storage") return storagePlan(main, rerender);
+    if (route() === "storage") return storagePlan(main, rerender, opts);
     if (!S.picked.size) return agentPlan(main);
     main.append(head(moveName()), el("p", { role: "status", className: "quiet" }, t("plan.checking")));
     const spec = toSpec(), large = tooMany(spec);

@@ -376,4 +376,4 @@ div[role=status] > dl.compact { margin: 12px 0 20px; }
 .line div:has(> select) + small { margin-top: 10px; }
 .lineact { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; margin: 6px 0 0; }
 .asks { margin-bottom: 20px; }
-.progress + .accounts { margin-top: 24px; }
+.progress + .accounts, .progress + .sectionhead { margin-top: 24px; }

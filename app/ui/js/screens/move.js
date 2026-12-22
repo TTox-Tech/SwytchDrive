@@ -5,7 +5,8 @@ import { go, currentScreen, refreshChrome } from "../app.js";
 import { eta, speed, stalledFor } from "../eta.js";
 import { askToNotify } from "../notify.js";
 import { t, plural } from "../strings.js";
-import { D, nameFrom } from "../movedraft.js";
+import { D, nameFrom, openDraft, route } from "../movedraft.js";
+import { storageMove, storageRuns } from "./storage.js";
 import { alertBox } from "./plan.js";
 import { needsYou } from "./needsyou.js";
 
@@ -145,6 +146,8 @@ async function startOrResume(btn) {
 
 export default {
   async render(main, opts = {}) {
+    if (!S.running) await openDraft();
+    if (storageRuns() || (!S.running && !opts.start && route() === "storage")) return storageMove(main);
     if (opts.start && !S.running) { try { failure = null; S.progress = null; filter = "all"; await call("start_move", { plan: opts.plan }); S.running = true; } catch (e) { failure = String(e); } }
     if (!S.job?.id && !S.running) {
       const v = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 }).catch(() => null);
