@@ -20,6 +20,14 @@ let read = false, savedName = "";
 export const forgetName = () => { if (D.name === savedName) D.name = ""; };
 /** Read the saved spec again, for a repeat run that starts from a new scan. */
 export const rereadDraft = () => { read = false; };
+/** Another account's turn: everything in it, and nothing left over from the account before. */
+export function freshAccount() {
+  read = true;
+  savedName = "";
+  S.picked.clear();
+  S.per = {};
+  Object.assign(D, blank(), { all: true });
+}
 listen("agent-files", () => { if (!S.picked.size) read = false; });  // the agent may have saved a newer one
 
 /** Something in it can go: it is not wholly owned by someone else. */
@@ -30,7 +38,9 @@ export async function openDraft() {
   if (!read) {
     read = true;
     const spec = (await quiet("spec_current").catch(() => null))?.spec;
-    if (spec && !S.picked.size && !D.include.length) {
+    // Folder ids and people belong to one account. Signed in to another, the saved spec does not fit.
+    const here = S.accounts.source?.email, other = spec && isDrive(spec.source) && here && here.toLowerCase() !== spec.source.account?.toLowerCase();
+    if (spec && !other && !S.picked.size && !D.include.length) {
       savedName = spec.name;
       Object.assign(D, { name: spec.name, source: spec.source, destination: spec.destination, conflicts: spec.conflicts, verify: spec.verify,
         every: spec.schedule.kind === "delta" ? spec.schedule.every_hours : 0, max: spec.scope.max_items ?? null, ownedOnly: !!spec.scope.owned_only, filter: spec.scope.filter ?? {}, share: { people: spec.share?.people ?? [], email: !!spec.share?.email } });
