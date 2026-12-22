@@ -3,6 +3,9 @@
 //! words, Google-style ids and the home folder are replaced, so a log can be attached to a bug
 //! report as it is. Callers log their own messages, never file names or request bodies.
 //!
+//! Each line carries a short mark of the Swytchcode account in use, so `tail` can leave out what
+//! belongs to another account (F-228).
+//!
 //! `<data>/logs/swytchdrive.log`, 0600 in a 0700 folder, rotated at 1 MiB with three older
 //! files kept (`.1` newest). `SWYTCHDRIVE_LOG=off` turns it off. Logging never fails a caller.
 
@@ -64,7 +67,9 @@ pub fn error(msg: impl AsRef<str>) {
 fn write(level: &str, msg: &str) {
     let g = slot().lock().unwrap_or_else(|e| e.into_inner());
     let Some(log) = g.as_ref() else { return };
-    let mut line = format!("{} {level} {} {}", crate::audit::now(), log.source, clean(msg));
+    let data = log.dir.parent().unwrap_or(&log.dir);
+    let whose = mark(data).map(|m| format!(" {m}")).unwrap_or_default();
+    let mut line = format!("{} {level} {}{whose} {}", crate::audit::now(), log.source, clean(msg));
     if line.len() > LINE_MAX {
         let mut cut = LINE_MAX;
         while !line.is_char_boundary(cut) {
@@ -97,7 +102,27 @@ fn append(dir: &Path, line: &str) -> std::io::Result<()> {
     f.write_all(format!("{line}\n").as_bytes())
 }
 
-/// The last `n` lines, oldest first, across the current file and the newest rotated one.
+/// The account in use as it stands in a line: `@` and the start of its hash.
+fn mark(data: &Path) -> Option<String> {
+    crate::history::current(data).map(|a| format!("@{}", &a[..a.len().min(8)]))
+}
+
+/// The mark in a line: its fourth word, as `write` puts it there.
+fn marked(line: &str) -> Option<&str> {
+    line.split(' ').nth(3).filter(|w| w.len() > 1 && w.starts_with('@') && w[1..].bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+/// The last `n` lines, oldest first, and how many lines belong to other accounts. Those are left
+/// out unless `all`.
+pub fn tail_of(data: &Path, n: usize, all: bool) -> (Vec<String>, usize) {
+    let lines = tail(data, usize::MAX);
+    let now = mark(data);
+    let (mut mine, others): (Vec<_>, Vec<_>) = lines.into_iter().partition(|l| all || crate::history::mine(marked(l), now.as_deref()));
+    let skip = mine.len().saturating_sub(n);
+    (mine.split_off(skip), others.len())
+}
+
+/// The last `n` lines of every account, oldest first, across the current file and the newest rotated one.
 /// Read back through the same redaction, in case a line came from an older version.
 pub fn tail(data: &Path, n: usize) -> Vec<String> {
     let dir = data.join(DIR);
@@ -189,6 +214,21 @@ mod tests {
         for kept in ["HTTP 404", "E-109", "<email>", "<id>", "~/.config/x", "second line"] {
             assert!(out.contains(kept), "{kept} missing from {out}");
         }
+    }
+
+    #[test]
+    fn another_accounts_lines_are_left_out_and_counted() {
+        let home = tempfile::tempdir().unwrap();
+        let data = home.path();
+        let add = |whose: &str, msg: &str| append(&data.join(DIR), &format!("2026-12-22T10:00:00Z WARN app{whose} {msg}")).unwrap();
+        add("", "from before");
+        crate::history::switch_to(data, "aaaabbbbcccc").unwrap();
+        add(&format!(" {}", mark(data).unwrap()), "mine");
+        add(" @ddddeeee", "theirs");
+        let (lines, others) = tail_of(data, 50, false);
+        assert_eq!((lines.len(), others), (2, 1), "{lines:?}");
+        assert!(lines[1].ends_with("@aaaabbbb mine"), "{lines:?}");
+        assert_eq!(tail_of(data, 1, true).0, tail(data, 1));
     }
 
     #[test]

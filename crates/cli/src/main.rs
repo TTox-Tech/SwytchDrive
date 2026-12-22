@@ -209,6 +209,9 @@ enum Cmd {
         /// Print the log folder instead.
         #[arg(long)]
         path: bool,
+        /// Lines of every Swytchcode account used here, not only this one's.
+        #[arg(long)]
+        all: bool,
     },
     /// Save an agent API key (Hermes or OpenClaw) in the keychain (read from stdin).
     AgentKey { agent: String },
@@ -1051,12 +1054,16 @@ fn run(cli: Cli) -> Result<()> {
                 None => println!("{v}"),
             }
         }
-        Cmd::Logs { lines, path } => {
+        Cmd::Logs { lines, path, all } => {
             if path {
                 println!("{}", swytchdrive_core::applog::dir(&ctx.data_dir).display());
             } else {
-                for l in swytchdrive_core::applog::tail(&ctx.data_dir, lines) {
+                let (mine, others) = swytchdrive_core::applog::tail_of(&ctx.data_dir, lines, all);
+                for l in mine {
                     println!("{l}");
+                }
+                if others > 0 {
+                    eprintln!("{others} lines belong to another Swytchcode account. Show them with --all.");
                 }
             }
         }

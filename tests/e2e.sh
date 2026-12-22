@@ -537,13 +537,17 @@ ok "spec: check, refuse unknown fields, save from stdin, show its hash, diagnost
 log="$($BIN logs --path)/swytchdrive.log"
 test "$(stat -c %a "$log")" = 600
 test "$(stat -c %a "$(dirname "$log")")" = 700
-$BIN logs -n 1000 > "$T/applog.txt"
-grep -q " INFO cli move started: " "$T/applog.txt"
-grep -q " WARN cli swy exec drive\." "$T/applog.txt"
+$BIN logs --all -n 1000 > "$T/applog.txt"
+grep -qE " INFO cli (@[a-z0-9]+ )?move started: " "$T/applog.txt"
+grep -qE " WARN cli (@[a-z0-9]+ )?swy exec drive\." "$T/applog.txt"
 grep -q " ERROR cli " "$T/applog.txt"
 ! grep -qE 'example\.com|a\.jpg|b\.jpg|notes\.txt|test-pass|'"$HOME" "$T/applog.txt"
 $BIN diagnostics | python3 -I -c "import json,sys; d=json.load(sys.stdin); t=d['app_log_tail']; assert t and all('example.com' not in l for l in t), t[-3:]"
 SWYTCHDRIVE_LOG=off $BIN logs -n 1 >/dev/null
+# F-228: another account's lines are counted, not shown.
+echo "2026-12-22T10:00:00Z WARN cli @ffffffff someone else" >> "$log"
+$BIN logs -n 1000 > "$T/mine.txt" 2> "$T/mine.err"; ! grep -q "someone else" "$T/mine.txt"; grep -q "belong to another Swytchcode account" "$T/mine.err"
+$BIN logs --all | grep -q "someone else"; ! $BIN diagnostics | grep -q "someone else"
 ok "app log: 0600, rotating, redacted (no emails, names, passphrase or home), tail in diagnostics"
 # Error codes (B6b): a failing command names its code and fix; `errors` lists them.
 if $BIN spec --check "$T/bad-spec.json" > "$T/err.txt" 2>&1; then echo "FAIL: bad spec passed"; exit 1; fi

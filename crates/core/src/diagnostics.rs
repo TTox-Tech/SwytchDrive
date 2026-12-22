@@ -46,7 +46,7 @@ pub fn collect(data: &Path, swy_version: Option<&str>) -> Value {
         "swytchcode_calls_this_month": r.swytchcode_calls,
         "background": r.background.iter().map(|b| json!({"kind": b["kind"], "state": b["state"], "elapsed_s": b["elapsed_s"], "error": b["error"].is_string()})).collect::<Vec<_>>(),
         // Already redacted when written (BE-12), and read back through the same filter.
-        "app_log_tail": crate::applog::tail(data, 200),
+        "app_log_tail": crate::applog::tail_of(data, 200, false).0,
         "audit_log": match audit {
             Ok(i) => json!({ "lines": i.lines, "intact": i.intact(), "breaks": i.breaks.len(), "cut": i.cut, "before_chain": i.before_chain, "unreadable": i.unreadable }),
             Err(_) => json!({ "readable": false }),
