@@ -604,6 +604,29 @@ json.dump(s, open(sys.argv[2], 'w'))" "$T/state0.json" "$FAKE_STATE" "$T"
   grep -q "^Waiting for it (Ctrl-C stops" "$T/limit-wait.txt" && grep -q "^E-212: " "$T/limit-wait.txt" && [ "$(copies)" = 1 ] || { cat "$T/limit-wait.txt"; exit 1; }
 )
 ok "daily copy limit: the plan names the days, the move pauses at 750 GB with E-212, copies nothing more inside 24 hours, and --wait waits until Ctrl-C"
+# Recovery drill (F-230): the data folder of a half-done move is put back on another computer. A
+# wrong passphrase opens nothing and changes nothing; the right one goes on where it stopped.
+(
+  export SWYTCHDRIVE_HOME=$T/drill-home FAKE_STATE=$T/drill-state.json
+  python3 -I -c "import json,sys; s=json.load(open(sys.argv[1])); s['dest_list']=s['dest_list'].replace(sys.argv[3]+'/home/', sys.argv[3]+'/drill-home/'); s['files']['f1']['size']=1000; json.dump(s, open(sys.argv[2], 'w'))" "$T/state0.json" "$FAKE_STATE" "$T"
+  $BIN setup >/dev/null && $BIN login >/dev/null 2>&1
+  $BIN connect source --email a@example.com >/dev/null 2>&1 && $BIN connect dest --email b@example.com >/dev/null
+  $BIN scan >/dev/null 2>&1
+  copies() { python3 -I -c "import json,sys; print(sum(1 for f in json.load(open(sys.argv[1]))['files'].values() if f.get('owner')=='b@example.com' and f['mime']!='application/vnd.google-apps.folder'))" "$FAKE_STATE"; }
+  $BIN plan --select F --mode copy >/dev/null
+  printf 'y\n' | script -qec "$BIN move --first 1" /dev/null >/dev/null; [ "$(copies)" = 1 ]
+  tar -C "$SWYTCHDRIVE_HOME" -cf "$T/backup.tar" . && rm -rf "$SWYTCHDRIVE_HOME"
+  export SWYTCHDRIVE_HOME=$T/new-computer; mkdir -m 700 "$SWYTCHDRIVE_HOME"; tar -C "$SWYTCHDRIVE_HOME" -xpf "$T/backup.tar"
+  sed -i 's#/drill-home/#/new-computer/#' "$FAKE_STATE"
+  kept() { (cd "$SWYTCHDRIVE_HOME" && find . -type f \( -name '*.sdv' -o -name 'job.db' -o -path './secrets/*' \) -exec sha256sum {} + | sort -k2); }
+  kept > "$T/drill-before.txt"; grep -q job.db "$T/drill-before.txt"
+  if printf 'y\n' | SWYTCHDRIVE_PASSPHRASE=not-this-one script -qec "$BIN move" /dev/null > "$T/drill-wrong.txt" 2>&1; then echo "FAIL: a wrong passphrase started a move"; exit 1; fi
+  grep -q "wrong key" "$T/drill-wrong.txt" || { cat "$T/drill-wrong.txt"; exit 1; }
+  kept | cmp - "$T/drill-before.txt"; [ "$(copies)" = 1 ]
+  move_yes > "$T/drill-move.txt"; [ "$(copies)" = 2 ] || { cat "$T/drill-move.txt"; exit 1; }
+  $BIN verify > "$T/drill-verify.txt"; grep -q "^4 of 4 items verified" "$T/drill-verify.txt" || { cat "$T/drill-verify.txt"; exit 1; }
+)
+ok "recovery drill: a half-done move goes on from a restored data folder, copies nothing twice, and a wrong passphrase changes nothing"
 # Spec conflicts "skip" (B7a): a second move of the same folder leaves out what B already has.
 (
   export SWYTCHDRIVE_HOME=$T/skip-home FAKE_STATE=$T/skip-state.json
