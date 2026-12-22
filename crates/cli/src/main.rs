@@ -1141,8 +1141,14 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Log { verify: true, .. } => {
             let i = swytchdrive_core::audit::verify(&ctx.data_dir)?;
             println!("{} lines · {} from before the chain · {} unreadable (torn by a crash) · head {}", i.lines, i.before_chain, i.unreadable, i.head.as_deref().unwrap_or("none"));
-            if !i.intact() {
+            if i.cut {
+                eprintln!("Lines are missing from the end of the log, or the log was deleted or replaced.");
+            }
+            if !i.breaks.is_empty() {
                 bail!("the chain breaks at line {}: a line was removed, moved or edited", i.breaks.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "));
+            }
+            if i.cut {
+                bail!("the log was cut");
             }
             println!("Chain intact.");
         }

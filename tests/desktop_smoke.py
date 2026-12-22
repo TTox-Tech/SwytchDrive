@@ -125,7 +125,7 @@ with sync_playwright() as pl:
       if(name==='change_workspace') { window.workspace=opts.name; return null; }
       if(name==='export_calls' || name==='export_audit') { window.exported=[name, opts]; return {path:'/data/swytchdrive/exports/calls.csv', count:3}; }
       if(name==='calls') { window.callsAsked=opts; return {total:3, matched:3, rows:[{at:'2026-12-20T10:00:00Z',actor:'app',tool:'drive.files.copy',target:'item-1',decision:'ALLOW',result:'Succeeded',ms:120}]}; }
-      if(name==='audit_integrity') return window.chainBreaks ? {lines:3,before_chain:0,unreadable:0,breaks:[2],head:'ab'} : {lines:3,before_chain:1,unreadable:0,breaks:[],head:'ab'};
+      if(name==='audit_integrity') return window.chainCut ? {lines:3,before_chain:0,unreadable:0,breaks:[],cut:true,head:'ab'} : window.chainBreaks ? {lines:3,before_chain:0,unreadable:0,breaks:[2],head:'ab'} : {lines:3,before_chain:1,unreadable:0,breaks:[],head:'ab'};
       if(name==='signed_report') return {path:'/data/swytchdrive/exports/report-20261220.json', signer:'0123456789abcdef0123.fedcba'};
       if(name==='export_diagnostics') return {count:12, path:'/data/swytchdrive/exports/diagnostics-20261220.json'};
       if(name==='data_key') return window.dataKey ??= '3f9a0c1d2e4b5a67';
@@ -1209,7 +1209,10 @@ with sync_playwright() as pl:
     press("Export", popup)
     page.get_by_text("Saved to /data/swytchdrive/exports/calls.csv").wait_for()
     assert page.evaluate("window.exported") == ["export_calls", {"format": "jsonl"}]
-    page.evaluate("window.chainBreaks = true")
+    page.evaluate("window.chainCut = true")
+    press("Check the log")
+    page.get_by_text("Lines are missing from the log", exact=True).wait_for()
+    page.evaluate("window.chainCut = false; window.chainBreaks = true")
     press("Check the log")
     page.get_by_text("The log does not add up at line 2", exact=True).wait_for()
     page.get_by_text("Lines 2 to 3", exact=True).wait_for()

@@ -386,7 +386,11 @@ $BIN log --jsonl "$T/log.jsonl" >/dev/null; python3 -I -c "import json,sys;[json
 $BIN log --verify > "$T/chain.out"; grep -q "Chain intact." "$T/chain.out"
 cp "$SWYTCHDRIVE_HOME/calls.log" "$T/calls.bak"; sed -i 2d "$SWYTCHDRIVE_HOME/calls.log"
 if $BIN log --verify >/dev/null 2>&1; then echo "FAIL: a removed audit line went unnoticed"; exit 1; fi
-cp "$T/calls.bak" "$SWYTCHDRIVE_HOME/calls.log"; ok "the audit log is a hash chain: a removed line is caught"
+sed '$d' "$T/calls.bak" > "$SWYTCHDRIVE_HOME/calls.log"
+if $BIN log --verify >/dev/null 2>&1; then echo "FAIL: a line cut from the end went unnoticed"; exit 1; fi
+rm "$SWYTCHDRIVE_HOME/calls.log"
+if $BIN log --verify >/dev/null 2>&1; then echo "FAIL: a deleted audit log went unnoticed"; exit 1; fi
+cp "$T/calls.bak" "$SWYTCHDRIVE_HOME/calls.log"; $BIN log --verify >/dev/null; ok "the audit log is a hash chain: a removed line, a cut end and a deleted log are caught"
 $BIN report --out "$T/report.json" >/dev/null
 $BIN report --verify "$T/report.json" > "$T/report.out"; grep -q "Signatures OK" "$T/report.out"
 $BIN report --verify "$T/report.json" --signer "$($BIN report --signer)" >/dev/null

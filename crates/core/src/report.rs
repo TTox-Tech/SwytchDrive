@@ -129,7 +129,7 @@ pub fn body(data: &Path) -> Result<String> {
         "items": { "planned": p.total, "skipped": skipped, "done": p.done, "verified": verified,
                    "verified_without_checksum": p.no_checksum, "failed": p.failed, "held": p.waiting },
         "complete": p.total > 0 && verified == p.total,
-        "audit_log": { "lines": audit.lines, "intact": audit.intact(), "breaks": audit.breaks,
+        "audit_log": { "lines": audit.lines, "intact": audit.intact(), "breaks": audit.breaks, "cut": audit.cut,
                        "before_chain": audit.before_chain, "unreadable": audit.unreadable, "head_sha256": audit.head },
     });
     Ok(serde_json::to_string_pretty(&body)?)

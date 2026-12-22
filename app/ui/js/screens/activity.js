@@ -77,11 +77,18 @@ export const calls = {
       const i = await quiet("audit_integrity").catch(() => null);
       if (!state.isConnected) return;
       if (!i) return state.replaceChildren(chip("pending", t("calls.unread")));
-      if (!i.breaks.length) {
+      if (!i.breaks.length && !i.cut) {
         state.title = [i.before_chain ? t("calls.older", { n: n(i.before_chain) }) : "", i.unreadable ? t("calls.torn", { n: n(i.unreadable) }) : ""].filter(Boolean).join(" ");
         return state.replaceChildren(chip("ok", t("calls.intact", { n: n(i.lines) })));
       }
-      const bad = i.breaks[0], first = (i.before_chain || 0) + 1;
+      const first = (i.before_chain || 0) + 1;
+      if (!i.breaks.length) {
+        state.replaceChildren(chip("bad", t("calls.broken")));
+        broken.replaceChildren(alertBox("bad", t("calls.cut"), t("calls.cutText")),
+          facts([["calls.proven", i.lines >= first ? t("calls.lines", { a: n(first), b: n(i.lines) }) : t("calls.noLines")], ["calls.todo", t("calls.todoText")], ["nav.moves", t("calls.movesText")]]));
+        return;
+      }
+      const bad = i.breaks[0];
       state.replaceChildren(chip("bad", t("calls.broken")));
       broken.replaceChildren(alertBox("bad", t("calls.brokenAt", { n: n(bad) }), t("calls.brokenText")),
         facts([["calls.proven", bad > first ? t("calls.lines", { a: n(first), b: n(bad - 1) }) : t("calls.noLines")], ["calls.doubt", t("calls.lines", { a: n(bad), b: n(i.lines) })], ["calls.todo", t("calls.todoText")], ["nav.moves", t("calls.movesText")]]));

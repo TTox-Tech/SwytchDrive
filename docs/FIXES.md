@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-183 | 2026-12-22 | Cutting the end off the audit log, or deleting it, still showed as intact | Full audit of `main` (H7) |
 | F-182 | 2026-12-22 | Most kinds of keys pasted into the chat were sent to the model and saved | Full audit of `main` (H4) |
 | F-181 | 2026-12-22 | Gmail messages over about 75 KB failed to move | Full audit of `main` (H3) |
 | F-180 | 2026-12-22 | Approve started whatever request was on disk, not the one on the card | Full audit of `main` (H2, M9) |
@@ -179,6 +180,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-183 · A shortened or deleted audit log passed the check
+- **Cause.** Each line points at the one before it, so nothing pointed at the last line. An empty log was a valid chain.
+- **Fix.** `calls.head` keeps the line count and the last line's hash, encrypted, and the keychain remembers that a log was started. The check, the signed report, diagnostics and the Activity screen say when lines are missing, and later calls can't hide it. A crash between the two writes is not reported. A line torn by a crash no longer swallows the next one.
+- **Regression check.** `audit::tests::lines_cut_from_the_end_and_a_deleted_log_show_and_stay_shown`, `tests/e2e.sh`, and the Activity message in `tests/desktop_smoke.py`.
+- **Limit.** Someone who puts back an older copy of both files still passes the local check. A signed report saved earlier shows it.
 
 ### F-182 · The chat filter missed most secret formats
 - **Cause.** It knew a few key shapes only, and treated `NAME=value` as one word, so even a known key after `=` got through. Google tokens, JWTs, Telegram bot tokens, Azure keys and SAS signatures were not covered.

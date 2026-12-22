@@ -48,7 +48,7 @@ pub fn collect(data: &Path, swy_version: Option<&str>) -> Value {
         // Already redacted when written (BE-12), and read back through the same filter.
         "app_log_tail": crate::applog::tail(data, 200),
         "audit_log": match audit {
-            Ok(i) => json!({ "lines": i.lines, "intact": i.intact(), "breaks": i.breaks.len(), "before_chain": i.before_chain, "unreadable": i.unreadable }),
+            Ok(i) => json!({ "lines": i.lines, "intact": i.intact(), "breaks": i.breaks.len(), "cut": i.cut, "before_chain": i.before_chain, "unreadable": i.unreadable }),
             Err(_) => json!({ "readable": false }),
         },
     })
