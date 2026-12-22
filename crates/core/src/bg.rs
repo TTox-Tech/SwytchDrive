@@ -113,6 +113,15 @@ impl Task {
     }
 }
 
+/// Held while a task is read, changed and written back. The worker, the app and the tool server
+/// all write the same file: without this, a slow writer puts back a state another one has already
+/// moved past, and a finished job shows as running again (F-177).
+fn locked(data: &Path) -> Result<std::fs::File> {
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(data.join("bg.lock"))?;
+    f.lock()?;
+    Ok(f)
+}
+
 /// Every task, newest first.
 pub fn list(data: &Path) -> Vec<Task> {
     let mut out: Vec<Task> = std::fs::read_dir(dir(data))
@@ -140,7 +149,8 @@ pub fn start(data: &Path, kind: Kind, spawn: impl FnOnce(&str) -> Result<u32>) -
     t.save(data)?;
     match spawn(&t.id) {
         Ok(pid) => {
-            // The worker may already have written its own pid and progress.
+            // The worker may already have written its own pid and progress, or have finished.
+            let _lock = locked(data)?;
             let mut latest = Task::load(data, &t.id).unwrap_or(t);
             if latest.pid == 0 {
                 latest.pid = pid;
@@ -160,12 +170,14 @@ pub fn start(data: &Path, kind: Kind, spawn: impl FnOnce(&str) -> Result<u32>) -
 /// Run task `id` in this process: `work` gets a progress callback and returns the result.
 /// Records Done or Failed. Called by the worker process (`bg-run`).
 pub fn run(data: &Path, id: &str, work: impl FnOnce(&Task, &mut dyn FnMut(u64)) -> Result<Value>) -> Result<()> {
+    let lock = locked(data)?;
     let mut t = Task::load(data, id)?;
     ensure!(t.state == State::Running || t.state == State::Interrupted, "This job already ended.");
     t.state = State::Running;
     t.pid = std::process::id();
     t.updated = crate::audit::now();
     t.save(data)?;
+    drop(lock);
     let mut last = std::time::Instant::now();
     let snapshot = t.clone();
     let out = {
@@ -173,6 +185,7 @@ pub fn run(data: &Path, id: &str, work: impl FnOnce(&Task, &mut dyn FnMut(u64)) 
             // A few writes a second at most: progress, not a log.
             if last.elapsed() >= std::time::Duration::from_millis(500) {
                 last = std::time::Instant::now();
+                let _lock = locked(data);
                 if let Ok(mut cur) = Task::load(data, id) {
                     if cur.state == State::Running {
                         cur.seen = seen;
@@ -184,6 +197,7 @@ pub fn run(data: &Path, id: &str, work: impl FnOnce(&Task, &mut dyn FnMut(u64)) 
         };
         work(&snapshot, &mut progress)
     };
+    let _lock = locked(data)?;
     let mut t = Task::load(data, id).unwrap_or(t);
     if t.state == State::Cancelled {
         return Ok(());
@@ -208,6 +222,7 @@ pub fn run(data: &Path, id: &str, work: impl FnOnce(&Task, &mut dyn FnMut(u64)) 
 /// Stop a running task. Scan and verify only read Google, and verify saves through the job
 /// journal, so stopping one mid-way loses nothing.
 pub fn cancel(data: &Path, id: &str) -> Result<Task> {
+    let lock = locked(data)?;
     let mut t = Task::load(data, id)?;
     if t.state != State::Running {
         return Ok(t);
@@ -216,6 +231,7 @@ pub fn cancel(data: &Path, id: &str) -> Result<Task> {
     t.updated = crate::audit::now();
     t.error = Some("Cancelled.".into());
     t.save(data)?;
+    drop(lock);
     if t.pid != 0 && t.pid != std::process::id() && alive(t.pid, &t.id) {
         kill(t.pid)?;
     }
@@ -332,6 +348,23 @@ mod tests {
         assert_eq!(done.seen, 42);
         assert_eq!(done.result.unwrap()["files"], 40);
         assert_eq!(list(&data).len(), 1);
+    }
+
+    #[test]
+    fn a_job_that_ends_while_it_is_being_started_stays_done() {
+        let d = tempfile::tempdir().unwrap();
+        for _ in 0..200 {
+            let data = d.path().to_owned();
+            let mut worker = None;
+            let t = start(&data, Kind::Scan, |id| {
+                let (data, id) = (data.clone(), id.to_owned());
+                worker = Some(std::thread::spawn(move || run(&data, &id, |_, _| Ok(json!({"items": 1}))).unwrap()));
+                Ok(std::process::id())
+            })
+            .unwrap();
+            worker.unwrap().join().unwrap();
+            assert_eq!(Task::load(d.path(), &t.id).unwrap().state, State::Done);
+        }
     }
 
     #[test]
