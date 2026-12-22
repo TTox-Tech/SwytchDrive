@@ -13,7 +13,7 @@ updates:
       # files depend on, so each one is reviewed and tested alone.
       cargo: { patterns: ["*"], update-types: ["minor", "patch"] }
   - package-ecosystem: github-actions
-    directory: /
+    directories: ["/", "/.github/actions/*"]
     schedule: { interval: weekly }
     # A hijacked release is usually found within days. Security fixes are not held back by this.
     cooldown: { default-days: 7 }
