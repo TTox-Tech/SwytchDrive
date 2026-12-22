@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-182 | 2026-12-22 | Most kinds of keys pasted into the chat were sent to the model and saved | Full audit of `main` (H4) |
 | F-181 | 2026-12-22 | Gmail messages over about 75 KB failed to move | Full audit of `main` (H3) |
 | F-180 | 2026-12-22 | Approve started whatever request was on disk, not the one on the card | Full audit of `main` (H2, M9) |
 | F-179 | 2026-12-22 | Taking the read shares back after a copy could also remove access B had before the move | Full audit of `main` (H1, M1) |
@@ -178,6 +179,11 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-182 · The chat filter missed most secret formats
+- **Cause.** It knew a few key shapes only, and treated `NAME=value` as one word, so even a known key after `=` got through. Google tokens, JWTs, Telegram bot tokens, Azure keys and SAS signatures were not covered.
+- **Fix.** A word goes when it has a key's shape, or when it follows a name such as `client_secret=`, `password:`, `api key =` or `--token`. Azure keys, SAS signatures, JWTs, Google tokens, Stripe and npm keys and Telegram bot tokens were added.
+- **Regression check.** `redact::tests` holds one case per format, and ordinary sentences with words such as "secret" and "tokens" that must stay as typed. A password of several words loses only its first word.
 
 ### F-181 · Most messages with an attachment could not move
 - **Cause.** The bigger answer size from F-131 was set for Drive only. Gmail kept swy's 100 KB default, and one answer holds a whole message in base64. The fake never enforced a limit for Gmail, so no test saw it.
