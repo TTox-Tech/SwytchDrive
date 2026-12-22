@@ -991,6 +991,8 @@ const en = {
   "history.effect": "Decision",
 
   // Activity.
+  "moves.mail": "Gmail",
+  "moves.mailWith": "Gmail: {query}",
   "moves.none": "No moves yet",
   "moves.noneText": "Your moves are listed here by date, with their results.",
   "moves.failed": "Earlier moves could not be read.",

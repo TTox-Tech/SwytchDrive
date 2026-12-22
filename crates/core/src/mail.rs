@@ -217,12 +217,15 @@ pub struct MailJob {
     /// Label in A (id) -> label in B (id). System labels map to themselves.
     #[serde(default)]
     pub labels: HashMap<String, String>,
+    /// The Swytchcode account that planned it (see `history`). None in plans from before F-227.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 impl MailJob {
     pub fn new(ids: Vec<String>, query: &str, source_email: &str, dest_email: &str) -> MailJob {
         let entries = ids.into_iter().map(|id| MailEntry { id, status: MailStatus::Pending, dest_id: None, message_id: None, note: None }).collect();
-        MailJob { id: crate::job::new_id(), source_email: source_email.into(), dest_email: dest_email.into(), query: query.into(), entries, labels: HashMap::new() }
+        MailJob { id: crate::job::new_id(), source_email: source_email.into(), dest_email: dest_email.into(), query: query.into(), entries, labels: HashMap::new(), account: None }
     }
 
     pub fn path(dir: &Path) -> PathBuf {
@@ -232,7 +235,14 @@ impl MailJob {
         dir.join("mail.log")
     }
 
+    /// Another mail move that already began goes to history first (F-227).
     pub fn save(&self, dir: &Path) -> Result<()> {
+        // One that no longer opens has nothing to keep.
+        if let Ok(Some(old)) = Self::load(dir) {
+            if old.id != self.id && old.begun() {
+                crate::history::keep_mail(dir, &old)?;
+            }
+        }
         crate::files::save_sealed(&Self::path(dir), JOB_PURPOSE, self)?;
         let j = Self::journal_path(dir);
         if j.exists() {
@@ -275,6 +285,24 @@ impl MailJob {
             }
         }
         Ok(Some(job))
+    }
+
+    /// Whether anything was sent, so it is history and not only a draft.
+    pub fn begun(&self) -> bool {
+        self.entries.iter().any(|e| e.status != MailStatus::Pending)
+    }
+
+    /// When it last wrote something, in seconds since 1970.
+    pub fn last_at(dir: &Path) -> Option<u64> {
+        [Self::path(dir), Self::journal_path(dir)].iter()
+            .filter_map(|p| std::fs::metadata(p).ok().filter(|m| m.len() > 0)?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs()).max()
+    }
+
+    /// Take the saved mail move off this place. The caller has kept what is worth keeping.
+    pub(crate) fn remove(dir: &Path) -> Result<()> {
+        crate::files::remove(&Self::path(dir))?;
+        crate::files::remove(&Self::journal_path(dir))
     }
 
     /// Started and not finished, so a new plan would lose track of it.
