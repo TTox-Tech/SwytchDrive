@@ -4,6 +4,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-235 | 2026-12-22 | The agent told people to connect their accounts elsewhere, although it can open the form | Maintainer, first agent run on the VM |
+| F-234 | 2026-12-22 | After a change of Swytchcode account no Google account could be added, and the message blamed the sign-in | Maintainer, first agent run on the VM |
 | F-233 | 2026-12-22 | The CLI printed email addresses and a storage account name in full, also into CI logs and screenshots | CodeQL alerts 24 to 27, 32 and 33 |
 | F-232 | 2026-12-22 | An image check failed when the registry of the base images refused a download | CI on PRs 101, 105, 106 and 110 |
 | F-230 | 2026-12-22 | Nobody had tested putting the data folder back on another computer, or a lost passphrase | Full audit, recovery drill |
@@ -267,6 +269,21 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 **F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
+
+### F-235 · The agent opens the account form
+
+- **Trigger.** Asked to start, the agent answered "connect both in SwytchDrive" and stopped.
+- **Cause.** `list_setups` and `ask_person` were missing from the tools its instructions name, and `status` said nothing about what to do when an account is missing.
+- **Fix.** The instructions name both tools and say when to open the form. `status` returns `next` with the fields to ask for.
+- **Regression check.** `tests/e2e.sh` reads `next` with no account connected. A real agent has not been watched doing it.
+
+### F-234 · A workspace belongs to one Swytchcode account
+
+- **Trigger.** On the VM: set up with an API key, later signed in with the browser as another account. "Add" and "Set up" both failed with "Check in Settings that you are signed in", while Settings showed the account and the workspace.
+- **Cause.** swy keeps the workspace's name and id in the project folder and uses the id without asking whose it is. The server answered 403 "you do not have access to this workspace". Settings showed the name from the same file. Nothing in the app compared it with the account, or could make a workspace.
+- **Fix.** `workspaces.rs` is the only place that chooses. It reads the account's own list and takes the account's earlier choice, else the name the project has, else `swytchdrive`. An account with none gets one; with several unknown ones the person picks or names a new one. It runs at setup, after a sign-in and before every Google sign-in, for the CLI and the agent too. The choice is kept per account, sealed. A list that can't be read changes nothing. An unknown failure points to the app log (E-115) in place of a guess.
+- **Regression check.** `workspaces` tests with the words of swy 2.28.5; `tests/e2e.sh` changes the account under the project: none, several, a typo, and back; the desktop smoke test covers the three places that ask.
+- **Not covered.** Two API keys of different accounts whose workspaces have the same name still share one history (F-190), because swy does not say whose a key is.
 
 ### F-233 · Account names in full in terminal output
 - **Symptom.** CodeQL reported "cleartext logging" for the CLI: errors after a wrong Google sign-in, the Azure storage account in a plan, and the spec's summary line.
