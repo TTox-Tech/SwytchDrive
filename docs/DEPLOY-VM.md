@@ -81,7 +81,7 @@ The VM uses the checkout's updater and link opener. A desktop container created 
 ### Hermes on the VM
 
 The desktop image ships Hermes v0.21.5 (pinned release commit, hash-checked dependencies) at
-`/opt/hermes`. In Settings → Assistant pick Hermes, then **Sign in with ChatGPT**: the app shows
+`/opt/hermes`. In **Settings**, **Agent** pick Hermes, then open **Setup** and choose **Sign in with ChatGPT**: the app shows
 `https://auth.openai.com/codex/device` and a short code. Open that page on your phone or laptop,
 enter the code, and come back. No browser or port forward is needed on the VM. Then choose
 Agentic and **Start Hermes**. Hermes runs inside the container on its loopback port with a

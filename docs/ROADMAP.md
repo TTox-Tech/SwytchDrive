@@ -14,10 +14,10 @@ The immediate milestone is a governed, copy-only Drive pilot. Track UI, backend,
 
 | Order | Work | Acceptance gate |
 |---|---|---|
-| 1 | Policy validation and schema checks (F-44, F-45) | Setup protects a differing pack. Security Center checks both profiles on demand. Local catalog scenarios passed 26/31/31. Confirm the effective workspace rules and approval configuration separately before sign-off. |
+| 1 | Policy validation and schema checks (F-44, F-45) | Setup protects a differing pack. The safety check under Policies covers both profiles on demand. Local catalog scenarios passed 26/31/31. Confirm the effective workspace rules and approval configuration separately before sign-off. |
 | 2 | Two disposable accounts and read-only inventory | Distinct accounts and destination capacity verified. See [pilot evidence](STATE.md#phase-2-read-only-pilot). Keep job and cleanup lists closed. Confirm pilot scope before considering any copy. |
 | 3 | Bulk selection and folder actions | Preview mixed copy and ownership choices, nested exceptions and overlapping selections. Show unique counts and require an explicit scope. |
-| 4 | Policy Studio | Draft visually or in JSON, compare bundled, installed and workspace rules, preserve mandatory restrictions and stricter rules across setup. Require human review and support rollback. |
+| 4 | Rules editor (Policies) | Draft visually or in JSON, compare bundled, installed and workspace rules, preserve mandatory restrictions and stricter rules across setup. Require human review and support rollback. |
 | 5 | Simulator and classification | Test sample arguments and sensitive labels. Explain each decision, ambiguous cases and content inspection limits. Separate planner checks from Swytchcode enforcement. |
 | 6 | Agent data boundaries | Minimize names, IDs and paths before dispatch. Exercise untrusted filenames with tools disabled and reject invented selections. |
 | 7 | Hermes and OpenClaw | Test one gateway at a time with synthetic data. Agents may propose drafts only. Record live results separately from simulations. |
@@ -47,7 +47,7 @@ Object copies run only from the CLI and are not offered to the assistant until s
 
 ### Migration presets and queue
 
-**8A.1 implemented locally, 16 December.** Accounts → Drive presets stores encrypted named address pairs and supports duplicating, editing, archiving and restoring them. Use preset fills empty sign-in slots and requires manual reconnection for conflicting identities. No automatic provider calls. See [local scope](STATE.md#drive-address-presets).
+**8A.1 implemented locally, 16 December.** Accounts, Saved pairs stores encrypted named address pairs and supports duplicating, editing, archiving and restoring them. Use fills empty sign-in slots and requires manual reconnection for conflicting identities. No automatic provider calls. See [local scope](STATE.md#drive-address-presets).
 
 **8A.2 next.** Design a tenant mapping that keeps the exact source and destination constraints in the policy pack and its tests. Validate the generated rules with the pinned CLI before changing fixed tenant IDs. Bind backend scans and selection snapshots to verified account identities, reject stale callbacks after switching, then test A → B and A → C in isolation. Only then enable saved route activation. Phase 9A depends on that gate.
 
