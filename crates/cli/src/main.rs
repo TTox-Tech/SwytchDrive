@@ -600,11 +600,16 @@ fn objects(c: ObjCmd) -> Result<()> {
     Ok(())
 }
 
+/// A token or key. Typed on a terminal it is not shown (F-224); from a pipe the first line counts.
 fn read_stdin_secret(prompt: &str) -> Result<String> {
-    eprint!("{prompt}");
-    std::io::stderr().flush().ok();
-    let mut s = String::new();
-    std::io::stdin().lock().read_line(&mut s)?;
+    use std::io::IsTerminal;
+    let s = if std::io::stdin().is_terminal() {
+        rpassword::prompt_password(prompt)?
+    } else {
+        let mut s = String::new();
+        std::io::stdin().lock().read_line(&mut s)?;
+        s
+    };
     let s = s.trim().to_string();
     if s.is_empty() {
         bail!("nothing entered");
