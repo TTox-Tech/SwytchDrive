@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-185 | 2026-12-22 | The demo launcher closed without a word when the passphrase was left empty | Maintainer, first launch on the VM after PR 97 |
 | F-184 | 2026-12-22 | SwytchDrive said an account was disconnected when it was not | Full audit of `main` (M8) |
 | F-183 | 2026-12-22 | Cutting the end off the audit log, or deleting it, still showed as intact | Full audit of `main` (H7) |
 | F-182 | 2026-12-22 | Most kinds of keys pasted into the chat were sent to the model and saved | Full audit of `main` (H4) |
@@ -181,6 +182,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-185 · An empty passphrase closed the launcher silently
+- **Cause.** The update step of `vm-setup.sh` left with status 1 and no message on an empty passphrase, and gave one try only. Typing shows nothing, so a missed paste looked like a crash.
+- **Fix.** It says that nothing was typed or that the passphrase is wrong, and asks up to three times. Then it says that nothing was changed.
+- **Regression check.** `tests/vm_update.sh`: an empty, a wrong and a right answer in a row update the app; three empty answers or a closed input change nothing.
+- **Lesson.** No exit without a reason, above all after hidden input.
 
 ### F-184 · A disconnect that did not happen looked done
 - **Cause.** `swy auth disconnect` asks "[y/N]" first. Disconnect, and the sign-in with the wrong Google account, sent no answer, so swy stopped, and the result was ignored. Only Start fresh answered it (F-92).

@@ -54,6 +54,16 @@ grep -q '^run .*swytchdrive:/data fresh' "$TRACE"
 grep -q '^rename .* swytchdrive-desktop-previous' "$TRACE"
 if check broken --update; then exit 1; fi
 grep -q '^start swytchdrive-desktop$' "$TRACE"
+# F-185: an empty or wrong passphrase is said and asked again. Three misses or a closed input change nothing.
+: > "$TRACE"
+TARGET=fresh bash scripts/vm-setup.sh --update <<< $'\nwrong\ntest' > "$T/again"
+grep -q "Nothing was typed" "$T/again"; grep -q "not the passphrase" "$T/again"; grep -q '^run ' "$TRACE"
+for input in $'\n\n\ntest' ''; do
+  : > "$TRACE"
+  if printf '%s' "$input" | TARGET=fresh bash scripts/vm-setup.sh --update > "$T/again"; then exit 1; fi
+  grep -q "No changes made" "$T/again"
+  ! grep -E '^(stop|run) ' "$TRACE" || exit 1
+done
 echo "PASS check, unchanged, lock refusal, replacement, failed launch recovery"
 # The first demo run installs the opener from this checkout and mounts it, which needs a new container.
 opener="$HOME/.local/lib/swytchdrive/demo-xdg-open"
