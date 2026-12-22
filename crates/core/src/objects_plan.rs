@@ -112,10 +112,11 @@ fn state(p: &Plan) -> Result<Status> {
 
 /// Copy what the spec's plan lists. `approved` is the hash the person saw. Objects already copied
 /// are not copied again, so the same call resumes and retries.
-pub fn copy(data_dir: &Path, spec: &MigrationSpec, approved: &str, gate: &mut dyn run::Gate, stop: &AtomicBool, on_progress: impl FnMut(&run::Progress, &str)) -> Result<Status> {
+pub fn copy(data_dir: &Path, spec: &MigrationSpec, approved: &str, gate: &mut dyn run::Gate, stop: &AtomicBool, bytes_per_sec: Option<u64>, on_progress: impl FnMut(&run::Progress, &str)) -> Result<Status> {
     let _lease = crate::lease::Lease::take_for(data_dir, "a storage copy")?;
     let plan = Plan::open(&path(data_dir, spec))?;
-    let (src, dst) = (Store::open(plan.source(), crate::endpoints::credential)?, Store::open(plan.dest(), crate::endpoints::credential)?);
+    let (mut src, dst) = (Store::open(plan.source(), crate::endpoints::credential)?, Store::open(plan.dest(), crate::endpoints::credential)?);
+    src.limit(bytes_per_sec);
     run::copy(&plan, approved, &src, &dst, gate, &run::Options { parallel: run::DEFAULT_PARALLEL, stop }, on_progress)?;
     state(&plan)
 }
@@ -282,8 +283,8 @@ mod tests {
         let (s, stop, mut gate) = (spec(&["photos/", "docs/"]), AtomicBool::new(false), Yes(vec![]));
         assert_eq!(status(d.path(), &spec(&["music/"])).unwrap(), None);
         let p = from_spec(d.path(), &s).unwrap();
-        assert!(copy(d.path(), &s, &"0".repeat(64), &mut gate, &stop, |_, _| {}).is_err(), "another hash is another plan");
-        let r = copy(d.path(), &s, &p.hash, &mut gate, &stop, |_, _| {}).unwrap();
+        assert!(copy(d.path(), &s, &"0".repeat(64), &mut gate, &stop, None, |_, _| {}).is_err(), "another hash is another plan");
+        let r = copy(d.path(), &s, &p.hash, &mut gate, &stop, None, |_, _| {}).unwrap();
         assert_eq!((r.items, r.done, r.failed, r.verified), (2, 2, 0, 0));
         assert_eq!(gate.0[0].dest, crate::endpoints::load(d.path(), "new").unwrap().approval(), "policy sees the settings, not only the name");
         std::fs::write(d.path().join("disk-new/docs/c.txt"), "X").unwrap();

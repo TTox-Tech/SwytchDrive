@@ -105,11 +105,11 @@ pub async fn objects_status() -> R<Option<objects_plan::Status>> {
 /// asks Swytchcode first. Events: objects-progress, then objects-finished or objects-failed.
 /// `stop_move` pauses it after the objects in flight.
 #[tauri::command]
-pub fn objects_start(plan: String, app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> R<()> {
+pub fn objects_start(plan: String, limit_mb: Option<u32>, app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> R<()> {
     background(app, &state, move |c, s, stop, tell| {
         let mut gate = swytchdrive_core::objects_gate::SwyGate::new(c.objects_swy())?;
         let mut last = std::time::Instant::now() - TICK;
-        objects_plan::copy(&c.data_dir, s, &plan, &mut gate, stop, |p, key| {
+        objects_plan::copy(&c.data_dir, s, &plan, &mut gate, stop, limit_mb.filter(|m| *m > 0).map(|m| u64::from(m) * 1_000_000), |p, key| {
             // Thousands of small objects a second would flood the window.
             if last.elapsed() >= TICK || p.done + p.failed == p.total {
                 last = std::time::Instant::now();
