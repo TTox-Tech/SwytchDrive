@@ -102,7 +102,7 @@ function record(operation, outcome) {
   });
 }
 for (const prefix of ["", "mail-"]) {
-  const label = prefix ? "Gmail move" : "Drive move";
+  const label = prefix ? t("session.gmail") : t("session.drive");
   for (const eventName of ["progress", "finished", "failed"]) {
     listen(prefix + eventName, ({ payload }) => {
       if (eventName === "failed") return record(label, "Failed");
@@ -123,7 +123,7 @@ export async function quiet(cmd, args) {
   try {
     const result = await invoke(cmd, args);
     const partial = cmd === "accounts" && (result?.source_issue || result?.dest_issue);
-    record(cmd, partial ? "Account unavailable" : ["start_move", "mail_start"].includes(cmd) ? "Accepted" : "Returned");
+    record(cmd, partial ? t("session.partial") : ["start_move", "mail_start"].includes(cmd) ? "Accepted" : "Returned");
     return result;
   } catch (error) {
     record(cmd, ["confirm", "mail_confirm"].includes(cmd) ? "Unconfirmed" : "Failed");
