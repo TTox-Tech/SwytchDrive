@@ -4,6 +4,16 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-217 | 2026-12-22 | A crash while saving could leave half a scan, and the spec, the agent's request and the last started plan were readable text | Full audit of `main`, low findings |
+| F-218 | 2026-12-22 | Other users of the computer could read file names and addresses in the running program's arguments | Same |
+| F-219 | 2026-12-22 | A call stopped at its time limit could go on in the background, and the first screen could wait for `swy --version` without end | Same |
+| F-220 | 2026-12-22 | The agent could ask for a password by writing it with letters from another alphabet | Same |
+| F-221 | 2026-12-22 | One endless line from the agent could fill the memory, and Stop waited for the agent's next line | Same |
+| F-222 | 2026-12-22 | The app and the CLI, started for the first time at the same moment, could each make a data key | Same |
+| F-223 | 2026-12-22 | A Google answer without an id or a file list was taken as done, or as an empty folder | Same |
+| F-224 | 2026-12-22 | Tokens and keys typed into the CLI were shown on the terminal | Same |
+| F-225 | 2026-12-22 | The assistant installers ran whatever was newest, and a release was built with caches other runs had written | Same |
+| F-226 | 2026-12-22 | Smaller guards: 32-bit review ids, an 8-digit hex VNC password, and a scan saved after its lock was gone | Same |
 | F-231 | 2026-12-22 | A new `main` twice had no VM image, because the registry refused the upload once | CI on `main` after PR 98 and PR 99 |
 | F-190 | 2026-12-22 | Start fresh kept showing the last move, and history from every Swytchcode account was one list | Maintainer, first run on the VM after PR 97 |
 | F-212 | 2026-12-22 | A copy always started private: people who worked on the files lost access until each one was shared by hand | New screen 114 |
@@ -207,6 +217,30 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-217 to F-226 · Low findings of the full audit
+
+**F-217, state files.** Every state file is written beside the old one and renamed into place, for this computer account only (`files.rs`). The migration spec, the agent's requests and form, and the last started plan are now sealed like the rest: `spec.sdv`, `agent-request.sdv`, `policy-request.sdv`, `agent-ask.sdv`, `last-started-plan.sdv`. A spec from before is read once and sealed; the others are removed and asked for again. Endpoint files stay readable text so a person can edit them; they never hold a key. A new data key now also covers `people.sdv` and `pair-results.sdv`.
+
+**F-218, arguments.** The body of a call goes to `swy` in a private temp file that is removed after the call, not only when it is large.
+
+**F-219, time limits.** `swy` runs in a process group of its own and the whole group is ended. The version check has the same 20-second limit everywhere.
+
+**F-220, look-alike letters.** Cyrillic, Greek, full-width, mathematical and accented letters count as the Latin letters they look like, in every text of the agent's form.
+
+**F-221, the agent's lines.** A line is cut at 4 MB. Stop takes effect within a tenth of a second; the connection itself closes at the agent's next line.
+
+**F-222, first key.** One process makes the data key; the other waits for it and reads it.
+
+**F-223, broken answers.** They are errors now. A retry finds what Google made by its private tag, as after a lost reply.
+
+**F-224, typing keys.** The CLI doesn't show them. From a pipe it reads the first line, as before.
+
+**F-225, installers and releases.** OpenClaw is installed at a fixed version. Hermes comes from the release the desktop image uses, and its installer runs only if its SHA-256 is the reviewed one. A tagged release restores no build cache.
+
+**F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
+
+**Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
 
 ### F-231 · One refused upload left main without an image
 - **Symptom.** The `container` run on `main` failed at "Push arch image" with "unknown blob", after the build and the scan had passed. `publish` was skipped, so the VM had no image to load.
