@@ -154,9 +154,10 @@ with sync_playwright() as pl:
       if(name==='save_endpoint_keys') { window.savedKeys = opts; return null; }
       if(name==='agent_ask_clear') { window.askReq=null; window.askCleared=(window.askCleared||0)+1; return null; }
       if(name==='replace_policy_pack') { window.packDiffers=false; window.packEdited=false; window.replaced=true; return 'policies-1.json'; }
-      if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,locked:!!sessionStorage.getItem('locked'),session:sessionStorage.getItem('signedOut') && !window.loggedIn ? null : 'test'};
+      if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:!!window.keySaved,locked:!!sessionStorage.getItem('locked'),session:sessionStorage.getItem('signedOut') && !window.loggedIn ? null : 'test'};
       if(name==='connect' && window.retry==='failed') throw 'Browser launch failed. synthetic-secret';
       if(name==='connect' && window.retry) return privateLink;
+      if(name==='connect' && window.connectError) throw window.connectError;
       if(name==='connect') throw new Error('No usable HTTPS link https://auth.invalid/?state=synthetic-secret');
       if(name==='accounts' && sessionStorage.getItem('fresh-test')) return window.fresh ? {source:null,dest:null} : {source:{email:'old@example.org',used:0},dest:{email:'older@example.org',used:0}};
       if(name==='accounts' && window.googleBoth) return structuredClone(window.googleBoth);
@@ -268,7 +269,15 @@ with sync_playwright() as pl:
     popup.get_by_label("Google account email").fill("a@example.org")
     press("Add", popup)
     popup.get_by_text("Swytchcode returned no sign-in page.", exact=False).wait_for()
-    page.evaluate("window.retry = 'failed'")
+    # F-186: the reason Swytchcode gave, not one message for everything.
+    for error, shown in [("Swytchcode refused the saved API key.\nE-112: Forget it", "Swytchcode refused the saved API key."),
+                         ("Not signed in to Swytchcode.", "You are not signed in to Swytchcode"),
+                         ("No Swytchcode workspace is linked on this device.", "No Swytchcode workspace is linked"),
+                         ("SwytchDrive is busy: scan (app, 2 min).", "Another task is running.")]:
+        page.evaluate("e => window.connectError = e", error)
+        press("Add", popup)
+        popup.get_by_text(shown, exact=False).wait_for()
+    page.evaluate("window.connectError = null; window.retry = 'failed'")
     press("Add", popup)
     popup.get_by_text("Your browser did not open.", exact=False).wait_for()
     assert "synthetic-secret" not in page.locator("body").inner_text()
@@ -826,6 +835,14 @@ with sync_playwright() as pl:
     page.get_by_text("/data/swytchdrive/swy-project", exact=True).wait_for()
     setrow = lambda label: page.locator("#main .line").filter(has=page.get_by_text(label, exact=True)).first
     setrow("Usage this month").get_by_text("40 calls from this computer").wait_for()
+    # F-186: with a saved key and a browser sign-in, the account line names the one in use.
+    page.evaluate("window.keySaved=true")
+    page.evaluate(tab, "connections")
+    setrow("Account").get_by_text("Signed in with an API key", exact=True).wait_for()
+    setrow("Account").get_by_text("not the browser sign-in of test", exact=False).wait_for()
+    page.evaluate("window.keySaved=false")
+    page.evaluate(tab, "connections")
+    setrow("Account").get_by_text("Signed in with your browser", exact=True).wait_for()
     press("Change", setrow("Workspace"))
     popup.get_by_label("Workspace").fill("my-drive")
     press("Change", popup)

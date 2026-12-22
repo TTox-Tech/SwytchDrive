@@ -265,7 +265,9 @@ impl Swy {
         let out = output_within(c, RUN_TIMEOUT, None).with_context(|| format!("running swy {}", args.first().unwrap_or(&"")))?;
         if !out.status.success() {
             if args.starts_with(&["auth", "connect"]) {
-                return Err(anyhow!("{}", connection_failure(&said(&out.stdout, &out.stderr))));
+                let why = said(&out.stdout, &out.stderr);
+                crate::applog::warn(format!("swy auth connect failed: {}", without_links(&why)));
+                return Err(anyhow!("{}", connection_failure(&why, self.token.is_some())));
             }
             return Err(anyhow!("swy {} failed: {}", args.first().unwrap_or(&""), said(&out.stdout, &out.stderr)));
         }
@@ -595,8 +597,9 @@ impl Swy {
     }
 }
 
-/// What a failed swy command printed, without colour codes, cut to a readable length.
-fn connection_failure(message: &str) -> &'static str {
+/// Why swy could not start a connection, in our own words: its text can carry a one-time link.
+/// `key` is whether a saved API key was used, which swy prefers over the browser sign-in.
+fn connection_failure(message: &str, key: bool) -> &'static str {
     for word in message.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
         match word {
             "setup_required" => return "setup_required",
@@ -604,7 +607,23 @@ fn connection_failure(message: &str) -> &'static str {
             _ => {}
         }
     }
+    let m = message.to_ascii_lowercase();
+    let says = |words: &[&str]| words.iter().any(|w| m.contains(w));
+    if says(&["login required", "not logged in", "not signed in", "not authenticated", "session expired", "unauthorized", "http 401"]) {
+        return if key { "Swytchcode refused the saved API key." } else { "Not signed in to Swytchcode." };
+    }
+    if says(&["no workspace linked", "no workspace found"]) {
+        return "No Swytchcode workspace is linked on this device.";
+    }
+    if says(&["no such host", "connection refused", "network is unreachable", "i/o timeout"]) {
+        return "Swytchcode can't be reached.";
+    }
     "Swytchcode connection failed. Check login, provider and tenant."
+}
+
+/// swy's own words for the app log, without links or addresses (the log removes keys itself).
+fn without_links(text: &str) -> String {
+    text.split(' ').map(|w| if w.contains("://") || w.contains('@') { "[removed]" } else { w }).collect::<Vec<_>>().join(" ")
 }
 
 fn check_drive_schema(config: &Value, methods: &crate::methods::Methods) -> Result<()> {
@@ -624,6 +643,7 @@ fn check_drive_schema(config: &Value, methods: &crate::methods::Methods) -> Resu
     Ok(())
 }
 
+/// What a failed swy command printed, without colour codes, cut to a readable length.
 fn said(stdout: &[u8], stderr: &[u8]) -> String {
     let text = format!("{} {}", String::from_utf8_lossy(stderr).trim(), String::from_utf8_lossy(stdout).trim());
     let mut out = String::new();
@@ -820,10 +840,17 @@ mod tests {
     #[test]
     fn connection_failures_expose_only_known_codes() {
         for code in ["setup_required", "plan_limit"] {
-            assert_eq!(connection_failure(&format!(r#"{{"code":"{code}","state":"private"}}"#)), code);
+            assert_eq!(connection_failure(&format!(r#"{{"code":"{code}","state":"private"}}"#), false), code);
         }
-        let other = connection_failure("private plan_limit_suffix");
+        let other = connection_failure("private plan_limit_suffix", false);
         assert!(!other.contains("private") && !other.contains("plan_limit"));
+        // The words of swy 2.28.5 without a sign-in.
+        let out = "error: login required to connect OAuth providers - run `swytchcode login`: not authenticated";
+        assert_eq!(connection_failure(out, false), "Not signed in to Swytchcode.");
+        assert_eq!(connection_failure(out, true), "Swytchcode refused the saved API key.");
+        assert_eq!(connection_failure("no workspace linked for this directory", false), "No Swytchcode workspace is linked on this device.");
+        assert_eq!(connection_failure("dial tcp: lookup x: no such host", true), "Swytchcode can't be reached.");
+        assert_eq!(without_links("open https://auth.swytchcode.com/?state=abc for a@b.c now"), "open [removed] for [removed] now");
     }
 
     #[test]
