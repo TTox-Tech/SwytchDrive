@@ -4,6 +4,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-189 | 2026-12-22 | The plan's Swytchcode limit was not shown anywhere, only a count in Settings and under a scan | Maintainer review |
+| F-188 | 2026-12-22 | The agent's thinking was folded away while it worked and lost when the reply came | Maintainer review |
 | F-187 | 2026-12-22 | A saved API key and a browser sign-in could both be on the device, and the app did not say which one counted | Maintainer, first run on the VM after PR 97 |
 | F-186 | 2026-12-22 | Adding a Google account failed with one message for every reason, and Settings named the wrong sign-in | Maintainer, first run on the VM after PR 97 |
 | F-185 | 2026-12-22 | The demo launcher closed without a word when the passphrase was left empty | Maintainer, first launch on the VM after PR 97 |
@@ -184,6 +186,20 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-189 · The Swytchcode limit was not shown where calls are spent
+- **Trigger.** The maintainer asked for a small usage indicator on every screen where it matters, without repeating it.
+- **Cause.** SwytchDrive only counted its own calls. It did not know the plan's limit, so it could not say how much was left.
+- **Fix.** `usage::meter` reads what `swy` itself keeps in `~/.swytchcode/cache/<server>/plan_check.json`: the plan, its monthly limit and the account's count. Calls made here since that check are added. One indicator (`usage.js`) sits next to the message box in the chat, in the title row of each move step and on Every call. A click shows the details. It turns yellow at 80% and red at the limit. Plan warns when a move has more items than there are calls left. Reading it makes no call and starts no process.
+- **Regression check.** `usage::tests::the_meter_adds_this_computers_calls_to_the_accounts_count`; desktop smoke (one per screen, words and percent, warning, details, no read for every file).
+- **Limits.** The cache file is `swy`'s own and may change; then only this computer's count shows. `swy` reads the account's count about once a day, so calls from other computers show late, and after a change of account the old account's plan shows until the next check.
+
+### F-188 · The agent's thinking was folded away and then lost
+- **Trigger.** The maintainer could not see in detail what the agent was thinking.
+- **Cause.** Thinking was one closed line, apart from the steps, and only the reply was kept. A step's name also turned into the raw tool name when it ended, because the gateway sends the name only at the start, and a step the app refused showed as done.
+- **Fix.** `core::trace` records thinking and steps in order. The app serves the tools, so it adds a plain name, the result in counts and the reason for a refusal. The chat shows it open while the agent works and folds it under the reply as "Thought for 34 s, 4 steps". It is saved in the encrypted chat, with key-shaped text removed, and never sent back to the model. New text no longer pulls the chat down while someone reads further up.
+- **Regression check.** `trace::tests::*`, `chats::tests`; desktop smoke (order, text only, kept after a reload and after Stop, no double lines, scroll).
+- **Limits.** Only what the model provider shares can be shown. ChatGPT sends a summary of its thinking, not all of it.
 
 ### F-187 · Two Swytchcode sign-ins at once
 - **Symptom.** After an API key and then a browser sign-in, nobody could tell which Swytchcode account the app was using.
