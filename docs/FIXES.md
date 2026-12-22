@@ -4,6 +4,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-227 | 2026-12-22 | A Gmail move had no history: a new one replaced it, and another Swytchcode account still saw it | Open point of F-190 |
+| F-228 | 2026-12-22 | The app log showed the lines of every Swytchcode account used on the computer | Same |
 | F-217 | 2026-12-22 | A crash while saving could leave half a scan, and the spec, the agent's request and the last started plan were readable text | Full audit of `main`, low findings |
 | F-218 | 2026-12-22 | Other users of the computer could read file names and addresses in the running program's arguments | Same |
 | F-219 | 2026-12-22 | A call stopped at its time limit could go on in the background, and the first screen could wait for `swy --version` without end | Same |
@@ -217,6 +219,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-227, F-228 · Gmail history and the app log, per account
+
+**F-227.** A Gmail move that began goes to the history of its Swytchcode account when a new one is planned, on Start fresh and when the account changes. Activity lists it as "Gmail" with its search and can resume it. The history holds message ids and results, never subjects or text.
+
+**F-228.** Each log line carries the first eight characters of the account's hash. `swytchdrive logs` and the diagnostics leave out the lines of other accounts; `logs` says how many, and `--all` shows them. Lines from before name no account and are shown.
+
+**Not covered:** the log file itself is one file for the computer account, so whoever can read it sees every line.
 
 ### F-217 to F-226 · Low findings of the full audit
 
