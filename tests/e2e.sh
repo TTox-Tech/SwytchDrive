@@ -667,4 +667,12 @@ $BIN spec --set "$T/obj-two.json" > /dev/null
 $BIN plan --spec > "$T/obj-two.txt" || { cat "$T/obj-two.txt"; exit 1; }
 grep -qE "^2 objects, .* to copy\. 1 skipped\." "$T/obj-two.txt" || { cat "$T/obj-two.txt"; exit 1; }
 ok "plan --spec builds an object storage plan between endpoints, writes nothing, takes several folders and leaves some out"
+
+# Many accounts (F-213): a list from a CSV file, wrong lines named, and the saved plan's pair says where it stands.
+printf 'from,to\na@example.com,b@example.com\nasha@old.example,asha@new.example,Asha\nomar@old.example\n' > "$T/team.csv"
+if $BIN pairs --add "$T/team.csv" > "$T/pairs.txt" 2>&1; then echo "a wrong line was accepted"; exit 1; fi
+grep -q "^2 pairs added" "$T/pairs.txt" && grep -q "line 4: needs two email addresses" "$T/pairs.txt" || { cat "$T/pairs.txt"; exit 1; }
+$BIN pairs > "$T/pairs.txt"
+grep -qE "^waiting +- +asha@old.example -> asha@new.example" "$T/pairs.txt" && ! grep -qE "^waiting .*a@example.com -> b@" "$T/pairs.txt" || { cat "$T/pairs.txt"; exit 1; }
+ok "pairs: a CSV list is added, wrong lines are named, and each account says where it stands"
 echo "all e2e tests passed"

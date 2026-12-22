@@ -31,6 +31,7 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `copy-again` | | Copies again the files whose copy did not match; the first copies stay in B. Run `move` after it | Local only |
 | `people` | | Lists who can open the plan's files today. At most one listing of A per scan | No |
 | `share-again` | | Gives people the planned access to the copies that is still missing | **Yes, sharing in B** |
+| `pairs` | `--add <csv>` | Lists the saved account pairs and where each move stands; can add pairs from a CSV file | No |
 | `remove-access` | | Takes back the read access the move gave B, now | **Yes, sharing in A** |
 | `approve` | | Shows the ownership requests waiting for B (OW-id) and accepts them as B after a yes on a terminal | Records B's decision |
 | `mail connect <source\|dest>` | `--email <addr>` | Enables Gmail in Swytchcode once, opens Google sign-in for mail, checks the email | Connects a mailbox |
@@ -103,6 +104,8 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `copy_again` | `ids`: string[] | `number` | Files that did not match go back to waiting. Empty means all of them |
 | `share_people` | | `[{reach, who, files, from, to}]` | Who can open the plan's files today. At most one listing of A per scan |
 | `share_again` | | `[{path, who, why}]` still without access | Refused while a run is active |
+| `pair_progress` | | `{lines: [{index, state, items, size}], items, size}` | No Google call |
+| `add_drive_pairs` | `text` | `{added, already, wrong: [{line, text, why}]}` | CSV text of at most 1 MB |
 | `remove_access` | | `number` still shared | Refused while a run is active |
 | `plan` `per` | IDs mapped to copy, transfer, review or exclude | | Nested overrides, with ancestor holds taking priority |
 | `studio_library` | none | active rules, versions, changes, revision | Encrypted studio.sdv, up to 64 active rules, 20 versions and 100 changes with their time |
