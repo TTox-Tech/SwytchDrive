@@ -65,6 +65,10 @@ fn desktop(program: &Path) -> R<Command> {
     Ok(clean(program))
 }
 
+/// Ways into the desktop session. Sign-in needs them to open a browser; the gateway doesn't.
+const DESKTOP_ENV: [&str; 7] =
+    ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"];
+
 /// A child with only the variables a desktop session needs. No webview input reaches it.
 fn clean(program: &Path) -> Command {
     let mut cmd = Command::new(program);
@@ -73,18 +77,7 @@ fn clean(program: &Path) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    for var in [
-        "HOME",
-        "USER",
-        "LANG",
-        "DISPLAY",
-        "WAYLAND_DISPLAY",
-        "XAUTHORITY",
-        "XDG_RUNTIME_DIR",
-        "DBUS_SESSION_BUS_ADDRESS",
-        "XDG_SESSION_TYPE",
-        "XDG_CURRENT_DESKTOP",
-    ] {
+    for var in ["HOME", "USER", "LANG"].into_iter().chain(DESKTOP_ENV) {
         if let Some(v) = std::env::var_os(var) {
             cmd.env(var, v);
         }
@@ -175,6 +168,8 @@ fn profile_config(provider: Provider, model: &str, agent: Option<&ToolCommand>) 
         "model": model,
         "platform_toolsets": {"api_server": if agent.is_some() { vec!["swytchdrive"] } else { vec![] }},
         "known_plugin_toolsets": {"api_server": ["mobile_device"]},
+        // Hermes would fetch these programs by itself, unpinned. Its tools here don't need them.
+        "security": {"tirith_enabled": false, "allow_lazy_installs": false},
     });
     if let Some(tool) = agent {
         // Through the app's socket the bridge needs nothing: no data folder, no passphrase,
@@ -256,10 +251,6 @@ fn profile_home(dir: &Path, own: Option<&Path>) -> PathBuf {
     }
 }
 
-fn chat_profile(dir: &Path) -> R<PathBuf> {
-    write_profile(&managed(dir), Provider::ChatGpt, None)
-}
-
 fn write_profile(profile: &Path, provider: Provider, agent: Option<&ToolCommand>) -> R<PathBuf> {
     let profile = profile.to_path_buf();
     let file = profile.join("config.yaml");
@@ -278,14 +269,16 @@ fn write_profile(profile: &Path, provider: Provider, agent: Option<&ToolCommand>
     Ok(profile)
 }
 
-/// Where Hermes can start this app again as a tool server. An AppImage mounts at a new
-/// path each run, so prefer the image itself.
+/// The folder a running AppImage is mounted at. It lasts as long as this app, and so does the
+/// gateway this app starts.
+fn app_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDIR").map(PathBuf::from).filter(|p| p.is_absolute() && p.join("AppRun").is_file())
+}
+
+/// Where Hermes can start this app again as a tool server. The image file itself can't mount
+/// inside the sandbox (no FUSE there), so use the launcher in the folder it is mounted at.
 fn tool_server() -> R<PathBuf> {
-    std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_file())
-        .map(Ok)
-        .unwrap_or_else(|| std::env::current_exe().map_err(super::e))
+    app_dir().map(|d| Ok(d.join("AppRun"))).unwrap_or_else(|| std::env::current_exe().map_err(super::e))
 }
 
 /// The app serves the agent's tools itself, on a private socket, from the first agentic start.
@@ -318,6 +311,33 @@ static SETUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static GATEWAY: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
 
 
+/// A Hermes home for one sign-in, removed afterwards.
+struct FreshHome(PathBuf);
+
+impl FreshHome {
+    fn new(dir: &Path) -> R<FreshHome> {
+        let home = dir.join(format!("hermes-signin-{}", swytchdrive_core::job::new_id()));
+        write_profile(&home, Provider::ChatGpt, None)?;
+        Ok(FreshHome(home))
+    }
+
+    /// Put the new sign-in in the managed profile. Rename, so a half-written file never counts.
+    fn keep_sign_in(&self, dir: &Path) -> R<()> {
+        if !chatgpt_signed_in(&self.0) {
+            return Err("Sign-in did not complete. Try again.".into());
+        }
+        let profile = managed(dir);
+        write_profile(&profile, Provider::ChatGpt, None)?;
+        std::fs::rename(self.0.join("auth.json"), profile.join("auth.json")).map_err(super::e)
+    }
+}
+
+impl Drop for FreshHome {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 // Hermes owns PKCE and the callback. No CLI output, OAuth code or token goes to the renderer.
 // Sign-in always uses the managed profile, never the user's own ~/.hermes.
 #[tauri::command]
@@ -325,10 +345,14 @@ pub async fn hermes_sign_in(app: tauri::AppHandle) -> R<()> {
     let dir = super::ctx()?.data_dir;
     blocking(move || {
         let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
+        // Sign-in runs outside the sandbox, because it opens a browser. So it never starts from
+        // the profile the agent can write: a new folder each time, and only the sign-in is kept.
+        let fresh = FreshHome::new(&dir)?;
         let mut cmd = hermes()?;
-        cmd.env("HERMES_HOME", chat_profile(&dir)?);
+        cmd.env("HERMES_HOME", &fresh.0);
         if bundled(Agent::Hermes) {
-            return device_sign_in(cmd, &app);
+            device_sign_in(cmd, &app)?;
+            return fresh.keep_sign_in(&dir);
         }
         let ok = cmd
             .args([
@@ -346,7 +370,7 @@ pub async fn hermes_sign_in(app: tauri::AppHandle) -> R<()> {
         if !ok.success() {
             return Err("Browser sign-in did not complete. Close other sign-in tabs and retry.".into());
         }
-        Ok(())
+        fresh.keep_sign_in(&dir)
     })
     .await
 }
@@ -480,7 +504,16 @@ pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
             .env("API_SERVER_HOST", "127.0.0.1")
             .env("API_SERVER_PORT", "8642")
             .args(["gateway", "run"]);
-        let (mut cmd, lockdown) = lock_down(cmd, &dir, &home, tools.as_ref());
+        // Only the person's own ~/.hermes needs more than the profile: its sign-in is renewed there.
+        let shared = own.as_deref().filter(|o| home.starts_with(o));
+        if bundled(a) {
+            // In the VM image HOME is the data volume, which the agent can't open.
+            cmd.env("HOME", &home);
+        }
+        for k in DESKTOP_ENV {
+            cmd.env_remove(k);
+        }
+        let (mut cmd, lockdown) = lock_down(cmd, &dir, &home, shared, tools.as_ref())?;
         *LOCKDOWN.lock().unwrap_or_else(|p| p.into_inner()) = Some(lockdown);
         let child = cmd.spawn().map_err(super::e)?;
         *gateway = Some(child);
@@ -489,36 +522,33 @@ pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
     .await
 }
 
-/// Run the gateway under bubblewrap when it works here: SwytchDrive's data, config,
-/// Swytchcode's sign-in and the keychain are hidden from it, and only its own home and the
-/// tool socket stay. The app's own secrets never reach its environment either way.
+/// Run the gateway in a closed box: it gets its own profile, the tool socket and its program
+/// files, never the person's home, SwytchDrive's data or this app's environment. The state says
+/// what a probe inside that box found (see core::sandbox).
 #[cfg(unix)]
-fn lock_down(mut cmd: Command, dir: &Path, home: &Path, tools: Option<&ToolCommand>) -> (Command, serde_json::Value) {
+fn lock_down(cmd: Command, dir: &Path, home: &Path, shared: Option<&Path>, tools: Option<&ToolCommand>) -> R<(Command, serde_json::Value)> {
     use swytchdrive_core::sandbox;
-    for k in sandbox::PRIVATE_ENV {
-        cmd.env_remove(k);
-    }
-    let socket_dir = tools.and_then(|t| t.socket.as_deref()).and_then(Path::parent);
-    let mut keep = vec![home];
-    keep.extend(socket_dir);
-    let state = sandbox::probe(dir, &keep);
-    let wrapped = match state {
-        sandbox::Lockdown::Sandboxed => sandbox::wrap(&cmd, &sandbox::private_paths(dir), &keep),
-        sandbox::Lockdown::Open { .. } => None,
+    let helper = tool_server()?;
+    let mut program = sandbox::program_paths(Path::new(cmd.get_program()));
+    // An AppImage runs from its mounted folder.
+    program.extend(app_dir());
+    let agent = sandbox::Agent {
+        helper,
+        program,
+        profile: home,
+        tools: tools.and_then(|t| t.socket.as_deref()).and_then(Path::parent),
+        shared,
+        bwrap: sandbox::bwrap(),
+        data_dir: dir,
     };
-    let cmd = match wrapped {
-        Some(mut w) => {
-            w.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-            w
-        }
-        None => cmd,
-    };
-    (cmd, serde_json::to_value(state).unwrap_or_default())
+    let (mut cmd, state) = sandbox::lock_down(cmd, &agent);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    Ok((cmd, serde_json::to_value(state).map_err(super::e)?))
 }
 
 #[cfg(not(unix))]
-fn lock_down(cmd: Command, _dir: &Path, _home: &Path, _tools: Option<&ToolCommand>) -> (Command, serde_json::Value) {
-    (cmd, serde_json::json!({"state": "open", "why": "no sandbox on this system"}))
+fn lock_down(cmd: Command, _dir: &Path, _home: &Path, _shared: Option<&Path>, _tools: Option<&ToolCommand>) -> R<(Command, serde_json::Value)> {
+    Ok((cmd, serde_json::json!({"state": "open", "why": "no sandbox on this system"})))
 }
 
 #[derive(Serialize)]
@@ -689,7 +719,7 @@ mod tests {
         assert!(found(Agent::OpenClaw, dirs()));
         assert!(!found(Agent::Hermes, dirs()));
         assert!(Agent::parse("other").is_err());
-        let profile = chat_profile(&root).unwrap();
+        let profile = write_profile(&managed(&root), Provider::ChatGpt, None).unwrap();
         let tool = ToolCommand { exe: "/opt/sd/swytchdrive-app".into(), socket: Some("/run/user/1000/swytchdrive-tools-x/tools.sock".into()) };
         let config = profile.join("config.yaml");
         let chat: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();

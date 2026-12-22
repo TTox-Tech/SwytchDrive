@@ -1671,6 +1671,9 @@ fn fit_vnc(window: gtk::ApplicationWindow) {
 }
 
 fn main() {
+    // The agent sandbox runs this program inside itself (see core::jail).
+    #[cfg(unix)]
+    swytchdrive_core::jail::helper_main();
     swytchdrive_core::applog::set_source(match std::env::args().nth(1).as_deref() {
         Some("mcp") => "mcp",
         Some("bg-run") => "bg",

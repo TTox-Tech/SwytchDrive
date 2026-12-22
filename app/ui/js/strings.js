@@ -1001,7 +1001,7 @@ const en = {
   "agent.keyForgetText": "Only the key saved on this computer is removed. The agent itself does not change.",
   "agent.limits": "Limits",
   "agent.limitsNote": "The agent reaches your accounts only through SwytchDrive.",
-  "agent.limitsOk": "Runs without access to your keys or data folder",
+  "agent.limitsOk": "Runs without access to your files or keys",
   "agent.limitsOpen": "Not closed off: {why}",
   "agent.notStartedHere": "it was started outside SwytchDrive",
   "approvals.here": "In SwytchDrive",

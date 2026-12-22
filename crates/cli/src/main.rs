@@ -41,6 +41,9 @@ enum Cmd {
     },
     /// Sign in to Swytchcode in your browser (instead of an API key).
     Login,
+    /// Check that the agent's sandbox works on this machine: starts one and tries to get out.
+    #[cfg(unix)]
+    Sandbox,
     /// Save a Swytchcode token in the OS keychain (read from stdin).
     Token {
         /// Remove the saved key instead, so the browser sign-in (`swytchdrive login`) is used.
@@ -322,6 +325,9 @@ fn parse_method(s: &str) -> Result<(String, ModeArg), String> {
 }
 
 fn main() {
+    // The agent sandbox runs this program inside itself (see core::jail).
+    #[cfg(unix)]
+    swytchdrive_core::jail::helper_main();
     // A background job started by the agent's tools runs here, detached (see core::bg).
     let args: Vec<String> = std::env::args().collect();
     swytchdrive_core::applog::set_source(match args.get(1).map(String::as_str) {
@@ -937,6 +943,20 @@ fn run(cli: Cli) -> Result<()> {
             let last = Job::load(&ctx.data_dir)?.filter(|j| j.spec.as_deref() == Some(shown.fingerprint().as_str()));
             if let Some(at) = shown.next_run(last.and_then(|j| j.finished_at)) {
                 println!("next delta run due {} (scan, then `swytchdrive plan --spec`)", swytchdrive_core::audit::rfc3339(at));
+            }
+        }
+        #[cfg(unix)]
+        Cmd::Sandbox => {
+            use swytchdrive_core::sandbox::{bwrap, lock_down, Agent, Lockdown};
+            let profile = ctx.data_dir.join(format!("sandbox-check-{}", swytchdrive_core::job::new_id()));
+            std::fs::create_dir_all(&profile)?;
+            let helper = std::env::current_exe()?;
+            let agent = Agent { helper, program: vec![], profile: &profile, tools: None, shared: None, bwrap: bwrap(), data_dir: &ctx.data_dir };
+            let (_, state) = lock_down(std::process::Command::new("/bin/true"), &agent);
+            let _ = std::fs::remove_dir_all(&profile);
+            match state {
+                Lockdown::Sandboxed { layers } => println!("The agent runs in a sandbox here ({}).", layers.join(" and ")),
+                Lockdown::Open { why } => bail!("the agent would not be sandboxed here: {why}"),
             }
         }
         Cmd::Diagnostics { out } => {
