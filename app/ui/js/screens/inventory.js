@@ -165,7 +165,7 @@ export default {
       el("span", {}, picked.length ? plural("scan.total", picked.length, { n: n(picked.length), files: n(picked.reduce((s, x) => s + x.files - x.restricted, 0)) }) : t("scan.hint")),
       S.scan.restricted ? el("small", {}, t("scan.stay")) : null,
       S.picked.size ? button(t("scan.testRules"), () => go("rule", { rule: null }), { flat: true }) : null),
-      S.scan.month_calls ? el("p", { className: "quiet small" }, t("scan.calls", { n: S.scan.calls ? n(S.scan.calls) : "0", month: n(S.scan.month_calls) })) : "");
+      S.scan.calls ? el("p", { className: "quiet small" }, plural("scan.calls", S.scan.calls, { n: n(S.scan.calls) })) : "");
     if (opts.search != null) { search.value = opts.search; search.focus(); }
   },
 };
