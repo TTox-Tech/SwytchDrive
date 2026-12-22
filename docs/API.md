@@ -78,7 +78,7 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `assistant_install` | which | null | Native confirmation, fixed installer, exit status and CLI presence. |
 | `hermes_sign_in` | none | null | Browser PKCE through the standard user installation, always in the managed profile. No credentials returned. |
 | `start_hermes` | `agentic?: bool` | null | Rewrite the managed profile for the mode (Manual: no tools; Agentic: only the SwytchDrive MCP server) and start the loopback gateway. Requires the managed profile from `hermes_sign_in`. Test readiness separately. |
-| `save_private_names` | `on: bool` | Settings | Private names (F-138): the agent's tools return refs, kinds and sizes, never names; `agent_pick` refuses. `hermes_status` also returns `sandbox`: `{state: "sandboxed"}` or `{state: "open", why}` for the gateway this app started (F-136). |
+| `save_private_names` | `on: bool` | Settings | Private names (F-138): the agent's tools return refs, kinds and sizes, never names; `agent_pick` refuses. `hermes_status` also returns `sandbox`: `{state: "sandboxed", layers}` or `{state: "open", why}` for the gateway this app started (F-136, F-191). |
 | `stop_hermes` | none | bool | Stop the gateway this app started. Returns false if none was running. Also runs on app exit. |
 | `agent_key_status`, `forget_agent_key`, `test_agent` | which | boolean or null | Check presence, forget a local key or send a fixed readiness probe. |
 | `agent_chat` | which, chat, text, `agentic?: bool` | `{chat, reply, keys_removed, trace, took_ms}` | Manual: Hermes can request CHECK_DRIVE or PREVIEW_COPY_ALL; the chat maps these exact replies to read-only commands. Agentic: Hermes calls the tools itself. A usage limit returns an error starting `usage limit:`. |
@@ -220,6 +220,7 @@ A stale `scan_id`, an unknown tool or a plan that changed after the request is r
 | Variable | Used by | Purpose |
 |---|---|---|
 | `SWYTCHDRIVE_HOME` | core | Put all data and config in one folder (tests, portable use) |
+| `SWYTCHDRIVE_PASSPHRASE_FILE` | vault | A file holding the passphrase, used when the variable below is not set. The VM container mounts one |
 | `SWYTCHDRIVE_PASSPHRASE` | vault | Encrypt state with Argon2id instead of the keyring (headless) |
 | `SWYTCHDRIVE_MANUAL_LOGIN` | desktop | Exactly `1` skips automatic launch for device, operator, Drive and Gmail, even with a demo relay. Unset to restore defaults. |
 | `SWYTCHDRIVE_SWY` | swy | Path to a specific `swy` binary |

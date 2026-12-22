@@ -85,7 +85,7 @@ The mouse selection is never sent. `SWYTCHDRIVE_CLIPBOARD=off` stops TigerVNC fr
 | TB3 | Swytchcode ↔ Google | HTTPS |
 | TB4 | Rust ↔ assistant | HTTP on loopback |
 | TB5 | Rust ↔ disk and keyring | Files, OS keyring API |
-| TB6 | Agent gateway ↔ app's tool server | Unix socket in a 0700 folder (peer uid checked), reached by the `mcp --socket` bridge; the gateway runs under bubblewrap where available |
+| TB6 | Agent gateway ↔ app's tool server | Unix socket in a 0700 folder (peer uid checked), reached by the `mcp --socket` bridge; the gateway runs in a sandbox: bubblewrap and Landlock on a Linux desktop, Landlock in the VM image |
 | TB7 | CLI ↔ object storage | HTTPS (rustls on aws-lc-rs) through OpenDAL to S3-compatible, GCS and Azure Blob endpoints; keys, SAS tokens, service account keys or the machine's own cloud identity (ambient, opt-in per endpoint); copies inside one endpoint run server-side; each batch first passes a governed intent through `swy exec` to a loopback listener that hands out a one-time grant |
 | TB8 | App ↔ saved chats | `chats/<id>.sdv` files, SDV2 with the chat id as associated data |
 | TB9 | Person's browser ↔ VM desktop | noVNC on the VM's 127.0.0.1:6080 inside the SSH tunnel, VNC password |
@@ -109,7 +109,7 @@ The mouse selection is never sent. `SWYTCHDRIVE_CLIPBOARD=off` stops TigerVNC fr
 | T11 | TB3 | Denial of service | Runaway loop burns quota or hits Google limits | `sd-write-speed-limit` (300/min), `sd-no-copy-loops` | Low |
 | T12 | — | Repudiation | "What did it do to my files?" | Per-item log in the job; report export, optionally sealed; a hash-chained call log whose end is recorded apart, so a cut or deleted log shows (F-107, F-183). An older copy of both files put back is only shown by a signed report saved earlier | Low |
 | T13 | TB5 | Tampering | Crash mid-write corrupts the job | Write to `.tmp`, then atomic rename | Low |
-| T14 | TB6 | Information disclosure / Elevation | The agent (or a plugin it loads) reads the data folder, `~/.swytchcode` or the keyring | Tools served by the app over a private socket; the gateway gets no SwytchDrive variables, Swytchcode token or session bus; bubblewrap hides those folders, checked by a probe; Settings › Agent shows the state (F-136) | Low with bubblewrap, **Medium** without (container images, Windows, macOS) |
+| T14 | TB6 | Information disclosure / Elevation | The agent (or a plugin it loads) reads the data folder, `~/.swytchcode` or the keyring | Tools served by the app over a private socket; the gateway gets no SwytchDrive variables, Swytchcode token or session bus; the sandbox starts empty and adds only the system's programs, the agent's profile and the socket, and a probe tries to get out; Settings › Agent shows the state (F-136, F-191, F-192) | Low on Linux and in the VM image, **Medium** on Windows and macOS |
 | T15 | TB6 | Denial of service | The agent loops on tools | 40 calls and 8 successful changes per message from the person (F-137) | Low |
 | T16 | TB4 | Information disclosure | File names reach the model provider | Disclosed in Setup and Settings; Private names keeps them on the machine (F-138) | Low |
 | T17 | TB7 | Tampering | A bucket serves changed bytes, or a write is swallowed | Reads pinned by ETag If-Match; SHA-256 verify after a streamed copy; a server-side copy keeps the provider's content MD5 (or single-part ETag) and is re-checked on verify, pins the source version where the provider allows and writes only if the key does not exist (F-149); never overwrite, never delete | Low |
@@ -152,7 +152,7 @@ Grounded in [RESEARCH.md](RESEARCH.md) (R1–R4).
 |---|---|---|---|
 | R1 | Google tokens sit in Swytchcode's `~/.swytchcode/credentials.db`; whether OAuth tokens there are encrypted at rest isn't documented | Swytchcode | Ask Swytchcode; recommend full-disk encryption |
 | R2 | Local policy files can be edited by the same user | SwytchDrive | Done: the installed pack must equal the build's pinned pack before a move, and mismatches name both hashes (F-141). Still open: workspace-linked signed policies, so the same user cannot also replace the binary's pack |
-| R6 | Without bubblewrap (container images, Windows, macOS) the agent runs with the person's rights; only its environment is clean | SwytchDrive | Install bubblewrap in the desktop image; Landlock or an AppContainer on other systems |
+| R6 | On Windows and macOS, and on a Linux desktop without bubblewrap when the person's own Hermes sign-in is used, the agent runs with the person's rights; only its environment is clean. Everywhere, the sandbox leaves the network open, including this computer's own ports | SwytchDrive | An AppContainer on Windows; port rules with Landlock |
 | R7 | A real agent version may call tools differently from the fake model the red team uses | SwytchDrive | Conformance run per agent version ([AGENTS-CONFORMANCE.md](AGENTS-CONFORMANCE.md)) before it is listed as supported |
 | R3 | Seal's HKDF doesn't bind the recipient's X25519 key (X-Wing does) | SwytchDrive | Move to X-Wing |
 | R4 | Unsigned binaries in v0.1 | SwytchDrive | Code signing for Windows; signed AppImage |
