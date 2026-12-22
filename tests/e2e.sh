@@ -76,6 +76,12 @@ grep -q "Signed in to Swytchcode" "$T/login"
 if grep -q "synthetic-only" "$T/login"; then exit 1; fi
 ok "device sign-in never prints its URL"
 if $BIN connect dest --email someone-else@example.com >/dev/null 2>&1; then echo "FAIL: wrong email accepted"; exit 1; fi
+# F-184: swy asks before it disconnects, and a wrong account must really be gone afterwards.
+connected() { python3 -I -c "import json,sys; print(*sorted(json.load(open(sys.argv[1]))['connected']))" "$FAKE_STATE"; }
+test -z "$(connected)" || { echo "FAIL: the wrong account is still connected: $(connected)"; exit 1; }
+if FAKE_DISCONNECT_FAILS=1 $BIN connect dest --email someone-else@example.com >"$T/kept" 2>&1; then exit 1; fi
+grep -q "may still be connected" "$T/kept" || { cat "$T/kept"; echo "FAIL: a failed disconnect was hidden"; exit 1; }
+ok "a wrong account is disconnected, and a failed disconnect is said"
 ok "wrong account is refused"
 if OPENER_CODE=1 $BIN connect source --email a@example.com >"$T/failed" 2>&1; then exit 1; fi
 grep -q "Browser launch failed" "$T/failed"

@@ -1381,6 +1381,7 @@ const en = {
   "signin.blocked": "A Swytchcode policy stopped this check. Open Activity to see which one.",
   "signin.approval": "This check needs an approval in Swytchcode first.",
   "signin.wrong": "You signed in with a different Google account. Try again with the address you typed.",
+  "signin.wrongKept": "You signed in with a different Google account, and Swytchcode did not confirm that it was disconnected. Check your Swytchcode sign-in, then try again.",
   "signin.noLink": "Swytchcode returned no sign-in page. Update SwytchDrive, then try again.",
   "signin.moving": "A move is running. Change accounts when it has finished.",
   "signin.failed": "The sign-in could not start. Check in Settings that you are signed in to Swytchcode, then try again.",

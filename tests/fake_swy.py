@@ -107,6 +107,14 @@ def main():
         if os.getenv("FAKE_AUTH_OFFLINE") and "--local" not in argv:
             print(f'error: cannot reach the server to disconnect {argv[2]} for end user "{flags(argv)["tenant"]}" (not logged in or no workspace found) - run `swytchcode login`, or pass --local to remove only the local copy', file=sys.stderr)
             sys.exit(1)
+        # Real swy asks first. No answer means no, and it still exits 0.
+        print(f"Disconnect {argv[2]}? [y/N] ", end="", file=sys.stderr)
+        if sys.stdin.readline().strip().lower() != "y":
+            print("Cancelled.", file=sys.stderr)
+            sys.exit(0)
+        if os.getenv("FAKE_DISCONNECT_FAILS"):
+            print("error: server error 500", file=sys.stderr)
+            sys.exit(1)
         s["connected"].pop(flags(argv)["tenant"], None)
         save(s)
         out({"ok": True})

@@ -246,6 +246,7 @@ export function connectionProblem(error, polling = false) {
   if (message.includes("plan_limit")) return t("signin.limit");
   if (message.includes("blocked by")) return t("signin.blocked");
   if (message.includes("needs approval") || message.includes("waiting for approval")) return t("signin.approval");
+  if (message.includes("you typed") && message.includes("may still")) return t("signin.wrongKept");
   if (message.includes("wrong account") || message.includes("you typed")) return t("signin.wrong");
   if (message.includes("no usable https")) return t("signin.noLink");
   if (message.includes("another swytchdrive")) return t("signin.moving");
