@@ -16,7 +16,7 @@ toml = "1"
 directories = "6"
 keyring = { version = "3", features = ["linux-native-sync-persistent", "windows-native", "apple-native", "crypto-rust"] }
 chacha20poly1305 = "0.11"
-argon2 = "0.5"
+argon2 = "0.6"
 x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
 ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }
 hkdf = "0.13"
