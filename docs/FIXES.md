@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-233 | 2026-12-22 | The CLI printed email addresses and a storage account name in full, also into CI logs and screenshots | CodeQL alerts 24 to 27 |
 | F-232 | 2026-12-22 | An image check failed when the registry of the base images refused a download | CI on PRs 101, 105, 106 and 110 |
 | F-230 | 2026-12-22 | Nobody had tested putting the data folder back on another computer, or a lost passphrase | Full audit, recovery drill |
 | F-229 | 2026-12-22 | A new version had to be found, checked and installed by hand | Gap OPS-2b |
@@ -266,6 +267,13 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 **F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
+
+### F-233 · Account names in full in terminal output
+- **Symptom.** CodeQL reported "cleartext logging" for the CLI: errors after a wrong Google sign-in, the Azure storage account in a plan, and the spec's summary line.
+- **Cause.** The app log leaves addresses out (F-159), but the CLI printed them in full. A terminal is not a log, yet CI and `> file` make it one. No password or key was printed.
+- **Fix.** The CLI shortens addresses in errors, status, plans and results (`da…e@site.com`). A storage plan names the saved endpoint and the container, not the storage account. Full addresses stay where the person decides (the start question, approvals) and in lists they ask for (`pairs`, `share-again`).
+- **Not changed.** Three lines still get flagged by the same query when it runs locally: they print storage totals from the account answer, which are numbers. The window shows full addresses.
+- **Regression check.** `redact::tests::addresses_are_shortened_wherever_they_stand_in_a_text`, `tests/e2e.sh` "wrong email". CodeQL 2.27.7 run locally: 14 findings of this kind before, 3 after.
 
 ### F-232 · One refused download failed an image build
 - **Symptom.** Image jobs stopped at "Build" after a few seconds with "429 Too Many Requests, Rate exceeded" from `public.ecr.aws`. The same on `main` would leave it without an image.
