@@ -20,6 +20,76 @@ pub struct Usage {
     /// `YYYY-MM`, UTC.
     pub month: String,
     pub calls: u64,
+    /// When swy last read the account's own count, and what `calls` was then (F-189).
+    #[serde(default)]
+    pub checked_at: i64,
+    #[serde(default)]
+    pub at_check: u64,
+}
+
+/// The account's monthly limit and use, as swy itself last read them. swy asks Swytchcode at most
+/// once a day (every 10 minutes at the limit) and keeps the answer in its cache folder.
+#[derive(Debug, Default, Deserialize, PartialEq, Clone)]
+#[serde(default)]
+struct Plan {
+    plan_name: String,
+    cli_execs_per_month: i64,
+    executions_used: i64,
+    execution_limit_reached: bool,
+    exec_checked_at: i64,
+    exec_month: String,
+}
+
+/// What the usage indicator shows.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Meter {
+    /// `YYYY-MM`, UTC.
+    pub month: String,
+    /// Billed calls this month: the account's count plus this computer's calls since it was
+    /// read, or only this computer's when swy has not read it yet.
+    pub used: u64,
+    /// Calls the plan includes each month. None: not known yet, or no limit.
+    pub limit: Option<u64>,
+    pub plan: Option<String>,
+    /// Of these, from this computer.
+    pub here: u64,
+    /// Swytchcode said the limit is reached: it stops new calls.
+    pub reached: bool,
+}
+
+/// The newest answer in swy's cache, one folder per Swytchcode server. The file is swy's own and
+/// may change: anything unexpected reads as "not known".
+fn plan(swy_home: &Path) -> Option<Plan> {
+    std::fs::read_dir(swy_home.join("cache")).ok()?.flatten()
+        .filter_map(|d| serde_json::from_slice::<Plan>(&std::fs::read(d.path().join("plan_check.json")).ok()?).ok())
+        .filter(|p| p.exec_checked_at > 0)
+        .max_by_key(|p| p.exec_checked_at)
+}
+
+fn swy_home() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(Path::new(&home).join(".swytchcode"))
+}
+
+pub fn meter(dir: &Path) -> Meter {
+    meter_of(this_month(dir), swy_home().and_then(|h| plan(&h)))
+}
+
+fn meter_of(u: Usage, p: Option<Plan>) -> Meter {
+    let Some(p) = p else { return Meter { used: u.calls, here: u.calls, month: u.month, limit: None, plan: None, reached: false } };
+    // Last month's count says nothing about this month. The limit still holds.
+    let current = p.exec_month == u.month;
+    let since = if p.exec_checked_at == u.checked_at { u.calls.saturating_sub(u.at_check) } else { 0 };
+    let account = if current { p.executions_used.max(0) as u64 + since } else { 0 };
+    Meter {
+        // swy reports calls in batches, so its count can be behind what this computer knows.
+        used: account.max(u.calls),
+        limit: u64::try_from(p.cli_execs_per_month).ok().filter(|n| *n > 0),
+        plan: Some(p.plan_name.chars().filter(|c| !c.is_control()).take(40).collect::<String>()).filter(|n| !n.is_empty()),
+        here: u.calls,
+        reached: current && p.execution_limit_reached,
+        month: u.month,
+    }
 }
 
 /// Billed calls this process made.
@@ -31,7 +101,7 @@ pub fn this_run() -> u64 {
 pub fn this_month(dir: &Path) -> Usage {
     let month = month_now();
     let saved: Usage = std::fs::read(dir.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    if saved.month == month { saved } else { Usage { month, calls: 0 } }
+    if saved.month == month { saved } else { Usage { month, ..Usage::default() } }
 }
 
 /// Count one billed call. `dir` is the data folder (`None`: this process only). A count that
@@ -39,11 +109,11 @@ pub fn this_month(dir: &Path) -> Usage {
 pub fn record(dir: Option<&Path>) {
     RUN.fetch_add(1, Ordering::Relaxed);
     if let Some(dir) = dir {
-        let _ = add(dir, &month_now());
+        let _ = add(dir, &month_now(), swy_home().and_then(|h| plan(&h)).map(|p| p.exec_checked_at));
     }
 }
 
-fn add(dir: &Path, month: &str) -> std::io::Result<()> {
+fn add(dir: &Path, month: &str, checked_at: Option<i64>) -> std::io::Result<()> {
     // Several processes call swy at once (the app, the mover's workers, the agent's tools):
     // read, add and write under one file lock.
     let mut f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join(FILE))?;
@@ -52,7 +122,10 @@ fn add(dir: &Path, month: &str) -> std::io::Result<()> {
     f.read_to_string(&mut text)?;
     let mut u: Usage = serde_json::from_str(&text).unwrap_or_default();
     if u.month != month {
-        u = Usage { month: month.into(), calls: 0 };
+        u = Usage { month: month.into(), ..Usage::default() };
+    }
+    if let Some(at) = checked_at.filter(|at| *at != u.checked_at) {
+        (u.checked_at, u.at_check) = (at, u.calls);
     }
     u.calls += 1;
     f.set_len(0)?;
@@ -82,11 +155,40 @@ mod tests {
         assert_eq!(this_month(&dir).month.len(), 7);
         std::fs::write(dir.join(FILE), r#"{"month":"1999-01","calls":900}"#).unwrap();
         assert_eq!(this_month(&dir).calls, 0, "last month's count is not this month's");
-        add(&dir, &month_now()).unwrap();
+        add(&dir, &month_now(), None).unwrap();
         assert_eq!(this_month(&dir).calls, 1);
         std::fs::write(dir.join(FILE), "not json").unwrap();
-        add(&dir, &month_now()).unwrap();
+        add(&dir, &month_now(), None).unwrap();
         assert_eq!(this_month(&dir).calls, 1, "a broken file starts again");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_meter_adds_this_computers_calls_to_the_accounts_count() {
+        let dir = std::env::temp_dir().join(format!("sd-meter-{}", crate::job::new_id()));
+        let cache = dir.join("swy/cache/api.example.com");
+        std::fs::create_dir_all(&cache).unwrap();
+        let month = month_now();
+        add(&dir, &month, None).unwrap();
+        let m = meter_of(this_month(&dir), plan(&dir.join("swy")));
+        assert_eq!((m.used, m.limit, m.here), (1, None, 1), "without swy's answer only our own count is known");
+        // The shape swy 2.28.5 writes.
+        let write = |used: i64, at: i64, month: &str| std::fs::write(cache.join("plan_check.json"), format!(
+            r#"{{"plan_name":"Free","payment_status":"","checked_at":{at},"cli_execs_per_month":1000,"executions_used":{used},"execution_limit_reached":false,"exec_checked_at":{at},"exec_month":"{month}"}}"#)).unwrap();
+        write(850, 100, &month);
+        let read = || plan(&dir.join("swy"));
+        for _ in 0..3 {
+            add(&dir, &month, read().map(|p| p.exec_checked_at)).unwrap();
+        }
+        let m = meter_of(this_month(&dir), read());
+        assert_eq!((m.used, m.limit, m.here, m.plan.as_deref()), (853, Some(1000), 4, Some("Free")));
+        write(853, 200, &month);  // read again: our calls are in it now
+        assert_eq!(meter_of(this_month(&dir), read()).used, 853);
+        write(990, 300, "1999-01");
+        let m = meter_of(this_month(&dir), read());
+        assert_eq!((m.used, m.limit), (4, Some(1000)), "last month's count is not this month's");
+        std::fs::write(cache.join("plan_check.json"), "[]").unwrap();
+        assert_eq!(meter_of(this_month(&dir), read()).limit, None);
         std::fs::remove_dir_all(dir).ok();
     }
 }
