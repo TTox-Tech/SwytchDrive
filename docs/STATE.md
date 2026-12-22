@@ -4,6 +4,8 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
+22 December 2026. The Swytchcode workspace follows the account that is signed in (F-234), and the agent opens the account form itself (F-235). Setup, a new sign-in and every Google sign-in check the project's workspace against the account's own list. Verified with the Rust tests, `tests/e2e.sh` (fake `swy`), the desktop smoke test (Chromium, mocked IPC) and the real `swy` 2.28.5 against a local stand-in for its server. On the VM a missing workspace was the cause, confirmed there. Not verified: this build with a real second Swytchcode account, and a real agent opening the form.
+
 22 December 2026. The CLI shortens account addresses in what it prints (F-233). Verified with the core tests, `tests/e2e.sh` and a local CodeQL run.
 
 22 December 2026. An image build that fails is tried once more after the base image registry answers again (F-232). The second try has not been seen working.
