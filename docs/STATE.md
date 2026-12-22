@@ -4,6 +4,8 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
+22 December 2026. The demo launcher says when the passphrase was empty or wrong and asks again (F-185). Verified with `tests/vm_update.sh` (fake Podman), not yet on the VM.
+
 22 December 2026, first fixes from the full audit (F-179 to F-184). Taking the read shares back keeps access the destination already had. Approve counts only for the request on the card. Gmail answers can hold a whole message. The chat filter knows more key formats. A cut or deleted audit log shows. A disconnect is checked. Verified with the Rust tests, `tests/e2e.sh` and the other fake-based suites, and the desktop smoke test (Chromium, mocked IPC). Not verified live: Google returning `permissionIds` through Swytchcode, a large message through real Gmail, a real wrong-account disconnect. Still open from the audit: the agent sandbox leaves the home folder open, and the VM image runs the agent without one. Next: gate R with three files.
 
 22 December 2026. `main` holds B1 to B10, the README and logo refresh (F-153 to F-156), the gap fixes (F-157 to F-162), paste and sign-in on the VM (F-170, F-171), the window redesign (F-172 to F-177) and the conflict marker check (F-178). Contributor rules live in one file, [CONTRIBUTING.md](../CONTRIBUTING.md). Next: gate R (the real pilot), then the open rows in the [plan](PLAN.md).

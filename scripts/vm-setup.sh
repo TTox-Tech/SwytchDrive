@@ -154,13 +154,18 @@ if type -P podman >/dev/null && podman container exists "$NAME"; then
   # The initial read-only browser mount also requires container replacement.
   if (( replace )); then
     echo "Close sign-in windows and back up the volume first. Rollback restores the image only."
-    read -rsp "Existing SwytchDrive passphrase: " SWYTCHDRIVE_PASSPHRASE; echo
-    [[ -n $SWYTCHDRIVE_PASSPHRASE ]] || exit 1
     if [[ $(podman inspect --format '{{.State.Running}}' "$NAME") != true ]]; then
       echo "Start the current container to verify the passphrase before replacement."; exit 1
     fi
-    printf '%s\n' "$SWYTCHDRIVE_PASSPHRASE" | podman exec -i "$NAME" sh -c 'IFS= read -r supplied && [ "$supplied" = "$SWYTCHDRIVE_PASSPHRASE" ]' ||
-      { echo "Could not verify passphrase. No changes made."; exit 1; }
+    verified=0
+    for _ in 1 2 3; do
+      read -rsp "Existing SwytchDrive passphrase (nothing shows while you type): " SWYTCHDRIVE_PASSPHRASE || { echo; break; }
+      echo
+      if [[ -z $SWYTCHDRIVE_PASSPHRASE ]]; then echo "Nothing was typed."; continue; fi
+      if printf '%s\n' "$SWYTCHDRIVE_PASSPHRASE" | podman exec -i "$NAME" sh -c 'IFS= read -r supplied && [ "$supplied" = "$SWYTCHDRIVE_PASSPHRASE" ]'; then verified=1; break; fi
+      echo "That is not the passphrase of the running app."
+    done
+    (( verified )) || { echo "Could not verify passphrase. No changes made."; exit 1; }
     export SWYTCHDRIVE_PASSPHRASE
   fi
   # First use must create this file as the app UID, not the host namespace root.
