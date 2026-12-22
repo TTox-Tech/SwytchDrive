@@ -1,3 +1,5 @@
+import { t } from "./strings.js";
+
 // Provider catalog for the account form: each type's standard settings, as its own console asks.
 // Region lists: AWS from botocore data/endpoints.json (aws partition), OCI commercial (oc1)
 // regions from oci-python-sdk regions_definitions.py, both read 19 December 2026. Keys are never
@@ -17,8 +19,8 @@ export const TYPES = [
   ["oci", "Oracle Cloud Object Storage"],
   ["gcs", "Google Cloud Storage"],
   ["azure", "Azure Blob Storage"],
-  ["other", "Other S3-compatible (MinIO, Wasabi, Backblaze B2…)"],
-  ["local", "Folder on this computer"],
+  ["other", t("types.other")],
+  ["local", t("types.local")],
 ];
 export const typeName = id => TYPES.find(t => t[0] === id)?.[1] ?? id;
 

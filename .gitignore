@@ -8,3 +8,4 @@ node_modules/
 /fuzz/artifacts
 /fuzz/coverage
 /mutants.out*
+__pycache__/
