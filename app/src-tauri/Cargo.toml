@@ -17,6 +17,8 @@ serde_json.workspace = true
 tauri = { version = "2", features = [] }
 # Our own runtime for commands, sized so one slow call cannot stall the window (F-88).
 tokio = { version = "1", features = ["rt-multi-thread"] }
+# Signed updates, only when the person asks (updates.rs). No zip: our installers are not packed again.
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
@@ -24,3 +26,6 @@ gtk = "0.19"
 [target.'cfg(unix)'.dependencies]
 # One non-blocking open: is anyone reading the sign-in pipe? (F-171)
 rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
