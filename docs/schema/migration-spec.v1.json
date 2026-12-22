@@ -42,6 +42,15 @@
     },
     "conflicts": { "enum": ["keep_both", "skip"], "default": "keep_both", "description": "keep_both copies again beside what is there; skip leaves out an item the destination already has (Drive: a copy an earlier SwytchDrive move made, found by its private tag). Nothing is ever overwritten or deleted." },
     "verify": { "enum": ["size", "checksum", "read_back"], "default": "checksum" },
+    "share": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Drive to Drive only: who gets the same access to the copies as to the originals. Each gets what it can open today, no more. Never public links.",
+      "properties": {
+        "people": { "type": "array", "maxItems": 200, "items": { "type": "string", "format": "email", "maxLength": 254 }, "description": "People and Google groups." },
+        "email": { "type": "boolean", "default": false, "description": "Let Google mail them about it." }
+      }
+    },
     "schedule": {
       "default": { "kind": "once" },
       "oneOf": [

@@ -36,6 +36,27 @@ pub struct MigrationSpec {
     pub verify: Verify,
     #[serde(default)]
     pub schedule: Schedule,
+    /// Drive to Drive: who gets the same access to the copies as to the originals (F-212).
+    /// Absent when nobody, so older specs keep their hash.
+    #[serde(default, skip_serializing_if = "Share::is_empty")]
+    pub share: Share,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Share {
+    /// Email addresses of people and Google groups. Each gets what it can open today, no more.
+    #[serde(default)]
+    pub people: Vec<String>,
+    /// Let Google mail them about it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub email: bool,
+}
+
+impl Share {
+    pub fn is_empty(&self) -> bool {
+        self.people.is_empty()
+    }
 }
 
 /// Where data lives. A Google account by email, or a saved endpoint by name.
@@ -105,7 +126,7 @@ pub enum Schedule {
     Delta { every_hours: u32 },
 }
 
-fn email_ok(s: &str) -> bool {
+pub(crate) fn email_ok(s: &str) -> bool {
     let Some((user, host)) = s.split_once('@') else { return false };
     s.len() <= 254
         && !user.is_empty()
@@ -196,6 +217,13 @@ impl MigrationSpec {
                 ensure!(drive_id_ok(id), "methods key {:?} is not a valid Drive id", id.chars().take(40).collect::<String>());
             }
         }
+        if !self.share.is_empty() {
+            ensure!(both_drive, "copies can be shared again only from Google Drive to Google Drive");
+            ensure!(self.share.people.len() <= crate::people::MAX_PEOPLE, "share lists {} people; at most {}", self.share.people.len(), crate::people::MAX_PEOPLE);
+            for p in &self.share.people {
+                ensure!(email_ok(p), "share: {:?} is not an email address", p.chars().take(40).collect::<String>());
+            }
+        }
         if self.verify == Verify::ReadBack && drive_source {
             bail!("read_back is for object storage; Drive copies are checked by md5");
         }
@@ -238,6 +266,10 @@ impl MigrationSpec {
         if !self.methods.is_empty() {
             let n = self.methods.len();
             cap += &if n == 1 { ", 1 folder with its own method".to_string() } else { format!(", {n} folders with their own method") };
+        }
+        if !self.share.is_empty() {
+            let n = self.share.people.len();
+            cap += &format!(", copies shared again with {n} {}{}", if n == 1 { "person" } else { "people" }, if self.share.email { ", who get Google's email" } else { "" });
         }
         let when = match self.schedule {
             Schedule::Once => "once".to_string(),
@@ -420,6 +452,7 @@ mod tests {
         let full = with(|v| {
             v["scope"]["max_items"] = 5.into();
             v["methods"] = serde_json::json!({"F": "transfer"});
+            v["share"] = serde_json::json!({"people": ["asha@new.example"]});
         })
         .unwrap();
         let v = serde_json::to_value(&full).unwrap();

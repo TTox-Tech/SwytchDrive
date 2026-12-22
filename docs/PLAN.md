@@ -52,6 +52,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | Audit phase 4, storage from the window | M12, M13: approval by settings, start, pause, retry and verify, several folders, folders left out (F-205, F-206) | #104 | In review |
 | Audit phase 4, when and how fast | M5: start time, hours, weekends, speed limit for storage copies, waits kept across restarts (F-207) | #105 | In review |
 | Check, filter, try | Screens 112, 113, 115, 116 and 118: what a copy keeps, filters, a test of 20 files, the last steps (F-208 to F-211) | #106 | In review |
+| Share the copies again | Screen 114: the same access for the people picked, never public links (F-212) | #107 | In review |
 | OPS-3 cosign on the VM | `vm-setup.sh` fetches a pinned, hash-checked cosign so the image signature is always checked (F-162) | #91 | Merged |
 
 ## Next up

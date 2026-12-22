@@ -4,7 +4,7 @@
 
 use crate::drive::{Drive, Item, Role};
 use crate::plan::{Action, Plan, DAILY_COPY_LIMIT, DAY_SECS};
-use crate::swy::{SwyError, JOB_FILES, REVOKE_PERMISSIONS};
+use crate::swy::{SwyError, JOB_FILES, REVOKE_PERMISSIONS, SHARE_EMAILS, SHARE_PEOPLE};
 use anyhow::{anyhow, ensure, Context, Result};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
@@ -55,6 +55,9 @@ pub struct Entry {
     /// Copies of this file in B that verify refused. They stay in B; a new copy is made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replaced: Vec<String>,
+    /// People who get access to B's copy, as they have to the original (F-212).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub access: Vec<crate::people::Grant>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,6 +106,9 @@ pub struct Job {
     /// the full move started: until then the plan can still be replaced.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trial: Vec<String>,
+    /// Let Google mail the people who get access to the copies (F-212).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub share_email: bool,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -127,6 +133,9 @@ pub struct Progress {
     /// Files tried first, and how many of them are in B (F-209). 0 outside a test.
     #[serde(default)]
     pub trial_total: usize,
+    /// Access to copies that was planned and not given yet (F-212).
+    #[serde(default)]
+    pub access_left: usize,
     #[serde(default)]
     pub trial_done: usize,
     pub current: String,
@@ -164,9 +173,10 @@ impl Job {
                 copied_at: None,
                 revoked: false,
                 replaced: vec![],
+                access: vec![],
             })
             .collect();
-        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, dest_permission: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None, account: None, trial: vec![] }
+        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, dest_permission: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None, account: None, trial: vec![], share_email: false }
     }
 
     /// The saved job: a SQLite file whose rows are each sealed with the vault, so file names,
@@ -185,6 +195,10 @@ impl Job {
             let Some(old) = done.get(e.item.id.as_str()) else { continue };
             match e.action {
                 Action::Folder if old.action == Action::Folder => {
+                    // The folder in B keeps the access the last run gave.
+                    for g in &mut e.access {
+                        g.done = old.access.iter().any(|o| o.done && o.email == g.email && o.level == g.level);
+                    }
                     e.dest_id = old.dest_id.clone();
                     e.status = Status::Placed;
                 }
@@ -258,7 +272,7 @@ impl Job {
     }
 
     /// Record one entry's new state: one sealed row, committed before we go on.
-    fn journal(&self, dir: &Path, i: usize) -> Result<()> {
+    pub(crate) fn journal(&self, dir: &Path, i: usize) -> Result<()> {
         Self::db(dir)?.execute(
             "INSERT OR REPLACE INTO entries (i, e) VALUES (?1, ?2)",
             rusqlite::params![i as i64, crate::vault::lock_for(&self.row_purpose(i), &serde_json::to_vec(&self.entries[i])?)?],
@@ -349,6 +363,7 @@ impl Job {
             }
         }
         p.shares_left = self.open_shares();
+        p.access_left = self.access_left();
         for e in self.entries.iter().filter(|e| self.trial.contains(&e.item.id)) {
             p.trial_total += 1;
             p.trial_done += usize::from(matches!(e.status, Status::Placed | Status::Verified));
@@ -616,6 +631,10 @@ impl Job {
         // A transfer changes owners in A: the next scan lists A again (F-132).
         crate::mark_scan_stale(dir);
         self.dest_permission = self.validate_accounts(d)?;
+        // A crash while people were given access may have left their list open.
+        for list in [SHARE_PEOPLE, SHARE_EMAILS] {
+            d.swy.set_list(list, &[])?;
+        }
         d.swy.set_list(JOB_FILES, &self.allowed_ids())?;
         // A pause asked for by the assistant (or any other process) arrives as a file.
         let request = dir.join(crate::mcp::STOP_REQUEST);
@@ -804,6 +823,9 @@ impl Job {
                 self.shortcuts(d, dir, stop, &folders, &planned, &root)?;
             }
             self.revoke_shares(d, dir, false)?;
+            if only.is_none() {
+                self.give_access(d, dir, stop)?;
+            }
         }
         let p = self.progress();
         if p.total > 0 && p.done == p.total && failure.lock().unwrap().is_none() {
@@ -874,6 +896,7 @@ impl Job {
         let mut n = 0;
         for e in self.entries.iter_mut().filter(|e| e.status == Status::Mismatch && (ids.is_empty() || ids.contains(&e.item.id))) {
             e.replaced.extend(e.dest_id.take());
+            e.access.iter_mut().for_each(|g| g.done = false);
             if e.revoked {
                 e.permission_id = None;
                 e.revoked = false;
@@ -1446,7 +1469,7 @@ mod tests {
             let mut i = item("x", "image/jpeg");
             i.bytes = bytes;
             Entry { item: i, path: "x".into(), action: Action::Copy, status: if copied_at.is_some() { Status::Placed } else { Status::Pending },
-                dest_id: copied_at.map(|_| "b".into()), permission_id: None, note: None, tries: 0, copied_at, revoked: false, replaced: vec![] }
+                dest_id: copied_at.map(|_| "b".into()), permission_id: None, note: None, tries: 0, copied_at, revoked: false, replaced: vec![], access: vec![] }
         };
         // 700 GB landed 2 hours ago and 30 GB yesterday (already out of the 24 hours).
         let entries = vec![copy(700 * gb, Some(now - 7200)), copy(30 * gb, Some(now - DAY_SECS - 60)), copy(40 * gb, None), copy(20 * gb, None)];
@@ -1483,6 +1506,7 @@ mod tests {
             copied_at: None,
             revoked: false,
             replaced: vec![],
+            access: vec![],
         };
         e.item.parents = vec!["photos".into()];
         let planned: HashSet<String> = ["photos".to_string()].into();
@@ -1498,7 +1522,7 @@ mod tests {
     fn copies_without_a_checksum_are_checked_for_type_and_counted_apart() {
         let doc = "application/vnd.google-apps.document";
         let mut e = Entry { item: item("d", doc), path: "Docs/d".into(), action: Action::Copy, status: Status::Placed,
-            dest_id: Some("bd".into()), permission_id: None, note: None, tries: 1, copied_at: None, revoked: false, replaced: vec![] };
+            dest_id: Some("bd".into()), permission_id: None, note: None, tries: 1, copied_at: None, revoked: false, replaced: vec![], access: vec![] };
         let seen = |mime: &str| serde_json::json!({"id": "bd", "trashed": false, "ownedByMe": true, "mimeType": mime});
         assert_eq!(check(&e, &seen(doc)), Ok(()));
         assert_eq!(check(&e, &seen("application/pdf")), Err("file type differs"));

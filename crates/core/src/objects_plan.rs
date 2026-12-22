@@ -239,6 +239,7 @@ mod tests {
             conflicts: Default::default(),
             verify: Default::default(),
             schedule: Default::default(),
+            share: Default::default(),
         }
     }
 

@@ -3,7 +3,7 @@ use crate::{
     drive::{Item, Role},
     lease::Lease,
     plan::{Action, Mode, Plan},
-    swy::{CLEANUP_FILES, JOB_FILES, LIST_FILES},
+    swy::{CLEANUP_FILES, JOB_FILES, LIST_FILES, SHARE_EMAILS, SHARE_PEOPLE},
     Ctx,
 };
 use anyhow::{ensure, Context, Result};
@@ -103,7 +103,7 @@ impl Ctx {
         self.swy.validate_drive_policy(&self.methods)?;
         for path in LIST_FILES {
             let list = fs::read(self.swy.policy_file(path))?;
-            if [JOB_FILES, CLEANUP_FILES].contains(path) {
+            if [JOB_FILES, CLEANUP_FILES, SHARE_PEOPLE, SHARE_EMAILS].contains(path) {
                 ensure!(
                     list.is_empty(),
                     "A write list is open. Review the current job."

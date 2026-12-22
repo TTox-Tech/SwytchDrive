@@ -241,12 +241,12 @@ mod tests {
             tries: 0,
             copied_at: None,
             revoked: false,
-            replaced: vec![],
+            replaced: vec![], access: vec![],
         }
     }
 
     fn job(entries: Vec<Entry>) -> Job {
-        Job { rule_revision: String::new(), id: "j".into(), source_email: "a@x".into(), dest_email: "b@x".into(), dest_root: None, dest_permission: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None, account: None, trial: vec![] }
+        Job { rule_revision: String::new(), id: "j".into(), source_email: "a@x".into(), dest_email: "b@x".into(), dest_root: None, dest_permission: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None, account: None, trial: vec![], share_email: false }
     }
 
     #[test]

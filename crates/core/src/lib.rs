@@ -26,6 +26,7 @@ pub mod mcp;
 pub mod methods;
 pub mod objects_gate;
 pub mod objects_plan;
+pub mod people;
 pub mod plan;
 pub mod preflight;
 pub mod readiness;

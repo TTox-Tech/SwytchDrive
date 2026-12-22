@@ -225,6 +225,7 @@ mod tests {
             conflicts: Default::default(),
             verify: Default::default(),
             schedule: Default::default(),
+            share: Default::default(),
         };
         std::fs::write(d.path().join("spec.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
         let err = remove(d.path(), "disk").unwrap_err().to_string();

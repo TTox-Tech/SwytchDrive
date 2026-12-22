@@ -701,6 +701,8 @@ fn spec_schema() -> Value {
 /// this machine); the ids are filled in here.
 fn draft_spec(ctx: &Ctx, args: &Value) -> Result<Value> {
     let mut spec: crate::spec::MigrationSpec = serde_json::from_value(args.get("spec").context("spec required")?.clone()).context("not a valid migration spec")?;
+    // Opening files to people is the person's choice, made on Plan.
+    ensure!(spec.share.is_empty(), "Sharing the copies with people is set up by the person on Plan. Leave share out.");
     let refs = |key: &str| -> Result<Vec<usize>> {
         args[key].as_array().map_or(Ok(vec![]), |a| a.iter().map(|r| r.as_u64().map(|n| n as usize).context("refs must be numbers")).collect())
     };

@@ -242,13 +242,23 @@ def main():
         # so call counts match a real account.
         step = min(size, 1000) if os.environ.get("FAKE_REAL_PAGES") else 2
         page = mine[start:start + step]
+        def access(x, depth=0):
+            # Everyone who can open the file, from its own shares and those of its folders.
+            got = {}
+            for p in x["parents"]:
+                if p in files and depth < 100:
+                    got.update({(a["type"], a.get("emailAddress") or a.get("domain")): a for a in access(files[p], depth + 1)})
+            own = [{"type": "user", "role": "owner", "emailAddress": x["owner"]}, *x.get("access", [])]
+            got.update({(a["type"], a.get("emailAddress") or a.get("domain")): a for a in own})
+            return list(got.values())
+        people = (lambda x: {"permissions": access(x)}) if "permissions(" in f["param"].get("fields", "") else (lambda x: {})
         def ids(x, depth=0):
             # The owner, the file's own shares and those of the folders it sits in.
             got = {pid_of(x["owner"]), *x["perms"]}
             return got.union(*(ids(files[p], depth + 1) for p in x["parents"] if p in files and depth < 100))
         # FAKE_NO_PERMISSION_IDS=1: a listing that does not say who can open a file.
         who = (lambda x: {}) if os.environ.get("FAKE_NO_PERMISSION_IDS") else (lambda x: {"permissionIds": sorted(ids(x))})
-        res = {"files": [{**who(files[k]), "id": k, "name": files[k]["name"], "mimeType": files[k]["mime"], "parents": files[k]["parents"],
+        res = {"files": [{**who(files[k]), **people(files[k]), "id": k, "name": files[k]["name"], "mimeType": files[k]["mime"], "parents": files[k]["parents"],
                           "quotaBytesUsed": str(files[k]["size"]), "md5Checksum": files[k]["md5"], "ownedByMe": True, "trashed": False,
                           "capabilities": {"canCopy": True}, "appProperties": files[k].get("app", {}),
                           "modifiedTime": files[k].get("modified", "2026-01-01T00:00:00Z"),
@@ -280,8 +290,19 @@ def main():
         x = files[fid]
         if x["owner"] != me:
             out({"message": "forbidden"}, 4)
+        def listed(name):
+            at = os.path.join(lists, name)
+            return open(at).read().split() if os.path.exists(at) else []
+        if t == "swytchdrive-dest" and body.get("emailAddress", "").lower() in listed("share_people.txt") and body.get("type") in ("user", "group"):
+            # B gives a person access to its copy (F-212). Mail only to those on share_emails.txt.
+            mail = f["param"].get("sendNotificationEmail") == "true" and body["emailAddress"].lower() in listed("share_emails.txt")
+            if body["emailAddress"] in os.environ.get("FAKE_REFUSE_SHARE", "").split(","):
+                out({"status_code": 400, "message": "invalidSharingRequest"}, 4)
+            x.setdefault("access", []).append({"type": body["type"], "role": body["role"], "emailAddress": body["emailAddress"], "mail": mail})
+            save(s)
+            out({"data": {"id": pid_of(body["emailAddress"])}})
         if body.get("type") != "user":
-            out({"message": "Public or group sharing is not part of a migration"}, 6)
+            out({"message": "Public sharing is not part of a move"}, 6)
         allowed = open(s["dest_list"]).read().split()
         if body.get("emailAddress", "").lower() not in allowed:
             out({"message": "Files can only be shared with the destination account"}, 6)
@@ -358,7 +379,7 @@ def main():
             save(s)
             out({"status_code": 404, "message": "not found"}, 4)
         k = f"c{len(files)}"
-        files[k] = dict(x, name=body["name"], parents=body["parents"], owner=me, perms={}, pending=None,
+        files[k] = dict(x, name=body["name"], parents=body["parents"], owner=me, perms={}, access=[], pending=None,
                         app=body.get("appProperties", {}))
         # Like Drive: a copy gets a new date and no star unless the call says otherwise, and a
         # Google file loses its description.
