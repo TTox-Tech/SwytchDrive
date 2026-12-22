@@ -1,5 +1,6 @@
 //! Keys pasted into the chat never reach the agent or the saved chat (gap SE-4). The person
-//! gets the key card instead. Matching is by shape, so it errs towards removing.
+//! gets the key card instead. A word goes when it has the shape of a key, or when it follows a
+//! name like `client_secret=` or `password:`. When in doubt it is removed.
 
 /// Replace key-shaped words with `[key removed]`. Returns the text and whether it changed.
 pub fn redact(text: &str) -> (String, bool) {
@@ -28,28 +29,133 @@ pub fn redact(text: &str) -> (String, bool) {
     (out, changed)
 }
 
-fn words(text: &str, changed: &mut bool) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut word = String::new();
-    let flush = |w: &mut String, out: &mut String, changed: &mut bool| {
-        if key_like(w) {
-            out.push_str("[key removed]");
-            *changed = true;
-        } else {
-            out.push_str(w);
+/// How the text joined a secret's name to the word after it.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Join {
+    #[default]
+    None,
+    /// "the password is ..."
+    Is,
+    /// "password: ..." or "--password ..."
+    Colon,
+    /// "password = ..."
+    Equals,
+}
+
+/// Reads a text word by word and remembers whether the last one named a secret.
+#[derive(Default)]
+struct Words {
+    out: String,
+    before: String,
+    /// Some(is a password) when the last word named a secret.
+    named: Option<bool>,
+    join: Join,
+    changed: bool,
+}
+
+impl Words {
+    fn remove(&mut self) {
+        self.out.push_str("[key removed]");
+        self.changed = true;
+        self.named = None;
+        self.before.clear();
+    }
+
+    fn word(&mut self, w: &str) {
+        if w.is_empty() {
+            return;
         }
-        w.clear();
-    };
-    for c in text.chars() {
-        if c.is_ascii_alphanumeric() || "/+=_-.".contains(c) {
-            word.push(c);
+        let join = self.join;
+        if self.named.is_some() && w.bytes().all(|b| b == b'=') {
+            self.join = Join::Equals;
+            return self.out.push_str(w);
+        }
+        if self.named.is_some() && join == Join::None && w.eq_ignore_ascii_case("is") {
+            self.join = Join::Is;
+            return self.out.push_str(w);
+        }
+        let after_name = self.named.is_some_and(|password| match join {
+            Join::None => false,
+            Join::Is => w.len() >= 6 && random(w),
+            Join::Colon => (password && w.len() >= 4) || (w.len() >= 8 && random(w)),
+            Join::Equals => w.len() >= 4,
+        });
+        if after_name || key_like(w) {
+            return self.remove();
+        }
+        // The person's id stays, the secret half of a Telegram bot token goes.
+        if join == Join::Colon && w.len() == 35 && self.before.len() >= 8 && self.before.bytes().all(|b| b.is_ascii_digit()) {
+            return self.remove();
+        }
+        self.join = Join::None;
+        if let Some((name, value)) = w.split_once('=') {
+            self.named = names_secret(&self.before, name);
+            if value.is_empty() {
+                self.join = Join::Equals;
+            } else if key_like(value) || (self.named.is_some() && value.len() >= 4) {
+                self.out.push_str(name);
+                self.out.push('=');
+                return self.remove();
+            } else {
+                self.named = None;
+            }
         } else {
-            flush(&mut word, &mut out, changed);
-            out.push(c);
+            self.named = names_secret(&self.before, w);
+            if self.named.is_some() && w.starts_with("--") {
+                self.join = Join::Colon;
+            }
+        }
+        self.out.push_str(w);
+        self.before = w.to_owned();
+    }
+
+    fn gap(&mut self, c: char) {
+        self.out.push(c);
+        if c == ':' {
+            if self.join != Join::Equals {
+                self.join = Join::Colon;
+            }
+        } else if !c.is_whitespace() && !"\"'`*".contains(c) {
+            self.named = None;
+            self.join = Join::None;
+            self.before.clear();
         }
     }
-    flush(&mut word, &mut out, changed);
-    out
+}
+
+fn words(text: &str, changed: &mut bool) -> String {
+    let mut words = Words::default();
+    let mut word = String::new();
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() || "/+=_-.%".contains(c) {
+            word.push(c);
+        } else {
+            words.word(&std::mem::take(&mut word));
+            words.gap(c);
+        }
+    }
+    words.word(&word);
+    *changed |= words.changed;
+    words.out
+}
+
+/// Whether `name` ("AWS_SECRET_ACCESS_KEY", "client_secret", "sig", or "key" after "api") names a
+/// secret, and if so whether it is a password.
+fn names_secret(before: &str, name: &str) -> Option<bool> {
+    let flat = |s: &str| s.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    let n = flat(name);
+    if ["password", "passwd", "passphrase", "passcode"].iter().any(|p| n.ends_with(p)) || n == "pwd" {
+        return Some(true);
+    }
+    let named = ["secret", "token", "apikey", "accesskey", "accesskeyid", "accountkey", "privatekey", "secretkey", "credential"].iter().any(|p| n.ends_with(p))
+        || n == "sig"
+        || (n == "key" && ["api", "access", "secret", "account", "private", "storage"].contains(&flat(before).as_str()));
+    named.then_some(false)
+}
+
+/// Not a plain word: a digit, or capitals after the first letter mixed with small letters.
+fn random(w: &str) -> bool {
+    w.bytes().any(|b| b.is_ascii_digit()) || (w.bytes().skip(1).any(|b| b.is_ascii_uppercase()) && w.bytes().any(|b| b.is_ascii_lowercase()))
 }
 
 fn key_like(w: &str) -> bool {
@@ -65,7 +171,17 @@ fn key_like(w: &str) -> bool {
         && w.bytes().any(|b| b.is_ascii_lowercase())
         && w.bytes().any(|b| b.is_ascii_uppercase())
         && w.bytes().any(|b| b.is_ascii_digit() || b == b'/' || b == b'+');
+    // Azure storage account keys: 64 bytes in base64.
+    let azure = w.len() == 88 && w.ends_with("==") && w[..86].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'+');
+    let jwt = w.starts_with("eyJ") && w.split('.').count() == 3 && w.split('.').all(|p| p.len() >= 10);
+    // Google access and refresh tokens.
+    let google = (w.starts_with("ya29.") && w.len() >= 30) || (w.starts_with("1//0") && w.len() >= 40) || rest_ok("GOCSPX-", 20);
     let tokens = rest_ok("sk-", 20)
+        || rest_ok("sk_live_", 20)
+        || rest_ok("rk_live_", 20)
+        || rest_ok("ghs_", 30)
+        || rest_ok("ghu_", 30)
+        || rest_ok("npm_", 30)
         || rest_ok("ghp_", 30)
         || rest_ok("gho_", 30)
         || rest_ok("github_pat_", 30)
@@ -73,7 +189,7 @@ fn key_like(w: &str) -> bool {
         || rest_ok("xoxb-", 20)
         || rest_ok("xoxp-", 20)
         || (w.len() == 39 && rest_ok("AIza", 35));
-    aws_id || aws_secret || tokens
+    aws_id || aws_secret || azure || jwt || google || tokens
 }
 
 #[cfg(test)]
@@ -90,11 +206,37 @@ mod tests {
             "spec 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
             "my email is a@example.com and the bucket is my-archive-2024",
             "-----BEGIN CERTIFICATE----- is fine to mention",
+            "The secret is out: copy the Secret folder, not the tokens list. Token: please make one.",
+            "Set max_tokens=4000 and page=2, the password is wrong, 100% done at 12:30",
+            "Copy Secrets: Finance2024 and keep dates=yes",
         ] {
             assert_eq!(redact(kept), (kept.to_string(), false), "{kept}");
         }
         for token in ["sk-proj-abcdefghijklmnopqrstuvwx", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "AIzaSyA1234567890abcdefghijklmnopqrstuvw"] {
             assert_eq!(redact(&format!("token: {token}")).0, "token: [key removed]", "{token}");
+        }
+    }
+
+    #[test]
+    fn secrets_go_by_name_and_by_shape() {
+        let azure = format!("{}==", "aB3/".repeat(22).get(..86).unwrap());
+        let (jwt, bot) = ("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dozjgNryP4J3jVmN", "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw1");
+        for (text, want) in [
+            ("use ya29.a0AfH6SMBx7yQz_abcDEF123456789 now".to_string(), "use [key removed] now"),
+            (format!("jwt {jwt}"), "jwt [key removed]"),
+            (format!("bot 123456789:{bot}"), "bot 123456789:[key removed]"),
+            (azure.clone(), "[key removed]"),
+            (format!("AccountName=store;AccountKey={azure};x"), "AccountName=store;AccountKey=[key removed];x"),
+            ("https://x.blob.core.windows.net/c?sv=2024-01-01&sig=ab%2Fcd%3D&se=1".into(), "https://x.blob.core.windows.net/c?sv=2024-01-01&sig=[key removed]&se=1"),
+            ("AWS_SECRET_ACCESS_KEY=shortened".into(), "AWS_SECRET_ACCESS_KEY=[key removed]"),
+            ("R2_KEY=AKIAIOSFODNN7EXAMPLE".into(), "R2_KEY=[key removed]"),
+            (r#"{"client_secret": "abcd1234efgh"}"#.into(), r#"{"client_secret": "[key removed]"}"#),
+            ("password: hunter".into(), "password: [key removed]"),
+            ("my password is hunter2".into(), "my password is [key removed]"),
+            ("api key = abcdefgh".into(), "api key = [key removed]"),
+            ("run it with --token abcd1234".into(), "run it with --token [key removed]"),
+        ] {
+            assert_eq!(redact(&text), (want.to_string(), true), "{text}");
         }
     }
 
