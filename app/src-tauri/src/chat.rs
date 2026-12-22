@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::Emitter;
 use std::time::{Duration, Instant};
-use swytchdrive_core::{agent, chats::{Chat, Store, Summary}, job::Job, vault, Ctx};
+use swytchdrive_core::{agent, chats::{Chat, Store, Summary}, job::Job, trace::{Step, Trace}, vault, Ctx};
 
 // `swy whoami` is a process start, so the account behind the chats is cached briefly and
 // forgotten whenever someone signs in, signs out or runs setup.
@@ -32,6 +32,39 @@ struct Progress {
     chat: String,
     #[serde(flatten)]
     live: agent::Live,
+}
+
+/// A tool step as it stands now, in plain words.
+#[derive(Serialize, Clone)]
+struct StepNow {
+    chat: String,
+    id: String,
+    #[serde(flatten)]
+    step: Step,
+}
+
+/// The reply being made: its window, its chat and what the agent did so far. The gateway's stream
+/// and the app's own tool server both add to it (F-188).
+struct Running {
+    app: tauri::AppHandle,
+    chat: String,
+    trace: Trace,
+}
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+
+impl Running {
+    fn show(&self, id: String, step: Step) {
+        let _ = self.app.emit("chat-live", StepNow { chat: self.chat.clone(), id, step });
+    }
+}
+
+/// The app's tool server answered the agent: say in the chat what came back.
+pub fn tool_answered(name: &str, answer: Result<&serde_json::Value, &str>) {
+    if let Some(r) = RUNNING.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+        if let Some((id, step)) = r.trace.answered(name, answer) {
+            r.show(id, step);
+        }
+    }
 }
 
 pub fn forget_owner() {
@@ -121,6 +154,9 @@ pub struct Turn {
     reply: String,
     /// A key-shaped value was taken out of the message before it was saved or sent (SE-4).
     keys_removed: bool,
+    /// The agent's thinking and steps, as saved with the reply.
+    trace: Vec<Step>,
+    took_ms: u64,
 }
 
 /// One chat turn with the local assistant. The question is saved before the model is asked, so
@@ -158,18 +194,31 @@ pub async fn agent_chat(app: tauri::AppHandle, which: String, chat: Option<Strin
                     "rules_current": j.rule_revision == rules.revision})
             })
         });
-        // Text, thinking and tool steps reach the window as they happen ("chat-live"). Finished
-        // tool steps are saved in the chat as work items.
+        // Text, thinking and tool steps reach the window as they happen ("chat-live") and are saved
+        // with the reply. Finished steps are also work items on the chat's timeline.
         STOP.store(false, Ordering::Relaxed);
-        let mut steps: Vec<(String, String)> = vec![];
+        let started = Instant::now();
+        let running = || RUNNING.lock().unwrap_or_else(|p| p.into_inner());
+        *running() = Some(Running { app: app.clone(), chat: id.clone(), trace: Trace::default() });
         let answer = agent::chat_stream(a.default_url(), a.model(), &key, &context, &history, &STOP, |live| {
-            if let agent::Live::Tool { label, tool, status, .. } = &live {
-                if status == "completed" {
-                    steps.push((if label.is_empty() { tool.clone() } else { label.clone() }, tool.clone()));
+            if let Some(r) = running().as_mut() {
+                match &live {
+                    agent::Live::Tool { id, tool, label, status } => {
+                        if let Some(step) = r.trace.tool(id, tool, label, status) {
+                            r.show(if id.is_empty() { tool.clone() } else { id.clone() }, step);
+                        }
+                        return;
+                    }
+                    agent::Live::Thinking { text } => r.trace.think(text),
+                    _ => {}
                 }
             }
             let _ = app.emit("chat-live", Progress { chat: id.clone(), live });
         });
+        let trace = running().take().map(|r| r.trace.done()).unwrap_or_default();
+        let took_ms = started.elapsed().as_millis() as u64;
+        let steps: Vec<(String, String)> = trace.iter().filter(|s| s.status == "completed")
+            .filter_map(|s| Some((s.text.clone(), s.tool.clone()?))).collect();
         // Read the file again: notes may have been added while the model worked.
         let _w = WRITE.lock().unwrap_or_else(|p| p.into_inner());
         let mut current = s.load(&id).map_err(|_| "That chat is gone. Start a new one.")?;
@@ -180,10 +229,10 @@ pub async fn agent_chat(app: tauri::AppHandle, which: String, chat: Option<Strin
                 }
                 // The window may turn a bare action word into a check; it records that itself.
                 if !matches!(reply.trim(), "CHECK_DRIVE" | "PREVIEW_COPY_ALL") {
-                    Store::push(&mut current, "assistant", &reply, None).map_err(e)?;
+                    Store::push_reply(&mut current, &reply, trace.clone(), took_ms).map_err(e)?;
                     s.save(&mut current).map_err(|_| "Cannot save the chat.")?;
                 }
-                Ok(Turn { chat: id, reply, keys_removed })
+                Ok(Turn { chat: id, reply, keys_removed, trace, took_ms })
             }
             Err(err) => {
                 // Steps that already ran stay on record even when the reply didn't come.

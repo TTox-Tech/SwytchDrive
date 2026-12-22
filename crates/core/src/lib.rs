@@ -38,6 +38,7 @@ pub mod summary;
 pub mod sandbox;
 pub mod swy;
 pub mod tls;
+pub mod trace;
 pub mod usage;
 pub mod vault;
 

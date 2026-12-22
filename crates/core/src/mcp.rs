@@ -315,7 +315,21 @@ pub fn tools() -> Value {
 }
 
 /// Serve MCP over stdio until the client closes stdin. One JSON-RPC message per line.
-pub fn serve(input: impl BufRead, mut output: impl Write) -> Result<()> {
+pub fn serve(input: impl BufRead, output: impl Write) -> Result<()> {
+    serve_with(input, output, |_, _| {})
+}
+
+/// Same, and `after` hears each tool's answer, or why it was refused, before the agent does.
+/// The window shows it in the chat (F-188).
+pub fn serve_with(input: impl BufRead, mut output: impl Write, after: impl Fn(&str, std::result::Result<&Value, &str>)) -> Result<()> {
+    let call = |name: &str, args: &Value| {
+        let r = call(name, args);
+        match &r {
+            Ok(v) => after(name, Ok(v)),
+            Err(e) => after(name, Err(&crate::errors::explain(&format!("{e:#}")))),
+        }
+        r
+    };
     // Split on bytes, not `lines()`: one line of invalid UTF-8 must be a parse error, not the
     // end of the server.
     for line in input.split(b'\n') {
@@ -332,9 +346,7 @@ pub fn serve(input: impl BufRead, mut output: impl Write) -> Result<()> {
     Ok(())
 }
 
-type Call = fn(&str, &Value) -> Result<Value>;
-
-fn handle(line: &str, call: Call) -> Option<Value> {
+fn handle(line: &str, call: impl Fn(&str, &Value) -> Result<Value>) -> Option<Value> {
     let msg: Value = match serde_json::from_str(line) {
         Ok(v) => v,
         Err(_) => return Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}})),
