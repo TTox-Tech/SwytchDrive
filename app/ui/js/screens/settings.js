@@ -190,11 +190,30 @@ async function data() {
     line(t("data.secrets"), t("data.secretsText"), t("data.secretsNote")));
 }
 
+/** Look for a newer version. It is installed only from the dialog. */
+async function checkUpdates(out) {
+  out.textContent = "";
+  let found;
+  try { found = await quiet("update_check"); } catch { out.textContent = t("update.failed"); return; }
+  if (!found) { out.textContent = t("update.none"); return; }
+  confirm({
+    title: t("update.ready", { v: found.version }), yes: t("update.install"), no: t("update.later"),
+    text: found.notes.length ? el("ul", {}, ...found.notes.map(x => el("li", {}, x))) : [], note: t("update.how"),
+    run: async state => {
+      state.textContent = "";
+      say(t("update.loading"));
+      try { await quiet("update_install", { drive: !!S.running }); }
+      catch (e) { throw t(String(e).includes("not paused yet") ? "update.notPaused" : "update.notInstalled"); }
+    },
+  });
+}
+
 async function device() {
-  const [d, info] = await Promise.all([quiet("doctor").catch(() => S.doctor ?? {}), quiet("settings_info").catch(() => null)]);
+  const [d, info, updates] = await Promise.all([quiet("doctor").catch(() => S.doctor ?? {}), quiet("settings_info").catch(() => null), quiet("updates_offered").catch(() => false)]);
+  const found = el("span", { role: "status" });
   S.doctor = d;
   return lines(
-    line(t("device.version"), t("device.versionText", { v: info?.version ?? "" }), el("span", {}, d.runtime ?? "", el("br"), el("code", {}, d.cli || t("device.noCli")))),
+    line(t("device.version"), t("device.versionText", { v: info?.version ?? "" }), el("span", {}, d.runtime ?? "", el("br"), el("code", {}, d.cli || t("device.noCli")), updates ? el("br") : "", found), updates ? button(t("update.check"), ev => busy(ev.currentTarget, () => checkUpdates(found))) : ""),
     line(t("device.signIn"), t(d.demo ? d.relay ? "device.signInRelay" : "device.signInLink" : "device.signInHere"), d.demo && !d.relay ? t("device.signInLinkNote") : null),
     line(t("device.motion"), t("device.motionText")),
     line(t("device.keyboard"), t("shortcuts.title"), null, button(t("device.view"), showShortcuts)),
