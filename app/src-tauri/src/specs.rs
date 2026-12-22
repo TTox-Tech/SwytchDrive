@@ -1,9 +1,11 @@
 //! The migration spec from the window: Manual's wizard writes it, Agentic's status panel shows
 //! it, and both build the plan from the same saved file (F-110, B6a).
 
-use crate::{blocking, ctx, e, plan_view, PlanView, R};
+use crate::{blocking, ctx, e, plan_view, AppState, PlanView, R};
 use serde::Serialize;
-use swytchdrive_core::spec::{self, MigrationSpec};
+use std::sync::atomic::{AtomicBool, Ordering};
+use swytchdrive_core::{objects_plan, spec::{self, MigrationSpec}};
+use tauri::Emitter;
 
 #[derive(Serialize)]
 pub struct SpecView {
@@ -79,4 +81,81 @@ pub async fn objects_plan_from_spec(hash: String) -> R<swytchdrive_core::objects
         swytchdrive_core::objects_plan::from_spec(&c.data_dir, &s).map_err(e)
     })
     .await
+}
+
+fn storage_spec(c: &swytchdrive_core::Ctx) -> anyhow::Result<spec::MigrationSpec> {
+    spec::load(&c.data_dir)?.ok_or_else(|| anyhow::anyhow!("No migration spec saved yet."))
+}
+
+/// The storage copy the saved spec describes: how far it is and what failed. Null when it was
+/// never planned or the spec is a Google one.
+#[tauri::command]
+pub async fn objects_status() -> R<Option<objects_plan::Status>> {
+    blocking(move || {
+        let c = ctx()?;
+        match spec::load(&c.data_dir).map_err(e)? {
+            Some(s) => objects_plan::status(&c.data_dir, &s).map_err(e),
+            None => Ok(None),
+        }
+    })
+    .await
+}
+
+/// Start, resume or retry the storage copy. `plan` is the hash the person saw on Plan. Every batch
+/// asks Swytchcode first. Events: objects-progress, then objects-finished or objects-failed.
+/// `stop_move` pauses it after the objects in flight.
+#[tauri::command]
+pub fn objects_start(plan: String, app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> R<()> {
+    background(app, &state, move |c, s, stop, tell| {
+        let mut gate = swytchdrive_core::objects_gate::SwyGate::new(c.objects_swy())?;
+        let mut last = std::time::Instant::now() - TICK;
+        objects_plan::copy(&c.data_dir, s, &plan, &mut gate, stop, |p, key| {
+            // Thousands of small objects a second would flood the window.
+            if last.elapsed() >= TICK || p.done + p.failed == p.total {
+                last = std::time::Instant::now();
+                tell(serde_json::json!({"phase": "copy", "done": p.done, "failed": p.failed, "total": p.total, "bytes_done": p.bytes_done, "current": key}));
+            }
+        })
+    })
+}
+
+/// Check every copy at the destination. Same events, with phase "verify". Reads only.
+#[tauri::command]
+pub fn objects_verify(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> R<()> {
+    background(app, &state, move |c, s, stop, tell| {
+        let mut last = std::time::Instant::now() - TICK;
+        objects_plan::verify(&c.data_dir, s, stop, |checked| {
+            if last.elapsed() >= TICK {
+                last = std::time::Instant::now();
+                tell(serde_json::json!({"phase": "verify", "done": checked}));
+            }
+        })
+    })
+}
+
+const TICK: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn background<F>(app: tauri::AppHandle, state: &AppState, work: F) -> R<()>
+where
+    F: FnOnce(&swytchdrive_core::Ctx, &spec::MigrationSpec, &AtomicBool, &dyn Fn(serde_json::Value)) -> anyhow::Result<objects_plan::Status> + Send + 'static,
+{
+    if state.running.swap(true, Ordering::SeqCst) {
+        return Err("already running".into());
+    }
+    state.stop.store(false, Ordering::SeqCst);
+    let (stop, running) = (state.stop.clone(), state.running.clone());
+    std::thread::spawn(move || {
+        let result = swytchdrive_core::Ctx::open().and_then(|c| {
+            let s = storage_spec(&c)?;
+            work(&c, &s, &stop, &|v| {
+                let _ = app.emit("objects-progress", v);
+            })
+        });
+        running.store(false, Ordering::SeqCst);
+        let _ = match result {
+            Ok(status) => app.emit("objects-finished", status),
+            Err(err) => app.emit("objects-failed", e(format!("{err:#}"))),
+        };
+    });
+    Ok(())
 }

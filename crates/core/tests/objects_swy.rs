@@ -49,21 +49,27 @@ fn objects_pack_blocks_unapproved_destinations_and_oversized_batches() {
     assert_eq!(code, 6, "empty list must block: {text}");
     assert!(text.contains("so-approved-destinations"), "{text}");
 
-    objects_gate::set_destination(&swy, "r2-archive", false).unwrap();
-    let (code, text) = explain(&swy, &intent("r2-archive", 3, 10));
+    let disk = |root: &str| -> swytchdrive_objects::Endpoint { serde_json::from_value(json!({"name": "r2-archive", "kind": "local", "root": root})).unwrap() };
+    objects_gate::approve(&swy, &disk("/archive")).unwrap();
+    let approved = disk("/archive").approval();
+    let (code, text) = explain(&swy, &intent(&approved, 3, 10));
     assert_eq!(code, 0, "approved destination: {text}");
+    for other in ["r2-archive".to_string(), disk("/elsewhere").approval()] {
+        let (code, text) = explain(&swy, &intent(&other, 3, 10));
+        assert_eq!(code, 6, "the same name with other settings: {text}");
+    }
 
     let (code, text) = explain(&swy, &intent("other-bucket", 3, 10));
     assert_eq!(code, 6, "unlisted destination: {text}");
 
-    let (code, text) = explain(&swy, &intent("r2-archive", 101, 10));
+    let (code, text) = explain(&swy, &intent(&approved, 101, 10));
     assert_eq!(code, 6, "too many objects: {text}");
     assert!(text.contains("so-batch-shape"), "{text}");
 
-    let (code, text) = explain(&swy, &intent("r2-archive", 2, 2 << 30));
+    let (code, text) = explain(&swy, &intent(&approved, 2, 2 << 30));
     assert_eq!(code, 6, "too many bytes: {text}");
 
-    let (code, text) = explain(&swy, &intent("r2-archive", 1, 5 << 30));
+    let (code, text) = explain(&swy, &intent(&approved, 1, 5 << 30));
     assert_eq!(code, 0, "one big object goes alone: {text}");
 
     std::fs::write(swy.policy_file("policies.json"), "{}").unwrap();

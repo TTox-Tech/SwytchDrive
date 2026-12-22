@@ -445,7 +445,8 @@ fn list_setups(ctx: &Ctx) -> Result<Value> {
         .and_then(|w| crate::pairs::Book::read(&ctx.data_dir, &w).ok())
         .map(|b| b.active().into_iter().map(|(n, s, t)| json!({"name": n, "source": s, "destination": t})).collect::<Vec<_>>())
         .unwrap_or_default();
-    let objects = crate::objects_gate::destinations(&ctx.objects_swy()).unwrap_or_default();
+    let approved = crate::objects_gate::destinations(&ctx.objects_swy()).unwrap_or_default();
+    let objects: Vec<String> = crate::endpoints::list(&ctx.data_dir).into_iter().filter(|e| approved.contains(&e.approval)).map(|e| e.name).collect();
     Ok(json!({
         "google": {"source_a": email(Role::Source), "destination_b": email(Role::Dest)},
         "drive_presets": presets,
@@ -455,9 +456,9 @@ fn list_setups(ctx: &Ctx) -> Result<Value> {
         "saved_plan": Job::load(&ctx.data_dir)?.map(|j| json!({"plan_id": j.id, "from": j.source_email, "to": j.dest_email, "unfinished": j.needs_resume()})),
         "supported": {
             "in_app_with_you": ["Google Drive to Google Drive", "Gmail to Gmail (part of a Google source)"],
-            "command_line_preview": ["Amazon S3", "Cloudflare R2", "Oracle OCI Object Storage", "other S3-compatible storage", "Google Cloud Storage", "Azure Blob Storage", "local folder"]
+            "planned_here_started_by_the_person": ["Amazon S3", "Cloudflare R2", "Oracle OCI Object Storage", "other S3-compatible storage", "Google Cloud Storage", "Azure Blob Storage", "local folder"]
         },
-        "note": "Only Google Drive and Gmail moves run from this chat today. Object storage copies are a command-line preview: say so and point to `swytchdrive objects`; never take keys in chat: ask with one endpoint_keys field and the app saves them in the keychain."
+        "note": "You can plan a copy between two storage endpoints with draft_spec and plan_from_spec. The person starts it on the Plan screen; you cannot. Never take keys in chat: ask with one endpoint_keys field and the app saves them in the keychain."
     }))
 }
 

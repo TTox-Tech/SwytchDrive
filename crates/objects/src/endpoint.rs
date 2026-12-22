@@ -307,6 +307,14 @@ impl Endpoint {
         }
     }
 
+    /// What a person approves as a destination: the name and a hash of every setting behind it.
+    /// Another bucket, account or region under the same name is another approval.
+    pub fn approval(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let settings = serde_json::to_vec(self).expect("an endpoint is plain data");
+        format!("{}@{}", self.name, &crate::store::hex(&Sha256::digest(settings))[..16])
+    }
+
     /// `local`, `aws`, `r2`, `oci`, `other`, `gcs` or `azure`. Used in policy checks.
     pub fn kind(&self) -> &'static str {
         match &self.location {

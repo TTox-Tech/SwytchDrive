@@ -209,7 +209,7 @@ async fn list_endpoints() -> R<Vec<EndpointView>> {
         let approved = swytchdrive_core::objects_gate::destinations(&c.objects_swy()).unwrap_or_default();
         Ok(swytchdrive_core::endpoints::list(&c.data_dir)
             .into_iter()
-            .map(|saved| EndpointView { keys_saved: swytchdrive_core::endpoints::keys_saved(&saved), approved: approved.contains(&saved.name), saved })
+            .map(|saved| EndpointView { keys_saved: swytchdrive_core::endpoints::keys_saved(&saved), approved: approved.contains(&saved.approval), changed: !approved.contains(&saved.approval) && approved.iter().any(|x| swytchdrive_core::objects_gate::name_of(x) == saved.name), saved })
             .collect())
     })
     .await
@@ -223,6 +223,8 @@ struct EndpointView {
     keys_saved: bool,
     /// On the approved destination list the objects policy pack checks.
     approved: bool,
+    /// Approved once, but its settings are different now. Copies to it are blocked.
+    changed: bool,
 }
 
 /// Accounts › Test connection: one listing and one read, nothing written.
@@ -238,10 +240,10 @@ async fn endpoint_destination(name: String, approved: bool) -> R<Vec<String>> {
     blocking(move || {
         let c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
-        swytchdrive_core::endpoints::list(&c.data_dir).into_iter().find(|x| x.name == name).ok_or("No saved endpoint by that name.")?;
+        let endpoint = swytchdrive_core::endpoints::load(&c.data_dir, &name).map_err(e)?;
         let swy = c.objects_swy();
         swytchdrive_core::objects_gate::setup(&swy).map_err(e)?;
-        swytchdrive_core::objects_gate::set_destination(&swy, &name, !approved).map_err(e)
+        if approved { swytchdrive_core::objects_gate::approve(&swy, &endpoint) } else { swytchdrive_core::objects_gate::withdraw(&swy, &name) }.map_err(e)
     })
     .await
 }
@@ -253,8 +255,8 @@ async fn endpoint_remove(name: String) -> R<()> {
         let c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         let swy = c.objects_swy();
-        if swytchdrive_core::objects_gate::destinations(&swy).unwrap_or_default().contains(&name) {
-            swytchdrive_core::objects_gate::set_destination(&swy, &name, true).map_err(e)?;
+        if swytchdrive_core::objects_gate::destinations(&swy).unwrap_or_default().iter().any(|x| swytchdrive_core::objects_gate::name_of(x) == name) {
+            swytchdrive_core::objects_gate::withdraw(&swy, &name).map_err(e)?;
         }
         swytchdrive_core::endpoints::remove(&c.data_dir, &name).map(|_| ()).map_err(e)
     })
@@ -296,7 +298,7 @@ async fn save_endpoint(fields: serde_json::Map<String, serde_json::Value>, role:
         let saved = swytchdrive_core::endpoints::save(&c.data_dir, fields).map_err(e)?;
         let approved = dest.then(|| {
             let swy = c.objects_swy();
-            swytchdrive_core::objects_gate::setup(&swy).and_then(|_| swytchdrive_core::objects_gate::set_destination(&swy, &saved.name, false)).is_ok()
+            swytchdrive_core::objects_gate::setup(&swy).and_then(|_| swytchdrive_core::objects_gate::approve(&swy, &swytchdrive_core::endpoints::load(&c.data_dir, &saved.name)?)).is_ok()
         });
         Ok(EndpointSaved { saved, approved })
     })
@@ -1780,7 +1782,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, copy_again, remove_access, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, copy_again, remove_access, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec, specs::objects_status, specs::objects_start, specs::objects_verify,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, past_moves, resume_past, doctor, accounts, rules, settings_info, swytchcode_usage, export_audit, save_agent_key,
             calls, export_calls, audit_integrity, data_key, rotate_data_key, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
@@ -1803,7 +1805,7 @@ mod tests {
     /// main thread, so only instant ones may stay sync.
     #[test]
     fn commands_never_block_the_window() {
-        const SYNC_OK: &[&str] = &["start_move", "stop_move", "rules", "mail_start", "assistant_cli"];
+        const SYNC_OK: &[&str] = &["start_move", "stop_move", "rules", "mail_start", "assistant_cli", "objects_start", "objects_verify"];
         // agent_pick takes the lease and reads the scan first (quick), then calls the model via blocking().
         for src in [include_str!("main.rs"), include_str!("chat.rs"), include_str!("assistant_setup.rs"), include_str!("studio.rs"), include_str!("power.rs"), include_str!("live.rs")] {
             for (at, _) in src.match_indices("#[tauri::command]\n") {

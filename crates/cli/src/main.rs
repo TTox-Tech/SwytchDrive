@@ -438,13 +438,14 @@ fn objects(c: ObjCmd) -> Result<()> {
             if list.is_empty() {
                 println!("No approved destinations yet. Add one with: swytchdrive objects allow <endpoint.toml>");
             } else {
-                println!("Approved destinations: {}", list.join(", "));
+                println!("Approved destinations: {}", list.iter().map(|x| objects_gate::name_of(x)).collect::<Vec<_>>().join(", "));
             }
         }
         ObjCmd::Allow { endpoint, remove } => {
             let e = Endpoint::load(&endpoint)?;
             let swy = Ctx::open()?.objects_swy();
-            let list = objects_gate::set_destination(&swy, &e.name, remove)?;
+            let list = if remove { objects_gate::withdraw(&swy, &e.name)? } else { objects_gate::approve(&swy, &e)? };
+            let list: Vec<&str> = list.iter().map(|x| objects_gate::name_of(x)).collect();
             println!("{} {}.", e.name, if remove { "removed" } else { "approved" });
             println!("Approved destinations: {}", if list.is_empty() { "none".to_string() } else { list.join(", ") });
         }
@@ -457,7 +458,13 @@ fn objects(c: ObjCmd) -> Result<()> {
             }
             for e in all {
                 let keys = if e.key_vars.is_empty() { "no keys needed" } else if swytchdrive_core::endpoints::keys_saved(&e) { "keys saved" } else { "keys missing" };
-                let dest = if approved.contains(&e.name) { "approved destination" } else { "not a destination" };
+                let dest = if approved.contains(&e.approval) {
+                    "approved destination"
+                } else if approved.iter().any(|x| objects_gate::name_of(x) == e.name) {
+                    "settings changed since the approval: allow it again"
+                } else {
+                    "not a destination"
+                };
                 println!("{:<20} {:<6} {:<28} {keys:<15} {dest}", e.name, e.kind, e.bucket.as_deref().unwrap_or("-"));
             }
         }
@@ -465,8 +472,8 @@ fn objects(c: ObjCmd) -> Result<()> {
             let c = Ctx::open()?;
             let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir)?;
             let swy = c.objects_swy();
-            if objects_gate::destinations(&swy).unwrap_or_default().contains(&name) {
-                objects_gate::set_destination(&swy, &name, true)?;
+            if objects_gate::destinations(&swy).unwrap_or_default().iter().any(|x| objects_gate::name_of(x) == name) {
+                objects_gate::withdraw(&swy, &name)?;
             }
             swytchdrive_core::endpoints::remove(&c.data_dir, &name)?;
             println!("{name} forgotten: its file, keys and approval are gone. Nothing in the storage changed.");
@@ -533,7 +540,11 @@ fn objects(c: ObjCmd) -> Result<()> {
         ObjCmd::Copy { plan, approve, parallel } => {
             let p = Plan::open(&plan)?;
             let (src, dst) = stores(&p)?;
-            let mut gate = objects_gate::SwyGate::new(Ctx::open()?.objects_swy())?;
+            let ctx = Ctx::open()?;
+            // A plan the app keeps is also the window's: only one of them runs it at a time.
+            let kept = plan.canonicalize()?.parent().map(std::path::Path::to_path_buf) == swytchdrive_core::objects_plan::dir(&ctx.data_dir).canonicalize().ok();
+            let _lease = if kept { Some(swytchdrive_core::lease::Lease::take_for(&ctx.data_dir, "a storage copy")?) } else { None };
+            let mut gate = objects_gate::SwyGate::new(ctx.objects_swy())?;
             let stop = Arc::new(AtomicBool::new(false));
             let s2 = stop.clone();
             ctrlc::set_handler(move || {
@@ -1078,7 +1089,7 @@ fn run(cli: Cli) -> Result<()> {
                 for k in plan.skipped(20)? {
                     println!("  skip {}: {}", k.src.escape_debug(), k.reason.escape_debug());
                 }
-                let prefix = spec.scope.include.first().map(String::as_str).unwrap_or("");
+                let prefix = spec.scope.include.join(", ");
                 println!("From {} {prefix}", describe(a)?);
                 println!("To   {} {prefix}", describe(b)?);
                 println!("{} objects, {} to copy. {} skipped. Nothing changed yet.", p.items, human_bytes(p.bytes), p.skipped);

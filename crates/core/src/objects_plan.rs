@@ -6,9 +6,10 @@
 
 use crate::spec::{Conflicts, Method, MigrationSpec, Place};
 use anyhow::{bail, ensure, Context, Result};
+use std::sync::atomic::AtomicBool;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use swytchdrive_objects::{run, store::Route, Endpoint, Plan, Store};
+use swytchdrive_objects::{keys::Scope, run, store::Route, Plan, Store};
 
 pub const DIR: &str = "objects-plans";
 
@@ -53,23 +54,78 @@ pub fn endpoint_parts(spec: &MigrationSpec) -> Option<(&str, &str)> {
     }
 }
 
-fn load(data_dir: &Path, name: &str) -> Result<Endpoint> {
-    let saved = crate::endpoints::list(data_dir)
-        .into_iter()
-        .find(|e| e.name == name)
-        .with_context(|| format!("No saved endpoint called {name}. Add it under Accounts first."))?;
-    Endpoint::load(Path::new(&saved.path))
+/// One folder is the prefix on both sides. Several folders, or folders left out, become the plan's scope.
+fn scope(spec: &MigrationSpec) -> (String, Scope) {
+    let s = Scope { include: spec.scope.include.clone(), exclude: spec.scope.exclude.clone() };
+    match s.include.as_slice() {
+        [p] => (p.clone(), Scope { include: vec![], exclude: s.exclude }),
+        _ => (String::new(), s),
+    }
 }
 
-/// The one prefix a spec copies, used on both sides. Excludes and more than one prefix can't be
-/// expressed in one object plan yet, so they are refused rather than quietly widened.
-fn prefix(spec: &MigrationSpec) -> Result<String> {
-    ensure!(spec.scope.exclude.is_empty(), "Object storage plans can't exclude prefixes yet. Remove the excludes, or plan each prefix on its own.");
-    match spec.scope.include.as_slice() {
-        [] => Ok(String::new()),
-        [p] => Ok(p.clone()),
-        many => bail!("Object storage plans copy one prefix at a time; this spec lists {}. Keep one, or save a spec per prefix.", many.len()),
+/// How far a copy has come, for the window and `objects status`.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Status {
+    pub hash: String,
+    pub source: String,
+    pub dest: String,
+    pub items: u64,
+    pub bytes: u64,
+    pub done: u64,
+    pub failed: u64,
+    pub bytes_done: u64,
+    pub skipped: u64,
+    /// Checked at the destination and equal, and checked and different.
+    pub verified: u64,
+    pub different: u64,
+    /// The first 50 objects that failed, with the reason, and the first 50 that differ.
+    pub failures: Vec<(String, String)>,
+    pub differ: Vec<String>,
+}
+
+/// The state of the plan this spec wrote, or None when there is none.
+pub fn status(data_dir: &Path, spec: &MigrationSpec) -> Result<Option<Status>> {
+    if endpoint_parts(spec).is_none() || !path(data_dir, spec).is_file() {
+        return Ok(None);
     }
+    Ok(Some(state(&Plan::open(&path(data_dir, spec))?)?))
+}
+
+fn state(p: &Plan) -> Result<Status> {
+    let (sum, (done, failed, bytes_done), (verified, different)) = (p.summary()?, p.counts()?, p.checked()?);
+    Ok(Status {
+        hash: p.hash()?,
+        source: p.source().name.clone(),
+        dest: p.dest().name.clone(),
+        items: sum.items,
+        bytes: sum.bytes,
+        done,
+        failed,
+        bytes_done,
+        skipped: sum.skipped,
+        verified,
+        different,
+        failures: p.failures(50)?,
+        differ: p.different(50)?,
+    })
+}
+
+/// Copy what the spec's plan lists. `approved` is the hash the person saw. Objects already copied
+/// are not copied again, so the same call resumes and retries.
+pub fn copy(data_dir: &Path, spec: &MigrationSpec, approved: &str, gate: &mut dyn run::Gate, stop: &AtomicBool, on_progress: impl FnMut(&run::Progress, &str)) -> Result<Status> {
+    let _lease = crate::lease::Lease::take_for(data_dir, "a storage copy")?;
+    let plan = Plan::open(&path(data_dir, spec))?;
+    let (src, dst) = (Store::open(plan.source(), crate::endpoints::credential)?, Store::open(plan.dest(), crate::endpoints::credential)?);
+    run::copy(&plan, approved, &src, &dst, gate, &run::Options { parallel: run::DEFAULT_PARALLEL, stop }, on_progress)?;
+    state(&plan)
+}
+
+/// Check every copy at the destination against what was recorded while copying. Reads only.
+pub fn verify(data_dir: &Path, spec: &MigrationSpec, stop: &AtomicBool, on_progress: impl FnMut(u64)) -> Result<Status> {
+    let _lease = crate::lease::Lease::take_for(data_dir, "checking a storage copy")?;
+    let plan = Plan::open(&path(data_dir, spec))?;
+    run::verify_with(&plan, &Store::open(plan.dest(), crate::endpoints::credential)?, stop, on_progress)?;
+    state(&plan)
 }
 
 /// How the spec's settings apply to object storage, in plain words.
@@ -78,9 +134,7 @@ pub fn notes(spec: &MigrationSpec) -> Vec<String> {
     if spec.conflicts == Conflicts::KeepBoth {
         notes.push("Keep both works for Drive only; object storage skips names that already exist instead.".into());
     }
-    if spec.verify == crate::spec::Verify::ReadBack {
-        notes.push("After the copy, run objects verify to read every copy back.".into());
-    }
+    notes.push("Copies keep the name and the bytes. Tags, access lists, older versions and locks are not copied.".into());
     notes
 }
 
@@ -92,8 +146,9 @@ pub fn from_spec(data_dir: &Path, spec: &MigrationSpec) -> Result<Planned> {
         bail!("This builds object storage plans. A Google Drive spec is planned with Plan › Build plan.");
     };
     ensure!(spec.method == Method::Copy, "Object storage only copies.");
-    let prefix = prefix(spec)?;
-    let (se, de) = (load(data_dir, a)?, load(data_dir, b)?);
+    let _lease = crate::lease::Lease::take_for(data_dir, "planning a storage copy")?;
+    let (prefix, folders) = scope(spec);
+    let (se, de) = (crate::endpoints::load(data_dir, a)?, crate::endpoints::load(data_dir, b)?);
     let (ss, ds) = (Store::open(&se, crate::endpoints::credential)?, Store::open(&de, crate::endpoints::credential)?);
 
     let folder = dir(data_dir);
@@ -106,7 +161,7 @@ pub fn from_spec(data_dir: &Path, spec: &MigrationSpec) -> Result<Planned> {
     let out = path(data_dir, spec);
     let tmp = out.with_extension("db.new");
     let _ = std::fs::remove_file(&tmp);
-    let plan = match run::plan(&tmp, &se, &de, &prefix, &prefix, &ss, &ds) {
+    let plan = match run::plan_scoped(&tmp, &se, &de, &prefix, &prefix, folders, &ss, &ds) {
         Ok(p) => p,
         Err(e) => {
             let _ = std::fs::remove_file(&tmp);
@@ -140,7 +195,7 @@ pub fn from_spec(data_dir: &Path, spec: &MigrationSpec) -> Result<Planned> {
         path: out.display().to_string(),
         source: se.describe(),
         dest: de.describe(),
-        prefix,
+        prefix: spec.scope.include.join(", "),
         items: sum.items,
         bytes: sum.bytes,
         skipped: sum.skipped,
@@ -208,13 +263,33 @@ mod tests {
         capped.scope.max_items = Some(1);
         assert!(from_spec(d.path(), &capped).unwrap_err().to_string().contains("max_items 1"));
         assert!(!path(d.path(), &capped).exists(), "a refused plan leaves no file");
+        // Folders can be left out, and several can go in one plan.
         let mut excl = spec(&[]);
         excl.scope.exclude = vec!["docs/".into()];
-        assert!(from_spec(d.path(), &excl).unwrap_err().to_string().contains("exclude"));
-        assert!(from_spec(d.path(), &spec(&["photos/", "docs/"])).unwrap_err().to_string().contains("one prefix"));
+        assert_eq!((from_spec(d.path(), &excl).unwrap().items, from_spec(d.path(), &spec(&["photos/", "docs/"])).unwrap().items), (1, 2));
+        assert!(from_spec(d.path(), &spec(&["photos"])).unwrap_err().to_string().contains("must end with /"));
         let mut gone = spec(&[]);
         gone.destination = Place::Endpoint { name: "missing".into() };
         assert!(from_spec(d.path(), &gone).unwrap_err().to_string().contains("No saved endpoint called missing"));
+        struct Yes(Vec<run::Intent>);
+        impl run::Gate for Yes {
+            fn allow(&mut self, i: &run::Intent) -> Result<()> {
+                self.0.push(i.clone());
+                Ok(())
+            }
+        }
+        // The window's whole path: plan, start with the hash that was shown, check, find a change.
+        let (s, stop, mut gate) = (spec(&["photos/", "docs/"]), AtomicBool::new(false), Yes(vec![]));
+        assert_eq!(status(d.path(), &spec(&["music/"])).unwrap(), None);
+        let p = from_spec(d.path(), &s).unwrap();
+        assert!(copy(d.path(), &s, &"0".repeat(64), &mut gate, &stop, |_, _| {}).is_err(), "another hash is another plan");
+        let r = copy(d.path(), &s, &p.hash, &mut gate, &stop, |_, _| {}).unwrap();
+        assert_eq!((r.items, r.done, r.failed, r.verified), (2, 2, 0, 0));
+        assert_eq!(gate.0[0].dest, crate::endpoints::load(d.path(), "new").unwrap().approval(), "policy sees the settings, not only the name");
+        std::fs::write(d.path().join("disk-new/docs/c.txt"), "X").unwrap();
+        let v = verify(d.path(), &s, &stop, |_| {}).unwrap();
+        assert_eq!((v.verified, v.different, v.differ), (1, 1, vec!["docs/c.txt".to_string()]));
+        assert_eq!(status(d.path(), &s).unwrap().unwrap().different, 1);
         let mut drive = spec(&[]);
         drive.source = Place::GoogleDrive { account: "a@example.com".into() };
         assert!(from_spec(d.path(), &drive).is_err());
