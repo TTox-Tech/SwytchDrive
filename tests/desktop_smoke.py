@@ -64,15 +64,23 @@ with sync_playwright() as pl:
         if(window.delayProbe) return new Promise(resolve=>window.finishProbe=resolve);
         return opts.which==='hermes';
       }
-      window.library ??= {revision:'', active:[], versions:[]};
-      if(name==='studio_library') return library;
-      if(name==='studio_preview') return {before:1,after:0,held:1,sample:[['file.pdf','Review']],revision:library.revision};
+      window.library ??= {revision:'', active:[], versions:[], changes:[]};
+      if(name==='studio_library') return structuredClone(library);
+      if(name==='studio_preview') return {before:1,after:0,held:1,sample:[['Legal/file <b>.pdf','Review']],revision:library.revision};
       if(name==='studio_update') {
-        if(opts.operation==='activate') library.active.push(opts.rule);
-        if(opts.operation==='retire') library.active=[];
-        library.versions.unshift(opts.rule);
-        return library;
+        window.ruleUpdate=opts;
+        if(opts.revision!==library.revision) throw 'stale';
+        const named = r => r.name===opts.rule.name;
+        if(opts.operation==='activate') library.active=[...library.active.filter(r=>JSON.stringify(r)!==JSON.stringify(opts.replaces)), opts.rule];
+        if(opts.operation==='retire') library.active=library.active.filter(r=>!named(r));
+        if(opts.operation==='forget') library.versions=library.versions.filter(r=>!named(r));
+        else library.versions.unshift(opts.rule);
+        library.changes=[{at:'2026-12-20T10:00:00Z',operation:opts.replaces ? 'replace' : opts.operation,rule:opts.rule},...(library.changes??[])];
+        library.revision+='x';
+        return structuredClone(library);
       }
+      if(name==='studio_validate') { if(window.packEdited) throw 'CLI rules differ from this build: synthetic-secret'; return null; }
+      if(name==='rules') return [{id:'sd-allow-only-migration-methods',effect:'ALLOW',targets:['drive.*'],text:'x'},{id:'sd-never-delete',effect:'BLOCK',targets:['drive.*'],text:'x'},{id:'sd-mail-never-send',effect:'BLOCK',targets:['gmail.*'],text:'x'}];
       if(name==='studio_suggest') return {name:'Suggested',type:'PDF',folder:'Tax',effect:'Review',action:'Any'};
       if(name==='children') return [{id:'sub',name:'Child',files:1,restricted:0,size:'1 MB'}];
       // Saved chats, like the app's per-account store: kept in sessionStorage so a reload keeps them.
@@ -115,13 +123,14 @@ with sync_playwright() as pl:
       if(name==='setup') { window.workspace=opts.workspaceName; window.attempts++; throw 'synthetic-secret'; }
       if(name==='swytchcode_logout') { window.loggedOut=true; window.loggedIn=false; sessionStorage.setItem('signedOut','1'); return null; }
       if(name==='change_workspace') { window.workspace=opts.name; return null; }
-      if(name==='calls') return {total:3, matched:3, rows:[{at:'2026-12-20T10:00:00Z',actor:'app',tool:'drive.files.copy',target:'item-1',decision:'ALLOW',result:'Succeeded',ms:120}]};
+      if(name==='export_calls' || name==='export_audit') { window.exported=[name, opts]; return {path:'/data/swytchdrive/exports/calls.csv', count:3}; }
+      if(name==='calls') { window.callsAsked=opts; return {total:3, matched:3, rows:[{at:'2026-12-20T10:00:00Z',actor:'app',tool:'drive.files.copy',target:'item-1',decision:'ALLOW',result:'Succeeded',ms:120}]}; }
       if(name==='audit_integrity') return window.chainBreaks ? {lines:3,before_chain:0,unreadable:0,breaks:[2],head:'ab'} : {lines:3,before_chain:1,unreadable:0,breaks:[],head:'ab'};
       if(name==='signed_report') return {path:'/data/swytchdrive/exports/report-20261220.json', signer:'0123456789abcdef0123.fedcba'};
       if(name==='export_diagnostics') return {count:12, path:'/data/swytchdrive/exports/diagnostics-20261220.json'};
       if(name==='data_key') return window.dataKey ??= '3f9a0c1d2e4b5a67';
       if(name==='rotate_data_key') { window.dataKey = '8c21de07f4a9b310'; return {retired:'3f9a0c1d2e4b5a67', current:window.dataKey, rewritten:6}; }
-      if(name==='settings_info') return {data_dir:'/data/swytchdrive',project:'/data/swytchdrive/swy-project',telegram:false};
+      if(name==='settings_info') return {data_dir:'/data/swytchdrive',project:'/data/swytchdrive/swy-project',telegram:false,version:'0.9.0',month_calls:40};
       if(name==='list_endpoints') return window.endpoints ?? [];
       if(name==='forget_endpoint_keys') { window.forgotKeys = opts.name; return null; }
       if(name==='endpoint_test') return {listed:3,more:false,read_ok:true,guards_overwrite:true,keeps_metadata:true,pins_reads:false};
@@ -144,7 +153,7 @@ with sync_playwright() as pl:
       if(name==='agent_ask') return window.askReq ?? null;
       if(name==='save_endpoint_keys') { window.savedKeys = opts; return null; }
       if(name==='agent_ask_clear') { window.askReq=null; window.askCleared=(window.askCleared||0)+1; return null; }
-      if(name==='replace_policy_pack') { window.packDiffers=false; window.replaced=true; return 'policies-1.json'; }
+      if(name==='replace_policy_pack') { window.packDiffers=false; window.packEdited=false; window.replaced=true; return 'policies-1.json'; }
       if(name==='doctor') return {demo:location.search==='?demo',cli:true,configured:true,token:false,locked:!!sessionStorage.getItem('locked'),session:sessionStorage.getItem('signedOut') && !window.loggedIn ? null : 'test'};
       if(name==='connect' && window.retry==='failed') throw 'Browser launch failed. synthetic-secret';
       if(name==='connect' && window.retry) return privateLink;
@@ -183,15 +192,17 @@ with sync_playwright() as pl:
     };
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
     """)
-    places = {"studio": "policies", "security": "policies", "log": "activity", "power": "activity", "accounts": "accounts", "settings": "settings"}
+    places = {"rules": "policies", "policy": "policies", "history": "policies", "moves": "activity", "calls": "activity", "files": "activity", "accounts": "accounts", "pairs": "accounts", "settings": "settings"}
     def visit(screen):
         """Open a screen the way a person does: its place in the menu, then its tab or step link."""
         page.locator(f"#nav [data-place={places.get(screen, 'console')}]").click()
         page.locator("#main h1").first.wait_for()
         link = page.locator(f".links [data-go={screen}]")
+        if page.evaluate("location.hash") == f"#/{screen}":
+            return
         if link.count():
             link.click()
-        elif screen not in ("accounts", "settings", "console"):  # Agentic: the chat has no step links
+        elif screen not in ("accounts", "settings", "console", "rules", "moves"):  # Agentic: the chat has no step links
             page.evaluate("name => import('/js/app.js').then(a => a.go(name))", screen)
         page.wait_for_function("name => location.hash === `#/${name}`", arg=screen)
     page.goto("http://localhost/index.html")
@@ -207,83 +218,88 @@ with sync_playwright() as pl:
     visit("accounts")
     page.wait_for_function("queue.length===2")
     page.evaluate("queue[1]({source:{email:'a@example.org',used:0},dest:{email:'b@example.org',used:0}})")
-    page.get_by_text("Both connected", exact=True).wait_for()
+    accounts = page.get_by_role("table", name="Accounts")
+    accounts.get_by_role("button", name="b@example.org").wait_for()
     page.evaluate("queue[0]({source:null,dest:null})")
-    assert page.locator("#main .accounts").count() == 1
+    assert accounts.locator("tbody tr").count() == 2
     assert page.evaluate("import('/js/state.js').then(m=>m.S.accounts.dest.email)") == "b@example.org"
-    def preset_click(name):
-        page.get_by_role("button", name=name, exact=True).click()
-    preset_click("Drive presets")
-    preset_click("New preset")
-    page.get_by_label("Preset name").fill("Home")
-    assert page.get_by_label("Source email", exact=True).input_value()=="a@example.org"
-    preset_click("Save preset")
-    preset_click("Duplicate")
-    page.get_by_label("Preset name").fill("Work")
-    page.get_by_label("Destination email", exact=True).fill("A@example.org")
-    preset_click("Save preset")
-    page.get_by_text("Enter two different email addresses.").wait_for()
-    page.get_by_label("Destination email", exact=True).fill("c@example.org")
-    preset_click("Save preset")
-    work = page.locator("dialog section").filter(has_text="Work")
-    work.get_by_text("Use preset").click()
-    page.get_by_text("Account B differs.", exact=False).wait_for()
-    assert page.locator(".accounts .who").last.inner_text()=="b@example.org"
-    work.get_by_text("Archive", exact=True).click()
-    page.get_by_text("Archived presets").click()
-    preset_click("Restore")
-    work.get_by_text("Edit", exact=True).click()
-    page.get_by_label("Preset name").fill("Office")
-    preset_click("Save preset")
-    page.locator("dialog section").filter(has_text="Office").wait_for()
-    page.locator("dialog").get_by_role("button", name="Close",exact=True).click()
+    def press(name, where=page):
+        where.get_by_role("button", name=name, exact=True).click()
+    popup = page.locator("dialog")
+    visit("pairs")
+    press("New pair")
+    popup.get_by_label("Name").fill("Home")
+    assert popup.get_by_label("From", exact=True).input_value() == "a@example.org"
+    press("Save", popup)
+    press("Home")
+    press("Duplicate", popup)
+    popup.last.get_by_label("Name").fill("Work")
+    popup.last.get_by_label("To", exact=True).fill("A@example.org")
+    press("Save", popup.last)
+    page.get_by_text("Type two different email addresses.").wait_for()
+    popup.last.get_by_label("To", exact=True).fill("c@example.org")
+    press("Save", popup.last)
+    pair = lambda name: page.locator("tbody tr").filter(has_text=name)
+    pair("Work").wait_for()
+    popup.wait_for(state="hidden")
+    press("Work")
+    press("Archive", popup)
+    page.locator("summary", has_text="Archived pairs").click()
+    press("Restore")
+    page.wait_for_function("!document.querySelector('details.stay')")
+    press("Work")
+    popup.get_by_label("Name").fill("Office")
+    press("Save", popup)
+    pair("Office").wait_for()
+    # Using a pair asks only for the side that is not signed in yet, and never changes an account by itself.
+    press("Use", pair("Office"))
+    assert popup.get_by_label("Google account email").input_value() == "c@example.org"
+    popup.get_by_text("takes the place of b@example.org", exact=False).wait_for()
+    press("Cancel", popup)
+    assert page.evaluate("import('/js/state.js').then(m=>m.S.accounts.dest.email)") == "b@example.org"
+    print("PASS saved pairs: new, duplicate, two different emails, archive, restore, rename, use")
+    # Signing in to Google: the one-time link never shows unless no browser could be opened.
+    page.evaluate("window.googleBoth={source:null,dest:null}")
     visit("accounts")
-    page.wait_for_function("queue.length===3")
-    page.evaluate("queue[2]({source:null,dest:null})")
-    preset_click("Drive presets")
-    page.locator("dialog section").filter(has_text="Office").get_by_text("Use preset").click()
-    assert page.locator(".accounts input").last.input_value()=="c@example.org"
-    assert page.evaluate("sessionStorage.getItem('drive-email-dest')") is None
-    print("PASS create, duplicate, edit, archive, restore, conflict and draft-only preset use")
-    page.locator('input[type=email]').first.fill('a@example.org')
-    page.get_by_text("Connect A in browser", exact=True).click()
-    page.get_by_text("Missing sign-in link.", exact=False).wait_for()
-    assert "synthetic-secret" not in page.locator("body").inner_text()
-    page.locator('input[type=email]').last.fill('b@example.org')
+    page.get_by_role("heading", name="No accounts yet").wait_for()
+    press("Add account", page.locator("#main"))
+    assert popup.get_by_label("Used for").input_value() == "source"
+    popup.get_by_label("Account type").select_option("google")
+    popup.get_by_label("Google account email").fill("a@example.org")
+    press("Add", popup)
+    popup.get_by_text("Missing sign-in link.", exact=False).wait_for()
     page.evaluate("window.retry = 'failed'")
-    page.get_by_text("Connect A in browser", exact=True).click()
-    page.get_by_text("Browser launch failed.", exact=False).wait_for()
+    press("Add", popup)
+    popup.get_by_text("Browser launch failed.", exact=False).wait_for()
     assert "synthetic-secret" not in page.locator("body").inner_text()
-    assert not page.get_by_text("Cancel sign-in", exact=True).count()
     page.evaluate("window.retry = true")
-    page.get_by_text("Connect A in browser", exact=True).click()
-    page.get_by_text("Sent to your browser.", exact=False).wait_for()
+    press("Add", popup)
+    popup.get_by_text("Finish the Google sign-in for a@example.org in your browser.").wait_for()
     assert not page.get_by_label("Sign-in link").count()
-    page.get_by_role("button", name="Cancel sign-in").click()
-    page.get_by_text("Sign-in cancelled.", exact=True).wait_for()
-    assert page.locator('input[type=email]').first.input_value() == 'a@example.org'
+    press("Cancel", popup)
     page.evaluate("window.retry = 'manual'")
-    page.get_by_text("Connect A in browser", exact=True).click()
-    page.get_by_text("did not open by itself", exact=False).wait_for()
+    press("Add account", page.locator("#main"))
+    popup.get_by_label("Account type").select_option("google")
+    popup.get_by_label("Google account email").fill("a@example.org")
+    press("Add", popup)
+    page.get_by_label("Sign-in link").wait_for()
     assert page.get_by_label("Sign-in link").input_value().endswith("synthetic-secret")
-    assert not page.get_by_text("Sent to your browser.", exact=False).count()
-    assert "synthetic-secret" not in page.evaluate("JSON.stringify(sessionStorage)")
-    page.get_by_role("button", name="Cancel sign-in").click()
-    page.get_by_text("Sign-in cancelled.", exact=True).wait_for()
-    assert not page.get_by_label("Sign-in link").count()
+    assert "synthetic-secret" not in page.evaluate("JSON.stringify({...sessionStorage, ...localStorage})")
+    press("Cancel", popup)
+    page.get_by_label("Sign-in link").wait_for(state="detached")
     page.reload()
     page.wait_for_function("queue.length===1")
-    page.evaluate("queue[0]({source:null,dest:null})")
-    page.get_by_text("Email restored.", exact=False).first.wait_for()
-    assert page.locator('input[type=email]').first.input_value() == 'a@example.org'
-    assert page.locator('input[type=email]').last.input_value() == 'b@example.org'
-    assert page.get_by_text("Scan account A", exact=True).is_disabled()
-    assert "synthetic-secret" not in page.evaluate("JSON.stringify(sessionStorage)")
-    page.get_by_text("Refresh", exact=True).click()
-    page.wait_for_function("queue.length===2")
-    page.evaluate("queue[1]({source:{email:'verified@example.org',used:0},dest:null})")
-    page.get_by_text("verified@example.org", exact=True).wait_for()
-    assert "a@example.org" not in page.evaluate("JSON.stringify(sessionStorage)")
+    page.evaluate("queue[0]({source:{email:'verified@example.org',used:'3 KB',limit:'15 GB',free:'14 GB'},dest:null})")
+    page.get_by_role("button", name="verified@example.org").wait_for()
+    page.evaluate("window.googleBoth={source:{email:'verified@example.org',used:'3 KB',limit:'15 GB',free:'14 GB'},dest:null}")
+    press("verified@example.org")
+    page.get_by_text("3 KB of 15 GB used", exact=True).wait_for()
+    press("Disconnect")
+    page.get_by_role("heading", name="Disconnect verified@example.org?").wait_for()
+    press("Cancel", popup)
+    press("Accounts /")
+    page.get_by_role("table", name="Accounts").wait_for()
+    page.evaluate("window.googleBoth=null; window.retry=undefined")
     page.evaluate("""async () => {
       const {signInLink} = await import('/js/ui.js');
       Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async text => { window.copied = text; }}});
@@ -314,19 +330,20 @@ with sync_playwright() as pl:
     page.set_viewport_size({"width":800,"height":600})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.set_viewport_size({"width":1280,"height":800})
-    visit("power")
+    tab = "name => import('/js/app.js').then(m => m.go('settings', {tab: name}))"
+    page.evaluate(tab, "device")
+    press("View", page.locator(".line", has_text="Diagnostics"))
     page.locator("#activity").get_by_text("doctor", exact=True).first.wait_for()
     page.evaluate("events.progress.forEach(fn=>fn({payload:{done:4,total:10,current:'synthetic-secret'}}))")
     page.locator("#activity").get_by_text("4/10", exact=False).wait_for()
     assert "synthetic-secret" not in page.locator("#activity").inner_text()
-    page.get_by_label("Console command").fill("swy whoami; id")
-    page.get_by_role("button", name="Run", exact=True).click()
-    assert page.evaluate("window.ran") is None
-    page.get_by_role("button", name="Check access").click()
-    page.get_by_label("Console command").press("Enter")
+    # Advanced runs a fixed list of read-only commands. There is no box to type one.
+    page.evaluate(tab, "advanced")
+    assert not page.locator("#main input").count()
+    press("Run", page.locator("tr", has_text="swy whoami"))
     page.get_by_text("Another task is running", exact=False).wait_for()
     assert page.evaluate("window.ran") == "swy whoami"
-    assert "synthetic-secret" not in page.locator("#transcript").inner_text()
+    assert "synthetic-secret" not in page.locator("#command-output").inner_text()
     visit("console")
     assert "undefined" not in page.locator("#main").inner_text()
     page.evaluate("import('/js/state.js').then(m=>{m.S.scan={};m.setAssistant('hermes')})")
@@ -475,7 +492,7 @@ with sync_playwright() as pl:
     page.wait_for_function("document.querySelector('.setup option').textContent === 'Hermes, found here'")
     page.get_by_text("What the agent sees").click()
     assert "never reach it" in page.locator("#agent-sees").inner_text()
-    assert page.get_by_role("switch", name="Private names").is_visible()
+    assert page.get_by_role("switch", name="Hide names from the agent").is_visible()
     assert page.evaluate("localStorage.getItem('assistant-mode')") is None
     # Manual opens the steps and is saved in the app's settings, not only the window.
     page.get_by_role("radio", name="Manual", exact=False).check()
@@ -492,7 +509,8 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Open SwytchDrive").click()
     page.get_by_role("heading", name="Connect Hermes").wait_for()
     page.get_by_role("button", name="Sign in with ChatGPT").click()
-    page.get_by_text("Signed in.", exact=True).wait_for()
+    page.get_by_text("From your ChatGPT plan", exact=True).wait_for()
+    page.wait_for_function("!document.querySelector('#main').textContent.includes('Finish the sign-in')")
     assert page.evaluate("window.loginRequested")
     assert not page.get_by_role("button", name="Sign in with ChatGPT").is_visible()
     assert not page.get_by_text("Advanced", exact=True).is_visible()
@@ -504,7 +522,7 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Install OpenClaw").click()
     assert page.evaluate("window.installed") == {"which":"openclaw"}
     page.get_by_text("OpenClaw found", exact=True).wait_for()
-    assert page.get_by_label("Assistant gateway key").is_visible()
+    assert page.get_by_label("Connection key").is_visible()
     # "Not you?": sign out here, then sign in with the right account.
     page.get_by_role("button", name="Back", exact=True).click()
     page.get_by_role("button", name="Not you?").click()
@@ -797,47 +815,58 @@ with sync_playwright() as pl:
     page.evaluate("window.endpoints=[]; window.specStore=null; import('/js/movedraft.js').then(m=>Object.assign(m.D, {source:null, destination:null, include:[], name:''}))")
     print("PASS an endpoint spec builds its object storage plan in the window: counts, route, skips, hash and the copy command")
     # Settings holds what Setup no longer shows: workspace, device details, Drive app, Start/Stop.
-    page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'connections'}))")
+    page.evaluate(tab, "connections")
     page.get_by_text("/data/swytchdrive/swy-project", exact=True).wait_for()
-    page.locator("#workspace-name").fill("my-drive")
-    page.get_by_role("button", name="Use this workspace").click()
-    page.get_by_text("Workspace changed.", exact=True).wait_for()
+    setrow = lambda label: page.locator("#main .line").filter(has=page.get_by_text(label, exact=True)).first
+    setrow("Usage this month").get_by_text("40 calls from this computer").wait_for()
+    press("Change", setrow("Workspace"))
+    popup.get_by_label("Workspace").fill("my-drive")
+    press("Change", popup)
+    page.get_by_text("Workspace changed.", exact=False).wait_for()
     assert page.evaluate("workspace") == "my-drive"
-    page.get_by_role("navigation", name="Settings categories").get_by_role("button", name="Google accounts").click()
-    page.get_by_text("Google Drive app (workspace owner only)").click()
-    page.get_by_text("Start Drive app authorization").click()
-    page.get_by_text("Provider setup required", exact=False).wait_for()
+    press("Set up", setrow("Google sign-in app"))
+    press("Continue in browser", popup)
+    popup.get_by_text("Provider setup required", exact=False).wait_for()
     page.evaluate("window.operatorReady=true")
-    page.get_by_text("Start Drive app authorization").click()
-    page.get_by_text("Complete the authorization there", exact=False).wait_for()
+    press("Continue in browser", popup)
+    page.get_by_text("Google opened in your browser. Finish there", exact=False).wait_for()
+    page.keyboard.press("Escape")
     page.evaluate("window.operatorReady=false")
-    page.get_by_role("navigation", name="Settings categories").get_by_role("button", name="Device").click()
-    page.get_by_text("setup ready", exact=False).wait_for()
+    categories = page.get_by_role("navigation", name="Settings sections")
+    press("This computer", categories)
+    page.get_by_text("SwytchDrive 0.9.0", exact=True).wait_for()
+    press("View", setrow("Keyboard"))
     page.get_by_text("Console, Accounts, Policies, Activity", exact=True).wait_for()
-    page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'assistant'}))")
-    page.get_by_role("radio", name="Hermes").check()
-    page.get_by_text("Advanced", exact=True).first.click()
-    page.get_by_role("button", name="Start Hermes").wait_for()
-    draft = page.get_by_label("Assistant API key")
-    page.get_by_role("button", name="Test connection").click()
-    page.get_by_text("Model replied", exact=False).wait_for()
+    page.keyboard.press("Escape")
+    press("Approvals", categories)
+    press("Set up", setrow("On your phone"))
+    popup.get_by_text("swytchdrive approvals telegram", exact=True).wait_for()
+    page.keyboard.press("Escape")
+    # The agent's own program: test it, forget its key, and never keep a typed key in the page.
+    page.evaluate("window.hermes={...window.hermes, running:true}")
+    page.evaluate(tab, "assistant")
+    press("Setup", setrow("Agent"))
+    press("Test", setrow("Local connection"))
+    page.get_by_text("The agent answered.").wait_for()
     assert page.evaluate("window.tested") == {"which":"hermes"}
-    page.get_by_role("button", name="Forget saved key").last.click()
-    page.get_by_role("button", name="Forget key", exact=True).click()
-    page.get_by_text("No saved gateway key.").wait_for()
+    press("Forget", setrow("Connection key"))
+    press("Forget", popup)
+    setrow("Connection key").get_by_text("Not saved", exact=True).wait_for()
     assert page.evaluate("window.forgot") == {"which":"hermes"}
-    draft.fill("synthetic-secret")
-    probe = page.get_by_role("button", name="Check local port")
-    probe.click()
-    page.get_by_text("Port open.", exact=False).wait_for()
+    press("Add key", setrow("Connection key"))
+    popup.locator("input[type=password]").fill("synthetic-secret")
+    press("Cancel", popup)
+    assert "synthetic-secret" not in page.content()
+    # The agent changes while its status is still being read: the late answer belongs to the old one.
     page.evaluate("window.delayProbe=true")
-    probe.click()
-    page.get_by_role("radio", name="OpenClaw").check()
-    assert draft.input_value() == ""
-    page.evaluate("window.finishProbe(true); window.delayProbe=false")
-    page.wait_for_function("!document.querySelector('[aria-busy=true]')")
-    assert not page.get_by_text("Port open.", exact=False).count()
-    print("PASS Settings: workspace change, Drive app, device details, Hermes Advanced")
+    page.get_by_role("combobox", name="Agent").select_option("openclaw")
+    page.wait_for_function("!!window.finishProbe")
+    page.evaluate("window.delayProbe=false; import('/js/state.js').then(m=>{m.setAssistant('hermes'); return import('/js/app.js')}).then(a=>a.go('settings',{focus:false}))")
+    setrow("ChatGPT").wait_for()
+    page.evaluate("window.finishProbe(true)")
+    page.wait_for_timeout(200)
+    assert page.get_by_role("combobox", name="Agent").input_value() == "hermes" and page.locator(".linelist").count() == 1
+    print("PASS Settings: workspace, usage, Google sign-in app, shortcuts, phone approval, the agent's program and key")
     page.evaluate("localStorage.setItem('assistant','none'); sessionStorage.removeItem('signedOut'); sessionStorage.removeItem('settings')")
     page.goto("http://localhost/index.html")
     page.wait_for_function("queue.length===1")
@@ -861,76 +890,107 @@ with sync_playwright() as pl:
     page.get_by_label("Sign-in link").wait_for()
     page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source=window.keptSource; window.googleBoth=null})")
     print("PASS device login, tenant, Gmail under a Google source and operator handoffs")
-    page.evaluate("window.hermes = {...window.hermes, running: true, sandbox: {state: 'sandboxed'}}")
+    page.evaluate("window.hermes = {...window.hermes, running: true, sandbox: {state: 'sandboxed'}}; import('/js/state.js').then(m=>m.setAssistant('hermes'))")
     visit("settings")
-    page.get_by_role("navigation", name="Settings categories").get_by_role("button", name="Agent", exact=True).click()
-    page.get_by_text("The agent's model (run by your AI provider) sees", exact=False).wait_for()
-    # SE-7: Private names is one switch; the disclosure says what changes.
-    page.get_by_role("switch", name="Private names").check()
-    page.get_by_text("Saved. The agent now sees refs, kinds and sizes only.", exact=True).wait_for()
-    page.get_by_text("Private names is on: the agent's model", exact=False).wait_for()
+    page.evaluate(tab, "agent")
+    page.get_by_text("The model behind the agent sees your messages, account emails, counts, sizes, and file and folder names.", exact=False).wait_for()
+    # SE-7: hiding names is one switch; the line under it says what changes.
+    hide = page.get_by_role("switch", name="Hide names from the agent")
+    hide.check()
+    page.get_by_text("counts, sizes and file types.", exact=False).wait_for()
     assert page.evaluate("window.privateNames") is True
-    page.get_by_role("switch", name="Private names").uncheck()
-    page.get_by_text("Turn on Private names to keep names on this computer.", exact=False).wait_for()
+    hide.uncheck()
+    page.get_by_text("sizes, and file and folder names.", exact=False).wait_for()
     assert page.evaluate("window.privateNames") is False
-    print("PASS Private names switch and what-the-agent-sees disclosure")
-    page.get_by_role("radio", name="OpenClaw").check()
-    page.get_by_role("radio", name="Hermes").check()
-    page.get_by_text("Hermes found", exact=True).wait_for()
-    page.get_by_text("Sandboxed", exact=True).wait_for()
+    print("PASS Hide names switch and what the agent sees")
+    press("Setup", setrow("Agent"))
+    page.get_by_text("Runs without access to your keys or data folder", exact=True).wait_for()
     page.evaluate("window.hermes.sandbox = {state: 'open', why: 'bubblewrap is not installed'}")
-    page.get_by_role("radio", name="OpenClaw").check()
-    page.get_by_role("radio", name="Hermes").check()
-    page.get_by_text("Not sandboxed", exact=True).wait_for()
-    page.get_by_text("bubblewrap is not installed. Its tools", exact=False).wait_for()
-    print("PASS agent lock-down status in Settings")
-    page.get_by_text("Advanced", exact=True).click()
-    page.get_by_role("button", name="Check local port").click()
-    page.get_by_text("Port open.", exact=False).wait_for()
-    print("PASS manual gateway check, provider change, stale results and no-key probe")
+    page.evaluate(tab, "agent")
+    press("Setup", setrow("Agent"))
+    page.get_by_text("Not closed off: bubblewrap is not installed", exact=True).wait_for()
+    print("PASS the agent's limits in Settings")
     def click(label):
         page.locator("#main").get_by_role("button", name=label, exact=True).click()
 
-    visit("studio")
-    page.get_by_label("Rule name").fill("<b>Review</b>")
-    click("Save version")
-    assert page.locator("#main h3").inner_text() == "<b>Review</b>"
-    click("Restore")
-    click("JSON")
-    page.get_by_label("Draft JSON").fill('{"effect":"Allow"}')
-    click("Check draft")
-    page.locator("#main [role=alert]").get_by_text("Check the name", exact=False).wait_for()
-    click("Templates")
-    page.locator("#main").get_by_text("Use template").first.click()
-    click("Simulate")
+    # A rule: typed names stay text, only the five fields pass as JSON, nothing is on until asked twice.
+    page.evaluate("import('/js/state.js').then(m=>{m.S.scan=null; m.S.picked.clear()})")
+    visit("rules")
+    page.get_by_role("heading", name="No rules of your own yet").wait_for()
+    click("New rule")
+    click("Save and turn on")
+    page.get_by_text("Give the rule a name first.").wait_for()
+    page.get_by_label("Name", exact=True).fill("<b>Review</b>")
+    click("Save, keep off")
+    page.get_by_role("button", name="<b>Review</b>", exact=True).wait_for()
+    on = page.get_by_role("switch", name="Use <b>Review</b>")
+    assert not on.is_checked() and page.evaluate("library.active.length") == 0
+    on.click()
+    press("Cancel", popup)
+    assert not on.is_checked() and page.evaluate("library.active.length") == 0
+    on.click()
+    press("Turn on", popup)
+    page.wait_for_function("document.querySelector('#main [role=switch]').checked")
+    page.get_by_role("button", name="<b>Review</b>", exact=True).click()
+    click("Edit as JSON")
+    popup.get_by_label("Edit as JSON").fill('{"effect":"Allow"}')
+    press("Use this", popup)
+    popup.get_by_text("This is not a valid rule.", exact=False).wait_for()
+    press("Cancel", popup)
+    page.get_by_label("Folder name contains").fill("Private")
+    click("Save changes")
+    press("Turn on", popup)
+    page.locator("#main tbody").get_by_text("All files in folders with “Private” in the name", exact=True).wait_for()
+    assert page.evaluate("library.active.map(r=>r.folder)") == ["Private"], "the version that was on is replaced, not added to"
+    click("Try your rules")
     assert page.locator("#main tbody tr").count() == 6
     assert page.locator("#main tbody .pending").count() == 1
-    click("Rehearse migration")
-    click("Confirm sample scope")
-    click("Finish simulation")
-    click("View sample report")
-    assert '"liveOperations": 0' in page.get_by_label("Sample report", exact=True).input_value()
-    click("Back to draft")
-    click("Simulate")
-    click("Edit sample actions")
-    click("Select all")
-    click("Exclude")
-    click("Save preset")
-    click("Copy")
-    click("Restore preset")
-    click("Test against draft")
-    assert page.locator("#main tbody").get_by_text("Excluded").count() == 6
-    assert page.get_by_text("Check real inventory").is_enabled()
-    visit("security")
-    page.get_by_text("Before a migration").wait_for()
-    assert not page.evaluate("Boolean(window.checked)")
-    click("Run read-only checks")
-    page.get_by_text("1.00 GiB free on B", exact=False).wait_for()
-    page.get_by_text("Workspace enforcement is unverified.", exact=False).wait_for()
-    click("Run read-only checks")
-    page.get_by_text("Checks incomplete.", exact=False).wait_for()
+    page.get_by_label("Action for Return.pdf").select_option("Transfer")
+    page.get_by_text("Owner changed", exact=True).last.wait_for()
+    visit("history")
+    page.get_by_text("Changed while on. Folder: every folder to Private", exact=True).wait_for()
+    visit("rules")
+    page.get_by_role("switch").click()
+    press("Turn off", popup)
+    page.wait_for_function("!document.querySelector('#main [role=switch]').checked")
+    # The agent only fills in the form.
+    click("New rule")
+    page.get_by_label("Or describe it").fill("Review PDFs")
+    click("Fill in")
+    page.wait_for_function("document.querySelector('#main h1').textContent === 'Suggested'")
+    assert page.get_by_label("File type").input_value() == "PDF" and page.evaluate("library.active.length") == 0
+    page.get_by_text("Scan an account to see which files", exact=False).wait_for()
+    visit("rules")
+    page.get_by_role("button", name="<b>Review</b>", exact=True).click()
+    click("Remove")
+    press("Remove", popup)
+    page.get_by_role("heading", name="No rules of your own yet").wait_for()
+    click("Start from a template")
+    popup.get_by_role("button").first.wait_for()
+    page.keyboard.press("Escape")
+    print("PASS rules: text only, strict JSON, on and off ask first, a change replaces, history, agent draft, remove")
+    visit("policy")
+    page.get_by_text("The installed policy matches this version", exact=True).wait_for()
+    page.get_by_role("row", name="Delete files").get_by_text("Blocked").wait_for()
+    page.evaluate("window.packEdited=true")
+    click("Check again")
+    page.get_by_text("The installed policy is different", exact=True).wait_for()
     assert "synthetic-secret" not in page.locator("#main").inner_text()
-    assert "1.00 GiB" not in page.locator("#main").inner_text()
+    click("Back it up and use this version's")
+    press("Cancel", popup)
+    assert not page.evaluate("Boolean(window.replaced)")
+    click("Back it up and use this version's")
+    press("Back up and replace", popup)
+    page.get_by_text("The installed policy matches this version", exact=True).wait_for()
+    assert page.evaluate("window.replaced")
+    assert not page.evaluate("Boolean(window.checked)"), "the account check runs only when asked for"
+    click("Safety check")
+    page.get_by_text("1.0 GiB free in the new account.", exact=False).wait_for()
+    page.get_by_text("SwytchDrive cannot read those.", exact=False).wait_for()
+    click("Check again")
+    page.get_by_role("row", name="Accounts").get_by_text("Failed").wait_for()
+    assert "synthetic-secret" not in page.locator("#main").inner_text() and "1.0 GiB" not in page.locator("#main").inner_text()
+    print("PASS Swytchcode policy in words, an edited policy is named, safety check hides raw errors")
     page.evaluate("""async () => {
       const {S} = await import('/js/state.js');
       S.accounts.source={email:'pilot@example.org'};
@@ -965,27 +1025,15 @@ with sync_playwright() as pl:
     page.get_by_label("Search folders").fill("Alpha")
     click("Invert")
     assert page.evaluate("import('/js/state.js').then(m=>Array.from(m.S.picked))") == ["1"]
-    print("PASS isolated draft, synthetic simulation, presets, security and inventory scope")
-    click("Test against my rules")
-    click("Review activation")
-    page.get_by_role("button", name="Cancel", exact=True).click()
-    assert page.evaluate("library.active.length")==0
-    click("Review activation")
-    page.get_by_role("button", name="Activate locally", exact=True).click()
-    click("Retire")
-    page.get_by_role("button", name="Retire locally", exact=True).click()
-    click("Builder")
-    click("Assistant draft")
-    page.get_by_label("Instructions", exact=True).fill("Review PDFs")
-    click("Generate draft")
-    click("Load into builder")
-    assert page.get_by_label("Rule name").input_value()=="Suggested"
-    assert page.evaluate("library.active.length")==0
-    print("PASS nested methods, activation consent, retirement and agent draft isolation")
+    # A rule is checked against the folders that are selected in the scan.
+    page.evaluate("import('/js/app.js').then(m=>m.go('rule',{rule:null}))")
+    page.get_by_text("Checked against the folders you selected.").wait_for()
+    page.get_by_text("file <b>.pdf", exact=True).wait_for()
+    print("PASS inventory scope, nested methods, and a rule checked against the selected folders")
     # Reproducible monkey pass over navigation only. Never click a submit action.
     page.evaluate('window.navigationPass=true')
     rng = Random(1316)
-    screens = ["inventory", "studio", "security", "power", "verify", "accounts"]
+    screens = ["inventory", "rules", "policy", "calls", "verify", "accounts"]
     for width in (1280, 1600, 1024, 1280):
         page.set_viewport_size({"width": width, "height": 800})
         rng.shuffle(screens)
@@ -1104,7 +1152,7 @@ with sync_playwright() as pl:
     # F-103: one dot above the box says whether the agent answers; the app pushes changes.
     open_chats()  # back to the conversation
     kept = page.locator(".chattop h1").inner_text()
-    visit("log")
+    visit("calls")
     page.keyboard.press("Control+n")
     page.get_by_text("What do you want to move?").wait_for()
     open_chats()
@@ -1137,68 +1185,85 @@ with sync_playwright() as pl:
     print("PASS hidden and direction-changing characters in names are shown, joiners kept")
 
     # F-107 to F-109: integrity check, signed report, diagnostics export.
-    page.evaluate("import('/js/app.js').then(m=>m.go('log'))")
-    page.get_by_role("button", name="Check integrity").click()
-    page.get_by_text("Intact: 3 lines", exact=False).wait_for()
-    page.get_by_text("1 older lines predate the chain", exact=False).wait_for()
+    visit("calls")
+    state = page.locator("#log-state")
+    state.get_by_text("Log is intact, 3 lines", exact=True).wait_for()
+    assert "1 older lines" in state.get_attribute("title")
+    page.get_by_label("Decision").select_option("ALLOW")
+    page.wait_for_function("window.callsAsked.decision === 'ALLOW'")
+    page.get_by_label("Search by ID").fill("item-1")
+    page.get_by_label("Search by ID").press("Enter")
+    page.wait_for_function("window.callsAsked.query === 'item-1'")
+    page.locator("#main tbody .rowname").click()
+    popup.get_by_text("drive.files.copy", exact=True).last.wait_for()
+    press("Close", popup.locator(".dialogfoot"))
+    press("Export", page.locator("#main"))
+    popup.get_by_label("Format").select_option("jsonl")
+    press("Export", popup)
+    page.get_by_text("Saved to /data/swytchdrive/exports/calls.csv").wait_for()
+    assert page.evaluate("window.exported") == ["export_calls", {"format": "jsonl"}]
     page.evaluate("window.chainBreaks = true")
-    page.get_by_role("button", name="Check integrity").click()
-    page.get_by_text("The chain breaks at line 2", exact=False).wait_for()
+    press("Check the log")
+    page.get_by_text("The log does not add up at line 2", exact=True).wait_for()
+    page.get_by_text("Lines 2 to 3", exact=True).wait_for()
     page.evaluate("import('/js/app.js').then(m=>m.go('verify'))")
     page.get_by_role("button", name="Save signed report").click()
     page.locator("dialog").get_by_text("report --verify", exact=False).wait_for()
     page.locator("dialog").get_by_role("button", name="Done").click()
-    page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'device'}))")
-    page.get_by_role("button", name="Export diagnostics").click()
-    page.get_by_text("no emails, file names or keys", exact=False).wait_for()
+    page.evaluate(tab, "device")
+    press("View", setrow("Diagnostics"))
+    press("Export for support")
+    page.get_by_text("No emails, file names or keys are in it.", exact=False).wait_for()
     assert not errors, errors
-    print("PASS audit chain check, signed move report and diagnostics export")
+    print("PASS every call: filter, search, detail, export, broken log; signed report and support file")
 
-    # B8a: Settings › Data shows the data key's id (never the key) and rotates it.
-    page.evaluate("import('/js/app.js').then(m=>m.go('settings',{tab:'data'}))")
+    # B8a: Data and privacy shows the data key's id (never the key) and makes a new one.
+    page.evaluate(tab, "data")
     page.locator("#data-key").get_by_text("3f9a0c1d2e4b5a67", exact=True).wait_for()
-    page.get_by_role("button", name="Rotate data key").click()
-    page.get_by_text("New data key 8c21de07f4a9b310. 6 records rewritten.", exact=True).wait_for()
-    assert page.locator("#data-key").inner_text() == "8c21de07f4a9b310"
+    press("Make a new key")
+    press("Make a new key", popup)
+    page.get_by_text("New key made. 6 records were encrypted again.", exact=True).wait_for()
+    page.locator("#data-key").get_by_text("8c21de07f4a9b310", exact=True).wait_for()
     assert not errors, errors
     print("PASS data key id in Settings and rotation")
 
-    # UX-7: Settings › Storage endpoints tests, approves and forgets endpoints without a terminal.
+    # UX-7: an account page tests, allows and removes storage without a terminal.
     page.evaluate("""window.endpoints=[{name:'archive',kind:'aws',bucket:'my-archive',region:'eu-west-1',path:'/d/endpoints/archive.toml',key_vars:['A','B'],keys_saved:true,approved:false},
-      {name:'disk',kind:'local',bucket:null,region:null,path:'/d/endpoints/disk.toml',key_vars:[],keys_saved:false,approved:true}];
-      import('/js/app.js').then(m=>m.go('settings',{tab:'storage'}))""")
-    page.get_by_role("heading", name="Storage endpoints").wait_for()
-    row = page.locator("article", has_text="my-archive")
-    row.get_by_text("Keys: Saved in keychain", exact=True).wait_for()
-    row.get_by_role("button", name="Test connection").click()
-    page.get_by_text("archive: connected. Listed 3 objects; read one object's first byte. Nothing was written.", exact=True).wait_for()
-    row.get_by_role("button", name="Approve as destination").click()
-    page.get_by_text("archive is an approved destination. Copies to it still need your Approve.", exact=True).wait_for()
-    page.locator("article", has_text="my-archive").get_by_role("button", name="Remove approval").wait_for()
-    row = page.locator("article", has_text="my-archive")
-    if os.environ.get("SMOKE_SHOTS"):
-        page.screenshot(path=os.path.join(os.environ["SMOKE_SHOTS"], "settings-storage-endpoints.png"))
-    page.get_by_role("article", name="disk").get_by_text("Keys: None needed", exact=True).wait_for()
-    assert page.get_by_role("article", name="disk").get_by_role("button", name="Add keys").count() == 0, "local disk takes no keys"
-    row.get_by_role("button", name="Replace keys").click()
-    row.get_by_label("Access key ID").fill("AKIAEXAMPLEEXAMPLE01")
-    row.get_by_role("button", name="Save to keychain").click()
+      {name:'disk',kind:'local',bucket:null,region:null,path:'/d/endpoints/disk.toml',key_vars:[],keys_saved:false,approved:true}]""")
+    visit("accounts")
+    page.get_by_role("row", name="archive").get_by_text("Copy from", exact=True).wait_for()
+    press("archive")
+    setrow("Keys").get_by_text("Saved in this computer's keychain").wait_for()
+    press("Test connection")
+    page.get_by_role("heading", name="archive is connected").wait_for()
+    popup.get_by_text("3 files seen", exact=True).wait_for()
+    popup.get_by_text("Not tried", exact=True).wait_for()
+    press("Allow copies", popup)
+    setrow("Used for").get_by_text("Copy from or to", exact=True).wait_for()
+    press("Stop copies to it", setrow("Used for"))
+    setrow("Used for").get_by_text("Swytchcode blocks copies to it until you allow them.").wait_for()
+    press("Replace keys")
+    popup.get_by_label("Access key ID").fill("AKIAEXAMPLEEXAMPLE01")
+    press("Save to keychain", popup)
     page.get_by_text("Enter both the access key ID and the secret access key, or neither.", exact=True).wait_for()
-    row.get_by_label("Secret access key").fill("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
-    row.get_by_role("button", name="Save to keychain").click()
+    popup.get_by_label("Secret access key").fill("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
+    press("Save to keychain", popup)
     page.get_by_text("Keys for archive saved in this computer's keychain.", exact=True).wait_for()
     assert page.evaluate("window.savedKeys") == {"name": "archive", "keyId": "AKIAEXAMPLEEXAMPLE01", "secret": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}
     assert "wJalrXUtn" not in page.content(), "the key is not left in the page"
-    page.get_by_role("article", name="disk").get_by_role("button", name="Forget").click()
-    page.get_by_role("button", name="Cancel").click()
+    page.evaluate("import('/js/app.js').then(m=>m.go('account',{name:'disk'}))")
+    page.get_by_role("heading", name="disk").wait_for()
+    assert not page.get_by_role("button", name="Add keys").count(), "local disk takes no keys"
+    press("Remove", setrow("Remove"))
+    press("Cancel", popup)
     assert page.evaluate("window.removedEndpoint") is None
-    page.get_by_role("article", name="disk").get_by_role("button", name="Forget").click()
-    page.get_by_role("button", name="Forget disk").click()
-    page.get_by_text("disk forgotten.", exact=True).wait_for()
-    assert page.evaluate("window.removedEndpoint") == "disk" and page.get_by_role("article", name="disk").count() == 0
+    press("Remove", setrow("Remove"))
+    press("Remove", popup)
+    page.get_by_role("table", name="Accounts").wait_for()
+    assert page.evaluate("window.removedEndpoint") == "disk" and not page.get_by_role("button", name="disk", exact=True).count()
     page.evaluate("window.endpoints=[]")
     assert not errors, errors
-    print("PASS storage endpoints: test, approve, forget with an in-place confirm")
+    print("PASS storage accounts: test, allow, stop, replace keys, remove asks first")
 
     # B6b: the run screen shows speed, time left and what it waits on; notifications only when unfocused, counts only.
     page.evaluate("""import('/js/state.js').then(m=>{m.S.job={id:'run1',source:'a@example.org',dest:'b@example.org',progress:{done:0,total:100,failed:0,waiting:0}}; m.S.running=true; m.S.progress=null;
@@ -1320,7 +1385,7 @@ with sync_playwright() as pl:
         page.set_viewport_size({"width": width, "height": 800})
         for view in ("agentic", "manual"):
             page.evaluate(f"import('/js/state.js').then(m => m.setMode('{view}'))")
-            for screen in ["console", "connect", "accounts", "inventory", "plan", "move", "verify", "cleanup", "mail", "log", "studio", "security", "power", "settings"]:
+            for screen in ["console", "connect", "accounts", "inventory", "plan", "move", "verify", "cleanup", "mail", "pairs", "rules", "rule", "try", "policy", "history", "moves", "calls", "files", "settings"]:
                 page.evaluate(f"import('/js/app.js').then(a => a.go('{screen}'))")
                 page.locator("#main h1").first.wait_for()
                 found += a11y(f"{screen} {view} {width}px")
