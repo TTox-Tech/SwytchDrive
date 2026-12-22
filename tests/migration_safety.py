@@ -102,7 +102,7 @@ def check(folder, case):
             assert len(read()["mail"][b]["messages"])==1
             result=run("mail move",yes=True,allow_error=True)
             count=len(read()["mail"][b]["messages"])
-            record("Lost reply without Message-ID avoids duplicate",count==1 and "Import outcome uncertain" in result,"1 source message, copies in B = "+str(count))
+            record("Lost reply without Message-ID avoids duplicate",count==1 and "UNSURE" in result,"1 source message, copies in B = "+str(count))
             print("After resume | "+run("mail verify"),flush=True)
 
 for case in ["drive","rebind","retry"]:

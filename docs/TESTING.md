@@ -11,6 +11,7 @@ See the [VM checklist](VM-ACCEPTANCE.md) for current live acceptance steps. From
 ~~~sh
 cargo build --locked -p swytchdrive
 python3 tests/migration_safety.py
+python3 tests/migration_gaps.py
 bash tests/vm_update.sh
 # Optional, with Python Playwright and Chromium
 python3 tests/desktop_smoke.py

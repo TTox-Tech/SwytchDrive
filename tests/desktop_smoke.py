@@ -117,6 +117,10 @@ with sync_playwright() as pl:
       if(name==='swytchcode_login') { window.loggedIn=true; return {manual:privateLink}; }
       if(name==='mail_connect') return privateLink;
       if(name==='swytchcode_session') return 'test';
+      if(name==='mail_status') return window.mailJob ?? null;
+      if(name==='mail_settle') { window.settled = opts; window.mailJob.unsure.shift(); window.mailJob.progress.unsure--; window.mailJob.progress[opts.found==='there' ? 'done' : 'skipped']++; return structuredClone(window.mailJob); }
+      if(name==='copy_again') { window.copiedAgain = opts; window.wrong = null; return 2; }
+      if(name==='remove_access') { window.accessRemoved = true; return 0; }
       if(name==='mail_accounts') return {source:null,dest:null};
       if(name==='operator_login' && window.operatorReady) return privateLink;
       if(name==='operator_login') throw 'setup_required synthetic-secret';
@@ -149,7 +153,7 @@ with sync_playwright() as pl:
         if(opts.save) { window.savedSpec = structuredClone(sp); window.specStore = v; }
         return v;
       }
-      if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; if(window.noSpace) return {job:'', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, unchanged:0, skipped:[], needed:'2 KB', free:'1 KB', margin:'1 GB', fits:false, copy_size:'2 KB', copy_days:0}; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true, copy_size:'1.6 TB', copy_days:3}; }
+      if(name==='plan_from_spec') { window.planFromSpec = opts; window.specStore.planned = true; if(window.noSpace) return {job:'', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, unchanged:0, skipped:[], shortcuts:0, others:window.savedSpec.scope.owned_only ? 0 : window.others ?? 0, left_behind:{copies:2,shared:1,shortcuts:0}, needed:'2 KB', free:'1 KB', margin:'1 GB', fits:false, copy_size:'2 KB', copy_days:0}; return {job:'spec1', groups:[{id:'F1',name:'Photos',items:2,size:'2 KB',method:'Copy',skipped:0,transfer:0,copy:2}], in_scope:2, excluded:0, folders:1, transfer:0, copy:2, skipped:[], shortcuts:0, others:window.savedSpec.scope.owned_only ? 0 : window.others ?? 0, left_behind:{copies:2,shared:1,shortcuts:0}, needed:'2 KB', free:'15 GB', margin:'1 GB', fits:true, copy_size:'1.6 TB', copy_days:3}; }
       if(name==='objects_plan_from_spec') { window.objectsPlan = opts; return {path:'/data/swytchdrive/objects-plans/5eed5eed5eed.db', source:'aws my-archive', dest:'r2 photos', prefix:'photos/', items:1200, bytes:3.4e9, skipped:2, skips:[['photos/a.jpg','photos/a.jpg is already in the destination with the same size; not copied again']], route:'streamed', source_reads:3.4e9, dest_writes:3.4e9, verify_reads:3.4e9, hash:'ab12cd34ef56'+'0'.repeat(52), command:'swytchdrive objects copy /data/swytchdrive/objects-plans/5eed5eed5eed.db --approve ab12cd34ef56'+'0'.repeat(52), notes:['An object already at the destination is never overwritten: it is listed as skipped.']}; }
       if(name==='save_endpoint') { window.savedEndpoint=opts; const f=opts.fields, n=f.name.toUpperCase().replaceAll('-','_');
         const vars = f.kind==='gcs' ? [`SWYTCHDRIVE_${n}_GCS_CREDENTIALS`] : f.kind==='azure' ? [`SWYTCHDRIVE_${n}_AZURE_${f.sas?'SAS_TOKEN':'ACCOUNT_KEY'}`] : [`SWYTCHDRIVE_${n}_ACCESS_KEY_ID`,`SWYTCHDRIVE_${n}_SECRET_ACCESS_KEY`];
@@ -174,6 +178,8 @@ with sync_playwright() as pl:
       if(name==='cleanup_enable') { window.cleanup.enabled = opts.on; return null; }
       if(name==='cleanup_keep') { window.cleanup.groups = window.cleanup.groups.filter(g => g.review !== opts.review); window.cleanup.kept++; return 1; }
       if(name==='cleanup_trash') { window.trashed = opts; window.cleanup.groups.shift(); window.cleanup.trashed++; return {trashed:1, kept_back:[['Photos/pic2.jpg','It changed after the copy']], stopped:null}; }
+      if(name==='job_view' && window.wrong) return {id:'run3', source:'a@example.org', dest:'b@example.org', resumable:false, matched:opts.filter==='mismatch' ? 2 : 0, rows:opts.filter==='mismatch' ? window.wrong : [],
+        progress:{done:3,total:5,failed:0,waiting:0,mismatch:2}, groups:[{name:'Photos',items:5,skipped:0,verified:3,failed:0,waiting:0,mismatch:2,unhashed:0,copy:5,transfer:0}]};
       if(name==='job_view' && window.jobRows && opts.filter!=='unchecked') {
         const rows = window.jobRows.filter(x => opts.filter==='all' || x.status===opts.filter || (opts.filter==='done' && x.status==='placed'));
         return {id:'run2', source:'a@example.org', dest:'b@example.org', resumable:true, matched:rows.length, rows, progress:{done:1,total:4,failed:1,waiting:2}, groups:[{name:'Photos',items:1,skipped:0},{name:'Work',items:2,skipped:0}]}; }
@@ -824,6 +830,8 @@ with sync_playwright() as pl:
     form.get_by_label("Folder").fill("Photos")
     form.get_by_role("button", name="Send answer").click()
     page.get_by_text("Your answer is sent when", exact=False).first.wait_for()
+    page.wait_for_timeout(1200)  # F-204: the seconds counter must not wipe it
+    assert page.get_by_text("Your answer is sent when", exact=False).first.is_visible()
     assert page.evaluate("window.chatArgs.history.length") == sent, "nothing is sent while the agent is busy"
     page.evaluate("window.reply='Got it.'; window.release('Got it.')")
     page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Folder: Photos'))")
@@ -866,6 +874,20 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Save options").click()
     page.get_by_role("heading", name="Photos to B", exact=True).wait_for()
     page.wait_for_function("window.savedSpec.name === 'Photos to B'")
+    # F-202: files of other people are counted, and one click leaves them out. F-201: what a copy
+    # does not bring along is said here and before the start.
+    page.evaluate("window.others = 3; import('/js/app.js').then(m=>m.go('plan'))")
+    page.get_by_text("3 files belong to other people. You get copies of them.", exact=True).wait_for()
+    page.get_by_text("Comments and older versions", exact=True).wait_for()
+    page.get_by_role("button", name="Leave them out", exact=True).click()
+    page.get_by_text("Files that belong to other people are left out.", exact=True).wait_for()
+    assert page.evaluate("window.savedSpec.scope.owned_only") is True
+    page.get_by_role("button", name="Copy them too", exact=True).click()
+    page.wait_for_function("window.savedSpec.scope.owned_only === undefined")
+    page.get_by_role("button", name="Start move", exact=True).click()
+    page.locator("dialog").get_by_text("1 file is shared with other people. Your copy starts private.", exact=True).wait_for()
+    page.locator("dialog").get_by_role("button", name="Cancel", exact=True).click()
+    page.evaluate("window.others = 0")
     # Not enough space: say what is needed, and offer fewer folders instead of a start button.
     page.evaluate("window.noSpace = true; import('/js/app.js').then(m=>m.go('plan'))")
     page.get_by_text("b@example.org does not have enough space", exact=True).wait_for()
@@ -1463,6 +1485,29 @@ with sync_playwright() as pl:
     assert page.get_by_text("can still open", exact=False).count() == 0
     assert not errors, errors
     print("PASS a finished copy names the read shares it could not take back")
+    # F-199: copies that do not match are named first, and Copy again starts the move.
+    page.evaluate("""window.started=null; window.wrong=[{id:'w1',path:'Photos/beach.jpg',action:'copy',status:'mismatch',note:'checksum differs',size:'2 MB',checksum:true},{id:'w2',path:'Photos/sun.jpg',action:'copy',status:'mismatch',note:"no longer at the destination, or in its Trash",size:'2 MB',checksum:true}];
+      import('/js/app.js').then(a=>a.go('verify'))""")
+    page.get_by_text("2 copies do not match their originals", exact=True).wait_for()
+    page.get_by_role("cell", name="checksum differs", exact=True).wait_for()
+    page.get_by_role("button", name="Copy again", exact=True).click()
+    page.wait_for_function("window.started")
+    assert page.evaluate("[window.copiedAgain, window.started]") == [{"ids": []}, {"plan": "run3"}]
+    page.evaluate("import('/js/state.js').then(m=>{m.S.running=false})")
+    # F-203: a message whose import lost its answer waits for the person; each has three answers.
+    page.evaluate("""window.mailJob={id:'mail1',source:'a@example.org',dest:'b@example.org',query:'',progress:{total:40,done:38,verified:0,failed:0,unsure:2,skipped:0},notes:[],unsure:[['m1','ab12@mail.example.org'],['m2',null]]};
+      import('/js/state.js').then(m=>{m.S.accounts.source={email:'a@example.org'}; return import('/js/app.js')}).then(a=>a.go('mail'))""")
+    page.get_by_role("heading", name="Did 2 messages arrive?", exact=True).wait_for()
+    page.get_by_text("rfc822msgid:ab12@mail.example.org", exact=True).wait_for()
+    assert not page.get_by_role("button", name="Resume import").count()
+    page.get_by_role("button", name="It is there", exact=True).first.click()
+    page.get_by_role("heading", name="Did 1 message arrive?", exact=True).wait_for()
+    assert page.evaluate("window.settled") == {"ids": ["m1"], "found": "there"}
+    page.get_by_role("button", name="Skip", exact=True).click()
+    page.get_by_text("The import is finished.", exact=False).wait_for()
+    page.evaluate("window.mailJob=null; import('/js/state.js').then(m=>{m.S.accounts.source=null})")
+    assert not errors, errors
+    print("PASS copies that differ can be copied again, and unsure mail is settled by the person")
     # Move lists every item; "Needs you" holds both decisions a move can wait on.
     page.evaluate("""import('/js/state.js').then(m=>{ const row = (id, path, status, note=null) => ({id, path, action:'copy', status, note, size:'10 KB', checksum:true});
       window.jobRows = [row('i1','Photos/2024/beach.jpg','placed'), row('i2','Work/plan <b>x.docx','failed','The file changed during the copy.'), row('i3','Tax/2025.pdf','waiting','Policy: ask first'), row('i4','Work/budget.xlsx','waiting')];
