@@ -29,6 +29,9 @@ pub struct Event {
     /// Google's HTTP status when it answered with an error.
     pub code: Option<u16>,
     pub ms: u64,
+    /// The Swytchcode account in use, as a hash (see `history`). None in lines from before F-190.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// SHA-256 (hex) of the previous line as stored. None only in logs from before the chain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prev: Option<String>,
@@ -327,7 +330,7 @@ mod tests {
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
         let dir = std::env::temp_dir().join(format!("sd-audit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let ev = Event { at: now(), actor: "B".into(), tool: "google-drive.files.copy".into(), target: Some("f1".into()), decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 12, prev: None };
+        let ev = Event { at: now(), actor: "B".into(), tool: "google-drive.files.copy".into(), target: Some("f1".into()), decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 12, account: None, prev: None };
         append(&dir, &ev).unwrap();
         std::fs::OpenOptions::new().append(true).open(dir.join(FILE)).unwrap().write_all(b"AAAA\n").unwrap();
         append(&dir, &ev).unwrap();
@@ -346,7 +349,7 @@ mod tests {
         let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
         let dir = tempfile::tempdir().unwrap();
-        let ev = |t: &str| Event { at: now(), actor: "A".into(), tool: t.into(), target: None, decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 1, prev: None };
+        let ev = |t: &str| Event { at: now(), actor: "A".into(), tool: t.into(), target: None, decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 1, account: None, prev: None };
         // A log from before the chain: two old lines, then new ones chain onto them.
         use base64::Engine;
         let old = |e: &Event| base64::engine::general_purpose::STANDARD.encode(crate::vault::lock_v1_for_tests(&serde_json::to_vec(e).unwrap()).unwrap());
@@ -384,7 +387,7 @@ mod tests {
     fn lines_cut_from_the_end_and_a_deleted_log_show_and_stay_shown() {
         let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
-        let ev = |t: &str| Event { at: now(), actor: "A".into(), tool: t.into(), target: None, decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 1, prev: None };
+        let ev = |t: &str| Event { at: now(), actor: "A".into(), tool: t.into(), target: None, decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 1, account: None, prev: None };
         let filled = || {
             let dir = tempfile::tempdir().unwrap();
             for t in ["a", "b", "c"] {

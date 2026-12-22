@@ -751,6 +751,7 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
             swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?.check_revision(&library.revision).map_err(e)?;
             let mut j = Job::new(&p, &a.email, &b.email);
             j.rule_revision = library.revision;
+            j.account = swytchdrive_core::history::current(&c.data_dir);
             j.save(&c.data_dir).map_err(e)?;
             job = j.id;
         }
@@ -1009,6 +1010,9 @@ struct JobView {
     progress: swytchdrive_core::job::Progress,
     /// A copy actually began and stopped part way. Only then does the app open on Move.
     resumable: bool,
+    /// When it last did something, and whether it names the account that ran it.
+    at: String,
+    recorded: bool,
     groups: Vec<GroupView>,
     /// Rows matching the filter, before paging.
     matched: usize,
@@ -1022,6 +1026,18 @@ fn action_name(a: &Action) -> &'static str {
         Action::Copy => "copy",
         Action::Skip(_) => "skip",
     }
+}
+
+/// Earlier moves of the Swytchcode account in use, newest first.
+#[tauri::command]
+async fn past_moves() -> R<Vec<swytchdrive_core::history::Past>> {
+    blocking(|| Ok(swytchdrive_core::history::list(&ctx()?.data_dir))).await
+}
+
+/// Take an unfinished earlier move up again.
+#[tauri::command]
+async fn resume_past(id: String) -> R<()> {
+    blocking(move || swytchdrive_core::history::resume(&ctx()?.data_dir, &id).map_err(e)).await
 }
 
 /// Keep the rows a screen asked for: all, failed, waiting, done or skipped, plus a text search.
@@ -1039,10 +1055,15 @@ fn row_matches(x: &swytchdrive_core::job::Entry, filter: &str, query: &str) -> b
 
 /// The saved job, one page of its items at a time. Folders are left out of the rows.
 #[tauri::command]
-async fn job_view(filter: String, query: String, offset: usize, limit: usize) -> R<Option<JobView>> {
+async fn job_view(filter: String, query: String, offset: usize, limit: usize, past: Option<String>) -> R<Option<JobView>> {
     blocking(move || {
         let c = ctx()?;
-        let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
+        let job = match past {
+            Some(id) => swytchdrive_core::history::open(&c.data_dir, &id).map(Some),
+            None => Job::load(&c.data_dir),
+        };
+        let Some(job) = job.map_err(e)? else { return Ok(None) };
+        let line = swytchdrive_core::history::Past::of(&job);
         let hits: Vec<_> = job.entries.iter().filter(|x| x.action != Action::Folder && row_matches(x, &filter, &query)).collect();
         let rows = hits
             .iter()
@@ -1061,7 +1082,9 @@ async fn job_view(filter: String, query: String, offset: usize, limit: usize) ->
         Ok(Some(JobView {
             groups: summary::of_job(&job).into_iter().map(Into::into).collect(),
             progress: job.progress(),
-            resumable: job.needs_resume(),
+            resumable: line.resumable,
+            at: line.at,
+            recorded: line.recorded,
             matched: hits.len(),
             rows,
             id: job.id,
@@ -1102,6 +1125,10 @@ fn doctor_now() -> Doctor {
     });
     let context = ctx().ok();
     let session = context.as_ref().and_then(|c| c.swy.session());
+    // Refused while a move runs; the next check does it.
+    if let Some(Err(why)) = context.as_ref().map(|c| c.note_account(session.as_deref())) {
+        swytchdrive_core::applog::warn(format!("history was not switched to this account: {why}"));
+    }
     let configured = context.as_ref().is_some_and(ready);
     let runtime = format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH);
     let demo = demo_home();
@@ -1242,9 +1269,19 @@ async fn export_audit(filter: String) -> R<Export> {
 
 #[derive(Serialize)]
 struct Calls {
+    /// Calls that belong to another Swytchcode account, not listed.
+    others: usize,
     total: usize,
     matched: usize,
     rows: Vec<swytchdrive_core::audit::Event>,
+}
+
+/// The calls of the account in use, with those that name no account, and how many are left out.
+fn my_calls(dir: &std::path::Path) -> R<(Vec<swytchdrive_core::audit::Event>, usize)> {
+    let now = swytchdrive_core::history::current(dir);
+    let (mine, others): (Vec<_>, Vec<_>) = swytchdrive_core::audit::read(dir).map_err(e)?.into_iter()
+        .partition(|x| swytchdrive_core::history::mine(x.account.as_deref(), now.as_deref()));
+    Ok((mine, others.len()))
 }
 
 /// One row per Swytchcode call, newest first. `decision`: all, ALLOW, BLOCK or REQUIRES APPROVAL.
@@ -1253,13 +1290,13 @@ struct Calls {
 async fn calls(decision: String, query: Option<String>, offset: usize, limit: usize) -> R<Calls> {
     blocking(move || {
         let c = ctx()?;
-        let all = swytchdrive_core::audit::read(&c.data_dir).map_err(e)?;
+        let (all, others) = my_calls(&c.data_dir)?;
         let total = all.len();
         let query = query.unwrap_or_default().trim().to_lowercase();
         let found = |x: &swytchdrive_core::audit::Event| query.is_empty() || x.tool.to_lowercase().contains(&query) || x.target.as_ref().is_some_and(|t| t.to_lowercase().contains(&query));
         let hit: Vec<_> = all.into_iter().rev().filter(|x| (decision == "all" || x.decision == decision) && found(x)).collect();
         let matched = hit.len();
-        Ok(Calls { total, matched, rows: hit.into_iter().skip(offset).take(limit.min(500)).collect() })
+        Ok(Calls { total, others, matched, rows: hit.into_iter().skip(offset).take(limit.min(500)).collect() })
     })
     .await
 }
@@ -1331,7 +1368,7 @@ async fn audit_integrity() -> R<swytchdrive_core::audit::Integrity> {
 async fn export_calls(format: String) -> R<Export> {
     blocking(move || {
         let c = ctx()?;
-        let events = swytchdrive_core::audit::read(&c.data_dir).map_err(e)?;
+        let (events, _) = my_calls(&c.data_dir)?;
         let (body, ext) = match format.as_str() {
             "csv" => (swytchdrive_core::audit::to_csv(&events), "csv"),
             "jsonl" => (swytchdrive_core::audit::to_jsonl(&events), "jsonl"),
@@ -1683,7 +1720,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
             assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec,
-            assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, doctor, accounts, rules, settings_info, swytchcode_usage, export_audit, save_agent_key,
+            assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, past_moves, resume_past, doctor, accounts, rules, settings_info, swytchcode_usage, export_audit, save_agent_key,
             calls, export_calls, audit_integrity, data_key, rotate_data_key, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
             mail_accounts, mail_connect, mail_confirm, mail_plan, mail_status, mail_start, mail_verify

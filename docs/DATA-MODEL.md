@@ -22,6 +22,8 @@ SwytchDrive has no database. A move needs one job record and one scan, so it use
 | Job | `<data>/job.db` (SQLite, each row an SDV2 blob bound to its job and row) | same | Yes (SDV2 per row) |
 | Scan | `<data>/scan.sdv` | same | Yes (SDV2) |
 | Migration spec | `<data>/spec.json` (0600) | same | No (accounts and endpoint names only; schema [migration-spec.v1.json](schema/migration-spec.v1.json)) |
+| Account in use | `<data>/account` (0600), a hash | same | No (a hash of the Swytchcode sign-in or workspace) |
+| Past moves | `<data>/moves/<account>/<id>.sdv` and `<id>.head.sdv`, specs beside them as `spec-<time>.json` | same | Yes (specs: no) |
 | Swytchcode project | `<data>/swy-project/` | same | No (rules and lists only) |
 | Settings | `<data>/settings.json` (0600): `agent`, `mode`, `private_names` | same | No (no secrets) |
 | Last started plan | `<data>/last-started-plan.json`: the plan's fingerprint and, per item, a keyed 8-byte hash of its Drive id with its size; compared with the next agent move request (F-137) | same | No (no names or ids) |

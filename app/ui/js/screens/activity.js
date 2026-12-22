@@ -1,13 +1,16 @@
 // Activity: the saved move, every Swytchcode call with its decision, and the result of each file.
 import { el, button, chip, quiet, busy, head, notice, table, dialog, confirm, say, when, n } from "../ui.js";
 import { go } from "../app.js";
+import { S } from "../state.js";
+import { nameFrom } from "../movedraft.js";
 import { itemDetail, jobName, splitPath, statusChip } from "./move.js";
 import { alertBox } from "./plan.js";
 import { t } from "../strings.js";
 
 const PAGE = 50;
+const clock = iso => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const link = (label, onclick, title) => el("button", { type: "button", className: "link rowname", title, onclick }, label);
-const job = (filter, query, offset, limit) => quiet("job_view", { filter, query, offset, limit }).catch(() => null);
+const job = (filter, query, offset, limit, past = null) => quiet("job_view", { filter, query, offset, limit, past }).catch(() => null);
 const facts = rows => el("dl", { className: "compact" }, ...rows.filter(Boolean).map(([key, v]) => el("div", {}, el("dt", {}, t(key)), el("dd", {}, v))));
 
 /** "1 to 50 of 4,906" with Previous and Next. Nothing when it all fits on one page. */
@@ -30,22 +33,51 @@ function exportLog(what) {
     } });
 }
 
-// The app keeps one move at a time, so this list has one line until the next plan replaces it.
+/** "Today", "Yesterday" or the date, in this computer's own time. */
+function day(iso) {
+  const at = new Date(iso), back = new Date();
+  if (at.toDateString() === back.toDateString()) return t("history.today");
+  back.setDate(back.getDate() - 1);
+  return at.toDateString() === back.toDateString() ? t("history.yesterday") : at.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+}
+/** Rows under a heading per day. Records from before accounts were noted say so in theirs. */
+function byDay(headers, list, caption) {
+  const days = new Map();
+  for (const { at, recorded, row } of list) {
+    const key = recorded ? day(at) : t("history.unrecorded", { day: day(at) });
+    days.set(key, [...(days.get(key) ?? []), row]);
+  }
+  return [...days].map(([key, rows]) => el("section", { ariaLabel: key }, el("h2", { className: "day" }, key), el("div", { className: "plain" }, table(headers, rows, `${caption}, ${key}`))));
+}
+/** Whose records these are. A key does not say which account it belongs to. */
+const whose = () => el("p", { className: "quiet small" }, S.doctor?.token || S.doctor?.environment || !S.doctor?.session ? t("history.key") : t("history.of", { who: S.doctor.session }));
+
 export const moves = {
   async render(main) {
-    const v = await job("all", "", 0, 1);
+    const [v, past] = await Promise.all([job("all", "", 0, 1), quiet("past_moves").catch(() => null)]);
     if (!main.isConnected) return;
     const p = v?.progress, begun = v && (v.resumable || p.done || p.failed || p.waiting);
     main.append(head(t("nav.moves")));
-    if (!begun) {
-      main.append(el("div", { className: "blank" }, el("h2", {}, t("moves.none")), el("p", { className: "quiet" }, t("moves.noneText")), el("div", {}, button(t("moves.start"), () => go("connect"), { primary: true }))));
+    if (!past) main.append(notice(t("moves.failed"), "error", button(t("connect.retry"), () => go("moves"))));
+    if (!begun && !past?.length) {
+      if (past) main.append(el("div", { className: "blank" }, el("h2", {}, t("moves.none")), el("p", { className: "quiet" }, t("moves.noneText")), el("div", {}, button(t("moves.start"), () => go("connect"), { primary: true }))));
       return;
     }
-    const over = p.done === p.total;
-    const result = p.failed ? chip("bad", t("verify.nFailed", { n: n(p.failed) })) : p.waiting ? chip("pending", t("verify.nWaiting", { n: n(p.waiting) })) : over ? chip("ok", t("move.done")) : chip("quiet", t("moves.partly", { done: n(p.done), total: n(p.total) }));
-    main.append(el("div", { className: "plain" }, table([t("nav.move"), t("connect.from"), t("connect.to"), `#${t("move.items")}`, t("verify.result")],
-      [[link(jobName(v), () => go(over ? "verify" : "move")), { note: v.source ?? "" }, { note: v.dest ?? "" }, { num: n(p.total) }, result]], t("nav.moves"))),
-    el("p", { className: "quiet small" }, t("moves.note")));
+    const line = (m, name, open, resume) => {
+      const q = m.progress, over = q.done === q.total;
+      const result = q.failed ? chip("bad", t("verify.nFailed", { n: n(q.failed) })) : q.waiting ? chip("pending", t("verify.nWaiting", { n: n(q.waiting) })) : over ? chip("ok", t("move.done")) : chip("quiet", t("moves.partly", { done: n(q.done), total: n(q.total) }));
+      return { at: m.at, recorded: m.recorded, row: [link(name, open), { note: m.source ?? "" }, { note: m.dest ?? "" }, { num: n(q.total) }, result, resume ?? ""] };
+    };
+    const now = begun ? [line(v, jobName(v), () => go(p.done === p.total ? "verify" : "move"))] : [];
+    const earlier = (past ?? []).map(m => {
+      const out = el("small", { role: "status", className: "bad" });
+      return line(m, nameFrom(m.names, m.dest), () => go("files", { past: m }), m.resumable ? el("span", {}, button(t("fresh.resume"), ev => busy(ev.currentTarget, async () => {
+        try { await quiet("resume_past", { id: m.id }); } catch (e) { out.textContent = t(String(e).includes("is busy") ? "moves.busy" : "moves.notResumed"); return; }
+        S.job = await job("all", "", 0, 1);
+        go("move");
+      }), { disabled: S.running }), out) : "");
+    });
+    main.append(whose(), ...byDay([t("nav.move"), t("connect.from"), t("connect.to"), `#${t("move.items")}`, t("verify.result"), t("moves.next")], [...now, ...earlier], t("nav.moves")));
   },
 };
 
@@ -96,11 +128,12 @@ export const calls = {
     main.append(head(t("nav.calls"), null, null, button(t("calls.check"), ev => busy(ev.currentTarget, check), { disabled: !v?.total }), button(t("export.yes"), () => exportLog("calls"), { disabled: !v?.total })), broken);
     if (!v) { main.append(notice(t("calls.failed"), "error", button(t("connect.retry"), again))); return; }
     if (!v.total) { main.append(el("div", { className: "blank" }, el("h2", {}, t("calls.none")), el("p", { className: "quiet" }, t("calls.noneText")))); return; }
-    const rows = v.rows.map(r => [link(when(r.at), () => callDetail(r)), { note: account(r.actor) }, action(r.tool), r.target ? el("code", { title: r.target }, r.target.length > 16 ? `${r.target.slice(0, 6)}…${r.target.slice(-4)}` : r.target) : "", decision(r.decision), { note: r.result }]);
+    const rows = v.rows.map(r => ({ at: r.at, recorded: !!r.account, row: [link(clock(r.at), () => callDetail(r)), { note: account(r.actor) }, action(r.tool), r.target ? el("code", { title: r.target }, r.target.length > 16 ? `${r.target.slice(0, 6)}…${r.target.slice(-4)}` : r.target) : "", decision(r.decision), { note: r.result }] }));
     main.append(el("div", { className: "toolbar" }, pick("rules.decision", dec, [["all", "calls.all"], ["ALLOW", "policy.allowed"], ["BLOCK", "policy.blocked"], ["REQUIRES APPROVAL", "policy.needsYou"], ["UNAVAILABLE", "calls.unavailable"]], x => set(() => { dec = x; })),
       finder("calls.search", find, x => set(() => { find = x; })), el("span", { className: "grow" }), state),
-    rows.length ? el("div", { className: "plain" }, table([t("calls.time"), t("connect.account"), t("policy.action"), t("calls.target"), t("rules.decision"), t("verify.result")], rows, t("nav.calls")))
-      : el("p", { className: "quiet" }, t("scan.noMatch"), " ", button(t("scan.clearFilters"), () => set(() => { dec = "all"; find = ""; }), { flat: true })),
+    whose(), v.others ? el("p", { className: "quiet small" }, t("history.others", { n: n(v.others) })) : "",
+    ...rows.length ? byDay([t("calls.time"), t("connect.account"), t("policy.action"), t("calls.target"), t("rules.decision"), t("verify.result")], rows, t("nav.calls"))
+      : [el("p", { className: "quiet" }, t("scan.noMatch"), " ", button(t("scan.clearFilters"), () => set(() => { dec = "all"; find = ""; }), { flat: true }))],
     pager(at, v.matched, x => { at = x; again(); }));
     check();
   },
@@ -108,11 +141,13 @@ export const calls = {
 
 let show = "all", name = "", from = 0;
 export const files = {
-  async render(main) {
-    const again = () => go("files", { focus: false }), set = change => { change(); from = 0; again(); };
-    const v = await job(show, name, from, PAGE);
+  // `past`: an earlier move, opened from Moves. Without it, the current move.
+  async render(main, { past = null } = {}) {
+    const again = () => go("files", { focus: false, past }), set = change => { change(); from = 0; again(); };
+    const v = await job(show, name, from, PAGE, past?.id);
     if (!main.isConnected) return;
-    main.append(head(t("nav.files"), null, null, button(t("export.yes"), () => exportLog("files"), { disabled: !v?.id })));
+    main.append(head(t("nav.files"), null, null, past ? button(t("files.current"), () => go("files")) : button(t("export.yes"), () => exportLog("files"), { disabled: !v?.id })));
+    if (past) main.append(el("p", { className: "quiet small" }, t("files.past", { name: nameFrom(past.names, past.dest), day: day(past.at) })));
     if (!v?.id) { main.append(el("div", { className: "blank" }, el("h2", {}, t("files.none")), el("p", { className: "quiet" }, t("files.noneText")))); return; }
     const rows = (v.rows ?? []).map(r => { const [file, folder] = splitPath(r.path); return [link(file, () => itemDetail(r), r.path), { note: folder }, statusChip(r.status)]; });
     main.append(el("div", { className: "toolbar" }, pick("verify.result", show, [["all", "files.all"], ["done", "move.filter.done"], ["failed", "status.failed"], ["waiting", "status.waiting"], ["skipped", "status.skipped"]], x => set(() => { show = x; })), finder("files.search", name, x => set(() => { name = x; }))),

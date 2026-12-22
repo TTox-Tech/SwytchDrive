@@ -330,6 +330,7 @@ impl Swy {
                 result: result.into(),
                 code,
                 ms: started.elapsed().as_millis() as u64,
+                account: crate::history::current(dir),
                 prev: None,
             };
             // No log, no writes: a call whose record can't be kept is reported as failed.

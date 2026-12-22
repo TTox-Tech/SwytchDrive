@@ -503,6 +503,10 @@ $BIN log | grep -F "drive.file.update" >/dev/null; ok "trash calls are in the au
 $BIN reset > "$T/reset.txt"; grep -q "Both Google accounts disconnected" "$T/reset.txt"
 python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]));assert s['connected']=={},s['connected'];assert s['logged_in']" "$FAKE_STATE"
 [ ! -s "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/dest_accounts.txt" ]
+# F-190: the move is in history, sealed, and nothing is planned any more. The audit log stays.
+[ ! -e "$SWYTCHDRIVE_HOME/job.db" ] && [ ! -e "$SWYTCHDRIVE_HOME/scan.sdv" ]
+ls "$SWYTCHDRIVE_HOME"/moves/*/*.head.sdv > /dev/null; ! grep -rqa "example\.com" "$SWYTCHDRIVE_HOME"/moves/*/*.sdv
+[ -s "$SWYTCHDRIVE_HOME/calls.log" ]; ok "reset keeps the move in history and the audit log"
 $BIN reset > /dev/null; ok "reset disconnects both accounts and is safe to repeat"
 $BIN reset --sign-out | grep -q "signed out of Swytchcode"
 python3 -I -c "import json,sys;assert not json.load(open(sys.argv[1]))['logged_in']" "$FAKE_STATE"; ok "reset --sign-out ends the Swytchcode session"

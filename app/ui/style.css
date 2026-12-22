@@ -52,6 +52,7 @@ input:is([type=checkbox], [type=radio]):disabled { opacity: .4; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 20px; font-weight: 600; line-height: 28px; letter-spacing: -.01em; }
 h2 { font-size: 15px; font-weight: 600; line-height: 20px; }
+h2.day { margin: 20px 0 8px; }
 h3 { font-size: 14px; font-weight: 600; line-height: 20px; }
 .small, small { font-size: 13px; line-height: 18px; }
 .quiet, small, .label, th { color: var(--q); }

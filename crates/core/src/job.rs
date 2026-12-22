@@ -90,9 +90,12 @@ pub struct Job {
     /// Fingerprint of the migration spec this plan was built from. Approve binds to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec: Option<String>,
+    /// The Swytchcode account that planned it (see `history`). None in plans from before F-190.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
-#[derive(Debug, Default, Clone, Serialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Progress {
     pub done: usize,
     pub total: usize,
@@ -144,7 +147,7 @@ impl Job {
                 revoked: false,
             })
             .collect();
-        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, dest_permission: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None }
+        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, dest_permission: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None, account: None }
     }
 
     /// The saved job: a SQLite file whose rows are each sealed with the vault, so file names,
@@ -190,7 +193,16 @@ impl Job {
     }
 
     /// Write the whole job in one transaction: readers see the old job or the new one, never a mix.
+    /// Another move that already began goes to history first (F-190).
     pub fn save(&self, dir: &Path) -> Result<()> {
+        if Self::saved_id(dir).is_some_and(|id| id != self.id) {
+            // A plan that no longer opens has nothing to keep.
+            if let Ok(Some(old)) = Self::load(dir) {
+                if crate::history::begun(&old) {
+                    crate::history::keep(dir, &old)?;
+                }
+            }
+        }
         let mut c = Self::db(dir)?;
         let tx = c.transaction()?;
         let mut head = serde_json::to_value(self)?;
@@ -206,6 +218,16 @@ impl Job {
         tx.commit()?;
         Self::drop_legacy(dir);
         Ok(())
+    }
+
+    /// The id of the saved job, without reading its items.
+    fn saved_id(dir: &Path) -> Option<String> {
+        if !Self::path(dir).exists() {
+            return None;
+        }
+        let head: Vec<u8> = Self::db(dir).ok()?.query_row("SELECT job FROM head WHERE one = 1", [], |r| r.get(0)).ok()?;
+        let head: serde_json::Value = serde_json::from_slice(&crate::vault::unlock_for(HEAD_PURPOSE, &head).ok()?).ok()?;
+        head["id"].as_str().map(str::to_owned)
     }
 
     /// What row `i` is bound to when encrypted: this job and this position, so a row can't be
