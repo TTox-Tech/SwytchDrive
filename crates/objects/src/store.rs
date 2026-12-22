@@ -47,6 +47,8 @@ pub struct Store {
     op: Operator,
     /// Local disk listings don't always carry sizes; S3 listings always do.
     local: bool,
+    /// When the next bytes may be read, for a copy with a speed limit. Shared by all workers.
+    pace: Option<(u64, std::sync::Mutex<std::time::Instant>)>,
 }
 
 /// What a preflight found. See [`Store::check`].
@@ -184,7 +186,21 @@ impl Store {
             }
         };
         let op = op.layer(RetryLayer::new().with_jitter().with_max_times(5));
-        Ok(Store { name: e.name.clone(), endpoint: e.clone(), op, local: matches!(e.location, Location::Local { .. }) })
+        Ok(Store { name: e.name.clone(), endpoint: e.clone(), op, local: matches!(e.location, Location::Local { .. }), pace: None })
+    }
+
+    /// Read at most this many bytes a second from here in [`Store::copy_to`], over all copies.
+    pub fn limit(&mut self, bytes_per_sec: Option<u64>) {
+        self.pace = bytes_per_sec.filter(|b| *b > 0).map(|b| (b, std::sync::Mutex::new(std::time::Instant::now())));
+    }
+
+    /// Book `bytes` on the shared clock and say how long to wait before going on.
+    fn booked(&self, bytes: usize) -> std::time::Duration {
+        let Some((rate, next)) = &self.pace else { return Default::default() };
+        let now = std::time::Instant::now();
+        let mut next = next.lock().unwrap_or_else(|e| e.into_inner());
+        *next = (*next).max(now) + std::time::Duration::from_secs_f64(bytes as f64 / *rate as f64);
+        next.saturating_duration_since(now)
     }
 
     /// Every object under `prefix`, sorted by key. Folders are not objects. Holds the whole
@@ -396,7 +412,11 @@ impl Store {
                 ensure!(!bytes.is_empty(), "{src_key} ended early at {off} of {size} bytes");
                 h.update(&bytes);
                 off += bytes.len() as u64;
+                let wait = self.booked(bytes.len());
                 w.write(bytes).await?;
+                if !wait.is_zero() {
+                    tokio::time::sleep(wait).await;
+                }
             }
             ensure!(off == expect_bytes, "{src_key} is {off} bytes, plan says {expect_bytes}");
             w.close().await.map_err(|e| exists_err(e, dst_key, &dst.name))?;

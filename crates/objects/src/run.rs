@@ -219,7 +219,9 @@ pub fn copy(plan: &Plan, approved: &str, src: &Store, dst: &Store, gate: &mut dy
 /// result comes back to this thread, which alone writes the plan file.
 fn run_batch(batch: &[Item], src: &Store, dst: &Store, opts: &Options, mut record: impl FnMut(&Item, Result<Copied>) -> Result<()>) -> Result<()> {
     let next = AtomicUsize::new(0);
-    let (tx, rx) = std::sync::mpsc::channel::<(usize, Result<Copied>)>();
+    // No buffer: a worker hands its result over before it takes the next object, so workers never
+    // run ahead of the plan file and a pause stops within the objects in flight.
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, Result<Copied>)>(0);
     std::thread::scope(|s| {
         for _ in 0..opts.parallel.min(batch.len()) {
             let tx = tx.clone();

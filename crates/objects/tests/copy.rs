@@ -423,3 +423,21 @@ fn stop_finishes_what_is_in_flight_and_a_rerun_completes() {
     assert_eq!(gate.0.iter().map(|i| i.objects).sum::<u64>(), 40 - first.done);
     assert_eq!(dst.list("q/").unwrap().len(), 40);
 }
+
+#[test]
+fn a_speed_limit_slows_all_copies_together() {
+    let (dir, a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    for i in 0..4 {
+        std::fs::write(a.path().join(format!("{i}")), vec![7u8; 50_000]).unwrap();
+    }
+    let ep = |n: &str, p: &std::path::Path| -> Endpoint { serde_json::from_value(serde_json::json!({"name": n, "kind": "local", "root": p})).unwrap() };
+    let (ea, eb) = (ep("a", a.path()), ep("b", b.path()));
+    let (mut src, dst) = (Store::open(&ea, |_| None).unwrap(), Store::open(&eb, |_| None).unwrap());
+    let p = run::plan(&dir.path().join("p.db"), &ea, &eb, "", "", &src, &dst).unwrap();
+    src.limit(Some(400_000)); // 200 KB at 400 KB a second
+    let t = std::time::Instant::now();
+    let r = copy(&p, &src, &dst, &mut BlockFrom(99, vec![])).unwrap();
+    assert_eq!(r.done, 4);
+    let took = t.elapsed().as_millis();
+    assert!((400..3000).contains(&took), "{took} ms");
+}
