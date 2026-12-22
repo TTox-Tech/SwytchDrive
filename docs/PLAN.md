@@ -59,7 +59,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | Low findings | The full audit's low findings on safety and reliability (F-217 to F-226) | #111 | In review |
 | Gmail history, log per account | Gmail moves in Activity and only the own lines in `swytchdrive logs` (F-227, F-228) | #112 | In review |
 | Smaller files | The app, the CLI, the move and the agent's tools in files by subject, no change in behaviour | #113 | In review |
-| In-app updates, recovery drill | Screen 120: signed updates on request, ready for the maintainer's key (F-229); a restored data folder finishes its move (F-230) | #114 | In review |
+| In-app updates, recovery drill | Screen 120: signed updates on request, ready for the maintainer's key (F-229); a restored data folder finishes its move (F-230); image builds survive a refused download (F-232) | #114 | In review |
 | OPS-3 cosign on the VM | `vm-setup.sh` fetches a pinned, hash-checked cosign so the image signature is always checked (F-162) | #91 | Merged |
 
 ## Next up
