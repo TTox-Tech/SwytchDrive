@@ -54,6 +54,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | Check, filter, try | Screens 112, 113, 115, 116 and 118: what a copy keeps, filters, a test of 20 files, the last steps (F-208 to F-211) | #106 | In review |
 | Share the copies again | Screen 114: the same access for the people picked, never public links (F-212) | #107 | In review |
 | Many accounts | Screen 119: pairs from a CSV file, status for each, one after another (F-213) | #108 | In review |
+| Shared drives as a source | Audit M4: listed on request, always copied (F-214) | #109 | In review |
 | OPS-3 cosign on the VM | `vm-setup.sh` fetches a pinned, hash-checked cosign so the image signature is always checked (F-162) | #91 | Merged |
 
 ## Next up

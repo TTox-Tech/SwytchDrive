@@ -8,6 +8,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-190 | 2026-12-22 | Start fresh kept showing the last move, and history from every Swytchcode account was one list | Maintainer, first run on the VM after PR 97 |
 | F-212 | 2026-12-22 | A copy always started private: people who worked on the files lost access until each one was shared by hand | New screen 114 |
 | F-213 | 2026-12-22 | Several accounts could not be worked through: saved pairs did not say which one was done, and each had to be typed | New screen 119 |
+| F-214 | 2026-12-22 | Files in shared drives were never listed, so a move left them out without a word | Audit M4 |
 | F-211 | 2026-12-22 | After a finished move nothing said what is left to do, and copying what changed since needed a repeat schedule | New screen 118 |
 | F-210 | 2026-12-22 | What a copy does not bring along was spread over three lines and a dialog | New screen 112 |
 | F-209 | 2026-12-22 | The only way to see if a move comes out right was to start all of it | New screens 115 and 116 |
@@ -235,6 +236,18 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 **Also:** folders, people and options of one account's saved spec are no longer offered after signing in to another account.
 
 **Not covered:** two accounts at the same time. The app holds one signed-in pair.
+
+### F-214 · Shared drives were left out
+
+**Cause:** Google lists files of shared drives only for calls that ask for them, and answers "not found" to any other call about such a file.
+
+**Fix:** Scan has a choice, off at first: look in shared drives too. Each one then stands at the top like a folder. Nobody owns those files, so they are always copied into the destination's My Drive, also in a plan that transfers ownership. If the destination is a member of the shared drive, nothing is shared. If not, a file it can't open is shared by itself and closed again after the copy. Where the drive forbids sharing, the failed files say so: add the destination as Viewer, then retry. A list that Google cut short ("incomplete search") is refused.
+
+**Calls:** the extra parameters go only with calls about shared drives. An account without them sends the same calls as before.
+
+**Rules:** the pack gains one read, `drive.drive.list`, for the names. The id follows the catalog's pattern and is not confirmed: without it the drives are numbered, and `drives_list` in `methods.toml` can correct it.
+
+**Not covered:** a shared drive as the destination, and giving people the same access to copies of shared-drive files.
 
 ### F-211 · No last steps after a move
 

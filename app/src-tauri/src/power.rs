@@ -80,7 +80,7 @@ pub async fn console(input: String, app: tauri::AppHandle) -> R<String> {
                 ))
             }
             Action::Scan => {
-                let items = c.drive().scan(Role::Source, |_| {}).map_err(|_| FAILED)?;
+                let items = c.list_source(|_| {}).map_err(|_| FAILED)?;
                 Ok(format!("{} source items. Plan unchanged.", items.len()))
             }
         }

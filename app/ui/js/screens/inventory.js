@@ -1,5 +1,5 @@
 // 2. Scan: read-only. Choosing here changes nothing in the account, only what the plan will cover.
-import { el, button, chip, call, head, notice, icon, dialog, n } from "../ui.js";
+import { el, button, chip, call, quiet, head, notice, icon, dialog, n } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
 import { D, filtered, forgetName, openDraft, moveName, movable, rereadDraft, route } from "../movedraft.js";
@@ -126,6 +126,20 @@ function storageScope(main) {
     el("div", { className: "twocol" }, box("include", "scan.prefixes", "scan.prefixesHint"), box("exclude", "scan.leaveOut", "scan.leaveOutHint")));
 }
 
+/** Shared drives are listed only when asked for: they can be far larger than the account. */
+function sharedDrives(changed) {
+  const box = el("input", { type: "checkbox", checked: S.sharedDrives });
+  box.onchange = async () => {
+    box.disabled = true;
+    try {
+      S.sharedDrives = !!(await quiet("save_shared_drives", { on: box.checked })).shared_drives;
+      changed();
+    } catch { box.checked = S.sharedDrives; }
+    box.disabled = false;
+  };
+  return el("label", { className: "pick small" }, box, el("span", {}, t("scan.sharedDrives")));
+}
+
 export default {
   async render(main, opts = {}) {
     const render = () => go("inventory", { focus: false });
@@ -142,7 +156,7 @@ export default {
     if (!S.scan) {
       main.append(head(moveName()), el("div", { className: "blank" }, el("h2", {}, t("scan.emptyTitle")), el("p", { className: "quiet" }, t("scan.emptyText", { who: S.accounts.source.email })),
         el("div", { className: "actions" }, button(t("scan.start", { who: S.accounts.source.email }), () => { main.replaceChildren(); scan(main); }, { primary: true }), button(t("scan.sample"), () => go("try"))),
-        el("small", {}, t("scan.cost"))));
+        sharedDrives(() => {}), el("small", {}, t("scan.cost"))));
       return;
     }
     const search = el("input", { type: "search", placeholder: t("scan.search"), value: query, ariaLabel: t("scan.search") });
@@ -167,6 +181,7 @@ export default {
       el("span", {}, picked.length ? plural("scan.total", picked.length, { n: n(picked.length), files: n(picked.reduce((s, x) => s + x.files - x.restricted, 0)) }) : t("scan.hint")),
       S.scan.restricted ? el("small", {}, t("scan.stay")) : null,
       S.picked.size ? button(t("scan.testRules"), () => go("rule", { rule: null }), { flat: true }) : null),
+      el("p", { className: "small" }, sharedDrives(() => { main.replaceChildren(); scan(main); })),
       S.scan.calls ? el("p", { className: "quiet small" }, plural("scan.calls", S.scan.calls, { n: n(S.scan.calls) })) : "");
     if (opts.search != null) { search.value = opts.search; search.focus(); }
   },
