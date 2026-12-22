@@ -6,6 +6,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 |---|---|---|---|
 | F-231 | 2026-12-22 | A new `main` twice had no VM image, because the registry refused the upload once | CI on `main` after PR 98 and PR 99 |
 | F-190 | 2026-12-22 | Start fresh kept showing the last move, and history from every Swytchcode account was one list | Maintainer, first run on the VM after PR 97 |
+| F-207 | 2026-12-22 | A move could not be kept to the night or the weekend, a storage copy took the whole line, and a pause at Google's daily limit was forgotten when the window closed | Full audit of `main` (M5) |
 | F-206 | 2026-12-22 | A copy between storage accounts could be planned in the window but only started from a terminal, one folder at a time | Full audit of `main` (M13) |
 | F-205 | 2026-12-22 | An approved storage destination stayed approved when its bucket or account was changed | Full audit of `main` (M12) |
 | F-204 | 2026-12-22 | "Your answer is sent when the agent finishes" vanished within a second | Desktop smoke test, one failure in several runs |
@@ -211,6 +212,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Not covered.** This sorts records. It does not protect them from someone with the same computer account and keychain. A key has no known owner, so its history goes by workspace: the same person sees two histories if they switch between a key and the browser. Gmail moves and the app log are not split.
 - **Regression check.** `history::tests::each_account_sees_its_own_past_moves`, `tests/e2e.sh` "reset keeps the move in history", desktop smoke "history".
 - **Lesson.** Store the owner with a record when it is written. It can't be added later.
+### F-207 · No hours, no speed limit
+
+**Problem:** a move ran from the click until the end. The wait after Google's daily limit lived only in the open window, and "Repeat" sounded as if later runs start alone.
+**Fix:** Plan › Options › When and how fast sets a start time, hours of the day, all day at weekends and, for storage copies, a speed limit shared by all parallel copies. The window keeps the time (`hours.js`): it starts the exact plan the person started, pauses it when the hours end and goes on in the next ones, also after a restart. A plan that changed is refused. Starting by hand outside the hours counts as a yes for now. Copy workers hand each result over before they take the next object, so a pause no longer runs on while the plan file catches up. A repeating move only says that it is time to look for changes; its new plan needs its own yes.
+**Limit:** nothing runs while the computer sleeps or the window is closed.
+
 ### F-206 · Storage copies could not start from the window
 - **Trigger.** Audit M13.
 - **Cause.** The window built the plan and then showed a command to paste. One plan took one folder and could not leave any out.

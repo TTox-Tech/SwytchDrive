@@ -7,6 +7,7 @@ import { askToNotify } from "../notify.js";
 import { t, plural } from "../strings.js";
 import { D, nameFrom, openDraft, route } from "../movedraft.js";
 import { storageMove, storageRuns } from "./storage.js";
+import { allowed, arm, armed, begin, byHand, clock, disarm, nextRun, onTime } from "../hours.js";
 import { alertBox } from "./plan.js";
 import { needsYou } from "./needsyou.js";
 
@@ -46,6 +47,7 @@ listen("paused-until", ({ payload }) => {
   failure = String(payload.message);
   // A minute of slack so the first copy after the wait is inside the new window.
   resumeAt = (Number(payload.until) + 60) * 1000;
+  arm({ kind: "drive", plan: S.job?.id, held: true, until: resumeAt });
   clearTimeout(resumeTimer);
   resumeTimer = setTimeout(autoResume, Math.max(0, resumeAt - Date.now()));
   say(t("move.limitSay", { at: localTime(resumeAt) }));
@@ -57,12 +59,14 @@ const localTime = ms => new Date(ms).toLocaleString([], { weekday: "short", hour
 async function autoResume() {
   if (resumeAt === null || S.running) return;
   resumeAt = null;
+  if (!allowed()) { failure = null; return; }  // the hours start it later
   try { await startOrResume(null); } catch (e) { failure = String(e); if (currentScreen() === "move") go("move", { focus: false }); }
 }
 
 function cancelAutoResume() {
   clearTimeout(resumeTimer);
   resumeAt = null;
+  disarm();
   say(t("move.noAuto"));
   if (currentScreen() === "move") go("move", { focus: false });
 }
@@ -122,12 +126,28 @@ async function loadLedger() {
 export async function startApproved(plan) {
   failure = null;
   S.progress = null;
-  await call("start_move", { plan });
-  S.running = true;
+  const started = await begin("drive", plan, async () => { await call("start_move", { plan }); S.running = true; });
   S.job = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 }).catch(() => null);
+  return started;
 }
-export const pauseMove = async () => { await call("stop_move"); say(t("move.pausing")); };
-export const resumeMove = async () => { failure = null; await call("start_move", { plan: S.job?.id }); S.running = true; };
+export const pauseMove = async () => { disarm(); await call("stop_move"); say(t("move.pausing")); };
+export const resumeMove = async () => { failure = null; await call("start_move", { plan: S.job?.id }); S.running = true; byHand("drive", S.job?.id); };
+
+onTime("drive", async plan => {
+  failure = null;
+  resumeAt = null;
+  clearTimeout(resumeTimer);
+  await quiet("start_move", { plan });
+  S.running = true;
+  S.job = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 }).catch(() => S.job);
+  if (currentScreen() === "move") go("move", { focus: false });
+});
+/** A started move that waits for its hours: when, and the way to drop it. */
+export const waits = rerender => {
+  const at = nextRun();
+  return alertBox("pending", at ? t("hours.waits", { at: clock(at) }) : t("hours.never"), t("hours.waitsText"),
+    button(t("hours.drop"), () => { disarm(); rerender(); }, { flat: true }));
+};
 
 async function startOrResume(btn) {
   askToNotify();
@@ -139,6 +159,7 @@ async function startOrResume(btn) {
     resumedFrom = p && p.done > 0 && p.done < p.total ? p.done + 1 : 0;
     await call("start_move", { plan: S.job?.id });
     S.running = true;
+    byHand("drive", S.job?.id);
     go("move", { focus: false });
   };
   if (btn) await busy(btn, run); else await run();
@@ -148,13 +169,13 @@ export default {
   async render(main, opts = {}) {
     if (!S.running) await openDraft();
     if (storageRuns() || (!S.running && !opts.start && route() === "storage")) return storageMove(main);
-    if (opts.start && !S.running) { try { failure = null; S.progress = null; filter = "all"; await call("start_move", { plan: opts.plan }); S.running = true; } catch (e) { failure = String(e); } }
+    if (opts.start && !S.running) { try { failure = null; S.progress = null; filter = "all"; await begin("drive", opts.plan, async () => { await call("start_move", { plan: opts.plan }); S.running = true; }); } catch (e) { failure = String(e); } }
     if (!S.job?.id && !S.running) {
       const v = await quiet("job_view", { filter: "all", query: "", offset: 0, limit: 1 }).catch(() => null);
       if (v) S.job = v;
     }
     // A plan nobody started is not a paused move.
-    const saved = S.job?.progress, begun = S.running || failure || S.progress || S.job?.resumable || saved?.done || saved?.failed || saved?.waiting;
+    const saved = S.job?.progress, held = !S.running && armed?.held && armed.kind === "drive" && armed.plan === S.job?.id && !failure, begun = held || S.running || failure || S.progress || S.job?.resumable || saved?.done || saved?.failed || saved?.waiting;
     if (!S.job?.id || !begun) {
       main.append(head(t("nav.move")), notice(t("move.none"), "", button(t("move.openPlan"), () => go("plan"))));
       return;
@@ -166,10 +187,11 @@ export default {
     const onlyFailed = !S.running && p.failed > 0 && p.done + p.failed === p.total;
     const resume = label => button(label, ev => startOrResume(ev.currentTarget), { primary: true });
     const main_ = S.running ? button(t("chat.pause"), ev => busy(ev.currentTarget, pauseMove))
-      : complete ? button(t("move.verify"), () => go("verify"), { primary: true }) : resume(onlyFailed ? plural("move.retry", p.failed, { n: n(p.failed) }) : t("move.resume"));
+      : complete ? button(t("move.verify"), () => go("verify"), { primary: true }) : resume(onlyFailed ? plural("move.retry", p.failed, { n: n(p.failed) }) : t(held ? "hours.now" : "move.resume"));
     main_.id = onlyFailed ? "retry-failed" : "pause-resume";
     main.append(head(jobName(S.job), null, null, onlyFailed ? button(t("move.without"), () => go("verify")) : null, main_));
 
+    if (held) main.append(waits(() => go("move", { focus: false })));
     if (failure && resumeAt !== null) main.append(alertBox("pending", t("move.limitTitle"), t("move.limitText", { at: localTime(resumeAt) }), button(t("move.noRestart"), cancelAutoResume, { flat: true })));
     else if (failure) main.append(alertBox("bad", t("move.stopped"), failure, button(t("move.tryAgain"), ev => startOrResume(ev.currentTarget))));
     if (!S.running && p.shares_left > 0) main.append(alertBox("pending", plural("move.sharesLeft", p.shares_left, { n: n(p.shares_left), to: S.job.dest }), t("move.sharesText"),

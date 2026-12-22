@@ -69,6 +69,7 @@ kbd { display: inline-block; padding: 0 6px; border: var(--edge); border-radius:
 .ok > .dot { background: var(--ok); } .bad > .dot { background: var(--bad); } .pending > .dot { background: var(--warn); }
 .tag { color: var(--q); }
 .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.row.tight { gap: 8px; margin: 14px 0; }
 .grow { flex: 1; min-width: 0; }
 
 /* Shell: the menu and one screen */
@@ -184,7 +185,7 @@ dt { color: var(--q); } dd { margin: 0; overflow-wrap: anywhere; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 28px; align-items: start; }
 .split section + section, .split section + details { margin-top: 28px; }
 .sectionhead { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; min-height: 32px; margin: 4px 0 6px; }
-.sectionhead > button.flat { padding-inline: 0; text-decoration: underline; text-underline-offset: 3px; font-weight: 400; font-size: 13px; }
+.sectionhead > button.flat, .sectionhead > .row button.flat { padding-inline: 0; text-decoration: underline; text-underline-offset: 3px; font-weight: 400; font-size: 13px; }
 .twocol, .threecol { display: grid; gap: 12px 16px; grid-template-columns: 1fr 1fr; } .threecol { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 8px; }
 .plain :is(td, th):first-child { padding-left: 0; } .plain :is(td, th):last-child { padding-right: 0; }
 .plain thead th { border-top: 0; } .plain tbody tr:last-child td { border-bottom: var(--edge); } .plain tbody tr:hover { background: none; }

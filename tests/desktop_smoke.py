@@ -110,6 +110,7 @@ with sync_playwright() as pl:
       if(name==='agent_request') return window.request ?? null;
       if(name==='agent_request_decide') { const {seen, ...answer} = opts; if (opts.approve && window.swapTo) { window.request=window.swapTo; window.swapTo=null; } if (opts.approve && JSON.stringify(seen) !== JSON.stringify(window.request)) throw 'The assistant replaced its request. Review the new one.'; window.decided=answer; window.request=null; return opts.approve ? 'plan1' : null; }
       if(name==='start_move') { window.started=opts; return null; }
+      if(name==='stop_move') { window.stopped=(window.stopped||0)+1; return null; }
       if(name==='assistant_copy_preview') {window.previews=(window.previews||0)+1;return {copy_preview:{eligible:3,skipped:1,bytes:120,fits:true}};}
       if(name==='agent_pick') return ['stale'];
       if(name==='console') { window.ran=opts.input; throw 'Another task is running. synthetic-secret'; }
@@ -954,7 +955,7 @@ with sync_playwright() as pl:
     page.get_by_text("1,200 items, 3.4 GB, are copied to r2-b.", exact=False).wait_for()
     page.get_by_role("dialog").get_by_role("button", name="Start the copy").click()
     page.get_by_role("button", name="Pause", exact=True).wait_for()
-    assert page.evaluate("window.objStarted") == {"plan": "ab12cd34ef56" + "0" * 52}
+    assert page.evaluate("window.objStarted") == {"plan": "ab12cd34ef56" + "0" * 52, "limitMb": None}
     page.evaluate("window.events['objects-progress'].forEach(f => f({payload:{phase:'copy',done:600,failed:1,total:1200,bytes_done:1.7e9,current:'photos/2024/b.jpg'}}))")
     page.get_by_text("600 of 1,200", exact=False).first.wait_for()
     page.get_by_text("1.7 GB of 3.4 GB", exact=True).wait_for()
@@ -1513,6 +1514,25 @@ with sync_playwright() as pl:
     assert page.evaluate("window.started") is None
     assert not errors, errors
     print("PASS daily copy limit pause starts again by itself, can be cancelled, and a resume names its item")
+    # F-207: hours. A start outside them waits, runs when they come, pauses when they end and says so.
+    page.evaluate("""(async()=>{ const h=await import('/js/hours.js'), {S}=await import('/js/state.js'), app=await import('/js/app.js');
+      const at=(day,hm)=>new Date(`2026-12-${day}T${hm}:00`), night={...h.NONE,from:'22:00',to:'06:00'};
+      const want=[[night,22,'23:00',true],[night,22,'05:59',true],[night,22,'06:00',false],[{...night,weekends:true},26,'12:00',true],[{...h.NONE,from:'09:00',to:'17:00'},22,'17:00',false],[{...h.NONE,start:+at(23,'22:00')},22,'23:00',false]];
+      want.forEach(([v,d,hm,ok],i)=>{ if (h.allowed(at(d,hm),v)!==ok) throw `hours case ${i}`; });
+      if (+h.nextStart(at(22,'12:30'),night)!==+at(22,'22:00')) throw 'next start';
+      const now=new Date(), hm=m=>new Date(+now+m*60000).toTimeString().slice(0,5);
+      window.jobBefore=S.job; window.started=null; h.saveHours({...h.NONE,from:hm(120),to:hm(180)}); S.running=false; S.progress=null;
+      await app.go('move',{start:true,plan:S.job.id}); })()""")
+    page.get_by_text("Keep this computer on, with SwytchDrive open.", exact=False).wait_for()
+    assert page.evaluate("window.started") is None and page.evaluate("JSON.parse(localStorage.getItem('run-armed'))") == {"kind": "drive", "plan": "run1", "held": True}
+    page.evaluate("""import('/js/hours.js').then(async h=>{ h.saveHours(h.NONE); await h.tick(); })""")
+    page.wait_for_function("window.started && window.started.plan === 'run1'")
+    page.evaluate("""(async()=>{ const h=await import('/js/hours.js'); const hm=m=>new Date(Date.now()+m*60000).toTimeString().slice(0,5);
+      window.stopped=0; h.saveHours({...h.NONE,from:hm(120),to:hm(180)}); await h.tick(); })()""")
+    assert page.evaluate("window.stopped") == 1 and page.evaluate("JSON.parse(localStorage.getItem('run-armed')).held") is True
+    page.evaluate("""Promise.all([import('/js/hours.js'),import('/js/state.js')]).then(([h,{S}])=>{ h.disarm(); h.saveHours(h.NONE); S.running=false; S.job=window.jobBefore; })""")
+    assert not errors, errors
+    print("PASS a move waits for its hours, starts in them and pauses when they end")
     # F-158: a finished copy whose shares could not be taken back says so on the Move screen.
     page.evaluate("""import('/js/state.js').then(m=>{m.S.running=false; m.S.progress={done:5,total:5,failed:0,waiting:0,shares_left:2};
       return import('/js/app.js').then(a=>a.go('move'))})""")
