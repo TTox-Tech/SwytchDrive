@@ -24,15 +24,17 @@ use std::{
     path::Path,
 };
 
-const REQUEST: &str = "agent-request.json";
+const REQUEST: &str = "agent-request.sdv";
 pub const STOP_REQUEST: &str = "stop-request";
 const MAX_REFS: usize = 200;
 const MAX_ROWS: usize = 200;
-const POLICY_REQUEST: &str = "policy-request.json";
+const POLICY_REQUEST: &str = "policy-request.sdv";
 const MAX_PRESET: usize = 10;
-const ASK: &str = "agent-ask.json";
+const ASK: &str = "agent-ask.sdv";
 /// Files the agent writes for the person to answer. The app watches them (core::readiness).
 pub const AGENT_FILES: [&str; 3] = [REQUEST, POLICY_REQUEST, ASK];
+/// What earlier versions kept in plain text (F-217). They are asked for again, not read.
+pub(crate) const PLAIN_FILES: [&str; 4] = ["agent-request.json", "policy-request.json", "agent-ask.json", "last-started-plan.json"];
 /// An agent's request (move, policy preset, form) is dropped after a day: an Approve card from
 /// yesterday's conversation should not sit there waiting for a tap.
 pub const REQUEST_TTL_SECS: u64 = 86_400;
@@ -55,31 +57,22 @@ pub struct PolicyRequest {
 
 impl PolicyRequest {
     pub fn load(dir: &Path) -> Result<Option<PolicyRequest>> {
-        match std::fs::read(dir.join(POLICY_REQUEST)) {
-            Ok(b) => {
-                let req: PolicyRequest = serde_json::from_slice(&b)?;
-                if expired(&req.at) {
-                    Self::clear(dir)?;
-                    return Ok(None);
-                }
-                ensure!((1..=MAX_PRESET).contains(&req.rules.len()), "Invalid policy request");
-                for r in &req.rules {
-                    r.check()?;
-                }
-                // The card shows `lines`, Activate uses `rules`: they must say the same.
-                ensure!(req.lines.iter().eq(req.rules.iter().map(|r| r.describe()).collect::<Vec<_>>().iter()), "Invalid policy request");
-                Ok(Some(req))
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.into()),
+        let Some(req) = crate::files::load_sealed::<PolicyRequest>(&dir.join(POLICY_REQUEST), "policy-request")? else { return Ok(None) };
+        if expired(&req.at) {
+            Self::clear(dir)?;
+            return Ok(None);
         }
+        ensure!((1..=MAX_PRESET).contains(&req.rules.len()), "Invalid policy request");
+        for r in &req.rules {
+            r.check()?;
+        }
+        // The card shows `lines`, Activate uses `rules`: they must say the same.
+        ensure!(req.lines.iter().eq(req.rules.iter().map(|r| r.describe()).collect::<Vec<_>>().iter()), "Invalid policy request");
+        Ok(Some(req))
     }
 
     pub fn clear(dir: &Path) -> Result<()> {
-        match std::fs::remove_file(dir.join(POLICY_REQUEST)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-            _ => Ok(()),
-        }
+        crate::files::remove(&dir.join(POLICY_REQUEST))
     }
 
     /// The person's Activate. Caller holds the writer lease. Valid only if the local rules did
@@ -130,11 +123,40 @@ fn plain(s: &str, max: usize) -> bool {
 
 const NO_SECRETS: &str = "Never ask for passwords, codes or keys in chat. For storage keys use one endpoint_keys field: the app saves them in the keychain and they never reach you.";
 
+/// Letters from other alphabets that look like Latin ones, as the Latin ones: a Cyrillic "а" in
+/// "pаssword" reads the same to a person (F-220).
+fn plain_letters(text: &str) -> String {
+    const ALIKE: &[(&str, char)] = &[
+        ("аАɑαΑàáâãäåāăą", 'a'), ("вьЬВΒ", 'b'), ("сϲСϹçćč", 'c'), ("ԁďđ", 'd'), ("еёЕΕèéêëēėęě", 'e'), ("ցğ", 'g'), ("һНΗ", 'h'),
+        ("іїІΙìíîïīıιľł|", 'i'), ("јЈ", 'j'), ("кκКΚ", 'k'), ("ӏ", 'l'), ("мМΜ", 'm'), ("пηΝñńň", 'n'), ("оοσОΟòóôõöøō", 'o'),
+        ("рρРΡ", 'p'), ("ԛ", 'q'), ("гř", 'r'), ("ѕЅśšş", 's'), ("тτТΤťţ", 't'), ("υսùúûüūů", 'u'), ("ѵν", 'v'), ("ѡωԝ", 'w'),
+        ("хχХΧ", 'x'), ("уүУΥγýÿ", 'y'), ("ᴢΖžźż", 'z'),
+    ];
+    text.chars()
+        .map(|c| {
+            // Full-width and mathematical letters run in A-Z a-z order.
+            let n = c as u32;
+            let run = match n {
+                0xFF21..=0xFF3A => Some((n - 0xFF21, b'a')),
+                0xFF41..=0xFF5A => Some((n - 0xFF41, b'a')),
+                0xFF10..=0xFF19 => Some((n - 0xFF10, b'0')),
+                0x1D400..=0x1D6A3 => Some(((n - 0x1D400) % 26, b'a')),
+                0x24B6..=0x24E9 => Some(((n - 0x24B6) % 26, b'a')),
+                _ => None,
+            };
+            match run {
+                Some((i, from)) => (from + i as u8) as char,
+                None => ALIKE.iter().find(|(l, _)| l.contains(c)).map_or(c, |(_, latin)| *latin),
+            }
+        })
+        .collect()
+}
+
 /// The form sits inside the trusted app, so a hijacked assistant could use it to phish. Catch
 /// credential wording however it is spaced or spelled out. Answers go to the hosted model, so a
 /// secret typed here would leave the machine.
 fn asks_for_secret(text: &str, label: bool) -> bool {
-    let lower = text.to_lowercase();
+    let lower = plain_letters(text).to_lowercase();
     let joined: String = lower.chars().filter(|c| c.is_alphanumeric()).collect();
     const JOINED: [&str; 16] = ["password", "passwd", "passcode", "passphrase", "secret", "apikey", "token", "credential",
         "recoverycode", "backupcode", "onetimecode", "verificationcode", "securitycode", "authcode", "cardnumber", "privatekey"];
@@ -176,34 +198,22 @@ impl AskRequest {
     }
 
     pub fn load(dir: &Path) -> Result<Option<AskRequest>> {
-        match std::fs::read(dir.join(ASK)) {
-            Ok(b) => {
-                let req: AskRequest = serde_json::from_slice(&b)?;
-                if expired(&req.at) {
-                    Self::clear(dir)?;
-                    return Ok(None);
-                }
-                req.check()?;
-                Ok(Some(req))
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.into()),
+        let Some(req) = crate::files::load_sealed::<AskRequest>(&dir.join(ASK), "agent-ask")? else { return Ok(None) };
+        if expired(&req.at) {
+            Self::clear(dir)?;
+            return Ok(None);
         }
+        req.check()?;
+        Ok(Some(req))
     }
 
     pub fn clear(dir: &Path) -> Result<()> {
-        match std::fs::remove_file(dir.join(ASK)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-            _ => Ok(()),
-        }
+        crate::files::remove(&dir.join(ASK))
     }
 
     fn save(&self, dir: &Path) -> Result<()> {
         self.check()?;
-        let tmp = dir.join(format!("{ASK}.tmp"));
-        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
-        std::fs::rename(tmp, dir.join(ASK))?;
-        Ok(())
+        crate::files::save_sealed(&dir.join(ASK), "agent-ask", self)
     }
 }
 
@@ -233,25 +243,16 @@ pub struct MoveRequest {
 
 impl MoveRequest {
     pub fn load(dir: &Path) -> Result<Option<MoveRequest>> {
-        match std::fs::read(dir.join(REQUEST)) {
-            Ok(b) => {
-                let req: MoveRequest = serde_json::from_slice(&b)?;
-                if expired(&req.at) {
-                    Self::clear(dir)?;
-                    return Ok(None);
-                }
-                Ok(Some(req))
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.into()),
+        let Some(req) = crate::files::load_sealed::<MoveRequest>(&dir.join(REQUEST), "agent-request")? else { return Ok(None) };
+        if expired(&req.at) {
+            Self::clear(dir)?;
+            return Ok(None);
         }
+        Ok(Some(req))
     }
 
     pub fn clear(dir: &Path) -> Result<()> {
-        match std::fs::remove_file(dir.join(REQUEST)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-            _ => Ok(()),
-        }
+        crate::files::remove(&dir.join(REQUEST))
     }
 
     /// The person's Approve. Valid only for the exact saved job the assistant asked about, and
@@ -321,7 +322,7 @@ pub fn serve(input: impl BufRead, output: impl Write) -> Result<()> {
 
 /// Same, and `after` hears each tool's answer, or why it was refused, before the agent does.
 /// The window shows it in the chat (F-188).
-pub fn serve_with(input: impl BufRead, mut output: impl Write, after: impl Fn(&str, std::result::Result<&Value, &str>)) -> Result<()> {
+pub fn serve_with(mut input: impl BufRead, mut output: impl Write, after: impl Fn(&str, std::result::Result<&Value, &str>)) -> Result<()> {
     let call = |name: &str, args: &Value| {
         let r = call(name, args);
         match &r {
@@ -330,10 +331,9 @@ pub fn serve_with(input: impl BufRead, mut output: impl Write, after: impl Fn(&s
         }
         r
     };
-    // Split on bytes, not `lines()`: one line of invalid UTF-8 must be a parse error, not the
-    // end of the server.
-    for line in input.split(b'\n') {
-        let line = line?;
+    // Bytes, not `lines()`: one line of invalid UTF-8 must be a parse error, not the end of the
+    // server. A line past the limit is a parse error too, and the rest of it is not kept.
+    while let Some(line) = crate::agent::next_line(&mut input)? {
         let line = String::from_utf8_lossy(&line);
         if line.trim().is_empty() {
             continue;
@@ -358,7 +358,7 @@ fn handle(line: &str, call: impl Fn(&str, &Value) -> Result<Value>) -> Option<Va
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "swytchdrive", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "SwytchDrive moves files between accounts (Google Drive to Google Drive today). Start with list_setups and tell the person what already exists. To pick or add the source or destination account, call ask_person with one source_account or dest_account field: the app itself offers use existing or set up new, with the right fields for each provider. For anything else, ask one step at a time with options. Then inspect, scan, draft a copy plan and request a move. Call the accounts source and destination, or by their email; never A or B. A person must approve every move in the app. Never claim a move is approved or running unless status says so."
+            "instructions": "SwytchDrive moves files between Google Drive accounts, and between storage endpoints: S3 and compatible stores, Google Cloud Storage, Azure Blob Storage and folders. Start with list_setups and tell the person what already exists. To pick or add the source or destination account, call ask_person with one source_account or dest_account field: the app itself offers use existing or set up new, with the right fields for each provider. For anything else, ask one step at a time with options. Then inspect, scan, draft a copy plan and request a move. Call the accounts source and destination, or by their email; never A or B. A person must approve every move in the app. Never claim a move is approved or running unless status says so."
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -495,9 +495,7 @@ fn draft_policy_preset(ctx: &Ctx, args: &Value) -> Result<Value> {
         at: crate::audit::now(),
     };
     let _lease = Lease::take(&ctx.data_dir)?;
-    let tmp = ctx.data_dir.join(format!("{POLICY_REQUEST}.tmp"));
-    std::fs::write(&tmp, serde_json::to_vec(&req)?)?;
-    std::fs::rename(tmp, ctx.data_dir.join(POLICY_REQUEST))?;
+    crate::files::save_sealed(&ctx.data_dir.join(POLICY_REQUEST), "policy-request", &req)?;
     Ok(json!({"state": "waiting_for_person", "rules": req.lines, "note": "Nothing is active yet. The person activates or denies this preset in SwytchDrive."}))
 }
 
@@ -674,10 +672,9 @@ pub fn run_background(id: &str) -> Result<()> {
     let data = ctx.data_dir.clone();
     crate::bg::run(&data, id, |task, progress| match task.kind {
         crate::bg::Kind::Scan => {
-            let items = {
-                let _lease = Lease::take_for(&ctx.data_dir, crate::bg::Kind::Scan.label())?;
-                ctx.list_source(|n| progress(n as u64))?
-            };
+            // Held until the scan is saved, so nobody plans or resets in between.
+            let _lease = Lease::take_for(&ctx.data_dir, crate::bg::Kind::Scan.label())?;
+            let items = ctx.list_source(|n| progress(n as u64))?;
             ctx.save_scan(&items)?;
             Ok(scan_result(&items))
         }
@@ -812,9 +809,7 @@ fn request_move(ctx: &Ctx, plan_id: &str) -> Result<Value> {
         ),
         at: crate::audit::now(),
     };
-    let tmp = ctx.data_dir.join(format!("{REQUEST}.tmp"));
-    std::fs::write(&tmp, serde_json::to_vec(&req)?)?;
-    std::fs::rename(tmp, ctx.data_dir.join(REQUEST))?;
+    crate::files::save_sealed(&ctx.data_dir.join(REQUEST), "agent-request", &req)?;
     Ok(json!({"state": "waiting_for_person", "note": "The person approves or denies this in SwytchDrive. Nothing runs until then. Check status later."}))
 }
 
@@ -848,17 +843,18 @@ mod tests {
 
     #[test]
     fn agent_requests_expire_after_a_day() {
+        let _key = crate::vault::test_key();
         let dir = tempfile::tempdir().unwrap();
         let old = crate::audit::rfc3339(1_000_000_000);
         let field = AskField { id: "f".into(), label: "Source".into(), kind: "choice".into(), options: vec!["A".into(), "B".into()] };
         let ask = AskRequest { question: "Which?".into(), fields: vec![field], at: old.clone() };
-        std::fs::write(dir.path().join(ASK), serde_json::to_vec(&ask).unwrap()).unwrap();
+        crate::files::save_sealed(&dir.path().join(ASK), "agent-ask", &ask).unwrap();
         assert!(AskRequest::load(dir.path()).unwrap().is_none(), "a stale form is not shown");
         assert!(!dir.path().join(ASK).exists(), "and is removed");
         let mv = MoveRequest { job_id: "j".into(), fingerprint: "f".into(), summary: String::new(), at: old, ..Default::default() };
-        std::fs::write(dir.path().join(REQUEST), serde_json::to_vec(&mv).unwrap()).unwrap();
+        crate::files::save_sealed(&dir.path().join(REQUEST), "agent-request", &mv).unwrap();
         assert!(MoveRequest::load(dir.path()).unwrap().is_none());
-        std::fs::write(dir.path().join(REQUEST), serde_json::to_vec(&MoveRequest { at: crate::audit::now(), ..mv }).unwrap()).unwrap();
+        crate::files::save_sealed(&dir.path().join(REQUEST), "agent-request", &MoveRequest { at: crate::audit::now(), ..mv }).unwrap();
         assert!(MoveRequest::load(dir.path()).unwrap().is_some(), "a fresh request stays");
         assert!(expired("not a time"));
     }
@@ -933,7 +929,7 @@ mod tests {
         let job = Job::new(&plan, "a", "b");
         job.save(&dir).unwrap();
         let req = MoveRequest { job_id: job.id.clone(), fingerprint: crate::approve::fingerprint(&job), summary: String::new(), at: crate::audit::now(), ..Default::default() };
-        std::fs::write(dir.join(REQUEST), serde_json::to_vec(&req).unwrap()).unwrap();
+        crate::files::save_sealed(&dir.join(REQUEST), "agent-request", &req).unwrap();
         // The assistant swaps the request while the card is open: the answer to the old card
         // starts nothing, and the new request stays for review.
         let shown = MoveRequest { job_id: "earlier".into(), fingerprint: "earlier".into(), ..req.clone() };
@@ -942,13 +938,13 @@ mod tests {
         assert_eq!(MoveRequest::approve(&dir, &req, false).unwrap(), job.id);
         // A large move needs the second confirmation, and a refused Approve keeps the card.
         let large = MoveRequest { large: true, ..req.clone() };
-        std::fs::write(dir.join(REQUEST), serde_json::to_vec(&large).unwrap()).unwrap();
+        crate::files::save_sealed(&dir.join(REQUEST), "agent-request", &large).unwrap();
         assert!(MoveRequest::approve(&dir, &large, false).unwrap_err().to_string().contains("second time"));
         assert!(MoveRequest::load(&dir).unwrap().is_some());
         assert_eq!(MoveRequest::approve(&dir, &large, true).unwrap(), job.id);
         assert!(MoveRequest::load(&dir).unwrap().is_none());
         let old = MoveRequest { fingerprint: "old".into(), ..req };
-        std::fs::write(dir.join(REQUEST), serde_json::to_vec(&old).unwrap()).unwrap();
+        crate::files::save_sealed(&dir.join(REQUEST), "agent-request", &old).unwrap();
         assert!(MoveRequest::approve(&dir, &old, false).is_err());
         assert!(MoveRequest::load(&dir).unwrap().is_none());
         std::fs::remove_dir_all(dir).unwrap();
@@ -976,7 +972,7 @@ mod tests {
         let req = PolicyRequest { name: "Demo".into(), lines: rules.iter().map(|r| r.describe()).collect(), rules, revision: String::new(), at: crate::audit::now() };
         assert_eq!(req.lines[0], "No videos: Block MP4 files anywhere (any action)");
         assert!(PolicyRequest::approve(&dir, &req).is_err());
-        std::fs::write(dir.join(POLICY_REQUEST), serde_json::to_vec(&req).unwrap()).unwrap();
+        crate::files::save_sealed(&dir.join(POLICY_REQUEST), "policy-request", &req).unwrap();
         let shown = PolicyRequest { rules: req.rules[..1].to_vec(), ..req.clone() };
         assert!(PolicyRequest::approve(&dir, &shown).unwrap_err().to_string().contains("replaced its request"));
         assert_eq!(PolicyRequest::approve(&dir, &req).unwrap(), 2);
@@ -984,11 +980,11 @@ mod tests {
         let library = crate::studio::Library::load(&dir).unwrap();
         assert_eq!(library.active.len(), 2);
         // A proposal made against old rules is refused and removed.
-        std::fs::write(dir.join(POLICY_REQUEST), serde_json::to_vec(&req).unwrap()).unwrap();
+        crate::files::save_sealed(&dir.join(POLICY_REQUEST), "policy-request", &req).unwrap();
         assert!(PolicyRequest::approve(&dir, &req).is_err());
         assert!(PolicyRequest::load(&dir).unwrap().is_none());
         // The words on the card must be the rules that get turned on.
-        std::fs::write(dir.join(POLICY_REQUEST), serde_json::to_vec(&PolicyRequest { lines: vec!["Block nothing".into()], ..req }).unwrap()).unwrap();
+        crate::files::save_sealed(&dir.join(POLICY_REQUEST), "policy-request", &PolicyRequest { lines: vec!["Block nothing".into()], ..req }).unwrap();
         assert!(PolicyRequest::load(&dir).is_err());
         std::fs::remove_dir_all(dir).unwrap();
         match previous {
@@ -1033,6 +1029,10 @@ mod tests {
             assert!(form(q, label, "text", &[]).save(dir.path()).is_err(), "{q} / {label}");
         }
         assert!(form("Pick", "Pick", "choice", &["Keep", "Type your password"]).save(dir.path()).is_err());
+        for q in ["Your pаsswоrd?", "Your ｐａｓｓｗｏｒｄ?", "Your 𝐭𝐨𝐤𝐞𝐧?", "Your ΑΡΙ-kεy?".replace('ε', "е").as_str(), "Your pässwörd?", "ОТР from your phone"] {
+            assert!(asks_for_secret(q, false), "{q}");
+        }
+        assert!(!asks_for_secret("Какую папку перенести?", false) && !asks_for_secret("Où sont les photos ?", false));
         assert!(!asks_for_secret("Which shipping folder?", false) && !asks_for_secret("Spinning disks", true));
     }
 }

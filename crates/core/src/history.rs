@@ -7,12 +7,15 @@
 //! can use this computer account and its keychain.
 
 use crate::job::{Job, Progress, Status};
+use crate::files::write;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 const ACCOUNT: &str = "account";
 pub const DIR: &str = "moves";
+/// The specs put away beside the moves, by name.
+const SPEC: &str = "spec-";
 /// Moves from before accounts were recorded. Shown to everyone, and labelled.
 const UNRECORDED: &str = "unrecorded";
 
@@ -83,20 +86,6 @@ pub fn begun(job: &Job) -> bool {
     job.needs_resume() || job.finished_at.is_some() || job.entries.iter().any(|e| e.tries > 0 && e.status != Status::Skipped)
 }
 
-fn write(path: &Path, data: &[u8]) -> Result<()> {
-    use std::io::Write;
-    let tmp = path.with_extension("tmp");
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    let mut f = o.open(&tmp)?;
-    f.write_all(data)?;
-    f.sync_all()?;
-    std::fs::rename(tmp, path)?;
-    Ok(())
-}
-
 fn folder(dir: &Path, account: Option<&str>) -> PathBuf {
     dir.join(DIR).join(account.unwrap_or(UNRECORDED))
 }
@@ -127,11 +116,15 @@ pub fn put_away(dir: &Path) -> Result<()> {
         }
         std::fs::remove_file(Job::path(dir))?;
     }
-    let spec = crate::spec::path(dir);
-    if spec.is_file() {
-        let to = folder(dir, account.as_deref());
-        std::fs::create_dir_all(&to)?;
-        std::fs::rename(spec, to.join(format!("spec-{}.json", crate::audit::now().replace(':', ""))))?;
+    // Loading seals a spec from before F-217. One that doesn't load is put away as it is, under a
+    // name the data key's rotation leaves alone.
+    let good = crate::spec::load(dir).is_ok();
+    for (spec, kind) in [(crate::spec::path(dir), if good { "sdv" } else { "unreadable" }), (dir.join(crate::spec::PLAIN), "json")] {
+        if spec.is_file() {
+            let to = folder(dir, account.as_deref());
+            std::fs::create_dir_all(&to)?;
+            std::fs::rename(spec, to.join(format!("{SPEC}{}.{kind}", crate::audit::now().replace(':', ""))))?;
+        }
     }
     match std::fs::remove_file(dir.join(crate::SCAN)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
@@ -183,7 +176,11 @@ pub fn resume(dir: &Path, id: &str) -> Result<()> {
 pub fn sealed(dir: &Path) -> Vec<(PathBuf, String)> {
     let accounts = std::fs::read_dir(dir.join(DIR)).into_iter().flatten().flatten();
     accounts.flat_map(|a| std::fs::read_dir(a.path()).into_iter().flatten().flatten())
-        .filter_map(|f| Some((f.path(), format!("move:{}", f.file_name().to_str()?.strip_suffix(".sdv")?))))
+        .filter_map(|f| {
+            let name = f.file_name();
+            let id = name.to_str()?.strip_suffix(".sdv")?;
+            Some((f.path(), if id.starts_with(SPEC) { crate::spec::PURPOSE.to_owned() } else { format!("move:{id}") }))
+        })
         .collect()
 }
 

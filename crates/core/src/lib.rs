@@ -18,6 +18,7 @@ pub mod mail;
 pub mod drive;
 pub mod endpoints;
 pub mod errors;
+pub mod files;
 pub mod history;
 pub mod filter;
 pub mod job;
@@ -93,6 +94,9 @@ impl Ctx {
             restrict(d);
         }
         applog::init(&data_dir);
+        for old in mcp::PLAIN_FILES {
+            let _ = files::remove(&data_dir.join(old));
+        }
         let token = vault::secret_get("swytchcode-token").ok().flatten();
         Ok(Ctx {
             swy: swy::Swy { bin: swy::Swy::locate()?, project: data_dir.join("swy-project"), token, audit_dir: Some(data_dir.clone()), env: vec![] },
@@ -104,8 +108,7 @@ impl Ctx {
 
     /// The last read-only scan of A, encrypted at rest.
     pub fn save_scan(&self, items: &[drive::Item]) -> Result<()> {
-        std::fs::write(self.data_dir.join(SCAN), vault::lock_for("scan", &serde_json::to_vec(items)?)?)?;
-        Ok(())
+        files::save_sealed(&self.data_dir.join(SCAN), "scan", &items)
     }
 
     pub fn load_scan(&self) -> Result<Vec<drive::Item>> {
@@ -163,7 +166,6 @@ impl Ctx {
         Drive { swy: &self.swy, m: &self.methods }
     }
 
-    /// First-run setup of the private Swytchcode project + policy pack.
     /// Back up an installed pack that differs from this build's and install this build's.
     /// Only on the person's explicit choice; run `setup` afterwards.
     pub fn replace_pack(&self) -> Result<Option<PathBuf>> {
@@ -171,6 +173,7 @@ impl Ctx {
         self.swy.replace_pack(&self.methods.policies(POLICIES))
     }
 
+    /// First-run setup of the private Swytchcode project + policy pack.
     pub fn setup(&self) -> Result<()> {
         let _lease = lease::Lease::take_for(&self.data_dir, "setting up the Swytchcode project")?;
         self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.optional(), &self.methods.policies(POLICIES))?;
@@ -206,7 +209,7 @@ impl Ctx {
         if role == Role::Dest {
             // The policy pack only lets files be shared with this address.
             let list = self.swy.policy_file("lists/dest_accounts.txt");
-            std::fs::create_dir_all(list.parent().unwrap())?;
+            std::fs::create_dir_all(list.parent().context("no folder")?)?;
             std::fs::write(list, format!("{}\n", info.email))?;
         }
         Ok(info)

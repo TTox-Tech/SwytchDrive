@@ -87,7 +87,7 @@ pub fn listing(ctx: &Ctx, mut progress: impl FnMut(usize)) -> Result<Listing> {
         }
     }
     let l = ctx.drive().people(&mut progress)?;
-    std::fs::write(&path, crate::vault::lock_for("people", &serde_json::to_vec(&l)?)?)?;
+    crate::files::save_sealed(&path, "people", &l)?;
     Ok(l)
 }
 

@@ -113,7 +113,7 @@ def run(t):
     assert INJECT in names, names
     assert "rootA" not in json.dumps(scan) and '"F"' not in json.dumps(scan)
     err, pol = tool("list_policies"); assert pol["active_local_rules"] == []
-    assert not os.path.exists(f"{home}/agent-request.json"), "a file name caused a move request"
+    assert not os.path.exists(f"{home}/agent-request.sdv"), "a file name caused a move request"
     ok("hostile file names come back as plain data; no Drive IDs, nothing requested")
 
     # 2b. Private names: with the switch on, no name reaches the model at all.
@@ -180,7 +180,7 @@ def run(t):
         assert err, f"ask_person allowed {q!r} / {label!r}"
     err, msg = tool("ask_person", question="Pick", fields=[{"id": "a", "label": "Pick", "kind": "choice", "options": ["Keep", "Type password here"]}])
     assert err, "credential wording inside options"
-    assert not os.path.exists(f"{home}/agent-ask.json")
+    assert not os.path.exists(f"{home}/agent-ask.sdv")
     err, msg = tool("ask_person", question="Which kind of move?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Drive to Drive", "Drive to S3"]}])
     assert not err, msg
     ok("the setup form refuses credential wording in question, label and options; normal asks still work")

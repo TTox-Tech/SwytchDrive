@@ -473,7 +473,7 @@ impl Job {
             h.update(key(&r.item, &r.permission).as_bytes());
             h.update(b"\n");
         }
-        h.finalize().iter().take(4).map(|b| format!("{b:02X}")).collect()
+        h.finalize().iter().take(8).map(|b| format!("{b:02X}")).collect()
     }
 
     /// B accepts the reviewed list. Refused if the list changed since `review_id` was shown.
@@ -734,7 +734,7 @@ impl Job {
             self.dest_root = Some(id);
             self.save(dir)?;
         }
-        let root = self.dest_root.clone().unwrap();
+        let root = self.dest_root.clone().context("the top folder in the destination is missing")?;
         let open = |e: &Entry| !matches!(e.status, Status::Placed | Status::Verified | Status::Skipped | Status::Mismatch);
 
         // A test run touches its files and the folders above them, nothing else.
@@ -825,7 +825,7 @@ impl Job {
             let shared = Mutex::new((&mut *self, &mut on_progress, None::<std::time::Instant>, budget));
             let fail = |err: anyhow::Error| {
                 halt.store(true, Ordering::Relaxed);
-                failure.lock().unwrap().get_or_insert(err);
+                failure.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(err);
             };
             std::thread::scope(|s| {
                 for _ in 0..workers().min(todo.len()) {
@@ -836,7 +836,7 @@ impl Job {
                         let Some((i, parent, covered, had)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
                         let (i, covered, had) = (*i, *covered, *had);
                         let claimed = {
-                            let mut g = shared.lock().unwrap();
+                            let mut g = shared.lock().unwrap_or_else(|e| e.into_inner());
                             let (job, report, last, budget) = &mut *g;
                             let Some(reserved) = budget.claim(&job.entries[i]) else {
                                 limited.store(true, Ordering::Relaxed);
@@ -858,7 +858,7 @@ impl Job {
                         };
                         let r = step_entry(&mut e, d, parent, &dest, &job_id, &accepted, covered, had);
                         settle(&mut e, r);
-                        let mut g = shared.lock().unwrap();
+                        let mut g = shared.lock().unwrap_or_else(|e| e.into_inner());
                         let (job, _, _, budget) = &mut *g;
                         budget.settle(&mut e, reserved);
                         // A withdrawn offer: the next one carries the same permission id, so the
@@ -875,7 +875,7 @@ impl Job {
                 }
             });
         }
-        if failure.lock().unwrap().is_none() && !stop.load(Ordering::Relaxed) {
+        if failure.lock().unwrap_or_else(|e| e.into_inner()).is_none() && !stop.load(Ordering::Relaxed) {
             if only.is_none() {
                 self.shortcuts(d, dir, stop, &folders, &planned, &root)?;
             }
@@ -885,12 +885,12 @@ impl Job {
             }
         }
         let p = self.progress();
-        if p.total > 0 && p.done == p.total && failure.lock().unwrap().is_none() {
+        if p.total > 0 && p.done == p.total && failure.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
             self.finished_at.get_or_insert_with(unix_now);
         }
         // Whatever happened, leave one clean snapshot behind.
         self.save(dir)?;
-        if let Some(err) = failure.into_inner().unwrap() {
+        if let Some(err) = failure.into_inner().unwrap_or_else(|e| e.into_inner()) {
             return Err(err);
         }
         let budget = CopyBudget::new(&self.entries, unix_now());

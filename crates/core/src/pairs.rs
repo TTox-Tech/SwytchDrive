@@ -260,10 +260,7 @@ fn results(dir: &Path) -> Result<BTreeMap<String, Outcome>> {
 pub(crate) fn keep(dir: &Path, job: &Job) -> Result<()> {
     let mut all = results(dir)?;
     all.insert(key(&job.source_email, &job.dest_email), Outcome::of(job));
-    let tmp = dir.join(format!("pairs-{}.tmp", new_id()));
-    fs::write(&tmp, vault::lock_for(RESULTS_PURPOSE, &serde_json::to_vec(&all)?)?)?;
-    fs::rename(tmp, dir.join(RESULTS))?;
-    Ok(())
+    crate::files::save_sealed(&dir.join(RESULTS), RESULTS_PURPOSE, &all)
 }
 
 #[cfg(test)]

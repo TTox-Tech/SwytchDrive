@@ -193,11 +193,34 @@ pub enum Live {
 /// No event for this long means the gateway stalled. Tools that report progress keep it alive.
 pub const IDLE_SECONDS: u64 = 120;
 
+/// The longest line read from an agent: more than any tool call or piece of an answer needs.
+pub const MAX_LINE: usize = 4 * 1024 * 1024;
+
+/// The next line without its end, or None at the end. A longer one than `MAX_LINE` comes back cut
+/// at the limit and the rest is skipped, so an agent can't fill this computer's memory (F-221).
+pub fn next_line(from: &mut impl std::io::BufRead) -> std::io::Result<Option<Vec<u8>>> {
+    let (mut line, mut any) = (Vec::new(), false);
+    loop {
+        let got = from.fill_buf()?;
+        if got.is_empty() {
+            return Ok(any.then_some(line));
+        }
+        any = true;
+        let end = got.iter().position(|b| *b == b'\n');
+        let part = &got[..end.unwrap_or(got.len())];
+        line.extend_from_slice(&part[..part.len().min(MAX_LINE - line.len())]);
+        let used = end.map_or(got.len(), |e| e + 1);
+        from.consume(used);
+        if end.is_some() {
+            return Ok(Some(line));
+        }
+    }
+}
+
 /// The same turn as `chat`, streamed: text, thinking and tool steps reach `on` as they arrive.
-/// Setting `stop` ends the turn at the next event and closes the connection, which stops the
-/// gateway's run. A gateway that doesn't stream still works: its one JSON answer is the reply.
+/// Setting `stop` ends the turn at once. The connection closes at the gateway's next line, which
+/// stops its run. A gateway that doesn't stream still works: its one JSON answer is the reply.
 pub fn chat_stream(url: &str, model: &str, key: &str, context: &Value, history: &[(String, String)], stop: &std::sync::atomic::AtomicBool, mut on: impl FnMut(Live)) -> Result<String> {
-    use std::io::BufRead;
     use std::sync::atomic::Ordering;
     let mut body = chat_body(url, model, context, history)?;
     body["stream"] = json!(true);
@@ -219,10 +242,27 @@ pub fn chat_stream(url: &str, model: &str, key: &str, context: &Value, history: 
     }
     let mut reply = String::new();
     let mut event = String::new();
-    for line in std::io::BufReader::new(resp.into_reader()).lines() {
+    // Read on a thread of its own, so Stop takes effect at once and not at the gateway's next
+    // line. That thread ends at the next line, or when the gateway has been silent too long.
+    let (send, lines) = std::sync::mpsc::sync_channel(64);
+    std::thread::spawn(move || {
+        let mut from = std::io::BufReader::new(resp.into_reader());
+        while let Some(line) = next_line(&mut from).transpose() {
+            let failed = line.is_err();
+            if send.send(line).is_err() || failed {
+                break;
+            }
+        }
+    });
+    loop {
         if stop.load(Ordering::Relaxed) {
             bail!("{STOPPED}");
         }
+        let line = match lines.recv_timeout(std::time::Duration::from_millis(100)) {
+            Ok(line) => line.map(|l| String::from_utf8_lossy(&l).trim_end_matches('\r').to_owned()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         let line = line.map_err(|e| if e.kind() == std::io::ErrorKind::TimedOut || e.kind() == std::io::ErrorKind::WouldBlock { anyhow!("{TIMED_OUT}") } else { anyhow!("agent stream broke: {e}") })?;
         if line.is_empty() {
             event.clear();
@@ -403,6 +443,40 @@ mod tests {
         assert_eq!(reply, "A has 3 files.");
         assert_eq!(seen.iter().filter(|l| matches!(l, Live::Tool { .. })).count(), 2);
         assert_eq!(seen.len(), 4);
+    }
+
+    #[test]
+    fn stop_does_not_wait_for_a_silent_gateway() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let _ = s.read(&mut [0u8; 65536]);
+            write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 999\r\n\r\n: hello\n\n").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(20));
+        });
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let press = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            press.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        let t = std::time::Instant::now();
+        let e = chat_stream(&format!("http://127.0.0.1:{port}/v1"), "m", "k", &json!({}), &[("user".into(), "hi".into())], &stop, |_| {}).unwrap_err();
+        assert_eq!(e.to_string(), STOPPED);
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn a_line_without_end_is_cut_and_the_next_one_still_reads() {
+        let long = [vec![b'x'; MAX_LINE + 10], b"\nnext\n\nlast".to_vec()].concat();
+        let mut from = std::io::BufReader::new(&long[..]);
+        assert_eq!(next_line(&mut from).unwrap().unwrap().len(), MAX_LINE);
+        for want in ["next", "", "last"] {
+            assert_eq!(next_line(&mut from).unwrap().unwrap(), want.as_bytes());
+        }
+        assert!(next_line(&mut from).unwrap().is_none());
     }
 
     #[test]

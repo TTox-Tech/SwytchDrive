@@ -107,15 +107,7 @@ impl Settings {
 
     fn save(&self, data: &Path) -> Result<()> {
         std::fs::create_dir_all(data)?;
-        let p = path(data);
-        let tmp = p.with_file_name(format!("settings.{}.tmp", std::process::id()));
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        std::io::Write::write_all(&mut o.open(&tmp)?, &serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(tmp, p)?;
-        Ok(())
+        crate::files::write(&path(data), &serde_json::to_vec_pretty(self)?)
     }
 
     /// The chat exists only with an agent picked and Agentic mode on.

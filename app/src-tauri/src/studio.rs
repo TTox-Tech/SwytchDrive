@@ -139,7 +139,7 @@ pub async fn studio_preview(
     let library = studio_library().await?;
     blocking(move || {
         let state = app.state::<AppState>();
-        let inventory = state.scan.lock().unwrap();
+        let inventory = state.scan.lock().unwrap_or_else(|p| p.into_inner());
         let items = &inventory.items;
         let mut plan = scoped(items, &select, copy, per, &library.active)?;
         let eligible = |a: &Action| matches!(a, Action::Copy | Action::Transfer);
