@@ -20,7 +20,7 @@ pub struct SpecView {
 
 fn view(s: MigrationSpec, data: &std::path::Path) -> SpecView {
     let hash = s.fingerprint();
-    let job = swytchdrive_core::job::Job::load(data).ok().flatten().filter(|j| j.spec.as_deref() == Some(hash.as_str()));
+    let job = swytchdrive_core::job::Job::view(data).ok().flatten().filter(|j| j.spec.as_deref() == Some(hash.as_str()));
     let next_run = s.next_run(job.as_ref().and_then(|j| j.finished_at));
     SpecView { summary: s.summary(), hash, planned: job.is_some(), next_run, spec: s }
 }

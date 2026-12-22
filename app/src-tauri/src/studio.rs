@@ -63,7 +63,7 @@ pub async fn studio_update(rule: Rule, operation: String, revision: String, repl
             return Ok(library);
         }
         if operation != "save" {
-            if let Some(job) = Job::load(&c.data_dir).map_err(e)? {
+            if let Some(job) = Job::view(&c.data_dir).map_err(e)? {
                 if job.needs_resume() {
                     return Err("Finish the active job before changing rules.".into());
                 }

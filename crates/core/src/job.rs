@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::hash::BuildHasher;
+use std::sync::{Arc, LazyLock, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -302,6 +303,61 @@ impl Job {
                 .with_context(|| format!("Saved plan item {} does not belong to this plan or was changed. Plan again.", job.entries.len() + 1))?;
             job.entries.push(serde_json::from_slice(&row)?);
         }
+        Ok(Some(job))
+    }
+
+    /// The saved job, to look at. Kept in this process: only the rows that changed since the last
+    /// call are decrypted, so a page of a big job opens at once (F-216). Anything that changes a
+    /// job uses `load`.
+    pub fn view(dir: &Path) -> Result<Option<Arc<Job>>> {
+        struct Kept {
+            path: PathBuf,
+            rows: Vec<u64>,
+            job: Arc<Job>,
+        }
+        static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+        static SEED: LazyLock<std::hash::RandomState> = LazyLock::new(Default::default);
+        let mut slot = KEPT.lock().unwrap_or_else(|p| p.into_inner());
+        let kept = slot.take();
+        let path = Self::path(dir);
+        if !path.exists() {
+            return Ok(Self::load(dir)?.map(Arc::new));
+        }
+        let mut c = Self::db(dir)?;
+        let c = c.transaction()?; // the head and its rows from the same moment
+        let head: Option<Vec<u8>> = c.query_row("SELECT job FROM head WHERE one = 1", [], |r| r.get(0)).optional()?;
+        let Some(head) = head else { return Ok(None) };
+        let mut head: serde_json::Value = serde_json::from_slice(&crate::vault::unlock_for(HEAD_PURPOSE, &head)?)?;
+        head["entries"] = serde_json::Value::Array(vec![]);
+        let mut job: Job = serde_json::from_value(head)?;
+        let (mut seen, mut old) = match kept {
+            Some(k) if k.path == path && k.job.id == job.id => (k.rows, k.job),
+            _ => (vec![], Arc::new(job.clone())),
+        };
+        job.entries = std::mem::take(&mut Arc::make_mut(&mut old).entries);
+        let mut count = 0;
+        {
+            let mut rows = c.prepare("SELECT i, e FROM entries ORDER BY i")?;
+            let mut rows = rows.query([])?;
+            while let Some(r) = rows.next()? {
+                let i: i64 = r.get(0)?;
+                ensure!(i as usize == count, "The saved plan is missing item {count}. Plan again.");
+                let sealed = r.get_ref(1)?.as_blob()?;
+                let mark = SEED.hash_one(sealed);
+                if seen.get(count) != Some(&mark) {
+                    let row = crate::vault::unlock_for(&job.row_purpose(count), sealed)
+                        .with_context(|| format!("Saved plan item {} does not belong to this plan or was changed. Plan again.", count + 1))?;
+                    let e = serde_json::from_slice(&row)?;
+                    if count < job.entries.len() { job.entries[count] = e } else { job.entries.push(e) }
+                    if count < seen.len() { seen[count] = mark } else { seen.push(mark) }
+                }
+                count += 1;
+            }
+        }
+        job.entries.truncate(count);
+        seen.truncate(count);
+        let job = Arc::new(job);
+        *slot = Some(Kept { path, rows: seen, job: job.clone() });
         Ok(Some(job))
     }
 
@@ -1421,6 +1477,38 @@ mod tests {
         let c = Job::db(dir.path()).unwrap();
         c.execute("UPDATE entries SET e = x'00' WHERE i = 2", []).unwrap();
         assert!(Job::load(dir.path()).is_err());
+    }
+
+    #[test]
+    fn a_view_follows_changes_and_opens_only_what_changed() {
+        let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+        let dir = tempfile::tempdir().unwrap();
+        let plan = |n: usize| Plan { mode: crate::plan::Mode::Copy, items: (0..n).map(|n| PlanItem { item: item(&format!("f{n}"), "image/jpeg"), action: Action::Copy, path: format!("f{n}") }).collect() };
+        assert!(Job::view(dir.path()).unwrap().is_none());
+        let mut job = Job::new(&plan(20_000), "a@x", "b@x");
+        job.save(dir.path()).unwrap();
+        let same = |job: &Job| assert_eq!(serde_json::to_value(&*Job::view(dir.path()).unwrap().unwrap()).unwrap(), serde_json::to_value(job).unwrap());
+        let t = std::time::Instant::now();
+        drop(Job::view(dir.path()).unwrap());
+        let first = t.elapsed();
+        job.entries[7].status = Status::Placed;
+        job.journal(dir.path(), 7).unwrap();
+        let t = std::time::Instant::now();
+        let held = Job::view(dir.path()).unwrap().unwrap();
+        let next = t.elapsed();
+        assert_eq!(held.entries[7].status, Status::Placed);
+        eprintln!("20k items: first view {first:?}, next {next:?}");
+        assert!(next < first / 2, "the next view opened everything again: {first:?}, then {next:?}");
+        same(&job); // also while an earlier view is still in use
+        job.dest_root = Some("root".into());
+        job.save(dir.path()).unwrap();
+        same(&job);
+        let job = Job::new(&plan(3), "a@x", "c@x");
+        job.save(dir.path()).unwrap();
+        same(&job);
+        Job::db(dir.path()).unwrap().execute("UPDATE entries SET e = x'00' WHERE i = 2", []).unwrap();
+        assert!(Job::view(dir.path()).is_err(), "a changed row is refused");
     }
 
     #[test]

@@ -167,7 +167,7 @@ impl Book {
     /// says it for the pair it belongs to; for the others, what was kept when theirs last ran.
     pub fn progress(&self, dir: &Path) -> Result<Vec<Line>> {
         let kept = results(dir)?;
-        let now = Job::load(dir)?.map(|j| (key(&j.source_email, &j.dest_email), Outcome::of(&j)));
+        let now = Job::view(dir)?.map(|j| (key(&j.source_email, &j.dest_email), Outcome::of(&j)));
         Ok(self.pairs.iter().enumerate().filter(|(_, p)| !p.archived).map(|(index, p)| {
             let k = key(&p.source, &p.dest);
             let outcome = match &now {

@@ -60,7 +60,7 @@ pub fn agent_state(s: &Settings) -> AgentState {
 
 pub fn check(data: &Path) -> Readiness {
     let settings = Settings::load(data);
-    let job = Job::load(data).ok().flatten();
+    let job = Job::view(data).ok().flatten();
     let plan = match &job {
         None => PlanState::None,
         Some(j) if j.needs_resume() => PlanState::Resumable,
@@ -73,7 +73,7 @@ pub fn check(data: &Path) -> Readiness {
         agent: agent_state(&settings),
         settings,
         plan,
-        plan_id: job.map(|j| j.id),
+        plan_id: job.map(|j| j.id.clone()),
         // Loading also drops requests older than a day (F-101).
         move_request: MoveRequest::load(data).ok().flatten().is_some(),
         policy_request: PolicyRequest::load(data).ok().flatten().is_some(),

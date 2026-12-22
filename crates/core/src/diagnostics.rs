@@ -29,7 +29,7 @@ pub fn collect(data: &Path, swy_version: Option<&str>) -> Value {
         "agent": r.agent,
         "plan": r.plan,
         // Counts only: Progress.current is a file name and stays out.
-        "progress": crate::job::Job::load(data).ok().flatten().map(|j| {
+        "progress": crate::job::Job::view(data).ok().flatten().map(|j| {
             let p = j.progress();
             json!({ "total": p.total, "done": p.done, "failed": p.failed, "waiting": p.waiting,
                     "awaiting_b": p.awaiting_b, "no_checksum": p.no_checksum })

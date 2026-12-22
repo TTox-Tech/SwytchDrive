@@ -182,7 +182,7 @@ pub async fn agent_chat(app: tauri::AppHandle, which: String, chat: Option<Strin
             let history: Vec<(String, String)> = current.messages.iter().map(|m| (m.role.clone(), m.text.clone())).collect();
             (current.id, history)
         };
-        let job = Job::load(&c.data_dir).map_err(e)?;
+        let job = Job::view(&c.data_dir).map_err(e)?;
         let rules = swytchdrive_core::studio::Library::load(&c.data_dir).map_err(e)?;
         let context = serde_json::json!({
             "drive_review": a == agent::Agent::Hermes,

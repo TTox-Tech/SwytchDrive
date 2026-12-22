@@ -161,14 +161,65 @@ pub fn append(dir: &Path, ev: &Event) -> Result<()> {
 
 /// All events, oldest first. Lines that fail to decode are skipped, not fatal.
 pub fn read(dir: &Path) -> Result<Vec<Event>> {
-    use base64::Engine;
     let Ok(text) = std::fs::read_to_string(dir.join(FILE)) else { return Ok(vec![]) };
-    Ok(text
-        .lines()
-        .filter_map(|l| base64::engine::general_purpose::STANDARD.decode(l).ok())
-        .filter_map(|raw| crate::vault::unlock_for(PURPOSE, &raw).ok())
-        .filter_map(|plain| serde_json::from_slice(&plain).ok())
-        .collect())
+    Ok(text.lines().filter_map(open_line).collect())
+}
+
+fn open_line(line: &str) -> Option<Event> {
+    use base64::Engine;
+    let raw = base64::engine::general_purpose::STANDARD.decode(line).ok()?;
+    serde_json::from_slice(&crate::vault::unlock_for(PURPOSE, &raw).ok()?).ok()
+}
+
+/// The events, for a page of them. Kept in this process: a page opens at once however long the log
+/// is, because only lines added since the last call are decrypted (F-216).
+pub fn recent(dir: &Path) -> Result<std::sync::Arc<Vec<Event>>> {
+    use std::io::{Read, Seek, SeekFrom};
+    use std::sync::{Arc, Mutex};
+    #[derive(Default)]
+    struct Kept {
+        dir: std::path::PathBuf,
+        /// Bytes read so far, and the last line in them: it differs once the log was replaced or
+        /// written again with a new key.
+        read: u64,
+        last: String,
+        events: Arc<Vec<Event>>,
+    }
+    static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+    let mut slot = KEPT.lock().unwrap_or_else(|p| p.into_inner());
+    let mut f = match std::fs::File::open(dir.join(FILE)) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            *slot = None;
+            return Ok(Default::default());
+        }
+        Err(e) => return Err(e.into()),
+    };
+    f.lock_shared()?;
+    let mut kept = slot.take().filter(|k| k.dir == dir && k.read > 0).unwrap_or_default();
+    if kept.read > 0 {
+        let mut tail = vec![0; kept.last.len() + 1];
+        let same = f.seek(SeekFrom::Start(kept.read - tail.len() as u64)).and_then(|_| f.read_exact(&mut tail)).is_ok()
+            && tail.strip_suffix(b"\n") == Some(kept.last.as_bytes());
+        if !same {
+            kept = Kept::default();
+            f.seek(SeekFrom::Start(0))?;
+        }
+    }
+    kept.dir = dir.to_owned();
+    let mut new = String::new();
+    f.read_to_string(&mut new)?;
+    // A line cut by a crash has no end yet. The next append ends it.
+    let whole = new.rfind('\n').map_or(0, |i| i + 1);
+    let events = Arc::make_mut(&mut kept.events);
+    events.extend(new[..whole].lines().filter_map(open_line));
+    if let Some(l) = new[..whole].lines().last() {
+        kept.last = l.to_owned();
+        kept.read += whole as u64;
+    }
+    let out = kept.events.clone();
+    *slot = Some(kept);
+    Ok(out)
 }
 
 /// What `verify` found. `breaks` are 1-based line numbers where the chain does not hold.
@@ -194,7 +245,6 @@ impl Integrity {
 /// Walk the chain. A line that can't be decrypted is counted, and the next line must still
 /// point at it, so a torn line from a crash is not a break but a removed or edited line is.
 pub fn verify(dir: &Path) -> Result<Integrity> {
-    use base64::Engine;
     // Locked, so the log and its head are read from the same moment.
     let (text, head) = match std::fs::File::open(dir.join(FILE)) {
         Ok(f) => {
@@ -209,10 +259,7 @@ pub fn verify(dir: &Path) -> Result<Integrity> {
     let mut chained = false;
     for (i, line) in text.lines().enumerate() {
         out.lines += 1;
-        let ev: Option<Event> = base64::engine::general_purpose::STANDARD.decode(line).ok()
-            .and_then(|raw| crate::vault::unlock_for(PURPOSE, &raw).ok())
-            .and_then(|plain| serde_json::from_slice(&plain).ok());
-        match ev {
+        match open_line(line) {
             None => out.unreadable += 1,
             Some(Event { prev: None, .. }) if !chained => out.before_chain += 1,
             Some(Event { prev: None, .. }) => out.breaks.push(i + 1),
@@ -342,6 +389,39 @@ mod tests {
         assert_eq!(jl.lines().count(), 2);
         assert_eq!(serde_json::from_str::<Event>(jl.lines().next().unwrap()).unwrap(), ev);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_kept_log_follows_new_lines_and_notices_a_replaced_file() {
+        use base64::Engine;
+        let _env = crate::vault::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let ev = Event { at: now(), actor: "B".into(), tool: "drive.file.copy.create".into(), target: Some("f1".into()), decision: "ALLOW".into(), result: "Succeeded".into(), code: None, ms: 12, account: None, prev: None };
+        assert!(recent(dir).unwrap().is_empty());
+        // 20,000 calls (100,000 give the same picture: 15 s, then 0.4 ms, in a debug build).
+        let line = |n: usize| base64::engine::general_purpose::STANDARD.encode(crate::vault::lock_for(PURPOSE, &serde_json::to_vec(&Event { ms: n as u64, ..ev.clone() }).unwrap()).unwrap()) + "\n";
+        std::fs::write(dir.join(FILE), (0..20_000).map(line).collect::<String>()).unwrap();
+        let t = std::time::Instant::now();
+        assert_eq!(recent(dir).unwrap().len(), 20_000);
+        let first = t.elapsed();
+        append(dir, &ev).unwrap();
+        let t = std::time::Instant::now();
+        let held = recent(dir).unwrap();
+        let next = t.elapsed();
+        eprintln!("20k calls: first page {first:?}, next {next:?}");
+        assert_eq!((held.len(), held.last().unwrap().ms), (20_001, 12));
+        assert!(next < first / 10, "the next page opened the whole log again: {first:?}, then {next:?}");
+        // A line cut by a crash counts once it is whole, and never twice.
+        std::fs::OpenOptions::new().append(true).open(dir.join(FILE)).unwrap().write_all(b"AAAA").unwrap();
+        assert_eq!(recent(dir).unwrap().len(), 20_001);
+        append(dir, &ev).unwrap();
+        assert_eq!(recent(dir).unwrap().len(), 20_002);
+        // Written again with a new key, or put back from a backup: nothing old is shown.
+        std::fs::write(dir.join(FILE), (7..10).map(line).collect::<String>()).unwrap();
+        assert_eq!(recent(dir).unwrap().iter().map(|e| e.ms).collect::<Vec<_>>(), [7, 8, 9]);
+        assert_eq!(*recent(dir).unwrap(), read(dir).unwrap());
     }
 
     #[test]
