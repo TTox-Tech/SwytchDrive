@@ -63,6 +63,9 @@ pub fn output_within(mut c: Command, limit: Duration, input: Option<&[u8]>) -> s
 pub enum SwyError {
     /// A policy blocked the request or withheld its response (exit 6).
     Blocked(String),
+    /// One of our own speed policies said "not yet" (exit 6 with `retry_after`, F-198). The call
+    /// did not run; it may be sent again after this many seconds.
+    Wait(String, u64),
     /// The call is held until a human approves it (exit 7).
     NeedsApproval(String),
     /// Google answered with an error status.
@@ -76,6 +79,7 @@ impl std::fmt::Display for SwyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             SwyError::Blocked(m) => write!(f, "blocked by Swytchcode policy: {m}"),
+            SwyError::Wait(m, s) => write!(f, "held by a Swytchcode speed policy for {s} more seconds: {m}"),
             SwyError::NeedsApproval(m) => write!(f, "waiting for approval: {m}"),
             SwyError::Http(c, m) => write!(f, "Google returned HTTP {c}: {m}"),
             SwyError::Truncated => write!(f, "Swytchcode cut the response at its size limit"),
@@ -316,6 +320,7 @@ impl Swy {
             let (decision, result, code) = match &r {
                 Ok(_) => ("ALLOW", "Succeeded", None),
                 Err(SwyError::Blocked(_)) => ("BLOCK", "Blocked or withheld", None),
+                Err(SwyError::Wait(..)) => ("BLOCK", "Told to wait", None),
                 Err(SwyError::NeedsApproval(_)) => ("REQUIRES APPROVAL", "Held", None),
                 Err(SwyError::Http(c, _)) => ("ALLOW", "Failed", Some(*c)),
                 Err(SwyError::Truncated) => ("ALLOW", "Failed", None),
@@ -339,6 +344,17 @@ impl Swy {
             }
         }
         r
+    }
+
+    /// `exec`, sent again after a wait when the call was refused before it ran (see `hold`).
+    pub fn exec_patient(&self, tool: &str, tenant: &str, call: &Call) -> std::result::Result<Value, SwyError> {
+        let mut attempt = 0;
+        loop {
+            let r = self.exec(tool, tenant, call);
+            let Some(wait) = r.as_ref().err().and_then(|e| hold(e, attempt)) else { return r };
+            std::thread::sleep(wait);
+            attempt += 1;
+        }
     }
 
     fn exec_raw(&self, tool: &str, tenant: &str, call: &Call) -> std::result::Result<Value, SwyError> {
@@ -379,7 +395,10 @@ impl Swy {
         }
         match out.status.code() {
             Some(0) => parse_response(&stdout).map_err(SwyError::Other),
-            Some(6) => Err(SwyError::Blocked(msg())),
+            Some(6) => Err(match retry_after(&stdout) {
+                Some(secs) => SwyError::Wait(msg(), secs),
+                None => SwyError::Blocked(msg()),
+            }),
             Some(7) => Err(SwyError::NeedsApproval(msg())),
             Some(4) => {
                 let v: Value = serde_json::from_str(&stdout).unwrap_or(Value::Null);
@@ -750,6 +769,30 @@ fn was_truncated(stdout: &str, stderr: &str) -> bool {
     hit(stdout) || hit(stderr)
 }
 
+/// Seconds until one of our own speed policies lets this call through. swy reports a
+/// RATE_LIMITED policy with the same exit code as a block; `category` and `retry_after` tell
+/// them apart. Only a limit from a policy counts: it means the call never left this computer.
+fn retry_after(stdout: &str) -> Option<u64> {
+    let v: Value = serde_json::from_str(stdout.trim()).ok()?;
+    (v["source"] == "policy" && v["category"] == "rate_limit").then(|| v["retry_after"].as_u64()).flatten()
+}
+
+/// How long to hold a refused call before sending it again, or None: give the error back.
+/// Only for refusals that prove nothing ran: Google's "slow down" and our own speed policies.
+/// `attempt` counts from 0.
+pub(crate) fn hold(err: &SwyError, attempt: u32) -> Option<Duration> {
+    let secs = |s: u64| Duration::from_millis(s * 1000 + crate::drive::jitter(1000));
+    match err {
+        SwyError::Http(code, msg) if attempt < 6 && crate::drive::slow_down(*code, msg) => {
+            let ms = 1000u64 << attempt;
+            Some(Duration::from_millis(ms + crate::drive::jitter(ms)))
+        }
+        // The speed policies look back one minute. A longer wait is a daily cap: say so instead.
+        SwyError::Wait(_, s) if attempt < 6 && *s <= 120 => Some(secs((*s).max(1))),
+        _ => None,
+    }
+}
+
 fn first_message(stdout: &str, stderr: &str) -> String {
     if let Ok(v) = serde_json::from_str::<Value>(stdout.trim()) {
         for key in ["message", "error", "reason"] {
@@ -764,6 +807,25 @@ fn first_message(stdout: &str, stderr: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Both answers are swy 2.28.5's own, for a RATE_LIMITED and a POLICY_BLOCKED policy: same
+    /// exit code, so only the fields tell a wait from a refusal (F-198).
+    #[test]
+    fn a_speed_policy_is_a_wait_and_a_block_is_not() {
+        let limited = r#"{"error":"blocked by policy \"rate\": Slowing down","category":"rate_limit","source":"policy","retry_after":51}"#;
+        let blocked = r#"{"error":"blocked by policy \"rep\": already","category":"policy_denied","source":"policy"}"#;
+        assert_eq!(retry_after(limited), Some(51));
+        assert_eq!(retry_after(blocked), None);
+        assert_eq!(retry_after(r#"{"category":"rate_limit","source":"provider","retry_after":5}"#), None, "Google's answer: the call was made");
+        assert_eq!(retry_after(r#"{"category":"rate_limit","source":"policy"}"#), None, "no end in sight: report it");
+        let secs = |e: SwyError, n| hold(&e, n).map(|d| d.as_secs());
+        assert!(matches!(secs(SwyError::Wait(String::new(), 51), 0), Some(51 | 52)));
+        assert_eq!(secs(SwyError::Wait(String::new(), 3600), 0), None, "a daily cap is not waited out in a call");
+        assert_eq!(secs(SwyError::Wait(String::new(), 5), 6), None);
+        assert_eq!(secs(SwyError::Blocked(String::new()), 0), None);
+        assert_eq!(secs(SwyError::Http(500, String::new()), 0), None, "it may have run");
+        assert!(secs(SwyError::Http(429, String::new()), 0).is_some());
+    }
+
     #[test]
     fn response_limit_is_raised_only_for_this_provider_and_never_lowered() {
         let dir = std::env::temp_dir().join(format!("sd-limit-{}", std::process::id()));

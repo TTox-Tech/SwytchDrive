@@ -174,6 +174,7 @@ mod tests {
             can_copy: true,
             modified: None,
             permission_ids: None,
+            ..Default::default()
         };
         let files: Vec<_> = ["c", "b", "a"]
             .into_iter()

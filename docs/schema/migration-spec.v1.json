@@ -17,7 +17,8 @@
       "properties": {
         "include": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 1024 }, "maxItems": 200, "description": "Drive folder or file ids, or object key prefixes. Empty means everything." },
         "exclude": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 1024 }, "maxItems": 200 },
-        "max_items": { "type": "integer", "minimum": 1 }
+        "max_items": { "type": "integer", "minimum": 1 },
+        "owned_only": { "type": "boolean", "default": false, "description": "Drive only: leave out files other people own. They are copied otherwise." }
       },
       "description": "include and exclude together hold at most 200 entries."
     },

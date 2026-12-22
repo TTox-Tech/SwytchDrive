@@ -28,6 +28,9 @@ pub enum Status {
     Failed,
     /// Held by a Swytchcode approval policy.
     Waiting,
+    /// Verify found that B's copy is not right: other content or type, or gone (F-199). Copied
+    /// again only when the person asks.
+    Mismatch,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,6 +52,9 @@ pub struct Entry {
     /// The read access this copy gave B is gone again (F-158).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub revoked: bool,
+    /// Copies of this file in B that verify refused. They stay in B; a new copy is made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaced: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +114,9 @@ pub struct Progress {
     /// of the same type and owned by B, but their content could not be compared.
     #[serde(default)]
     pub no_checksum: usize,
+    /// Copies in B that verify refused (F-199).
+    #[serde(default)]
+    pub mismatch: usize,
     /// Read shares this move gave B on A's originals that are still in place (F-158).
     #[serde(default)]
     pub shares_left: usize,
@@ -145,6 +154,7 @@ impl Job {
                 tries: 0,
                 copied_at: None,
                 revoked: false,
+                replaced: vec![],
             })
             .collect();
         Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, dest_permission: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None, account: None }
@@ -157,7 +167,7 @@ impl Job {
     /// copy stays; nothing is replaced).
     pub fn follow(&mut self, base: &Job) {
         let done: HashMap<&str, &Entry> = base.entries.iter()
-            .filter(|e| e.dest_id.is_some() && matches!(e.status, Status::Placed | Status::Verified))
+            .filter(|e| e.dest_id.is_some() && matches!(e.status, Status::Placed | Status::Verified | Status::Skipped))
             .map(|e| (e.item.id.as_str(), e))
             .collect();
         self.dest_root = base.dest_root.clone();
@@ -170,6 +180,8 @@ impl Job {
                     e.status = Status::Placed;
                 }
                 Action::Copy | Action::Transfer => e.note = Some(CHANGED.into()),
+                // Left out as unchanged: a new shortcut to it still needs to know B's id.
+                Action::Skip(_) => e.dest_id = old.dest_id.clone(),
                 _ => {}
             }
         }
@@ -302,7 +314,7 @@ impl Job {
 
     pub fn needs_resume(&self) -> bool {
         let p = self.progress();
-        p.done < p.total && (self.dest_root.is_some() || self.entries.iter().any(|e|
+        p.done + p.mismatch < p.total && (self.dest_root.is_some() || self.entries.iter().any(|e|
             e.tries > 0 || !matches!(e.status, Status::Pending | Status::Skipped)))
     }
 
@@ -317,6 +329,7 @@ impl Job {
                     p.no_checksum += 1;
                 }
                 Status::Placed | Status::Verified => p.done += 1,
+                Status::Mismatch => p.mismatch += 1,
                 Status::Failed => p.failed += 1,
                 Status::Waiting => p.waiting += 1,
                 Status::Shared if e.action == Action::Transfer && e.note.as_deref() == Some(AWAITING_B) => p.awaiting_b += 1,
@@ -371,7 +384,7 @@ impl Job {
             .iter()
             .enumerate()
             .filter(|(i, e)| matches!(e.action, Action::Transfer | Action::Copy) || shares.contains(i) || self.read_share(e))
-            .filter(|(_, e)| e.action == Action::Folder || !matches!(e.status, Status::Verified | Status::Skipped) || self.read_share(e))
+            .filter(|(_, e)| e.action == Action::Folder || !matches!(e.status, Status::Verified | Status::Skipped | Status::Mismatch) || self.read_share(e))
             .map(|(_, e)| e.item.id.as_str())
             .collect()
     }
@@ -386,16 +399,20 @@ impl Job {
         self.entries.iter().filter(|e| self.read_share(e)).count()
     }
 
-    /// Take back the read access copies gave B, once no copy is left to do (F-158): B owns its
-    /// copies and needs A's originals no more. A copy that failed does not hold the shares open:
-    /// its access goes too, and a retry shares it again (F-179). Only the permission ids this job recorded are
-    /// open for removal, and only while this runs. Returns how many are still in place; a
-    /// catalog without the delete method, or a refused call, leaves them for the next run.
-    fn revoke_shares(&mut self, d: &Drive, dir: &Path) -> Result<usize> {
-        let copying = self.entries.iter().any(|e| e.action == Action::Copy && matches!(e.status, Status::Pending | Status::Shared | Status::Waiting));
-        let failed = self.entries.iter().any(|e| e.action == Action::Copy && e.status == Status::Failed);
-        let todo: Vec<usize> = (0..self.entries.len()).filter(|&i| self.read_share(&self.entries[i])).collect();
-        if copying || todo.is_empty() || !d.swy.missing_methods(&[&d.m.permissions_delete]).is_empty() {
+    /// Take back the read access copies gave B, once nothing left to copy needs it (F-158): B owns
+    /// its copies and needs A's originals no more. That is decided per share, so one folder still
+    /// waiting does not keep the others open (F-200), and a copy that failed does not hold its
+    /// share: a retry shares it again (F-179). With `all`, shares still needed go too. Only the
+    /// permission ids this job recorded are open for removal, and only while this runs. Returns
+    /// how many are still in place; a catalog without the delete method, or a refused call, leaves
+    /// them for the next run.
+    fn revoke_shares(&mut self, d: &Drive, dir: &Path, all: bool) -> Result<usize> {
+        let waiting = |e: &Entry| e.action == Action::Copy && matches!(e.status, Status::Pending | Status::Shared | Status::Waiting);
+        let needed = self.with_parents(waiting);
+        // Shares a later run has to make again.
+        let again = self.with_parents(|e| waiting(e) || (e.action == Action::Copy && e.status == Status::Failed));
+        let todo: Vec<usize> = (0..self.entries.len()).filter(|i| self.read_share(&self.entries[*i]) && (all || !needed.contains(i))).collect();
+        if todo.is_empty() || !d.swy.missing_methods(&[&d.m.permissions_delete]).is_empty() {
             return Ok(self.open_shares());
         }
         let ids: Vec<&str> = todo.iter().filter_map(|&i| self.entries[i].permission_id.as_deref()).collect::<HashSet<_>>().into_iter().collect();
@@ -406,8 +423,11 @@ impl Job {
             // Refused, held for approval or unreachable: left for the next run.
             if d.unshare(&e.item.id, e.permission_id.as_deref().unwrap_or_default()).is_ok() {
                 let e = &mut self.entries[i];
-                if failed && (e.action == Action::Folder || e.status == Status::Failed) {
-                    e.permission_id = None; // shared again if the failed copies are retried
+                if again.contains(&i) {
+                    e.permission_id = None;
+                    if e.status == Status::Shared {
+                        e.status = Status::Pending;
+                    }
                 } else {
                     e.revoked = true;
                 }
@@ -420,6 +440,19 @@ impl Job {
         let closed = d.swy.set_list(REVOKE_PERMISSIONS, &[]);
         result.and(closed)?;
         Ok(self.open_shares())
+    }
+
+    /// The entries that match, and every folder above them.
+    fn with_parents(&self, pick: impl Fn(&Entry) -> bool) -> HashSet<usize> {
+        let idx: HashMap<&str, usize> = self.entries.iter().enumerate().map(|(i, e)| (e.item.id.as_str(), i)).collect();
+        let mut out = HashSet::new();
+        let mut stack: Vec<usize> = (0..self.entries.len()).filter(|&i| pick(&self.entries[i])).collect();
+        while let Some(i) = stack.pop() {
+            if out.insert(i) {
+                stack.extend(self.entries[i].item.parents.iter().filter_map(|p| idx.get(p.as_str())));
+            }
+        }
+        out
     }
 
     /// Folders shared with B once instead of sharing every file inside them (F-157). A folder
@@ -458,6 +491,8 @@ impl Job {
                         n += 1;
                         true
                     }
+                    // Made again in B; its target is a file of its own in the plan.
+                    Action::Shortcut => c.item.owned_by_me && self.b_had(c) == Some(false),
                     Action::Folder => files_under.get(&k).map(|m| n += m).is_some(),
                     _ => false,
                 }
@@ -477,7 +512,7 @@ impl Job {
     /// the entry sits somewhere under it.
     fn covered(&self, shares: &[usize]) -> HashSet<usize> {
         let idx: HashMap<&str, usize> = self.entries.iter().enumerate().map(|(i, e)| (e.item.id.as_str(), i)).collect();
-        let mut out: HashSet<usize> = shares.iter().copied().filter(|&i| self.entries[i].permission_id.is_some()).collect();
+        let mut out: HashSet<usize> = shares.iter().copied().filter(|&i| self.read_share(&self.entries[i])).collect();
         // Parents come first in plan order, so one forward pass reaches every depth.
         for (i, e) in self.entries.iter().enumerate() {
             if e.item.parents.iter().any(|p| idx.get(p.as_str()).is_some_and(|f| out.contains(f))) {
@@ -559,15 +594,15 @@ impl Job {
     fn run_open(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, mut on_progress: impl FnMut(&Progress) + Send) -> Result<()> {
         if self.dest_root.is_none() {
             // An earlier run may have made it and lost the answer: one lookup per run, not per file.
-            let id = match d.find_copy(ROOT_TAG, &self.id).map_err(|e| anyhow!("{e}"))? {
+            let id = match d.find_copy(ROOT_TAG, &self.id, &[]).map_err(|e| anyhow!("{e}"))? {
                 Some(id) => id,
-                None => d.create_folder(Role::Dest, &format!("From {}", self.source_email), None, Some(ROOT_TAG), &self.id).map_err(|e| anyhow!("{e}"))?,
+                None => d.create_root(&format!("From {}", self.source_email), ROOT_TAG, &self.id).map_err(|e| anyhow!("{e}"))?,
             };
             self.dest_root = Some(id);
             self.save(dir)?;
         }
         let root = self.dest_root.clone().unwrap();
-        let open = |e: &Entry| !matches!(e.status, Status::Placed | Status::Verified | Status::Skipped);
+        let open = |e: &Entry| !matches!(e.status, Status::Placed | Status::Verified | Status::Skipped | Status::Mismatch);
 
         let planned: HashSet<String> = self.entries.iter().filter(|e| e.action == Action::Folder).map(|e| e.item.id.clone()).collect();
 
@@ -632,7 +667,7 @@ impl Job {
         let had: Vec<Option<bool>> = self.entries.iter().map(|e| self.b_had(e)).collect();
         let mut todo = Vec::new();
         for (i, (e, had)) in self.entries.iter_mut().zip(had).enumerate() {
-            if e.action == Action::Folder || !open(e) {
+            if matches!(e.action, Action::Folder | Action::Shortcut) || !open(e) {
                 continue;
             }
             match parent_of(e, &folders, &planned, &root) {
@@ -704,7 +739,8 @@ impl Job {
             });
         }
         if failure.lock().unwrap().is_none() && !stop.load(Ordering::Relaxed) {
-            self.revoke_shares(d, dir)?;
+            self.shortcuts(d, dir, stop, &folders, &planned, &root)?;
+            self.revoke_shares(d, dir, false)?;
         }
         let p = self.progress();
         if p.total > 0 && p.done == p.total && failure.lock().unwrap().is_none() {
@@ -722,6 +758,92 @@ impl Job {
         }
         on_progress(&self.progress());
         Ok(())
+    }
+
+    /// Phase 3: shortcuts, once the items they point to have an id in B.
+    fn shortcuts(&mut self, d: &Drive, dir: &Path, stop: &AtomicBool, folders: &HashMap<String, String>, planned: &HashSet<String>, root: &str) -> Result<()> {
+        let todo: Vec<usize> = (0..self.entries.len())
+            .filter(|&i| self.entries[i].action == Action::Shortcut && !matches!(self.entries[i].status, Status::Placed | Status::Verified | Status::Skipped))
+            .collect();
+        if todo.is_empty() {
+            return Ok(());
+        }
+        let in_b: HashMap<String, Option<String>> = self.entries.iter().map(|e| (e.item.id.clone(), e.dest_id.clone())).collect();
+        for i in todo {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let job_id = self.id.clone();
+            let e = &mut self.entries[i];
+            let Some(parent) = parent_of(e, folders, planned, root) else {
+                e.note = Some(WAITING_FOR_FOLDER.into());
+                continue;
+            };
+            let Some(target) = e.item.target.as_ref().and_then(|t| in_b.get(t).cloned().flatten()) else {
+                e.note = Some(WAITING_FOR_TARGET.into());
+                continue;
+            };
+            e.tries += 1;
+            self.journal(dir, i)?;
+            let e = &mut self.entries[i];
+            let made = (|| match if e.tries > 1 { d.find_copy(&e.item.id, &job_id, &[])? } else { None } {
+                Some(id) => Ok(id),
+                None => d.create_shortcut(&e.item, &target, &parent, &job_id),
+            })();
+            let made = made.map(|id| {
+                e.dest_id = Some(id);
+                e.status = Status::Placed;
+            });
+            settle(e, made);
+            self.journal(dir, i)?;
+        }
+        Ok(())
+    }
+
+    /// Copy again the files whose copy in B verify refused (F-199): `ids`, or all of them when
+    /// empty. The old copies stay in B, because nothing here deletes. Returns how many will be
+    /// copied by the next run.
+    pub fn copy_again(&mut self, dir: &Path, ids: &[String]) -> Result<usize> {
+        let _lease = crate::lease::Lease::take_for(dir, "planning another copy")?;
+        let saved = Self::load(dir)?.context("No saved plan.")?;
+        ensure!(saved.id == self.id, "The saved plan changed. Check status and try again.");
+        *self = saved;
+        let mut n = 0;
+        for e in self.entries.iter_mut().filter(|e| e.status == Status::Mismatch && (ids.is_empty() || ids.contains(&e.item.id))) {
+            e.replaced.extend(e.dest_id.take());
+            if e.revoked {
+                e.permission_id = None;
+                e.revoked = false;
+            }
+            e.status = if e.permission_id.is_some() { Status::Shared } else { Status::Pending };
+            e.note = Some("to be copied again".into());
+            n += 1;
+        }
+        ensure!(n > 0, "No copy needs to be made again. Run Verify first.");
+        self.finished_at = None;
+        self.save(dir)?;
+        crate::applog::info(format!("copy again: {n} files"));
+        Ok(n)
+    }
+
+    /// Take back every read access this job gave B, now, finished or not (F-200). Copies still to
+    /// do share their file again when the move goes on. Returns how many are still in place.
+    pub fn remove_access(&mut self, d: &Drive, dir: &Path) -> Result<usize> {
+        let _lease = crate::lease::Lease::take_for(dir, "removing B's access")?;
+        let saved = Self::load(dir)?.context("No saved plan.")?;
+        ensure!(saved.id == self.id, "The saved plan changed. Check status and try again.");
+        *self = saved;
+        ensure!(d.swy.missing_methods(&[&d.m.permissions_delete]).is_empty(),
+            "Swytchcode does not offer the call that removes access. Run setup again, or remove it in Google Drive under Share.");
+        self.validate_accounts(d)?;
+        d.swy.set_list(JOB_FILES, &self.allowed_ids())?;
+        let left = self.revoke_shares(d, dir, true);
+        let closed = d.swy.set_list(JOB_FILES, &[]);
+        let left = left?;
+        closed?;
+        self.save(dir)?;
+        crate::applog::info(format!("removed B's read access; {left} left"));
+        Ok(left)
     }
 
     /// One entry, on this thread: claim, step, record.
@@ -753,7 +875,7 @@ impl Job {
         *self = saved;
         self.validate_accounts(d)?;
         let listed = d.job_files(&self.id)?;
-        for e in self.entries.iter_mut().filter(|e| matches!(e.status, Status::Placed | Status::Verified)) {
+        for e in self.entries.iter_mut().filter(|e| matches!(e.status, Status::Placed | Status::Verified | Status::Mismatch)) {
             e.status = Status::Placed;
             e.note = None;
             let Some(id) = e.dest_id.clone() else { continue };
@@ -765,8 +887,17 @@ impl Job {
             match found {
                 Ok(v) => match check(e, &v) {
                     Ok(()) => e.status = Status::Verified,
-                    Err(why) => e.note = Some(why.into()),
+                    Err(why) => {
+                        e.note = Some(why.into());
+                        if e.action == Action::Copy && why != NOT_OWNER {
+                            e.status = Status::Mismatch;
+                        }
+                    }
                 },
+                Err(SwyError::Http(404, _)) if e.action == Action::Copy => {
+                    e.note = Some(GONE.into());
+                    e.status = Status::Mismatch;
+                }
                 Err(err) => e.note = Some(err.to_string()),
             }
         }
@@ -810,6 +941,7 @@ fn parent_of(e: &Entry, folders: &HashMap<String, String>, planned: &HashSet<Str
     Some(root.to_string())
 }
 
+const WAITING_FOR_TARGET: &str = "waiting for the file it points to; run the move again";
 const WAITING_FOR_FOLDER: &str = "waiting for its folder; run the move again";
 /// Note on a transfer A has offered and B hasn't accepted in a review yet.
 pub const AWAITING_B: &str = "Waiting for B to accept ownership. Review it in Approvals or with `swytchdrive approve`.";
@@ -945,14 +1077,15 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
         e.status = if e.dest_id.is_some() { Status::Moved } else if e.permission_id.is_some() { Status::Shared } else { Status::Pending };
     }
     match e.action.clone() {
-        Action::Skip(_) => {}
+        // Shortcuts are made last, by `shortcuts`.
+        Action::Skip(_) | Action::Shortcut => {}
         Action::Folder => {
             if e.dest_id.is_none() {
                 // A retry may follow a create whose answer was lost: look for it first.
-                let earlier = if e.tries > 1 { d.find_copy(&e.item.id, job_id)? } else { None };
+                let earlier = if e.tries > 1 { d.find_copy(&e.item.id, job_id, &[])? } else { None };
                 e.dest_id = Some(match earlier {
                     Some(id) => id,
-                    None => d.create_folder(Role::Dest, &e.item.name, Some(parent), Some(&e.item.id), job_id)?,
+                    None => d.create_folder(&e.item, parent, job_id)?,
                 });
             }
             e.status = Status::Placed;
@@ -981,7 +1114,7 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
                 e.status = Status::Moved;
             }
             if e.status == Status::Moved {
-                d.place(&e.item.id, parent, job_id)?;
+                d.place(&e.item, parent, job_id)?;
                 e.status = Status::Placed;
             }
         }
@@ -997,17 +1130,24 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
                 e.status = Status::Shared;
             }
             if e.status == Status::Shared {
+                // Copying again after verify refused the last copy: A may have edited the file
+                // since the plan, and then the new copy must match what A has now.
+                if !e.replaced.is_empty() {
+                    if let Some(md5) = d.source_state(&e.item.id)?["md5Checksum"].as_str() {
+                        e.item.md5 = Some(md5.into());
+                    }
+                }
                 // A retry may follow a copy whose answer was lost: look for it before copying again.
-                let earlier = if e.tries > 1 { d.find_copy(&e.item.id, job_id)? } else { None };
+                let earlier = if e.tries > 1 { d.find_copy(&e.item.id, job_id, &e.replaced)? } else { None };
                 e.dest_id = Some(match earlier {
                     Some(id) => id,
-                    None => match d.copy_into(&e.item.id, &e.item.name, parent, job_id) {
+                    None => match d.copy_into(&e.item, parent, job_id) {
                         // Google can take a moment to pass a new folder share down to the files
                         // in it, or B lost its own access since the scan. Share this one file and
                         // copy again rather than fail it.
                         Err(SwyError::Http(403 | 404, _)) if (covered || had != Some(false)) && e.permission_id.is_none() && e.item.owned_by_me => {
                             e.permission_id = Some(d.share_with(&e.item.id, dest, "reader", false)?);
-                            d.copy_into(&e.item.id, &e.item.name, parent, job_id)?
+                            d.copy_into(&e.item, parent, job_id)?
                         }
                         r => r?,
                     },
@@ -1019,10 +1159,13 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
     Ok(())
 }
 
+const GONE: &str = "no longer at the destination, or in its Trash";
+const NOT_OWNER: &str = "the destination account is not the owner yet";
+
 /// Does B's view of the file match what this entry should have produced?
 fn check(e: &Entry, v: &serde_json::Value) -> std::result::Result<(), &'static str> {
     if v["trashed"].as_bool() != Some(false) || v["id"].as_str() != e.dest_id.as_deref() {
-        return Err("the item could not be confirmed at the destination");
+        return Err(GONE);
     }
     let owned = v["ownedByMe"].as_bool().unwrap_or(false);
     let md5_ok = e.item.md5.is_none() || v["md5Checksum"].as_str() == e.item.md5.as_deref();
@@ -1030,9 +1173,9 @@ fn check(e: &Entry, v: &serde_json::Value) -> std::result::Result<(), &'static s
     // compare: a copy must not come back as something else.
     let type_ok = v["mimeType"].as_str().is_none_or(|m| m == e.item.mime);
     match e.action {
-        Action::Transfer | Action::Copy | Action::Folder if !owned => Err("the destination account is not the owner yet"),
+        Action::Transfer | Action::Copy | Action::Folder | Action::Shortcut if !owned => Err(NOT_OWNER),
         Action::Copy if !md5_ok => Err("checksum differs"),
-        Action::Copy if !type_ok => Err("file type differs"),
+        Action::Copy | Action::Shortcut if !type_ok => Err("file type differs"),
         _ => Ok(()),
     }
 }
@@ -1043,7 +1186,7 @@ mod tests {
     use crate::plan::PlanItem;
 
     fn item(id: &str, mime: &str) -> Item {
-        Item { id: id.into(), name: id.into(), mime: mime.into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true, modified: None, permission_ids: Some(vec!["owner".into()]) }
+        Item { id: id.into(), name: id.into(), mime: mime.into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true, modified: None, permission_ids: Some(vec!["owner".into()]), ..Default::default() }
     }
 
     #[test]
@@ -1240,7 +1383,7 @@ mod tests {
             let mut i = item("x", "image/jpeg");
             i.bytes = bytes;
             Entry { item: i, path: "x".into(), action: Action::Copy, status: if copied_at.is_some() { Status::Placed } else { Status::Pending },
-                dest_id: copied_at.map(|_| "b".into()), permission_id: None, note: None, tries: 0, copied_at, revoked: false }
+                dest_id: copied_at.map(|_| "b".into()), permission_id: None, note: None, tries: 0, copied_at, revoked: false, replaced: vec![] }
         };
         // 700 GB landed 2 hours ago and 30 GB yesterday (already out of the 24 hours).
         let entries = vec![copy(700 * gb, Some(now - 7200)), copy(30 * gb, Some(now - DAY_SECS - 60)), copy(40 * gb, None), copy(20 * gb, None)];
@@ -1276,6 +1419,7 @@ mod tests {
             tries: 0,
             copied_at: None,
             revoked: false,
+            replaced: vec![],
         };
         e.item.parents = vec!["photos".into()];
         let planned: HashSet<String> = ["photos".to_string()].into();
@@ -1291,7 +1435,7 @@ mod tests {
     fn copies_without_a_checksum_are_checked_for_type_and_counted_apart() {
         let doc = "application/vnd.google-apps.document";
         let mut e = Entry { item: item("d", doc), path: "Docs/d".into(), action: Action::Copy, status: Status::Placed,
-            dest_id: Some("bd".into()), permission_id: None, note: None, tries: 1, copied_at: None, revoked: false };
+            dest_id: Some("bd".into()), permission_id: None, note: None, tries: 1, copied_at: None, revoked: false, replaced: vec![] };
         let seen = |mime: &str| serde_json::json!({"id": "bd", "trashed": false, "ownedByMe": true, "mimeType": mime});
         assert_eq!(check(&e, &seen(doc)), Ok(()));
         assert_eq!(check(&e, &seen("application/pdf")), Err("file type differs"));

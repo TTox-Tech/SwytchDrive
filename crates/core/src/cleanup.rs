@@ -175,7 +175,7 @@ impl Job {
                     report.trashed += 1;
                 }
                 Err(SwyError::Http(code, msg)) if (400..500).contains(&code) => report.kept_back.push((f.path.clone(), format!("Google refused: HTTP {code} {msg}"))),
-                Err(e @ SwyError::Blocked(_)) | Err(e @ SwyError::NeedsApproval(_)) => report.kept_back.push((f.path.clone(), e.to_string())),
+                Err(e @ (SwyError::Blocked(_) | SwyError::Wait(..) | SwyError::NeedsApproval(_))) => report.kept_back.push((f.path.clone(), e.to_string())),
                 Err(e) => return Err(e),
             }
         }
@@ -231,7 +231,7 @@ mod tests {
 
     fn entry(id: &str, path: &str, action: Action, status: Status, md5: Option<&str>, owned: bool) -> Entry {
         Entry {
-            item: Item { id: id.into(), name: id.into(), mime: "image/jpeg".into(), parents: vec![], bytes: 1, md5: md5.map(Into::into), owned_by_me: owned, can_copy: true, modified: None, permission_ids: None },
+            item: Item { id: id.into(), name: id.into(), mime: "image/jpeg".into(), parents: vec![], bytes: 1, md5: md5.map(Into::into), owned_by_me: owned, can_copy: true, modified: None, permission_ids: None, ..Default::default() },
             path: path.into(),
             action,
             status,
@@ -241,6 +241,7 @@ mod tests {
             tries: 0,
             copied_at: None,
             revoked: false,
+            replaced: vec![],
         }
     }
 

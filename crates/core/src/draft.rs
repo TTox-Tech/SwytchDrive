@@ -84,6 +84,7 @@ pub fn exclude(plan: &mut Plan, items: &[Item], ids: &[String]) {
             p.action = Action::Skip("excluded by the spec".into());
         }
     }
+    plan.settle_shortcuts();
 }
 
 /// Leave out what the finished run `base` already did: a file copied with the same content
@@ -97,6 +98,9 @@ pub fn only_changes(plan: &mut Plan, base: &Job) -> (usize, usize) {
         .collect();
     let (mut todo, mut changed) = (0, 0);
     for p in &mut plan.items {
+        if p.action == Action::Shortcut && done.contains_key(p.item.id.as_str()) {
+            p.action = Action::Skip(UNCHANGED.into());
+        }
         if !matches!(p.action, Action::Copy | Action::Transfer) {
             continue;
         }
@@ -160,6 +164,9 @@ pub fn prepare_spec(ctx: &Ctx, spec: &MigrationSpec) -> Result<Prepared> {
     })).collect();
     let mut plan = Plan::build_with(&items, &spec.scope.include, mode, &per);
     exclude(&mut plan, &items, &spec.scope.exclude);
+    if spec.scope.owned_only {
+        plan.leave_out_others();
+    }
     if let Some(max) = spec.scope.max_items {
         let n = plan.count(|x| matches!(x, Action::Copy | Action::Transfer)) as u64;
         ensure!(n <= max, "The scope holds {n} items, over the spec's max_items {max}. Narrow the scope or raise the cap.");
@@ -198,6 +205,7 @@ mod tests {
             can_copy: true,
             modified: None,
             permission_ids: None,
+            ..Default::default()
         }
     }
 

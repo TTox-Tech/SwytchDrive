@@ -58,7 +58,7 @@ impl AccountInfo {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Item {
     pub id: String,
     pub name: String,
@@ -77,6 +77,13 @@ pub struct Item {
     /// this says whether B had access before the move. None: Google did not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub starred: bool,
+    /// A shortcut's target: the id of the file or folder it points to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
 }
 
 impl Item {
@@ -112,6 +119,20 @@ fn tags(file: &str, job: &str) -> Value {
     json!({ SRC_TAG: file, JOB_TAG: job })
 }
 
+/// What Drive lets us carry over onto the item B gets: its date, description and star (F-201).
+/// Drive copies a description by itself except for Google files, so it is sent when there is one.
+fn carry(item: &Item, body: &mut Value) {
+    if let Some(m) = &item.modified {
+        body["modifiedTime"] = json!(m);
+    }
+    if let Some(d) = &item.description {
+        body["description"] = json!(d);
+    }
+    if item.starred {
+        body["starred"] = json!(true);
+    }
+}
+
 /// Drive ids and our job ids are [A-Za-z0-9_-]. Anything else is refused rather than quoted,
 /// so a value can never change the meaning of a Drive search query.
 fn query_safe(v: &str) -> std::result::Result<&str, SwyError> {
@@ -140,21 +161,12 @@ fn n(v: &Value, k: &str) -> u64 {
 }
 
 impl<'a> Drive<'a> {
-    /// One call. When Google says "slow down" (429, or 403 with a rate-limit reason) the request
-    /// was refused, not run, so it is safe to send again: wait 1, 2, 4... seconds plus jitter,
-    /// as Google's Drive API docs ask, up to 6 times. Other errors go straight back.
+    /// One call. When Google says "slow down" (429, or 403 with a rate-limit reason) or our own
+    /// speed policy does, the request was refused, not run, so it is safe to send again: wait
+    /// 1, 2, 4... seconds plus jitter as Google's Drive API docs ask, or as long as the policy
+    /// says, up to 6 times. Other errors go straight back.
     fn exec(&self, tool: &str, role: Role, call: Call) -> std::result::Result<Value, SwyError> {
-        let mut wait_ms: u64 = 1000;
-        for attempt in 0.. {
-            match self.swy.exec(tool, role.tenant(), &call) {
-                Err(SwyError::Http(code, msg)) if attempt < 6 && slow_down(code, &msg) => {
-                    std::thread::sleep(std::time::Duration::from_millis(wait_ms + jitter(wait_ms)));
-                    wait_ms = (wait_ms * 2).min(32_000);
-                }
-                r => return r,
-            }
-        }
-        unreachable!()
+        self.swy.exec_patient(tool, role.tenant(), &call)
     }
 
     pub fn account(&self, role: Role) -> Result<AccountInfo> {
@@ -179,6 +191,7 @@ impl<'a> Drive<'a> {
     /// masks, under the default 100 KB). If a page is still cut, the same page is asked for again
     /// at half the size, down to 25, and later pages keep that size: a cut page is never used.
     fn list_all(&self, role: Role, q: &str, fields: &str, mut progress: impl FnMut(usize)) -> Result<Vec<Value>> {
+        let mut fields = fields.to_string();
         let mut files = Vec::new();
         let mut token: Option<String> = None;
         let mut page_size = page_size_for(self.swy.response_limit(&self.m.provider, &[&self.m.files_list]));
@@ -198,6 +211,11 @@ impl<'a> Drive<'a> {
                     page_size /= 2;
                     continue;
                 }
+                // Very long descriptions: the scan matters more, so go on without them.
+                Err(SwyError::Truncated) if fields.contains("description,") => {
+                    fields = fields.replace("description,", "");
+                    continue;
+                }
                 Err(e) => return Err(anyhow!("{e}")),
             };
             files.extend(v["files"].as_array().into_iter().flatten().cloned());
@@ -211,7 +229,7 @@ impl<'a> Drive<'a> {
 
     /// Everything in My Drive (not trash). Read-only.
     pub fn scan(&self, role: Role, progress: impl FnMut(usize)) -> Result<Vec<Item>> {
-        let fields = "id,name,mimeType,parents,quotaBytesUsed,md5Checksum,modifiedTime,ownedByMe,permissionIds,capabilities/canCopy";
+        let fields = "id,name,mimeType,parents,quotaBytesUsed,md5Checksum,modifiedTime,ownedByMe,permissionIds,capabilities/canCopy,description,starred,shortcutDetails(targetId)";
         Ok(self
             .list_all(role, "trashed = false", fields, progress)?
             .iter()
@@ -226,6 +244,9 @@ impl<'a> Drive<'a> {
                 can_copy: f["capabilities"]["canCopy"].as_bool().unwrap_or(true),
                 modified: f.get("modifiedTime").and_then(Value::as_str).map(String::from),
                 permission_ids: f["permissionIds"].as_array().map(|ids| ids.iter().filter_map(|p| p.as_str().map(String::from)).collect()),
+                description: Some(s(f, "description")).filter(|d| !d.is_empty()),
+                starred: f["starred"].as_bool().unwrap_or(false),
+                target: Some(s(&f["shortcutDetails"], "targetId")).filter(|t| !t.is_empty()),
             })
             .collect())
     }
@@ -247,17 +268,29 @@ impl<'a> Drive<'a> {
             .collect())
     }
 
-    /// `src` is the source folder this one stands for, so a retry can find it with `find_copy`.
-    pub fn create_folder(&self, role: Role, name: &str, parent: Option<&str>, src: Option<&str>, job: &str) -> std::result::Result<String, SwyError> {
-        let app = match src {
-            Some(f) => tags(f, job),
-            None => json!({ JOB_TAG: job }),
-        };
-        let mut body = json!({ "name": name, "mimeType": FOLDER, "appProperties": app });
-        if let Some(p) = parent {
-            body["parents"] = json!([p]);
+    /// The job's own top folder in B. `src` stands in for a source id, so a retry can find it.
+    pub fn create_root(&self, name: &str, src: &str, job: &str) -> std::result::Result<String, SwyError> {
+        self.create(json!({ "name": name, "mimeType": FOLDER, "appProperties": tags(src, job) }))
+    }
+
+    /// The folder in B that stands for A's `item`.
+    pub fn create_folder(&self, item: &Item, parent: &str, job: &str) -> std::result::Result<String, SwyError> {
+        let mut body = json!({ "name": item.name, "mimeType": FOLDER, "parents": [parent], "appProperties": tags(&item.id, job) });
+        carry(item, &mut body);
+        self.create(body)
+    }
+
+    /// A's shortcut `item` made again in B, pointing at `target`: B's own copy of the file (F-201).
+    pub fn create_shortcut(&self, item: &Item, target: &str, parent: &str, job: &str) -> std::result::Result<String, SwyError> {
+        let mut body = json!({ "name": item.name, "mimeType": SHORTCUT, "shortcutDetails": { "targetId": target }, "parents": [parent], "appProperties": tags(&item.id, job) });
+        if item.starred {
+            body["starred"] = json!(true);
         }
-        let v = self.exec(&self.m.files_create, role, Call { params: vec![("fields", "id".into())], body: Some(body), ..Default::default() })?;
+        self.create(body)
+    }
+
+    fn create(&self, body: Value) -> std::result::Result<String, SwyError> {
+        let v = self.exec(&self.m.files_create, Role::Dest, Call { params: vec![("fields", "id".into())], body: Some(body), ..Default::default() })?;
         Ok(s(&v, "id"))
     }
 
@@ -329,14 +362,19 @@ impl<'a> Drive<'a> {
     }
 
     /// B files the item under its new folder and tags it as part of this job.
-    pub fn place(&self, file: &str, new_parent: &str, job: &str) -> std::result::Result<(), SwyError> {
+    /// The file keeps its own date and description; a star belongs to a person, so B gets its own.
+    pub fn place(&self, item: &Item, new_parent: &str, job: &str) -> std::result::Result<(), SwyError> {
+        let mut body = json!({ "appProperties": tags(&item.id, job) });
+        if item.starred {
+            body["starred"] = json!(true);
+        }
         self.exec(
             &self.m.files_update,
             Role::Dest,
             Call {
-                inputs: vec![("fileId", file.into())],
+                inputs: vec![("fileId", item.id.clone())],
                 params: vec![("addParents", new_parent.into()), ("fields", "id".into())],
-                body: Some(json!({ "appProperties": tags(file, job) })),
+                body: Some(body),
             },
         )?;
         Ok(())
@@ -344,21 +382,24 @@ impl<'a> Drive<'a> {
 
     /// B makes its own copy (server-side, no bytes through this computer). The copy carries
     /// private tags (source id, job id) so a retry can find it instead of copying again.
-    pub fn copy_into(&self, file: &str, name: &str, new_parent: &str, job: &str) -> std::result::Result<String, SwyError> {
+    pub fn copy_into(&self, item: &Item, new_parent: &str, job: &str) -> std::result::Result<String, SwyError> {
+        let mut body = json!({ "name": item.name, "parents": [new_parent], "appProperties": tags(&item.id, job) });
+        carry(item, &mut body);
         let v = self.exec(
             &self.m.files_copy,
             Role::Dest,
             Call {
-                inputs: vec![("fileId", file.into())],
+                inputs: vec![("fileId", item.id.clone())],
                 params: vec![("fields", "id".into())],
-                body: Some(json!({ "name": name, "parents": [new_parent], "appProperties": tags(file, job) })),
+                body: Some(body),
             },
         )?;
         Ok(s(&v, "id"))
     }
 
-    /// The copy (or stand-in folder) of `file` this job already made in B, if any. One read call; used only on retries.
-    pub fn find_copy(&self, file: &str, job: &str) -> std::result::Result<Option<String>, SwyError> {
+    /// The copy (or stand-in folder) of `file` this job already made in B, if any, leaving out
+    /// `bad` ones that are to be copied again. One read call; used only on retries.
+    pub fn find_copy(&self, file: &str, job: &str, bad: &[String]) -> std::result::Result<Option<String>, SwyError> {
         let q = format!(
             "appProperties has {{ key='{SRC_TAG}' and value='{}' }} and appProperties has {{ key='{JOB_TAG}' and value='{}' }} and trashed = false",
             query_safe(file)?,
@@ -367,9 +408,9 @@ impl<'a> Drive<'a> {
         let v = self.exec(
             &self.m.files_list,
             Role::Dest,
-            Call { params: vec![("q", q), ("pageSize", "10".into()), ("fields", "files(id)".into())], ..Default::default() },
+            Call { params: vec![("q", q), ("pageSize", "25".into()), ("fields", "files(id)".into())], ..Default::default() },
         )?;
-        Ok(v["files"].as_array().and_then(|a| a.first()).map(|f| s(f, "id")))
+        Ok(v["files"].as_array().into_iter().flatten().map(|f| s(f, "id")).find(|id| !bad.contains(id)))
     }
 
     /// A source file as A sees it now: md5, owner and whether it is already in Trash.

@@ -219,6 +219,7 @@ mod tests {
             can_copy: true,
             modified: None,
             permission_ids: None,
+            ..Default::default()
         };
         let child = Item {
             id: "c".into(),
@@ -280,6 +281,7 @@ mod tests {
                 can_copy: true,
                 modified: None,
                 permission_ids: None,
+                ..Default::default()
             };
             for j in 0..100 {
                 items.push(Item {

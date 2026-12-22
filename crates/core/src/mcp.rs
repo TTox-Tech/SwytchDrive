@@ -681,6 +681,7 @@ fn draft(ctx: &Ctx, args: &Value) -> Result<Value> {
 fn plan_summary(p: &crate::draft::Prepared) -> Value {
     json!({"files": p.plan.count(|x| matches!(x, Action::Copy | Action::Transfer)), "folders": p.plan.count(|x| *x == Action::Folder),
         "skipped": p.plan.count(|x| matches!(x, Action::Skip(_))), "bytes": p.fit.needed, "destination_free_bytes": p.fit.free, "fits": p.fit.fits,
+        "shortcuts": p.plan.count(|x| *x == Action::Shortcut), "owned_by_other_people": p.plan.others(), "not_carried_over": p.plan.left_behind(),
         "copy_bytes": p.fit.copy, "min_days_at_googles_750gb_daily_copy_limit": p.fit.copy_days})
 }
 
@@ -859,6 +860,7 @@ mod tests {
             can_copy: true,
             modified: None,
             permission_ids: None,
+            ..Default::default()
         };
         let items = vec![item("root", vec!["drive".into()], true), item("a", vec!["root".into()], false)];
         assert_eq!(rows(&items, None, false).unwrap().len(), 1);

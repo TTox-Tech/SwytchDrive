@@ -24,6 +24,8 @@ pub enum Action {
     Folder,
     Transfer,
     Copy,
+    /// A shortcut whose target is in the plan too: made again in B, pointing at B's item (F-201).
+    Shortcut,
     Skip(String),
 }
 
@@ -50,6 +52,17 @@ pub struct Fit {
     pub free: Option<u64>,
     pub margin: u64,
     pub fits: bool,
+}
+
+/// Counts of what stays behind when files are copied.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct LeftBehind {
+    /// Copied files: their comments and older versions stay with the originals.
+    pub copies: usize,
+    /// Of those, files other people can open today: B's copies start private.
+    pub shared: usize,
+    /// Shortcuts that point outside the plan.
+    pub shortcuts: usize,
 }
 
 impl Plan {
@@ -94,7 +107,47 @@ impl Plan {
             }
             out.push(PlanItem { item: item.clone(), action, path });
         }
-        Plan { mode, items: out }
+        let mut plan = Plan { mode, items: out };
+        plan.settle_shortcuts();
+        plan
+    }
+
+    /// Keep only shortcuts whose target B gets as well. Run again after anything that leaves
+    /// items out of the plan.
+    pub fn settle_shortcuts(&mut self) {
+        let have: HashSet<String> = self.items.iter()
+            .filter(|p| !matches!(&p.action, Action::Skip(r) if r != crate::draft::UNCHANGED) && p.action != Action::Shortcut)
+            .map(|p| p.item.id.clone())
+            .collect();
+        for p in self.items.iter_mut().filter(|p| p.action == Action::Shortcut) {
+            if !p.item.target.as_ref().is_some_and(|t| have.contains(t)) {
+                p.action = Action::Skip(LOOSE_SHORTCUT.into());
+            }
+        }
+    }
+
+    /// Files in this plan that someone else owns: B gets a copy, A never owned them (F-202).
+    pub fn others(&self) -> usize {
+        self.items.iter().filter(|p| p.action == Action::Copy && !p.item.owned_by_me).count()
+    }
+
+    /// Leave out the files other people own.
+    pub fn leave_out_others(&mut self) {
+        for p in self.items.iter_mut().filter(|p| p.action == Action::Copy && !p.item.owned_by_me) {
+            p.action = Action::Skip(OTHERS.into());
+        }
+        self.settle_shortcuts();
+    }
+
+    /// What Google does not let a copy bring along, to say before the move starts (F-201).
+    /// An ownership transfer keeps all of it.
+    pub fn left_behind(&self) -> LeftBehind {
+        let copies = self.items.iter().filter(|p| p.action == Action::Copy);
+        LeftBehind {
+            copies: copies.clone().count(),
+            shared: copies.clone().filter(|p| p.item.permission_ids.as_ref().is_some_and(|ids| ids.len() > 1)).count(),
+            shortcuts: self.items.iter().filter(|p| matches!(&p.action, Action::Skip(r) if r == LOOSE_SHORTCUT)).count(),
+        }
     }
 
     /// Bytes that will land on B's quota.
@@ -133,6 +186,8 @@ impl Plan {
     }
 }
 
+pub const LOOSE_SHORTCUT: &str = "shortcut to something outside this plan";
+pub const OTHERS: &str = "owned by someone else, left out";
 const TOO_BIG: &str = "over Google's 750 GB limit for one copy; transfer ownership instead";
 
 fn decide(item: &Item, mode: Mode) -> Action {
@@ -140,7 +195,7 @@ fn decide(item: &Item, mode: Mode) -> Action {
         return Action::Folder;
     }
     if item.mime == crate::drive::SHORTCUT {
-        return Action::Skip("shortcut (points to another file)".into());
+        return Action::Shortcut; // settled once the whole plan is known
     }
     let too_big = item.bytes > DAILY_COPY_LIMIT;
     if !item.owned_by_me {
@@ -173,7 +228,25 @@ mod tests {
             can_copy: true,
             modified: None,
             permission_ids: None,
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn shortcuts_follow_their_target_and_other_peoples_files_can_stay() {
+        let link = |id: &str, to: &str| Item { mime: crate::drive::SHORTCUT.into(), target: Some(to.into()), ..it(id, "r", false, 0, true) };
+        let mut shared = it("mine", "r", false, 5, true);
+        shared.permission_ids = Some(vec!["me".into(), "friend".into()]);
+        let items = [it("r", "", true, 0, true), shared, it("theirs", "r", false, 7, false), link("l1", "mine"), link("l2", "theirs"), link("l3", "outside"), link("l4", "l1")];
+        let mut p = Plan::build(&items, &[], Mode::Copy);
+        let act = |p: &Plan, id: &str| p.items.iter().find(|i| i.item.id == id).unwrap().action.clone();
+        assert_eq!((act(&p, "l1"), act(&p, "l2")), (Action::Shortcut, Action::Shortcut));
+        assert_eq!((act(&p, "l3"), act(&p, "l4")), (Action::Skip(LOOSE_SHORTCUT.into()), Action::Skip(LOOSE_SHORTCUT.into())));
+        assert_eq!((p.others(), p.bytes()), (1, 12));
+        assert_eq!(p.left_behind(), LeftBehind { copies: 2, shared: 1, shortcuts: 2 });
+        p.leave_out_others();
+        assert_eq!((p.others(), p.bytes(), act(&p, "theirs")), (0, 5, Action::Skip(OTHERS.into())));
+        assert_eq!(act(&p, "l2"), Action::Skip(LOOSE_SHORTCUT.into()), "its file stays, so it stays too");
     }
 
     /// Performance budget (gap OP-2): a 200,000-item Drive must plan in seconds, even in a debug
