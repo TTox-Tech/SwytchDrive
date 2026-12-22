@@ -48,6 +48,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | AR-5 object plans from the spec | Endpoint to endpoint specs plan from `plan --spec`, the agent's `plan_from_spec` and the wizard (F-161) | #90 | Merged |
 | Audit phase 2, agent isolation | H5, H6, M18: closed sandbox with Landlock as second layer, checked by a probe; VM passphrase as a secret (F-191 to F-193) | #101 | In review |
 | Audit phase 3, pipeline | M14 to M17: hashes in the repository, Python scan, checks that can fail, docs test, weekly fuzz and mutation tests (F-194 to F-197) | #102 | In review |
+| Audit phase 4, migration gaps, part 1 | M1 to M4, M6, M7: waits, copy again, access per share, what a copy keeps, other people's files, unsure mail (F-198 to F-203) | #103 | In review |
 | OPS-3 cosign on the VM | `vm-setup.sh` fetches a pinned, hash-checked cosign so the image signature is always checked (F-162) | #91 | Merged |
 
 Still open from B5: starting, pausing and verifying an object copy from the window (today `swytchdrive objects copy` and `objects verify`), and excludes or several prefixes in one object plan.
