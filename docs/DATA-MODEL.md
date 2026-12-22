@@ -11,7 +11,8 @@ SwytchDrive has no database. A move needs one job record and one scan, so it use
 - [5. Scan schema](#5-scan-schema)
 - [6. Swytchcode project files](#6-swytchcode-project-files)
 - [7. Retention and deletion](#7-retention-and-deletion)
-- [8. If a database is ever needed](#8-if-a-database-is-ever-needed)
+- [8. Databases](#8-databases)
+- [9. Back up and restore](#9-back-up-and-restore)
 
 ## 1. Where things live
 
@@ -171,3 +172,14 @@ erDiagram
 ## 8. Databases
 
 The Drive job and object storage plans are SQLite through `rusqlite`. The Drive job seals each row with SDV1 instead of using SQLCipher, so no second crypto stack is needed. Gmail moves still use a sealed file with a journal.
+
+## 9. Back up and restore
+
+Close the app, then copy the whole data folder (`swytchdrive logs --path` shows where it is). Put it back with the same owner and no access for others.
+
+| Computer | What opens the folder | On another computer |
+|---|---|---|
+| Without a keychain (VM, container) | The passphrase; the sealed keys are in the folder | Restore the folder, type the same passphrase, sign in again if asked, resume the move |
+| With a keychain | The data key in the keychain, which is not in the folder | The folder alone can't be opened. Finish the move on the old computer, or start a new plan |
+
+**A lost passphrase or keychain can't be replaced.** The saved move, history and logs stay closed. Nothing in either Google account is lost: sign in again, start fresh and plan again. In the new plan, choose to leave out what B already has, so earlier copies are not made twice.
