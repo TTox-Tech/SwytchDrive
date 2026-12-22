@@ -5,11 +5,11 @@ Every error a person is likely to meet carries a code and the fix, in the CLI, t
 | Code | What happened | What to do |
 |---|---|---|
 | E-101 | Swytchcode CLI missing | Reinstall SwytchDrive (it bundles swy), or set SWYTCHDRIVE_SWY to the swy binary. |
-| E-102 | Swytchcode connection not set up | Run Setup again (Settings > Connections), then connect the Google account again. |
+| E-102 | Swytchcode connection not set up | Set up the Google sign-in app in Settings, under Swytchcode, then add the account again. |
 | E-103 | Swytchcode plan limit reached | Wait for the limit to reset or upgrade the Swytchcode plan, then try again. |
-| E-104 | Not signed in | Sign in again: Settings > Connections > Swytchcode, or `swytchdrive login`. |
+| E-104 | Not signed in | Sign in again in Settings, under Swytchcode, or run `swytchdrive login`. |
 | E-105 | Blocked by a policy | A rule in the policy pack refused this call. Check Policies; nothing was changed. |
-| E-106 | Held for approval | Approve or deny it in Approvals (or Telegram, if on). It runs only after an Approve. |
+| E-106 | Held for approval | Decide it on Move, under Needs you (or in Telegram, if on). It runs only after an Approve. |
 | E-107 | Google refused access | The connected account can't read or write this item. Check sharing, or reconnect the account. |
 | E-108 | Google rate limit | Google is slowing requests. The move retries by itself; for big moves, run fewer in parallel. |
 | E-109 | Item not found in Google | It was moved or deleted since the scan. Scan again, then plan again. |
@@ -23,7 +23,7 @@ Every error a person is likely to meet carries a code and the fix, in the CLI, t
 | E-206 | A move is half done | Resume or finish it on Move before planning another one. |
 | E-207 | A move is running | Let it finish or pause it on Move, then try again. |
 | E-208 | Busy with another task | Another change is running in the app or the CLI. Wait for it, or stop it where it runs. |
-| E-209 | Policy pack changed | Settings > Policies: back up the old rules and use this version's, or `swytchdrive setup --replace-pack`. |
+| E-209 | Policy pack changed | Open Policies, then Swytchcode policy, and use this version's (the old one is backed up), or run `swytchdrive setup --replace-pack`. |
 | E-210 | Audit log can't be written | Writes are paused to keep the record whole. Check free disk space and the data folder's permissions. |
 | E-211 | Scope over the item limit | Narrow the spec's scope or raise its item limit, then build the plan again. |
 | E-212 | Google's daily copy limit | Google lets one account take in 750 GB of copies a day. Resume after the time shown, or run `swytchdrive move --wait`; the app starts again by itself while it is open. Nothing is lost. |
@@ -31,7 +31,7 @@ Every error a person is likely to meet carries a code and the fix, in the CLI, t
 | E-302 | No spec yet | Write one in Console (Manual), ask the agent, or `swytchdrive spec --set FILE`. |
 | E-303 | Spec not valid | Check it against docs/schema/migration-spec.v1.json: field names, kinds and values. |
 | E-304 | Not available yet | This part of the spec is planned (see docs/STATE.md). Use the supported option named in the message. |
-| E-401 | Agent not set up | Settings > Agent: sign in or add its key, then Start. |
-| E-402 | Agent didn't answer | The model was slow or hit its usage limit. Try again later, or add a fallback model in Settings > Agent. |
+| E-401 | Agent not set up | In Settings, under Agent, open Setup: sign in or add its key, then Start. |
+| E-402 | Agent didn't answer | The model was slow or hit its usage limit. Try again later, or add a Gemini key in Settings, under Agent. |
 
 Codes 1xx come from Swytchcode or Google, 2xx from plans and moves, 3xx from the migration spec, 4xx from the agent. An error without a code is one nobody has catalogued yet: include it in a bug report with `swytchdrive diagnostics`.
