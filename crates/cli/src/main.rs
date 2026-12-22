@@ -227,7 +227,7 @@ enum ObjCmd {
     /// Put a destination endpoint on the approved list (or take it off with --remove).
     /// Copies to any other destination are blocked by Swytchcode policy.
     Allow { endpoint: std::path::PathBuf, #[arg(long)] remove: bool },
-    /// Saved endpoints with their keys and approval, as in Settings › Storage endpoints.
+    /// Saved endpoints with their keys and approval, as on Accounts.
     Endpoints,
     /// Forget a saved endpoint: its file, its keys and its approval. Nothing in the storage changes.
     Forget { name: String },
