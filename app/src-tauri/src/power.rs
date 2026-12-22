@@ -72,11 +72,11 @@ pub async fn console(input: String, app: tauri::AppHandle) -> R<String> {
                 Ok("Local policy validation passed. Workspace rules may differ.".into())
             }
             Action::Status(role) => {
-                let account = c.drive().account(role).map_err(|_| FAILED)?;
+                let storage = c.drive().about(role).map_err(|_| FAILED)?.storage();
                 Ok(format!(
                     "{} used · {} in Drive",
-                    human_bytes(account.usage),
-                    human_bytes(account.usage_in_drive)
+                    human_bytes(storage.usage),
+                    human_bytes(storage.usage_in_drive)
                 ))
             }
             Action::Scan => {

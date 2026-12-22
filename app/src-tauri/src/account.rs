@@ -16,15 +16,16 @@ pub(crate) struct Account {
 
 impl From<AccountInfo> for Account {
     fn from(a: AccountInfo) -> Self {
+        let full = a.storage;
         Account {
-            plan: a.plan_label(),
-            used: human_bytes(a.usage),
-            drive: human_bytes(a.usage_in_drive),
-            free: a.free().map(human_bytes),
-            free_bytes: a.free(),
-            used_bytes: a.usage,
-            limit: a.limit.map(human_bytes),
-            limit_bytes: a.limit,
+            plan: full.plan_label(),
+            used: human_bytes(full.usage),
+            drive: human_bytes(full.usage_in_drive),
+            free: full.free().map(human_bytes),
+            free_bytes: full.free(),
+            used_bytes: full.usage,
+            limit: full.limit.map(human_bytes),
+            limit_bytes: full.limit,
             email: a.email,
         }
     }
@@ -357,7 +358,7 @@ pub(crate) fn relay_present() -> bool {
 #[tauri::command]
 pub(crate) async fn confirm(account: String, email: String) -> R<Account> {
     blocking(move || {
-        ctx()?.confirm(role(&account)?, &email).map(Into::into).map_err(e)
+        ctx()?.confirm(role(&account)?, &email).map(|about| about.account().into()).map_err(e)
     })
     .await
 }

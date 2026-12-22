@@ -197,8 +197,9 @@ impl Ctx {
     }
 
     /// After the browser step: read the account and make sure it's the one the user typed.
-    pub fn confirm(&self, role: Role, expected_email: &str) -> Result<drive::AccountInfo> {
-        let info = self.drive().account(role)?;
+    pub fn confirm(&self, role: Role, expected_email: &str) -> Result<drive::About> {
+        let about = self.drive().about(role)?;
+        let info = about.account();
         if !info.email.eq_ignore_ascii_case(expected_email.trim()) {
             let ended = self.disconnect(role);
             return Err(wrong_account(expected_email, &info.email, ended));
@@ -212,7 +213,7 @@ impl Ctx {
             std::fs::create_dir_all(list.parent().context("no folder")?)?;
             std::fs::write(list, format!("{}\n", info.email))?;
         }
-        Ok(info)
+        Ok(about)
     }
 
     pub fn mail(&self) -> mail::Mail<'_> {

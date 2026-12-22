@@ -2,7 +2,7 @@
 //! specs (it was written out twice before): local rules, both accounts, space, the writer
 //! lease, a half-done move, the rule revision, then save.
 
-use crate::drive::{AccountInfo, Item, Role};
+use crate::drive::{AccountInfo, Item, Role, Storage};
 use crate::job::Job;
 use crate::plan::{Action, Fit, Plan};
 use crate::spec::{Conflicts, Method, MigrationSpec, Place, Schedule};
@@ -15,6 +15,8 @@ pub struct Prepared {
     pub plan: Plan,
     pub source: AccountInfo,
     pub dest: AccountInfo,
+    /// How full A and B are.
+    pub storage: (Storage, Storage),
     pub fit: Fit,
     /// The spec's conflict rule "skip" (see `Job::skip_existing`).
     pub skip_existing: bool,
@@ -34,10 +36,11 @@ pub fn prepare(ctx: &Ctx, mut plan: Plan, items: &[Item]) -> Result<Prepared> {
         if library.active.is_empty() { "" } else { " after local rules" }
     );
     let d = ctx.drive();
-    let (source, dest) = (d.account(Role::Source)?, d.account(Role::Dest)?);
+    let (a, b) = (d.about(Role::Source)?, d.about(Role::Dest)?);
+    let (source, dest, storage) = (a.account(), b.account(), (a.storage(), b.storage()));
     ensure!(!dest.email.trim().is_empty() && !source.email.eq_ignore_ascii_case(&dest.email), "Source and destination are the same account.");
-    let fit = plan.fit(&dest);
-    Ok(Prepared { plan, source, dest, fit, skip_existing: false, base: None, share: None, revision: library.revision })
+    let fit = plan.fit(&storage.1);
+    Ok(Prepared { plan, source, dest, storage, fit, skip_existing: false, base: None, share: None, revision: library.revision })
 }
 
 impl Prepared {

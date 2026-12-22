@@ -54,7 +54,7 @@ pub(super) fn status(ctx: &Ctx) -> Result<Value> {
     Ok(json!({
         "source": a.as_ref().map(|x| &x.email),
         "destination": b.as_ref().map(|x| &x.email),
-        "destination_free_bytes": b.as_ref().and_then(|x| x.free()),
+        "destination_free_bytes": b.as_ref().and_then(|x| x.storage.free()),
         "saved_plan": job,
         "move_request_waiting_for_person": request,
         "busy": crate::lease::holder(&ctx.data_dir),
