@@ -4,6 +4,8 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
+22 December 2026. An image build that fails is tried once more after the base image registry answers again (F-232). The second try has not been seen working.
+
 22 December 2026. CI tries each image upload up to five times, because the registry refused uploads after two merges and `main` had no VM image (F-231). Checked with a scripted `docker`, not yet on `main`.
 
 22 December 2026. History belongs to the Swytchcode account in use (F-190). Activity lists its past moves and requests by day, and says when another account's are left out. An unfinished earlier move can be taken up again. Start fresh puts the move and the spec in that history and clears the scan. Records from before this change name no account and say so. Verified with the Rust tests, `tests/e2e.sh` and the desktop smoke test (Chromium, mocked IPC), not yet on the VM.

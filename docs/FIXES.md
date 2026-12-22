@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-232 | 2026-12-22 | An image check failed when the registry of the base images refused a download | CI on PRs 101, 105, 106 and 110 |
 | F-230 | 2026-12-22 | Nobody had tested putting the data folder back on another computer, or a lost passphrase | Full audit, recovery drill |
 | F-229 | 2026-12-22 | A new version had to be found, checked and installed by hand | Gap OPS-2b |
 | F-227 | 2026-12-22 | A Gmail move had no history: a new one replaced it, and another Swytchcode account still saw it | Open point of F-190 |
@@ -265,6 +266,12 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 **F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
+
+### F-232 · One refused download failed an image build
+- **Symptom.** Image jobs stopped at "Build" after a few seconds with "429 Too Many Requests, Rate exceeded" from `public.ecr.aws`. The same on `main` would leave it without an image.
+- **Cause.** The registry limits downloads per address when nobody is signed in, and GitHub's machines share addresses. Many image jobs at the same time made it likely.
+- **Fix.** Both image jobs use `.github/actions/build-image`. If the first build fails, it waits until the registry answers for each base image and builds once more. A real build error fails both times, so the job still fails.
+- **Regression check.** The image jobs of the pull request run the new action. A refusal can't be caused on request, so the second try has not been seen working.
 
 ### F-231 · One refused upload left main without an image
 - **Symptom.** The `container` run on `main` failed at "Push arch image" with "unknown blob", after the build and the scan had passed. `publish` was skipped, so the VM had no image to load.
