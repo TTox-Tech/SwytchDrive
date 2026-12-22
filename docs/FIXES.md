@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-181 | 2026-12-22 | Gmail messages over about 75 KB failed to move | Full audit of `main` (H3) |
 | F-180 | 2026-12-22 | Approve started whatever request was on disk, not the one on the card | Full audit of `main` (H2, M9) |
 | F-179 | 2026-12-22 | Taking the read shares back after a copy could also remove access B had before the move | Full audit of `main` (H1, M1) |
 | F-178 | 2026-12-22 | README and STATE were merged with conflict markers in them | Review of `main` after #83 |
@@ -177,6 +178,11 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-181 · Most messages with an attachment could not move
+- **Cause.** The bigger answer size from F-131 was set for Drive only. Gmail kept swy's 100 KB default, and one answer holds a whole message in base64. The fake never enforced a limit for Gmail, so no test saw it.
+- **Fix.** Gmail answers may be up to 72 MiB, set at the start of every mail run, so a mailbox connected by an older version gets it too. A larger limit someone set stays.
+- **Regression check.** The fake now cuts Gmail answers at the limit in `manifest.json`, and `tests/e2e.sh` moves a 5 MB message. Not yet checked against real Gmail.
 
 ### F-180 · Approve was not tied to the card
 - **Cause.** The window sent only "yes". If the assistant saved a second plan and request between drawing the card and the click, the click approved the second one. Rule suggestions had the same gap. The card and Telegram also said "Copy" or "move" for ownership transfers.

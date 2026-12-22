@@ -28,7 +28,7 @@ json.dump({"connected": {}, "methods": [], "limits": {"a@example.com": 15*g, "b@
             "f3": f("notes.txt", "text/plain", "rootA", 1000, "m3")},
   "mail": {"a@example.com": {"labels": {"Label_7": "Work"}, "messages": {
      "a1": msg("<one@x>", "hello", ["INBOX", "Label_7"]),
-     "a2": msg("<two@x>", "big " + "x" * 120000, ["SENT"]),
+     "a2": msg("<two@x>", "big " + "x" * 5_000_000, ["SENT"]),
      "a3": msg("<three@x>", "rates", ["INBOX", "UNREAD"]),
      "a4": msg("<spam@x>", "win", ["SPAM"])}}}}, open(f"{t}/state.json", "w"))
 PY
