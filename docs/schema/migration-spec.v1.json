@@ -18,7 +18,18 @@
         "include": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 1024 }, "maxItems": 200, "description": "Drive folder or file ids, or object key prefixes. Empty means everything." },
         "exclude": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 1024 }, "maxItems": 200 },
         "max_items": { "type": "integer", "minimum": 1 },
-        "owned_only": { "type": "boolean", "default": false, "description": "Drive only: leave out files other people own. They are copied otherwise." }
+        "owned_only": { "type": "boolean", "default": false, "description": "Drive only: leave out files other people own. They are copied otherwise." },
+        "filter": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Drive only: which files go. A file must match all of it; empty folders are left out.",
+          "properties": {
+            "after": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Changed on or after this day (UTC)." },
+            "before": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Changed before this day (UTC)." },
+            "types": { "type": "array", "uniqueItems": true, "items": { "enum": ["documents", "photos", "video", "audio", "archives", "other"] }, "description": "Empty means every type." },
+            "max_bytes": { "type": "integer", "minimum": 1 }
+          }
+        }
       },
       "description": "include and exclude together hold at most 200 entries."
     },

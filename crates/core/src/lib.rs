@@ -19,6 +19,7 @@ pub mod drive;
 pub mod endpoints;
 pub mod errors;
 pub mod history;
+pub mod filter;
 pub mod job;
 pub mod keys;
 pub mod mcp;

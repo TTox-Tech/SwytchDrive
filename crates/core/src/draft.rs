@@ -144,6 +144,12 @@ pub fn from_spec(ctx: &Ctx, spec: &MigrationSpec) -> Result<(Job, Prepared)> {
 
 /// The plan a spec describes, not saved yet: a screen can show one that does not fit.
 pub fn prepare_spec(ctx: &Ctx, spec: &MigrationSpec) -> Result<Prepared> {
+    prepare_run(ctx, spec, false)
+}
+
+/// The same. With `changes`, only what is new or changed since this spec's last run finished,
+/// also for a spec that runs once: the person asked for it (F-211).
+pub fn prepare_run(ctx: &Ctx, spec: &MigrationSpec, changes: bool) -> Result<Prepared> {
     spec.check()?;
     let (a, b) = drive_parts(spec)?;
     let items = ctx.load_scan().context("Scan the source first.")?;
@@ -167,16 +173,18 @@ pub fn prepare_spec(ctx: &Ctx, spec: &MigrationSpec) -> Result<Prepared> {
     if spec.scope.owned_only {
         plan.leave_out_others();
     }
+    spec.scope.filter.apply(&mut plan);
     if let Some(max) = spec.scope.max_items {
         let n = plan.count(|x| matches!(x, Action::Copy | Action::Transfer)) as u64;
         ensure!(n <= max, "The scope holds {n} items, over the spec's max_items {max}. Narrow the scope or raise the cap.");
     }
     // A delta spec whose last run finished: plan only what is new or changed since then.
     let base = match spec.schedule {
-        Schedule::Delta { .. } => Job::load(&ctx.data_dir)?
+        Schedule::Once if !changes => None,
+        _ => Job::load(&ctx.data_dir)?
             .filter(|j| j.spec.as_deref() == Some(spec.fingerprint().as_str()) && j.dest_root.is_some() && !j.needs_resume()),
-        Schedule::Once => None,
     };
+    ensure!(!changes || base.is_some(), "The last run of this move has not finished, or its options changed since. Build the plan again on Plan.");
     if let Some(base) = &base {
         let (n, _) = only_changes(&mut plan, base);
         ensure!(n > 0, "Nothing new or changed since the last run ({} items checked). Scan again later.", plan.items.len());

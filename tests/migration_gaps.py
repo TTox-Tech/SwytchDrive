@@ -184,7 +184,40 @@ def mail(tmp):
     check("Skip leaves it out and the rest goes on", box() == before + 3, box())
 
 
-for fn in (carried_over, copy_again, access, access_now, speed, mail):
+def trial(tmp):
+    kinds = [("a.jpg", "image/jpeg"), ("b.pdf", "application/pdf"), ("c.mp4", "video/mp4"), ("d.jpg", "image/jpeg"), ("e.jpg", "image/jpeg"), ("f.pdf", "application/pdf")]
+    c = Case(tmp, {"F": item("F", "rootA", FOLDER), "G": item("G", "rootA", FOLDER), **{n: item(n, "F", mime) for n, mime in kinds}, "g.bin": item("g.bin", "G", "application/octet-stream")})
+    c.run("scan")
+    c.run("plan")
+    out = c.run("move --first 3", yes=True)
+    in_b = lambda: sorted(x["name"] for x in c.read()["files"].values() if x["owner"] == B and x["mime"] != FOLDER)
+    first = in_b()
+    check("Three files of different types go first, checked", "3 of 3 files are right" in out and len(first) == 3 and len({n.split(".")[1] for n in first}) == 3, (out, first))
+    check("No access to the originals stays open", not [k for k, x in c.read()["files"].items() if x["owner"] == A and B in x["perms"].values()])
+    check("The plan can still be replaced after a test", "half done" not in c.run("plan", ok=False))
+    c.run("move --first 3", yes=True)
+    c.run("move", yes=True)
+    again = [n for n in in_b()]
+    check("The full move goes on without copying them twice", len(again) == 3 + 7 and sorted(set(again)) == sorted([n for n, _ in kinds] + ["g.bin"]), again)
+
+
+def filters(tmp):
+    c = Case(tmp, {"F": item("F", "rootA", FOLDER), "G": item("G", "rootA", FOLDER), "new.jpg": item("new.jpg", "F", modified="2026-02-01T10:00:00Z"), "old.jpg": item("old.jpg", "G", modified="2019-02-01T10:00:00Z"), "new.mp4": item("new.mp4", "F", "video/mp4", modified="2026-02-01T10:00:00Z")})
+    c.run("scan")
+    spec = dict(version=1, name="Photos since 2020", source=dict(kind="google_drive", account=A), destination=dict(kind="google_drive", account=B), scope=dict(filter=dict(after="2020-01-01", types=["photos"])))
+    path = tmp / "spec.json"
+    path.write_text(json.dumps(spec))
+    out = c.run(f"spec --set {path}")
+    check("The summary says what the filter keeps", "changed from 2020-01-01, only photos" in out, out)
+    c.run("plan --spec")
+    c.run("move", yes=True)
+    names = sorted(x["name"] for x in c.read()["files"].values() if x["owner"] == B)
+    check("Only the matching file and its folder arrive", "new.jpg" in names and "F" in names and not {"G", "old.jpg", "new.mp4"} & set(names), names)
+    path.write_text(json.dumps(dict(spec, scope=dict(filter=dict(after="2026-02-31")))))
+    check("A day that does not exist is refused", "Filter dates" in c.run(f"spec --set {path}", ok=False))
+
+
+for fn in (trial, filters, carried_over, copy_again, access, access_now, speed, mail):
     print(f"-- {fn.__name__}", flush=True)
     case(fn)
 raise SystemExit(1 if failed else 0)

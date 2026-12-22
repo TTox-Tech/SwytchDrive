@@ -728,7 +728,7 @@ fn plan_view(job: String, p: &Plan, fit: &swytchdrive_core::plan::Fit) -> PlanVi
 
 /// Build the plan for the ticked ids and check B's space. Saves it if it fits. Changes nothing in Drive.
 #[tauri::command]
-async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, String>>, owned_only: Option<bool>, app: tauri::AppHandle) -> R<PlanView> {
+async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, String>>, owned_only: Option<bool>, filter: Option<swytchdrive_core::filter::Filter>, app: tauri::AppHandle) -> R<PlanView> {
     blocking(move || {
         let state = app.state::<AppState>();
         let c = ctx()?;
@@ -742,6 +742,10 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
         let mut p = studio::scoped(items, &select, copy, per.unwrap_or_default(), &library.active)?;
         if owned_only.unwrap_or(false) {
             p.leave_out_others();
+        }
+        if let Some(f) = filter {
+            f.check().map_err(e)?;
+            f.apply(&mut p);
         }
         if !p.items.iter().any(|i| matches!(i.action, Action::Copy | Action::Transfer)) {
             return Err("No eligible files. Review holds, exclusions and active local rules.".into());
@@ -768,6 +772,28 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
             job = j.id;
         }
         Ok(plan_view(job, &p, &fit))
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct Matching {
+    items: usize,
+    size: String,
+    of: usize,
+}
+
+/// How many files of a selection a filter keeps, from the scan in hand. No Google call.
+#[tauri::command]
+async fn filter_count(select: Vec<String>, filter: swytchdrive_core::filter::Filter, app: tauri::AppHandle) -> R<Matching> {
+    blocking(move || {
+        filter.check().map_err(e)?;
+        let items = app.state::<AppState>().scan.lock().unwrap().items.clone();
+        let mut p = Plan::build(&items, &select, swytchdrive_core::plan::Mode::Copy);
+        let files = |p: &Plan| p.count(|a| matches!(a, Action::Copy | Action::Transfer));
+        let of = files(&p);
+        filter.apply(&mut p);
+        Ok(Matching { items: files(&p), size: human_bytes(p.bytes()), of })
     })
     .await
 }
@@ -902,9 +928,10 @@ async fn policy_request_decide(activate: bool, seen: swytchdrive_core::mcp::Poli
     .await
 }
 
-/// Start (or resume) the move in the background. Progress arrives as "progress" events.
+/// Start (or resume) the move in the background. Progress arrives as "progress" events. With
+/// `first`, only that many files are copied and checked, before the full move (F-209).
 #[tauri::command]
-fn start_move(plan: String, app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
+fn start_move(plan: String, first: Option<usize>, app: tauri::AppHandle, state: State<'_, AppState>) -> R<()> {
     if state.running.swap(true, Ordering::SeqCst) {
         return Err("already running".into());
     }
@@ -922,7 +949,8 @@ fn start_move(plan: String, app: tauri::AppHandle, state: State<'_, AppState>) -
                 let fp = swytchdrive_core::approve::fingerprint(&job);
                 p.current = format!("Waiting for Approve on Telegram (plan {fp})");
                 let _ = app.emit("progress", &p);
-                let summary = format!("SwytchDrive move request. {}", swytchdrive_core::approve::describe(&job));
+                let only = first.map(|n| format!("Only {n} files first, to try. ")).unwrap_or_default();
+                let summary = format!("SwytchDrive move request. {only}{}", swytchdrive_core::approve::describe(&job));
                 match tg.ask(&summary, &fp, std::time::Duration::from_secs(600))? {
                     swytchdrive_core::approve::Decision::Approved => {}
                     d => anyhow::bail!("not approved ({d:?}); nothing was moved"),
@@ -930,9 +958,13 @@ fn start_move(plan: String, app: tauri::AppHandle, state: State<'_, AppState>) -
             }
             // The next agent request is compared with this plan (SE-6).
             swytchdrive_core::agent_guard::remember_started(&c.data_dir, &job)?;
-            job.run(&c.drive(), &c.data_dir, &stop, |p| {
+            let first = first.map(|n| n.clamp(1, 100));
+            job.run_first(&c.drive(), &c.data_dir, &stop, first, |p| {
                 let _ = app.emit("progress", p);
             })?;
+            if first.is_some() && !stop.load(Ordering::SeqCst) {
+                job.verify(&c.drive(), &c.data_dir)?;
+            }
             Ok(job)
         })();
         running.store(false, Ordering::SeqCst);
@@ -1083,7 +1115,7 @@ async fn resume_past(id: String) -> R<()> {
 }
 
 /// Keep the rows a screen asked for: all, failed, waiting, done or skipped, plus a text search.
-fn row_matches(x: &swytchdrive_core::job::Entry, filter: &str, query: &str) -> bool {
+fn row_matches(x: &swytchdrive_core::job::Entry, filter: &str, query: &str, trial: &[String]) -> bool {
     let f = match filter {
         "failed" => x.status == Status::Failed,
         "waiting" => x.status == Status::Waiting,
@@ -1091,6 +1123,7 @@ fn row_matches(x: &swytchdrive_core::job::Entry, filter: &str, query: &str) -> b
         "mismatch" => x.status == Status::Mismatch,
         "done" => matches!(x.status, Status::Placed | Status::Verified),
         "skipped" => x.status == Status::Skipped,
+        "trial" => trial.contains(&x.item.id),
         _ => true,
     };
     f && (query.is_empty() || x.path.to_lowercase().contains(&query.to_lowercase()) || x.item.id == query)
@@ -1107,7 +1140,7 @@ async fn job_view(filter: String, query: String, offset: usize, limit: usize, pa
         };
         let Some(job) = job.map_err(e)? else { return Ok(None) };
         let line = swytchdrive_core::history::Past::of(&job);
-        let hits: Vec<_> = job.entries.iter().filter(|x| x.action != Action::Folder && row_matches(x, &filter, &query)).collect();
+        let hits: Vec<_> = job.entries.iter().filter(|x| x.action != Action::Folder && row_matches(x, &filter, &query, &job.trial)).collect();
         let rows = hits
             .iter()
             .skip(offset)
@@ -1294,7 +1327,7 @@ async fn export_audit(filter: String) -> R<Export> {
         let job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
         let mut out = String::from("job,item_id,action,status,note\n");
         let mut count = 0;
-        for x in job.entries.iter().filter(|x| row_matches(x, &filter, "")) {
+        for x in job.entries.iter().filter(|x| row_matches(x, &filter, "", &job.trial)) {
             let status = serde_json::to_value(x.status).map_err(e)?;
             let row = [job.id.as_str(), x.item.id.as_str(), action_name(&x.action), status.as_str().unwrap_or(""), x.note.as_deref().unwrap_or("")];
             out.push_str(&row.map(csv_cell).join(","));
@@ -1782,7 +1815,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
-            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, copy_again, remove_access, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec, specs::objects_status, specs::objects_start, specs::objects_verify,
+            assistant_copy_preview, drive_preflight, drive_pairs, save_drive_pair, has_token, clear_token, replace_policy_pack, agent_ask, agent_ask_clear, list_endpoints, endpoint_test, endpoint_destination, endpoint_remove, save_endpoint, save_endpoint_keys, forget_endpoint_keys, swytchcode_logout, keep_sign_in, change_workspace, operator_login, swytchcode_login, swytchcode_session, setup, connect, confirm, disconnect, start_fresh, scan, scan_saved, children, plan, filter_count, agent_pick, agent_key_status, forget_agent_key, test_agent, agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::readiness, agent_request, agent_request_decide, policy_request, policy_request_decide, start_move, stop_move, verify, copy_again, remove_access, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec, specs::objects_status, specs::objects_start, specs::objects_verify,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, job_view, past_moves, resume_past, doctor, accounts, rules, settings_info, swytchcode_usage, export_audit, save_agent_key,
             calls, export_calls, audit_integrity, data_key, rotate_data_key, signed_report, export_diagnostics, ownership_review, accept_ownership,
             cleanup_info, cleanup_enable, cleanup_keep, cleanup_trash,
