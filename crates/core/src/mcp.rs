@@ -260,13 +260,13 @@ impl MoveRequest {
         let req = Self::load(dir)?.context("No move request is waiting.")?;
         ensure!(req == *seen, "{REPLACED}");
         ensure!(!req.large || confirmed_large, "This is a large move. Confirm it a second time to start it.");
-        let job = Job::load(dir)?.context("No saved plan.")?;
+        let job = Job::view(dir)?.context("No saved plan.")?;
         Self::clear(dir)?;
         ensure!(
             job.id == req.job_id && crate::approve::fingerprint(&job) == req.fingerprint,
             "The plan changed after the assistant asked. Review it on Move."
         );
-        Ok(job.id)
+        Ok(job.id.clone())
     }
 }
 
@@ -283,12 +283,12 @@ pub fn tools() -> Value {
                 "options": {"type": "array", "items": {"type": "string", "maxLength": 60}, "maxItems": 8}},
                 "required": ["id", "label", "kind"], "additionalProperties": false}}},
             "required": ["question", "fields"], "additionalProperties": false}},
-        {"name": "status", "description": "Accounts, free space at the destination, the saved plan and its progress, and any move request waiting for the person. Read-only.", "inputSchema": none},
+        {"name": "status", "description": "Accounts, free space at the destination, the saved plan and its progress, and any move request waiting for the person. Read-only. Free space is at most 5 minutes old.", "inputSchema": none},
         {"name": "check_accounts", "description": "Check both Drive accounts are connected and distinct, the destination's free space and the local policy pack. Read-only.", "inputSchema": none},
         {"name": "scan_source", "description": "Start listing every file and folder in the source account (read-only) in the background. Returns a job_id at once; call job_status with it until state is done, which then gives the scan_id and the top level with refs. A big Drive takes minutes: tell the person it is running. Each listing page is a billed Swytchcode call, so a scan from the last 30 minutes is returned at once as done (reused: true) instead; pass fresh: true only when the person says the source changed since.", "inputSchema": {"type": "object", "properties": {"fresh": {"type": "boolean"}}, "additionalProperties": false}},
         {"name": "job_status", "description": "State of a background job from scan_source or verify: running (with items seen so far), done (with its result), failed (with the reason), cancelled or interrupted (start it again). Waits up to 20 s for a running job to finish before answering.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
         {"name": "cancel_job", "description": "Stop a running scan or verify job. Safe: neither changes Drive files.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
-        {"name": "list_folder", "description": "Children of one folder from the saved scan. Omit ref for the top level. When the person turned on Private names, rows have a kind (folder, image, pdf…) instead of a name: refer to items by ref, kind and size, and never guess names.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "ref": {"type": "integer", "minimum": 0}}, "required": ["scan_id"], "additionalProperties": false}},
+        {"name": "list_folder", "description": "Children of one folder from the saved scan, 200 at a time. Omit ref for the top level. total says how many there are; when next is given, call again with after set to it for the rest. When the person turned on Private names, rows have a kind (folder, image, pdf…) instead of a name: refer to items by ref, kind and size, and never guess names.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "ref": {"type": "integer", "minimum": 0}, "after": {"type": "integer", "minimum": 0}}, "required": ["scan_id"], "additionalProperties": false}},
         {"name": "preview_copy_all", "description": "Count what copying the whole source account to the destination would take after local rules, and whether it fits. Saves nothing.", "inputSchema": none},
         {"name": "draft_copy_plan", "description": "Save a copy plan for 1-200 refs from the saved scan (folders include their contents). Originals stay in the source account. Starts nothing.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1, "maxItems": MAX_REFS}}, "required": ["scan_id", "refs"], "additionalProperties": false}},
         {"name": "get_spec", "description": "The saved migration spec (what moves, from where to where, conflicts, checks, schedule), its one-line summary and spec_hash. Read-only.", "inputSchema": none},
@@ -416,7 +416,7 @@ fn run_tool(name: &str, args: &Value) -> Result<Value> {
         "list_folder" => {
             let items = ctx.load_scan()?;
             check_scan(&items, args)?;
-            Ok(json!({"rows": rows(&items, args["ref"].as_u64(), private_names(&ctx))?}))
+            page(&items, args["ref"].as_u64(), args["after"].as_u64().unwrap_or(0) as usize, private_names(&ctx))
         }
         "preview_copy_all" => Ok(serde_json::to_value(ctx.preview_all_copies()?)?),
         "draft_copy_plan" => draft(&ctx, args),
@@ -429,7 +429,7 @@ fn run_tool(name: &str, args: &Value) -> Result<Value> {
             Ok(json!({"pause": "requested", "note": "The move stops after the files in progress. Check status."}))
         }
         "verify" => {
-            Job::load(&ctx.data_dir)?.context("No saved plan.")?;
+            Job::view(&ctx.data_dir)?.context("No saved plan.")?;
             start_background(&ctx, crate::bg::Kind::Verify)
         }
         "list_policies" => list_policies(&ctx),
@@ -453,7 +453,7 @@ fn list_setups(ctx: &Ctx) -> Result<Value> {
         "object_storage_destinations_approved": objects,
         "saved_endpoints": crate::endpoints::list(&ctx.data_dir).into_iter().map(|e| json!({"name": e.name, "kind": e.kind, "bucket": e.bucket, "region": e.region,
             "keys": if e.key_vars.is_empty() { "not needed" } else if crate::endpoints::keys_saved(&e) { "saved in the keychain" } else { "missing" }})).collect::<Vec<_>>(),
-        "saved_plan": Job::load(&ctx.data_dir)?.map(|j| json!({"plan_id": j.id, "from": j.source_email, "to": j.dest_email, "unfinished": j.needs_resume()})),
+        "saved_plan": Job::view(&ctx.data_dir)?.map(|j| json!({"plan_id": j.id, "from": j.source_email, "to": j.dest_email, "unfinished": j.needs_resume()})),
         "supported": {
             "in_app_with_you": ["Google Drive to Google Drive", "Gmail to Gmail (part of a Google source)"],
             "planned_here_started_by_the_person": ["Amazon S3", "Cloudflare R2", "Oracle OCI Object Storage", "other S3-compatible storage", "Google Cloud Storage", "Azure Blob Storage", "local folder"]
@@ -501,11 +501,27 @@ fn draft_policy_preset(ctx: &Ctx, args: &Value) -> Result<Value> {
     Ok(json!({"state": "waiting_for_person", "rules": req.lines, "note": "Nothing is active yet. The person activates or denies this preset in SwytchDrive."}))
 }
 
-fn status(ctx: &Ctx) -> Result<Value> {
+/// Both accounts, asked of Google at most every 5 minutes: each question is a billed call and the
+/// agent looks at `status` often (F-215). Connecting or disconnecting one asks again at once.
+fn accounts(ctx: &Ctx) -> (Option<crate::drive::AccountInfo>, Option<crate::drive::AccountInfo>) {
+    type Seen = (std::time::Instant, Option<std::time::SystemTime>, crate::drive::AccountInfo, crate::drive::AccountInfo);
+    static SEEN: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
+    let changed = ctx.accounts_changed();
+    if let Some((at, then, a, b)) = &*seen {
+        if at.elapsed() < std::time::Duration::from_secs(300) && *then == changed {
+            return (Some(a.clone()), Some(b.clone()));
+        }
+    }
     let d = ctx.drive();
-    let account = |r| d.account(r).ok();
-    let (a, b) = (account(Role::Source), account(Role::Dest));
-    let job = Job::load(&ctx.data_dir)?.map(|j| {
+    let (a, b) = (d.account(Role::Source).ok(), d.account(Role::Dest).ok());
+    *seen = a.clone().zip(b.clone()).map(|(a, b)| (std::time::Instant::now(), changed, a, b));
+    (a, b)
+}
+
+fn status(ctx: &Ctx) -> Result<Value> {
+    let (a, b) = accounts(ctx);
+    let job = Job::view(&ctx.data_dir)?.map(|j| {
         let p = j.progress();
         json!({"plan_id": j.id, "total_items_including_folders": p.total, "done": p.done, "failed": p.failed,
                "waiting": p.waiting, "started": j.needs_resume() || p.done > 0})
@@ -564,7 +580,8 @@ fn kind(i: &Item) -> &'static str {
 }
 
 /// Refs are positions in the saved scan, so Drive IDs never leave the machine.
-fn rows(items: &[Item], parent: Option<u64>, private: bool) -> Result<Vec<Value>> {
+/// `after` rows are left out; `next` is there when more follow, so nothing is cut unseen (F-215).
+fn page(items: &[Item], parent: Option<u64>, after: usize, private: bool) -> Result<Value> {
     let parent_id = match parent {
         Some(r) => {
             let item = items.get(r as usize).context("Unknown ref.")?;
@@ -574,19 +591,28 @@ fn rows(items: &[Item], parent: Option<u64>, private: bool) -> Result<Vec<Value>
         None => None,
     };
     let ids: std::collections::HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
-    Ok(items
+    let found: Vec<_> = items
         .iter()
         .enumerate()
         .filter(|(_, i)| match parent_id {
             Some(p) => i.parents.iter().any(|x| x == p),
             None => !i.parents.iter().any(|x| ids.contains(x.as_str())),
         })
+        .collect();
+    let rows: Vec<Value> = found
+        .iter()
+        .skip(after)
         .take(MAX_ROWS)
-        .map(|(n, i)| match private {
+        .map(|&(n, i)| match private {
             true => json!({"ref": n, "kind": kind(i), "folder": i.is_folder(), "bytes": i.bytes, "owned_by_source": i.owned_by_me, "in_shared_drive": i.drive.is_some()}),
             false => json!({"ref": n, "name": i.name, "folder": i.is_folder(), "bytes": i.bytes, "owned_by_source": i.owned_by_me, "in_shared_drive": i.drive.is_some()}),
         })
-        .collect())
+        .collect();
+    let mut out = json!({"rows": rows, "total": found.len()});
+    if after + MAX_ROWS < found.len() {
+        out["next"] = json!(after + MAX_ROWS);
+    }
+    Ok(out)
 }
 
 /// Start a scan or verify in its own process and answer at once (gap AR-1: a big Drive used to
@@ -609,8 +635,9 @@ fn scan_source(ctx: &Ctx, args: &Value) -> Result<Value> {
     let running = crate::bg::list(&ctx.data_dir).into_iter().any(|t| t.kind == crate::bg::Kind::Scan && t.state == crate::bg::State::Running);
     if args["fresh"].as_bool() != Some(true) && !running {
         if let Some((items, age)) = ctx.reusable_scan() {
+            let top = page(&items, None, 0, private_names(ctx))?;
             return Ok(json!({
-                "state": "done", "reused": true, "result": scan_result(&items), "top_level": rows(&items, None, private_names(ctx))?,
+                "state": "done", "reused": true, "result": scan_result(&items), "top_level": top["rows"], "top_level_total": top["total"],
                 "note": format!("Reused the scan from {}: nothing was listed again. Pass fresh: true only if the person says the source changed since.", crate::ago(age)),
             }));
         }
@@ -631,7 +658,9 @@ fn job_status(ctx: &Ctx, id: &str) -> Result<Value> {
         // The scan itself is saved encrypted; names go to the agent only here, as before.
         let items = ctx.load_scan()?;
         if v["result"]["scan_id"].as_str() == Some(scan_id(&items).as_str()) {
-            v["top_level"] = json!(rows(&items, None, private_names(ctx))?);
+            let mut top = page(&items, None, 0, private_names(ctx))?;
+            v["top_level"] = top["rows"].take();
+            v["top_level_total"] = top["total"].take();
         } else {
             v["note"] = json!("A newer scan replaced this one. Call scan_source again.");
         }
@@ -766,7 +795,7 @@ fn spec_name(ctx: &Ctx, job: &Job) -> Option<String> {
 }
 
 fn request_move(ctx: &Ctx, plan_id: &str) -> Result<Value> {
-    let job = Job::load(&ctx.data_dir)?.context("No saved plan. Draft one first.")?;
+    let job = Job::view(&ctx.data_dir)?.context("No saved plan. Draft one first.")?;
     ensure!(job.id == plan_id, "That plan is no longer the saved plan. Check status.");
     let (items_left, bytes_left) = crate::agent_guard::left(&job);
     let req = MoveRequest {
@@ -866,6 +895,7 @@ mod tests {
             ..Default::default()
         };
         let items = vec![item("root", vec!["drive".into()], true), item("a", vec!["root".into()], false)];
+        let rows = |items: &[Item], parent, private| page(items, parent, 0, private).map(|p| p["rows"].as_array().unwrap().clone());
         assert_eq!(rows(&items, None, false).unwrap().len(), 1);
         assert_eq!(rows(&items, Some(0), false).unwrap()[0]["ref"], 1);
         assert_eq!(rows(&items, None, false).unwrap()[0]["name"], "root");
@@ -876,6 +906,17 @@ mod tests {
         assert_eq!(rows(&items, None, true).unwrap()[0]["kind"], "folder");
         assert!(rows(&items, Some(1), false).is_err());
         assert!(rows(&items, Some(9), false).is_err());
+        // F-215: a folder of 450 comes in three pages, and the agent is told so.
+        let mut big = vec![item("root", vec!["drive".into()], true)];
+        big.extend((0..450).map(|n| item(&format!("f{n}"), vec!["root".into()], false)));
+        let (mut after, mut refs) = (Some(0), vec![]);
+        while let Some(at) = after {
+            let p = page(&big, Some(0), at as usize, false).unwrap();
+            assert_eq!(p["total"], 450);
+            refs.extend(p["rows"].as_array().unwrap().iter().map(|r| r["ref"].as_u64().unwrap()));
+            after = p["next"].as_u64();
+        }
+        assert_eq!(refs, (1..=450).collect::<Vec<_>>());
         assert!(check_scan(&items, &json!({"scan_id": "stale"})).is_err());
         assert!(check_scan(&items, &json!({"scan_id": scan_id(&items)})).is_ok());
     }

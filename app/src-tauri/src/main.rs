@@ -1077,7 +1077,7 @@ async fn remove_access(app: tauri::AppHandle) -> R<usize> {
 async fn share_people() -> R<Vec<swytchdrive_core::people::Person>> {
     blocking(move || {
         let c = ctx()?;
-        let job = Job::load(&c.data_dir).map_err(e)?.ok_or("Build a plan first.")?;
+        let job = Job::view(&c.data_dir).map_err(e)?.ok_or("Build a plan first.")?;
         Ok(swytchdrive_core::people::table(&job, &swytchdrive_core::people::listing(&c, |_| {}).map_err(e)?))
     })
     .await
@@ -1212,8 +1212,8 @@ async fn job_view(filter: String, query: String, offset: usize, limit: usize, pa
     blocking(move || {
         let c = ctx()?;
         let job = match past {
-            Some(id) => swytchdrive_core::history::open(&c.data_dir, &id).map(Some),
-            None => Job::load(&c.data_dir),
+            Some(id) => swytchdrive_core::history::open(&c.data_dir, &id).map(|j| Some(j.into())),
+            None => Job::view(&c.data_dir),
         };
         let Some(job) = job.map_err(e)? else { return Ok(None) };
         let line = swytchdrive_core::history::Past::of(&job);
@@ -1240,9 +1240,9 @@ async fn job_view(filter: String, query: String, offset: usize, limit: usize, pa
             recorded: line.recorded,
             matched: hits.len(),
             rows,
-            id: job.id,
-            source: job.source_email,
-            dest: job.dest_email,
+            id: job.id.clone(),
+            source: job.source_email.clone(),
+            dest: job.dest_email.clone(),
         }))
     })
     .await
@@ -1401,7 +1401,7 @@ struct Export {
 async fn export_audit(filter: String) -> R<Export> {
     blocking(move || {
         let c = ctx()?;
-        let job = Job::load(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
+        let job = Job::view(&c.data_dir).map_err(e)?.ok_or("no move yet")?;
         let mut out = String::from("job,item_id,action,status,note\n");
         let mut count = 0;
         for x in job.entries.iter().filter(|x| row_matches(x, &filter, "", &job.trial)) {
@@ -1430,11 +1430,11 @@ struct Calls {
 }
 
 /// The calls of the account in use, with those that name no account, and how many are left out.
-fn my_calls(dir: &std::path::Path) -> R<(Vec<swytchdrive_core::audit::Event>, usize)> {
+fn my_calls<'a>(log: &'a [swytchdrive_core::audit::Event], dir: &std::path::Path) -> (Vec<&'a swytchdrive_core::audit::Event>, usize) {
     let now = swytchdrive_core::history::current(dir);
-    let (mine, others): (Vec<_>, Vec<_>) = swytchdrive_core::audit::read(dir).map_err(e)?.into_iter()
-        .partition(|x| swytchdrive_core::history::mine(x.account.as_deref(), now.as_deref()));
-    Ok((mine, others.len()))
+    let mine: Vec<_> = log.iter().filter(|x| swytchdrive_core::history::mine(x.account.as_deref(), now.as_deref())).collect();
+    let others = log.len() - mine.len();
+    (mine, others)
 }
 
 /// One row per Swytchcode call, newest first. `decision`: all, ALLOW, BLOCK or REQUIRES APPROVAL.
@@ -1443,13 +1443,14 @@ fn my_calls(dir: &std::path::Path) -> R<(Vec<swytchdrive_core::audit::Event>, us
 async fn calls(decision: String, query: Option<String>, offset: usize, limit: usize) -> R<Calls> {
     blocking(move || {
         let c = ctx()?;
-        let (all, others) = my_calls(&c.data_dir)?;
+        let log = swytchdrive_core::audit::recent(&c.data_dir).map_err(e)?;
+        let (all, others) = my_calls(&log, &c.data_dir);
         let total = all.len();
         let query = query.unwrap_or_default().trim().to_lowercase();
         let found = |x: &swytchdrive_core::audit::Event| query.is_empty() || x.tool.to_lowercase().contains(&query) || x.target.as_ref().is_some_and(|t| t.to_lowercase().contains(&query));
         let hit: Vec<_> = all.into_iter().rev().filter(|x| (decision == "all" || x.decision == decision) && found(x)).collect();
         let matched = hit.len();
-        Ok(Calls { total, others, matched, rows: hit.into_iter().skip(offset).take(limit.min(500)).collect() })
+        Ok(Calls { total, others, matched, rows: hit.into_iter().skip(offset).take(limit.min(500)).cloned().collect() })
     })
     .await
 }
@@ -1521,7 +1522,8 @@ async fn audit_integrity() -> R<swytchdrive_core::audit::Integrity> {
 async fn export_calls(format: String) -> R<Export> {
     blocking(move || {
         let c = ctx()?;
-        let (events, _) = my_calls(&c.data_dir)?;
+        let log = swytchdrive_core::audit::recent(&c.data_dir).map_err(e)?;
+        let events: Vec<_> = my_calls(&log, &c.data_dir).0.into_iter().cloned().collect();
         let (body, ext) = match format.as_str() {
             "csv" => (swytchdrive_core::audit::to_csv(&events), "csv"),
             "jsonl" => (swytchdrive_core::audit::to_jsonl(&events), "jsonl"),
@@ -1554,7 +1556,7 @@ struct ReviewRow {
 async fn ownership_review() -> R<Option<Review>> {
     blocking(move || {
         let c = ctx()?;
-        let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
+        let Some(job) = Job::view(&c.data_dir).map_err(e)? else { return Ok(None) };
         let reqs = job.requests();
         if reqs.is_empty() {
             return Ok(None);
@@ -1600,14 +1602,14 @@ struct CleanupInfo {
 async fn cleanup_info() -> R<Option<CleanupInfo>> {
     blocking(move || {
         let c = ctx()?;
-        let Some(job) = Job::load(&c.data_dir).map_err(e)? else { return Ok(None) };
+        let Some(job) = Job::view(&c.data_dir).map_err(e)? else { return Ok(None) };
         Ok(Some(CleanupInfo {
             enabled: swytchdrive_core::cleanup::enabled(&c.config_dir),
             trashed: job.trashed.len(),
             kept: job.kept.len(),
             groups: job.cleanup_groups(),
-            source: job.source_email,
-            dest: job.dest_email,
+            source: job.source_email.clone(),
+            dest: job.dest_email.clone(),
         }))
     })
     .await
