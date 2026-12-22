@@ -362,7 +362,7 @@ impl MailJob {
                         continue;
                     }
                 }
-                bail!("Import outcome uncertain. Check Gmail in B before proceeding. No unique Message-ID match, so this message was not resent.");
+                bail!("Import outcome uncertain. Check the destination Gmail before proceeding. No unique Message-ID match, so this message was not resent.");
             }
             let step = (|| -> std::result::Result<String, SwyError> {
                 let (raw, ids) = mail.get_raw(&self.entries[i].id)?;
@@ -414,7 +414,7 @@ impl MailJob {
             if mail.exists_in_b(&id).map_err(|x| anyhow!("{x}"))? {
                 e.status = MailStatus::Verified;
             } else {
-                fail(e, "not found in B");
+                fail(e, "not found in the destination");
             }
         }
         self.save(dir)?;

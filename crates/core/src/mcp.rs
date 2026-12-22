@@ -264,8 +264,8 @@ impl MoveRequest {
 pub fn tools() -> Value {
     let none = json!({"type": "object", "properties": {}, "additionalProperties": false});
     json!([
-        {"name": "list_setups", "description": "Call this first. What is already set up on this device: the connected Google accounts (source A, destination B), saved Drive presets, object storage destinations a person approved, and which sources and destinations SwytchDrive supports. Read-only.", "inputSchema": none},
-        {"name": "ask_person", "description": "Show the person a short form docked above the chat box, to collect setup you could not find with list_setups (which kind of move, which accounts, which endpoint). Pick the kind that fits the data: choice (pick one of 2-8), multi (pick any of 2-8), toggle (yes/no), text, email, source_account / dest_account (the whole account A or B: the app offers what already exists or a new one, the provider type, then that provider's standard settings, and connects or saves it; never ask provider fields yourself). Never ask for passwords or keys: they never go through chat. Returns at once; the answer arrives as the person's next message. Ask one thing at a time.", "inputSchema": {"type": "object", "properties": {
+        {"name": "list_setups", "description": "Call this first. What is already set up on this device: the connected Google accounts (source and destination), saved account pairs, object storage destinations a person approved, and which sources and destinations SwytchDrive supports. Read-only.", "inputSchema": none},
+        {"name": "ask_person", "description": "Show the person a short form docked above the chat box, to collect setup you could not find with list_setups (which kind of move, which accounts, which endpoint). Pick the kind that fits the data: choice (pick one of 2-8), multi (pick any of 2-8), toggle (yes/no), text, email, source_account / dest_account (the whole source or destination account: the app offers what already exists or a new one, the provider type, then that provider's standard settings, and connects or saves it; never ask provider fields yourself). Never ask for passwords or keys: they never go through chat. Returns at once; the answer arrives as the person's next message. Ask one thing at a time.", "inputSchema": {"type": "object", "properties": {
             "question": {"type": "string", "maxLength": 200},
             "fields": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "object", "properties": {
                 "id": {"type": "string", "maxLength": 32},
@@ -274,14 +274,14 @@ pub fn tools() -> Value {
                 "options": {"type": "array", "items": {"type": "string", "maxLength": 60}, "maxItems": 8}},
                 "required": ["id", "label", "kind"], "additionalProperties": false}}},
             "required": ["question", "fields"], "additionalProperties": false}},
-        {"name": "status", "description": "Accounts, free space on B, the saved plan and its progress, and any move request waiting for the person. Read-only.", "inputSchema": none},
+        {"name": "status", "description": "Accounts, free space at the destination, the saved plan and its progress, and any move request waiting for the person. Read-only.", "inputSchema": none},
         {"name": "check_accounts", "description": "Check both Drive accounts are connected and distinct, the destination's free space and the local policy pack. Read-only.", "inputSchema": none},
-        {"name": "scan_source", "description": "Start listing every file and folder in account A (read-only) in the background. Returns a job_id at once; call job_status with it until state is done, which then gives the scan_id and the top level with refs. A big Drive takes minutes: tell the person it is running. Each listing page is a billed Swytchcode call, so a scan from the last 30 minutes is returned at once as done (reused: true) instead; pass fresh: true only when the person says A changed since.", "inputSchema": {"type": "object", "properties": {"fresh": {"type": "boolean"}}, "additionalProperties": false}},
+        {"name": "scan_source", "description": "Start listing every file and folder in the source account (read-only) in the background. Returns a job_id at once; call job_status with it until state is done, which then gives the scan_id and the top level with refs. A big Drive takes minutes: tell the person it is running. Each listing page is a billed Swytchcode call, so a scan from the last 30 minutes is returned at once as done (reused: true) instead; pass fresh: true only when the person says the source changed since.", "inputSchema": {"type": "object", "properties": {"fresh": {"type": "boolean"}}, "additionalProperties": false}},
         {"name": "job_status", "description": "State of a background job from scan_source or verify: running (with items seen so far), done (with its result), failed (with the reason), cancelled or interrupted (start it again). Waits up to 20 s for a running job to finish before answering.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
         {"name": "cancel_job", "description": "Stop a running scan or verify job. Safe: neither changes Drive files.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
         {"name": "list_folder", "description": "Children of one folder from the saved scan. Omit ref for the top level. When the person turned on Private names, rows have a kind (folder, image, pdf…) instead of a name: refer to items by ref, kind and size, and never guess names.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "ref": {"type": "integer", "minimum": 0}}, "required": ["scan_id"], "additionalProperties": false}},
-        {"name": "preview_copy_all", "description": "Count what copying all of A to B would take after local rules, and whether it fits. Saves nothing.", "inputSchema": none},
-        {"name": "draft_copy_plan", "description": "Save a copy plan for 1-200 refs from the saved scan (folders include their contents). Originals stay in A. Starts nothing.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1, "maxItems": MAX_REFS}}, "required": ["scan_id", "refs"], "additionalProperties": false}},
+        {"name": "preview_copy_all", "description": "Count what copying the whole source account to the destination would take after local rules, and whether it fits. Saves nothing.", "inputSchema": none},
+        {"name": "draft_copy_plan", "description": "Save a copy plan for 1-200 refs from the saved scan (folders include their contents). Originals stay in the source account. Starts nothing.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1, "maxItems": MAX_REFS}}, "required": ["scan_id", "refs"], "additionalProperties": false}},
         {"name": "get_spec", "description": "The saved migration spec (what moves, from where to where, conflicts, checks, schedule), its one-line summary and spec_hash. Read-only.", "inputSchema": none},
         {"name": "draft_spec", "description": "Save the migration spec the person described. Send the whole spec (for a Drive source leave spec.scope empty and use include_refs/exclude_refs with scan_id); it replaces the saved one and is checked first (unknown fields, same source and destination, hidden characters are refused). Saving moves nothing.", "inputSchema": {"type": "object", "properties": {"spec": spec_schema(), "scan_id": {"type": "string"},
             "include_refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": MAX_REFS, "description": "Drive source: scan refs to move (folders include their contents). Empty = everything."},
@@ -337,7 +337,7 @@ fn handle(line: &str, call: Call) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "swytchdrive", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "SwytchDrive moves files between accounts (Google Drive A to B today). Start with list_setups and tell the person what already exists. To pick or add account A or B, call ask_person with one source_account or dest_account field: the app itself offers use existing or set up new, with the right fields for each provider. For anything else, ask one step at a time with options. Then inspect, scan, draft a copy plan and request a move. A person must approve every move in the app. Never claim a move is approved or running unless status says so."
+            "instructions": "SwytchDrive moves files between accounts (Google Drive to Google Drive today). Start with list_setups and tell the person what already exists. To pick or add the source or destination account, call ask_person with one source_account or dest_account field: the app itself offers use existing or set up new, with the right fields for each provider. For anything else, ask one step at a time with options. Then inspect, scan, draft a copy plan and request a move. Call the accounts source and destination, or by their email; never A or B. A person must approve every move in the app. Never claim a move is approved or running unless status says so."
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -590,7 +590,7 @@ fn scan_source(ctx: &Ctx, args: &Value) -> Result<Value> {
         if let Some((items, age)) = ctx.reusable_scan() {
             return Ok(json!({
                 "state": "done", "reused": true, "result": scan_result(&items), "top_level": rows(&items, None, private_names(ctx))?,
-                "note": format!("Reused the scan from {}: nothing was listed again. Pass fresh: true only if the person says A changed since.", crate::ago(age)),
+                "note": format!("Reused the scan from {}: nothing was listed again. Pass fresh: true only if the person says the source changed since.", crate::ago(age)),
             }));
         }
     }
@@ -653,7 +653,7 @@ fn draft(ctx: &Ctx, args: &Value) -> Result<Value> {
     }
     let p = crate::draft::prepare(ctx, Plan::build(&items, &select, Mode::Copy), &items)?;
     let summary = plan_summary(&p);
-    ensure!(p.fit.fits, "Not enough space in B: {summary}");
+    ensure!(p.fit.fits, "Not enough space in the destination: {summary}");
     let job = p.save(ctx, None)?;
     Ok(json!({"plan_id": job.id, "plan": summary, "next": "Call request_move with this plan_id. Nothing has started."}))
 }

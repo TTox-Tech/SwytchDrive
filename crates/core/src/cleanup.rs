@@ -193,12 +193,12 @@ enum Check {
 fn recheck(f: &Candidate, d: &Drive) -> std::result::Result<Check, SwyError> {
     let b = match d.get(crate::drive::Role::Dest, &f.dest) {
         Ok(v) => v,
-        Err(SwyError::Http(404, _)) => return Ok(Check::Keep("the copy in B is gone")),
+        Err(SwyError::Http(404, _)) => return Ok(Check::Keep("its copy is gone")),
         Err(e) => return Err(e),
     };
     let a = match d.source_state(&f.source) {
         Ok(v) => v,
-        Err(SwyError::Http(404, _)) => return Ok(Check::Keep("the original is no longer in A")),
+        Err(SwyError::Http(404, _)) => return Ok(Check::Keep("the original is already gone")),
         Err(e) => return Err(e),
     };
     Ok(decide(f, &a, &b))
@@ -206,17 +206,17 @@ fn recheck(f: &Candidate, d: &Drive) -> std::result::Result<Check, SwyError> {
 
 fn decide(f: &Candidate, a: &serde_json::Value, b: &serde_json::Value) -> Check {
     if b["trashed"].as_bool() != Some(false) {
-        Check::Keep("the copy in B is trashed or its status is unknown")
+        Check::Keep("its copy is in Trash or could not be checked")
     } else if b["ownedByMe"].as_bool() != Some(true) {
         Check::Keep("B doesn't own the copy")
     } else if b["md5Checksum"].as_str() != Some(f.md5.as_str()) {
-        Check::Keep("the copy in B no longer matches")
+        Check::Keep("its copy no longer matches")
     } else if a["trashed"].as_bool() == Some(true) {
         Check::AlreadyTrashed
     } else if a["ownedByMe"].as_bool() != Some(true) {
         Check::Keep("A doesn't own the original")
     } else if a["md5Checksum"].as_str() != Some(f.md5.as_str()) {
-        Check::Keep("the original changed in A after it was copied")
+        Check::Keep("the original changed after it was copied")
     } else {
         Check::Ok
     }

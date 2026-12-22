@@ -15,10 +15,10 @@ Every error a person is likely to meet carries a code and the fix, in the CLI, t
 | E-109 | Item not found in Google | It was moved or deleted since the scan. Scan again, then plan again. |
 | E-110 | Response cut short | Nothing was acted on. Try again; the scan asks for smaller pages. |
 | E-111 | Took too long | Check the network, then try again. A move picks up where it stopped. |
-| E-201 | No scan yet | Scan account A first (Scan screen or `swytchdrive scan`). |
+| E-201 | No scan yet | Scan the source account first: New move in the app, or `swytchdrive scan`. |
 | E-202 | Scan is out of date | Scan again so the plan uses the account that is connected now. |
-| E-203 | Source and destination are the same | Connect a different account as B, or pick another destination. |
-| E-204 | Not enough space in the destination | Free space in B or upgrade its storage plan, or move less, then plan again. |
+| E-203 | Source and destination are the same | Choose a different destination account. |
+| E-204 | Not enough space in the destination | Free some space there, upgrade its storage or move less, then plan again. |
 | E-205 | Nothing to move | Everything in this scope is held, excluded or blocked by a local rule. Widen the scope or review rules. |
 | E-206 | A move is half done | Resume or finish it on Move before planning another one. |
 | E-207 | A move is running | Let it finish or pause it on Move, then try again. |

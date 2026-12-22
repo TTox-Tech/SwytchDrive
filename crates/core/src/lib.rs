@@ -103,7 +103,7 @@ impl Ctx {
     }
 
     pub fn load_scan(&self) -> Result<Vec<drive::Item>> {
-        let data = std::fs::read(self.data_dir.join(SCAN)).context("No scan yet. Scan account A first.")?;
+        let data = std::fs::read(self.data_dir.join(SCAN)).context("No scan yet. Scan the source account first.")?;
         Ok(serde_json::from_slice(&vault::unlock_for("scan", &data)?)?)
     }
 
