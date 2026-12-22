@@ -1,0 +1,87 @@
+# Slow tests that look for what nobody thought of. Results are kept with each run.
+#   fuzz     random input into every parser of outside text (fuzz/)
+#   mutants  small bugs planted in the safety checks; a survivor is a missing test
+name: weekly
+on:
+  schedule:
+    - cron: "41 3 * * 6"
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/weekly.yml", "fuzz/**"]
+concurrency:
+  group: weekly-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [parsers, sealed]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.tools/cargo-fuzz
+          key: cargo-fuzz-0.13.2-${{ runner.os }}-${{ runner.arch }}
+      - run: |
+          rustup toolchain install nightly --profile minimal
+          test -x ~/.tools/cargo-fuzz/bin/cargo-fuzz || cargo install --locked cargo-fuzz --version 0.13.2 --root ~/.tools/cargo-fuzz
+          echo "$HOME/.tools/cargo-fuzz/bin" >> "$GITHUB_PATH"
+      # Start from real files, so the run spends its time past the first check.
+      - name: Fuzz (2 minutes on a pull request, 30 every week)
+        env:
+          TARGET: ${{ matrix.target }}
+          SECONDS_EACH: ${{ github.event_name == 'pull_request' && 120 || 1800 }}
+        run: |
+          mkdir -p "fuzz/corpus/$TARGET"
+          case "$TARGET" in
+            parsers) cp docs/schema/examples/*.json "fuzz/corpus/$TARGET/" ;;
+            sealed) base64 -d crates/core/src/testdata/vault-v1-sealed.b64 > "fuzz/corpus/$TARGET/sealed" ;;
+          esac
+          cargo +nightly fuzz run "$TARGET" -- -max_total_time="$SECONDS_EACH" -max_len=8192 2>&1 | tail -n 200 | tee "fuzz-$TARGET.log"
+          exit "${PIPESTATUS[0]}"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: |
+            fuzz-*.log
+            fuzz/artifacts/
+
+  mutants:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.tools/cargo-mutants
+          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
+      - run: |
+          test -x ~/.tools/cargo-mutants/bin/cargo-mutants || cargo install --locked cargo-mutants --version 27.1.0 --root ~/.tools/cargo-mutants
+          echo "$HOME/.tools/cargo-mutants/bin" >> "$GITHUB_PATH"
+      # Exit 2 means some planted bugs were not caught, 3 that a test hung: both are the result, not a failure.
+      - name: Mutation tests on the safety checks
+        run: |
+          code=0
+          cargo mutants --jobs 2 \
+            -f crates/objects/src/keys.rs -f crates/core/src/redact.rs -f crates/core/src/spec.rs \
+            -f crates/core/src/agent_guard.rs -f crates/core/src/cleanup.rs || code=$?
+          { echo '### Planted bugs no test caught'; echo '```'; cat mutants.out/missed.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          case "$code" in 0|2|3) ;; *) exit "$code" ;; esac
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants
+          path: mutants.out/
