@@ -9,6 +9,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-212 | 2026-12-22 | A copy always started private: people who worked on the files lost access until each one was shared by hand | New screen 114 |
 | F-213 | 2026-12-22 | Several accounts could not be worked through: saved pairs did not say which one was done, and each had to be typed | New screen 119 |
 | F-214 | 2026-12-22 | Files in shared drives were never listed, so a move left them out without a word | Audit M4 |
+| F-215 | 2026-12-22 | The agent saw only the first 200 items of a folder without being told, and each look at the status cost 2 billed calls | Audit M10, M11 |
+| F-216 | 2026-12-22 | Every page of Activity or of a move decrypted the whole log or the whole plan again | Audit M19 |
 | F-211 | 2026-12-22 | After a finished move nothing said what is left to do, and copying what changed since needed a repeat schedule | New screen 118 |
 | F-210 | 2026-12-22 | What a copy does not bring along was spread over three lines and a dialog | New screen 112 |
 | F-209 | 2026-12-22 | The only way to see if a move comes out right was to start all of it | New screens 115 and 116 |
@@ -248,6 +250,16 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 **Rules:** the pack gains one read, `drive.drive.list`, for the names. The id follows the catalog's pattern and is not confirmed: without it the drives are numbered, and `drives_list` in `methods.toml` can correct it.
 
 **Not covered:** a shared drive as the destination, and giving people the same access to copies of shared-drive files.
+
+### F-215 · A cut list and billed status checks
+
+**Fix:** `list_folder` gives 200 rows at a time with the total and where to go on. `status` asks Google about the accounts at most every 5 minutes, and at once after one is connected or disconnected. A long wait with the agent looking every few seconds now costs 2 calls in 5 minutes instead of 2 for each look.
+
+### F-216 · Pages opened the whole file again
+
+**Fix:** the app keeps what it already opened in memory. Activity decrypts only the calls added since the last page, a move page only the items that changed, and the chat list only the chats that changed. A file that was replaced, or written again after a key change, is noticed and read from the start. Nothing readable is written to disk.
+
+**Measured** (debug build, this repository's tests): the next page of a log of 100,000 calls takes 0.4 ms instead of 15 s, and of a plan of 20,000 items 39 ms instead of 3.1 s. The first page after a start still reads everything.
 
 ### F-211 · No last steps after a move
 
