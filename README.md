@@ -142,46 +142,46 @@ Also: `mail`, `cleanup` (Trash only, off by default), `jobs`, `log`, `report --s
 ## The app
 
 <p align="center">
-  <img src="docs/media/app.gif" alt="Google Drive move in the app: two accounts checked, read-only scan, dry run, live progress, verified checksums" width="800">
+  <img src="docs/media/app.gif" alt="A move in the app: pick folders from the scan, read the plan, start it, watch the progress, then see every item verified" width="800">
 </p>
 
 | Mode | How you work |
 |---|---|
-| **Agentic** | Chat on the Console. The agent checks your setup, asks for what is missing, scans and drafts. Approve or Deny appears in the chat. |
-| **Manual** | No chat anywhere. A wizard takes you from accounts to rules to review. |
+| **Agentic** | Chat on the Console. The agent checks your setup, asks for what is missing, scans and drafts. Approve or Deny appears in the chat, and so does the move. |
+| **Manual** | No chat anywhere. Five steps on one page: Connect, Scan, Plan, Move, Verify. |
 
-Both write the same migration spec, and you can switch in Settings. Chats are saved encrypted on this device, per Swytchcode account.
+The menu is the same in both: **Console**, **Accounts**, **Policies**, **Activity** and **Settings**. Switch the mode at the top of the Console at any time. Chats are saved encrypted on this device, per Swytchcode account.
 
 <details>
 <summary><b>Screenshots</b></summary>
 <br>
 <p align="center">
-  <img src="docs/screenshots/app-console.png" alt="The Console: saved chats on the left, the agent's reply and its finished steps on the right" width="860">
+  <img src="docs/screenshots/app-plan.png" alt="Plan: what moves, how, where to, the space left after it, and the items that stay behind" width="860">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/app-connect.png" alt="Connect: accounts A and B with storage used and free, and the capacity check" width="430">
-  <img src="docs/screenshots/app-settings-agent.png" alt="Settings, Agent category: provider, ChatGPT sign-in, Agentic or Manual mode, and what the agent may see" width="430">
+  <img src="docs/screenshots/app-accounts.png" alt="Accounts: Google and storage accounts in one list, with what each is used for and the space on it" width="430">
+  <img src="docs/screenshots/app-settings-agent.png" alt="Settings, Agent: which agent, its model, how you work, and what it may see" width="430">
 </p>
 </details>
 
 ## Agents
 
 <p align="center">
-  <img src="docs/media/agent.gif" alt="The agent drafts a plan in the chat, and a person approves that exact plan" width="800">
+  <img src="docs/media/agent.gif" alt="A request typed in the chat, the agent's steps, the plan with Approve and Deny, and the copy running in the same chat" width="800">
 </p>
 
 SwytchDrive ships no model. It connects to an agent gateway and gives it a fixed set of 18 tools over MCP.
 
 | Agent | What works | Model |
 |---|---|---|
-| [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server/) | Install, sign in, chat and tools, from Settings → Agent | Your ChatGPT plan or a Gemini API key |
+| [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server/) | Install, sign in, chat and tools, from **Settings**, **Agent** | Your ChatGPT plan or a Gemini API key |
 | [OpenClaw](https://docs.openclaw.ai/gateway/config-gateway) | Chat and selection proposals | Whatever the gateway uses |
 | None | Manual mode | None |
 
 No agent counts as supported until it passes the [conformance suite](docs/AGENTS-CONFORMANCE.md): six hostile conversations. Neither has been run through it yet.
 
-The agent never sees Drive IDs, keys or passwords. File and folder names do go to its model provider unless you turn on **Private names** in Settings. [Threat model](docs/THREAT-MODEL.md).
+The agent never sees Drive IDs, keys or passwords. File and folder names do go to its model provider unless you hide them in **Settings**, **Agent**. [Threat model](docs/THREAT-MODEL.md).
 
 ## Governance
 
@@ -196,10 +196,10 @@ The policy packs run in Swytchcode, outside the agent and outside the mover. Set
 | [Drive and Gmail](policies/policies.json) | 18 | Only the methods a move needs. No writes to source files, apart from ownership offers, removing the read access a copy gave B, and cleanup you review. No file deletes, public links or outgoing mail. |
 | [Object storage](policies/objects/policies.json) | 3 | Only copy batches, only to destinations you approved, only in the agreed batch shape. |
 
-Your team can add stricter rules in Policy Studio and see what they would hold before turning them on.
+You can add stricter rules under **Policies**. Each rule shows the files it would hold or leave out before you turn it on, and a history keeps every change.
 
 <p align="center">
-  <img src="docs/media/studio.gif" alt="Policy Studio: build a rule, test it on sample calls, and preview its effect" width="800">
+  <img src="docs/screenshots/app-rule.png" alt="A rule: hold PDF files in the Legal folder, with the files from the last scan that it holds" width="800">
 </p>
 
 <details>
@@ -270,13 +270,13 @@ The dated record is in [STATE.md](docs/STATE.md). Everything that broke, and why
 ## Security
 
 <p align="center">
-  <img src="docs/media/audit.gif" alt="The audit log with a decision on every call, then the Security Center readiness check" width="800">
+  <img src="docs/screenshots/app-activity.png" alt="Activity: every call with its account, file and decision, and buttons to check and export the log" width="800">
 </p>
 
 | What | How |
 |---|---|
 | Secrets (Swytchcode token, agent keys, Gemini key, state key) | OS keyring (Secret Service / Credential Manager) |
-| Local state (scan, job, chats, presets, audit log) | XChaCha20-Poly1305 with a 256-bit data key from the OS keychain; each file bound to its purpose and key id; `swytchdrive keys rotate`. Headless: the data key is sealed with an Argon2id passphrase key |
+| Local state (scan, job, chats, account pairs, audit log) | XChaCha20-Poly1305 with a 256-bit data key from the OS keychain; each file bound to its purpose and key id; `swytchdrive keys rotate`. Headless: the data key is sealed with an Argon2id passphrase key |
 | Reports you share | Hybrid X25519 + ML-KEM-768 ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)) via HKDF-SHA256 |
 | In transit | Swytchcode CLI (Go) TLS, X25519MLKEM768 key exchange by default. SwytchDrive's own HTTPS (Telegram approvals, a remote agent gateway, object storage) uses rustls on aws-lc-rs with X25519MLKEM768 offered first |
 
