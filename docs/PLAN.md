@@ -42,11 +42,11 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | B8c gates and threat model | SE-5 policy gate in CI and pinned pack hashes, OPS-4 threat model v2, OPS-5 agent conformance suite and header regression test (F-141 to F-144, F-146) | #76 | Merged 21 Dec |
 | B9 more connectors | BE-10 GCS and Azure, BE-11 server-side copy inside one endpoint with carried checksums and the route and traffic in `objects plan` (F-148, F-149), AR-7 call count and the question for Swytchcode. Split out: BE-11b | #77 | Merged 21 Dec |
 | B10 ship | UX-9 Tauri API as a pinned module with `withGlobalTauri` off (F-151) and `strings.js` for the shell, Console, notifications, key cards and forms; UX-8 axe WCAG 2.2 AA pass on every screen (F-150) and the Orca checklist; OPS-2 draft release on tags with SHA256SUMS, cosign, SBOM and provenance; OPS-3 images signed and run by digest (F-152). Split out: UX-9b, OPS-2b | #78 | Merged 21 Dec |
-| Copy calls (AR-7, part) | One share per fully copied folder, read shares taken back after the copy (F-157, F-158) | next | Draft |
-| BE-12 app log | Redacted rotating app log, `swytchdrive logs`, tail in diagnostics (F-159) | next | Draft |
-| UX-7 endpoints in the app | Accounts: test, allow copies, keys, remove; `objects endpoints`, `objects forget` (F-160) | next | Draft |
-| AR-5 object plans from the spec | Endpoint to endpoint specs plan from `plan --spec`, the agent's `plan_from_spec` and the wizard (F-161) | next | Draft |
-| OPS-3 cosign on the VM | `vm-setup.sh` fetches a pinned, hash-checked cosign so the image signature is always checked (F-162) | next | Draft |
+| Copy calls (AR-7, part) | One share per fully copied folder, read shares taken back after the copy (F-157, F-158) | #87 | Merged |
+| BE-12 app log | Redacted rotating app log, `swytchdrive logs`, tail in diagnostics (F-159) | #88 | Merged |
+| UX-7 endpoints in the app | Accounts: test, allow copies, keys, remove; `objects endpoints`, `objects forget` (F-160) | #89 | Merged |
+| AR-5 object plans from the spec | Endpoint to endpoint specs plan from `plan --spec`, the agent's `plan_from_spec` and the wizard (F-161) | #90 | Merged |
+| OPS-3 cosign on the VM | `vm-setup.sh` fetches a pinned, hash-checked cosign so the image signature is always checked (F-162) | #91 | Merged |
 
 Still open from B5: starting, pausing and verifying an object copy from the window (today `swytchdrive objects copy` and `objects verify`), and excludes or several prefixes in one object plan.
 

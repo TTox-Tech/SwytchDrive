@@ -157,7 +157,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      # F-157: no unresolved merge conflict in any tracked file.
+      # F-178: no unresolved merge conflict in any tracked file.
       - run: |
           if git grep -nE "^(<<<<<<<|>>>>>>>) "; then exit 1; fi
       - run: bash tests/vm_update.sh
