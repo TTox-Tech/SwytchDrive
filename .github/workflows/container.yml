@@ -87,7 +87,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:${GITHUB_SHA}-${{ matrix.arch }}"
+          # The registry sometimes answers "unknown blob" to a good push. Layers already there are skipped (F-231).
+          for wait in 15 30 60 120 0; do
+            docker push "$IMAGE:${GITHUB_SHA}-${{ matrix.arch }}" && exit 0
+            echo "::warning::push failed, next try in ${wait}s (0: none left)"
+            sleep "$wait"
+          done
+          exit 1
 
   publish:
     if: github.event_name == 'push'
@@ -194,7 +200,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:${GITHUB_SHA}-${{ matrix.arch }}"
+          # The registry sometimes answers "unknown blob" to a good push. Layers already there are skipped (F-231).
+          for wait in 15 30 60 120 0; do
+            docker push "$IMAGE:${GITHUB_SHA}-${{ matrix.arch }}" && exit 0
+            echo "::warning::push failed, next try in ${wait}s (0: none left)"
+            sleep "$wait"
+          done
+          exit 1
 
   desktop-publish:
     if: github.event_name == 'push'

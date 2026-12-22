@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-231 | 2026-12-22 | A new `main` twice had no VM image, because the registry refused the upload once | CI on `main` after PR 98 and PR 99 |
 | F-190 | 2026-12-22 | Start fresh kept showing the last move, and history from every Swytchcode account was one list | Maintainer, first run on the VM after PR 97 |
 | F-189 | 2026-12-22 | The plan's Swytchcode limit was not shown anywhere, only a count in Settings and under a scan | Maintainer review |
 | F-188 | 2026-12-22 | The agent's thinking was folded away while it worked and lost when the reply came | Maintainer review |
@@ -187,6 +188,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-231 · One refused upload left main without an image
+- **Symptom.** The `container` run on `main` failed at "Push arch image" with "unknown blob", after the build and the scan had passed. `publish` was skipped, so the VM had no image to load.
+- **Cause.** The error comes from GitHub's registry during the push. Many other projects reported the same error on 22 December 2026, so it is not something in this repository. The first time, a second run of the same commit went through. The next time it failed again.
+- **Fix.** The push is tried up to five times over about four minutes. Each new try sends only the layers that are missing. If all five fail, the job still fails.
+- **Regression check.** None possible on a pull request, because images are pushed only from `main`. The loop was run with a scripted `docker`.
 
 ### F-190 · History did not say whose it was
 - **Symptom.** After Start fresh, the old move, files and requests were still on screen, with no date headings and no account.
