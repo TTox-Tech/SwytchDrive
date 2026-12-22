@@ -221,7 +221,7 @@ struct EndpointView {
     approved: bool,
 }
 
-/// Settings › Storage endpoints › Test connection: one listing and one read, nothing written.
+/// Accounts › Test connection: one listing and one read, nothing written.
 #[tauri::command]
 async fn endpoint_test(name: String) -> R<swytchdrive_core::endpoints::Tested> {
     blocking(move || swytchdrive_core::endpoints::test(&ctx()?.data_dir, &name).map_err(e)).await
@@ -759,7 +759,7 @@ async fn agent_pick(which: String, ask: String, scope: Vec<String>, state: State
         let c = ctx()?;
         // The selection helper works on names; with Private names on it is off (SE-7).
         if swytchdrive_core::settings::Settings::load(&c.data_dir).private_names {
-            return Err("Private names is on, so the agent cannot pick by name. Check items in Scan, or turn it off in Settings › Agent.".into());
+            return Err("Names are hidden from the agent, so it cannot pick by name. Choose folders in Scan, or change that in Settings, under Agent.".into());
         }
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         let source = c.drive().account(Role::Source).map_err(e)?;
@@ -1174,13 +1174,16 @@ struct SettingsInfo {
     data_dir: String,
     project: String,
     telegram: bool,
+    version: &'static str,
+    /// Billed Swytchcode calls this month from this computer (F-134).
+    month_calls: u64,
 }
 
 #[tauri::command]
 async fn settings_info() -> R<SettingsInfo> {
     blocking(|| {
         let c = ctx()?;
-        Ok(SettingsInfo { data_dir: c.data_dir.display().to_string(), project: c.swy.project.display().to_string(), telegram: swytchdrive_core::approve::Telegram::load().map_err(e)?.is_some() })
+        Ok(SettingsInfo { data_dir: c.data_dir.display().to_string(), project: c.swy.project.display().to_string(), telegram: swytchdrive_core::approve::Telegram::load().map_err(e)?.is_some(), version: env!("CARGO_PKG_VERSION"), month_calls: swytchdrive_core::usage::this_month(&c.data_dir).calls })
     })
     .await
 }
@@ -1229,13 +1232,16 @@ struct Calls {
 }
 
 /// One row per Swytchcode call, newest first. `decision`: all, ALLOW, BLOCK or REQUIRES APPROVAL.
+/// `query` keeps calls whose target id or method contains it.
 #[tauri::command]
-async fn calls(decision: String, offset: usize, limit: usize) -> R<Calls> {
+async fn calls(decision: String, query: Option<String>, offset: usize, limit: usize) -> R<Calls> {
     blocking(move || {
         let c = ctx()?;
         let all = swytchdrive_core::audit::read(&c.data_dir).map_err(e)?;
         let total = all.len();
-        let hit: Vec<_> = all.into_iter().rev().filter(|x| decision == "all" || x.decision == decision).collect();
+        let query = query.unwrap_or_default().trim().to_lowercase();
+        let found = |x: &swytchdrive_core::audit::Event| query.is_empty() || x.tool.to_lowercase().contains(&query) || x.target.as_ref().is_some_and(|t| t.to_lowercase().contains(&query));
+        let hit: Vec<_> = all.into_iter().rev().filter(|x| (decision == "all" || x.decision == decision) && found(x)).collect();
         let matched = hit.len();
         Ok(Calls { total, matched, rows: hit.into_iter().skip(offset).take(limit.min(500)).collect() })
     })
@@ -1279,7 +1285,7 @@ async fn export_diagnostics() -> R<Export> {
     .await
 }
 
-/// The data key's id (never the key), for Settings › Data.
+/// The data key's id (never the key), for Settings › Data and privacy.
 #[tauri::command]
 async fn data_key() -> R<String> {
     blocking(move || swytchdrive_core::vault::key_id_hex().map_err(e)).await
