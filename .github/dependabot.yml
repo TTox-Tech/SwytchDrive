@@ -5,6 +5,8 @@ updates:
   - package-ecosystem: cargo
     directory: /
     schedule: { interval: weekly }
+    # A hijacked release is usually found within days. Security fixes are not held back by this.
+    cooldown: { default-days: 7 }
     groups:
       # Minor and patch bumps come together. Each major bump comes as its own PR: crypto majors
       # (argon2, chacha20poly1305, ml-kem) can change APIs or defaults that existing encrypted
@@ -13,5 +15,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    # A hijacked release is usually found within days. Security fixes are not held back by this.
+    cooldown: { default-days: 7 }
     groups:
       actions: { patterns: ["*"] }

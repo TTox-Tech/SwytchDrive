@@ -36,6 +36,7 @@ fn explain(swy: &Swy, body: &Value) -> (i32, String) {
 #[test]
 fn objects_pack_blocks_unapproved_destinations_and_oversized_batches() {
     let Some(bin) = swy_bin() else {
+        assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "CI must run this test: set SWYTCHDRIVE_TEST_REAL_SWY");
         eprintln!("skipped: SWYTCHDRIVE_TEST_REAL_SWY not set");
         return;
     };

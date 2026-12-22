@@ -114,6 +114,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-24.04
+    env:
+      SWYTCHDRIVE_TEST_REAL_SWY: ${{ github.workspace }}/app/src-tauri/binaries/swy-x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -129,8 +131,6 @@ jobs:
       - run: cargo test --locked --workspace
       # Performance budgets, pinned to one CPU like the demo VM.
       - run: taskset -c 0 cargo test --locked -p swytchdrive-core -- within_budget
-        env:
-          SWYTCHDRIVE_TEST_REAL_SWY: ${{ github.workspace }}/app/src-tauri/binaries/swy-x86_64-unknown-linux-gnu
 
   # CLI end to end against tests/fake_swy.py. The CLI needs no GTK, only D-Bus headers for the keyring.
   e2e:
@@ -168,6 +168,7 @@ jobs:
       - run: python3 scripts/check_vendor.py --fetch
       # UX-9: window text comes from strings.js; screens not moved yet can only shrink.
       - run: python3 tests/ui_strings.py
+      - run: python3 tests/docs_match.py
 
   # Object storage connectors against a real S3 API. s3s-fs (Apache-2.0) is a small S3 server
   # backed by a folder; it is pinned and built from crates.io, so no container image is trusted.

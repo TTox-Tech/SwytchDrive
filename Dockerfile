@@ -4,7 +4,7 @@
 # Base images are the official Docker images from the ECR Public mirror (no Docker Hub sign-in or
 # rate limit), pinned by tag; CI rescans the built image with Trivy on every push and nightly.
 
-# 1. Fetch the Swytchcode CLI for the target arch and check npm's sha512 before using it.
+# 1. Fetch the Swytchcode CLI for the target arch and check it against the sha512 in the script.
 FROM public.ecr.aws/docker/library/node:24-trixie-slim AS swy
 ARG TARGETARCH
 WORKDIR /src
