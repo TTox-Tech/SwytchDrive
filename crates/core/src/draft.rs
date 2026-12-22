@@ -50,6 +50,7 @@ impl Prepared {
         let mut job = Job::new(&self.plan, &self.source.email, &self.dest.email);
         job.rule_revision = self.revision.clone();
         job.spec = spec;
+        job.account = crate::history::current(&ctx.data_dir);
         job.skip_existing = self.skip_existing;
         if let Some(base) = &self.base {
             job.follow(base);

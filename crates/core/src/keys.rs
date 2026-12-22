@@ -63,6 +63,7 @@ fn collect(dir: &Path) -> Result<Vec<(std::path::PathBuf, String, Kind)>> {
             out.push((p, purpose.to_owned(), kind));
         }
     }
+    out.extend(crate::history::sealed(dir).into_iter().map(|(p, purpose)| (p, purpose, Kind::Whole)));
     if let Ok(owners) = std::fs::read_dir(dir.join("chats")) {
         for owner in owners.flatten().filter(|o| o.path().is_dir()) {
             for f in std::fs::read_dir(owner.path())?.flatten() {
@@ -134,7 +135,7 @@ mod tests {
         use base64::Engine;
         let line = |s: &[u8]| base64::engine::general_purpose::STANDARD.encode(vault::lock_for("mail-journal", s).unwrap());
         std::fs::write(dir.join("mail.log"), format!("{}\n{}\nTORN", line(b"one"), line(b"two"))).unwrap();
-        crate::audit::append(dir, &crate::audit::Event { at: crate::audit::now(), actor: "A".into(), tool: "t".into(), target: None, decision: "ALLOW".into(), result: "ok".into(), code: None, ms: 1, prev: None }).unwrap();
+        crate::audit::append(dir, &crate::audit::Event { at: crate::audit::now(), actor: "A".into(), tool: "t".into(), target: None, decision: "ALLOW".into(), result: "ok".into(), code: None, ms: 1, account: None, prev: None }).unwrap();
         let old = key_of(&dir.join("scan.sdv"));
 
         let r = rotate(dir).unwrap();

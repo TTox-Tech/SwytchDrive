@@ -18,6 +18,7 @@ pub mod mail;
 pub mod drive;
 pub mod endpoints;
 pub mod errors;
+pub mod history;
 pub mod job;
 pub mod keys;
 pub mod mcp;
@@ -296,10 +297,27 @@ impl Ctx {
         Ok(())
     }
 
+    /// Note which Swytchcode account is in use, given its browser sign-in if there is one, so
+    /// history is kept apart (F-190). Does nothing when signed out, or while a move runs: that
+    /// move belongs to the account that started it.
+    pub fn note_account(&self, session: Option<&str>) -> Result<()> {
+        let key = self.swy.token.is_some() || std::env::var("SWYTCHCODE_TOKEN").is_ok_and(|v| !v.trim().is_empty());
+        if !key && session.is_none() {
+            return Ok(());
+        }
+        let account = chats::owner_key(if key { None } else { session }, self.workspace().as_deref());
+        if history::current(&self.data_dir).as_deref() == Some(account.as_str()) {
+            return Ok(());
+        }
+        let _lease = lease::Lease::take_for(&self.data_dir, "changing the Swytchcode account")?;
+        history::switch_to(&self.data_dir, &account)
+    }
+
     /// Start fresh on this device: disconnect both Google accounts (Drive and Gmail), empty
     /// the destination share list and drop the assistant's waiting move request and question.
     /// With `sign_out`, also end the Swytchcode browser session and forget the saved key.
-    /// Files in Google and local records (scan, plan, journal, audit log) are not touched.
+    /// The move goes to this account's history and the scan and spec are cleared. Files in Google
+    /// and the audit log are not touched.
     ///
     /// An account that was never connected is not a failure. When Swytchcode can't be reached
     /// with this device's sign-in, only the local copies can go: the result says so in
@@ -329,6 +347,9 @@ impl Ctx {
         // move between people who are no longer signed in.
         if mcp::MoveRequest::clear(&self.data_dir).is_err() || mcp::AskRequest::clear(&self.data_dir).is_err() {
             out.failed.push("assistant's waiting request".into());
+        }
+        if history::put_away(&self.data_dir).is_err() {
+            out.failed.push("last move".into());
         }
         if sign_out {
             if self.swy.session().is_some() && self.swy.logout().is_err() {

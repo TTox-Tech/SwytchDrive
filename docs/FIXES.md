@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-190 | 2026-12-22 | Start fresh kept showing the last move, and history from every Swytchcode account was one list | Maintainer, first run on the VM after PR 97 |
 | F-189 | 2026-12-22 | The plan's Swytchcode limit was not shown anywhere, only a count in Settings and under a scan | Maintainer review |
 | F-188 | 2026-12-22 | The agent's thinking was folded away while it worked and lost when the reply came | Maintainer review |
 | F-187 | 2026-12-22 | A saved API key and a browser sign-in could both be on the device, and the app did not say which one counted | Maintainer, first run on the VM after PR 97 |
@@ -186,6 +187,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-190 · History did not say whose it was
+- **Symptom.** After Start fresh, the old move, files and requests were still on screen, with no date headings and no account.
+- **Cause.** The data folder held one move and one audit log for whoever used the computer. Audit lines said only A or B. Start fresh kept both on purpose, and its text did not say so.
+- **Fix.** `history` keeps past moves per account, with the hash that chats already use. A new plan or Start fresh puts a move that began into history. New audit lines carry the account. When another account signs in, the open move, scan and spec are put away first. Activity shows the account in use, by day, and counts the requests it leaves out. The integrity check still covers the whole log.
+- **Not covered.** This sorts records. It does not protect them from someone with the same computer account and keychain. A key has no known owner, so its history goes by workspace: the same person sees two histories if they switch between a key and the browser. Gmail moves and the app log are not split.
+- **Regression check.** `history::tests::each_account_sees_its_own_past_moves`, `tests/e2e.sh` "reset keeps the move in history", desktop smoke "history".
+- **Lesson.** Store the owner with a record when it is written. It can't be added later.
 
 ### F-189 · The Swytchcode limit was not shown where calls are spent
 - **Trigger.** The maintainer asked for a small usage indicator on every screen where it matters, without repeating it.

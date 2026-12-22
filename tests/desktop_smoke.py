@@ -126,7 +126,9 @@ with sync_playwright() as pl:
       if(name==='keep_sign_in') { if (window.keepFails) throw 'Could not synthetic-secret'; sessionStorage.setItem('kept', opts.keep); if (opts.keep==='browser') { sessionStorage.removeItem('keySaved'); sessionStorage.removeItem('signedOut'); } else { sessionStorage.setItem('signedOut','1'); window.loggedIn=false; } return null; }
       if(name==='change_workspace') { window.workspace=opts.name; return null; }
       if(name==='export_calls' || name==='export_audit') { window.exported=[name, opts]; return {path:'/data/swytchdrive/exports/calls.csv', count:3}; }
-      if(name==='calls') { window.callsAsked=opts; return {total:3, matched:3, rows:[{at:'2026-12-20T10:00:00Z',actor:'app',tool:'drive.files.copy',target:'item-1',decision:'ALLOW',result:'Succeeded',ms:120}]}; }
+      if(name==='calls') { window.callsAsked=opts; const call = {at:'2026-12-20T10:00:00Z',actor:'app',tool:'drive.files.copy',target:'item-1',decision:'ALLOW',result:'Succeeded',ms:120}; return {total:3, others:window.otherCalls ?? 0, matched:3, rows:[...(window.otherCalls ? [{...call, at:new Date().toISOString(), account:'aaa'}] : []), call]}; }
+      if(name==='past_moves') { if (window.pastFails) throw 'synthetic-secret'; return window.past ?? []; }
+      if(name==='resume_past') { window.resumedPast = opts.id; return null; }
       if(name==='audit_integrity') return window.chainCut ? {lines:3,before_chain:0,unreadable:0,breaks:[],cut:true,head:'ab'} : window.chainBreaks ? {lines:3,before_chain:0,unreadable:0,breaks:[2],head:'ab'} : {lines:3,before_chain:1,unreadable:0,breaks:[],head:'ab'};
       if(name==='signed_report') return {path:'/data/swytchdrive/exports/report-20261220.json', signer:'0123456789abcdef0123.fedcba'};
       if(name==='export_diagnostics') return {count:12, path:'/data/swytchdrive/exports/diagnostics-20261220.json'};
@@ -1174,7 +1176,7 @@ with sync_playwright() as pl:
     page.goto("http://localhost/index.html")
     page.get_by_text("4,812 of 12,000 items copied").wait_for()
     page.get_by_role("button", name="Start fresh").click()
-    page.locator("dialog").get_by_text("The unfinished move cannot continue", exact=False).wait_for()
+    page.locator("dialog").get_by_text("The unfinished move goes to Activity", exact=False).wait_for()
     page.locator("dialog").get_by_role("button", name="Cancel").click()
     page.get_by_role("button", name="Resume", exact=True).click()
     page.wait_for_function("location.hash==='#/move'")
@@ -1296,6 +1298,29 @@ with sync_playwright() as pl:
     assert shown == ["invoice⟨U+202E⟩fdp.exe", "invoice⟨U+202E⟩fdp.exe", "a⟨U+2066⟩b", "Hindi क्\u200dष stays"], shown
     print("PASS hidden and direction-changing characters in names are shown, joiners kept")
 
+    # F-190: history belongs to the Swytchcode account in use and is grouped by day.
+    page.evaluate("""() => { const p = {done:4,total:4,failed:0,waiting:0}, at = d => new Date(Date.now() - d * 864e5).toISOString();
+      window.otherCalls = 7;
+      window.past = [{id:'m1',source:'a@example.org',dest:'b@example.org',at:at(1),recorded:true,resumable:true,names:['Photos'],progress:{...p,done:1}},
+        {id:'m0',source:'a@example.org',dest:'b@example.org',at:'2026-11-02T10:00:00Z',recorded:false,resumable:false,names:['Work'],progress:p}]; }""")
+    visit("moves")
+    page.get_by_text("History of test.", exact=False).wait_for()
+    page.get_by_role("heading", name="Yesterday", exact=True).wait_for()
+    page.get_by_role("heading", name="2026, account not recorded", exact=False).wait_for()
+    page.get_by_role("button", name="Photos to b@example.org", exact=True).click()
+    page.get_by_text("Files of an earlier move: Photos to b@example.org, Yesterday.", exact=True).wait_for()
+    visit("calls")
+    page.get_by_role("heading", name="Today", exact=True).wait_for()
+    page.get_by_text("7 requests belong to another Swytchcode account", exact=False).wait_for()
+    visit("moves")
+    page.get_by_role("region", name="Yesterday").get_by_role("button", name="Resume").first.click()
+    page.wait_for_function("window.resumedPast === 'm1'")
+    page.evaluate("window.pastFails = true")
+    visit("moves")
+    page.get_by_text("Earlier moves could not be read.", exact=True).wait_for()
+    assert "synthetic-secret" not in page.locator("body").inner_text()
+    page.evaluate("window.pastFails = false; window.past = undefined; window.otherCalls = 0")
+    print("PASS history: this account's moves and requests by day, an earlier move opens and resumes")
     # F-107 to F-109: integrity check, signed report, diagnostics export.
     visit("calls")
     state = page.locator("#log-state")

@@ -842,6 +842,7 @@ fn run(cli: Cli) -> Result<()> {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
             loop {
                 if let Some(who) = ctx.swy.session() {
+                    let _ = ctx.note_account(Some(&who)); // busy: the app does it later
                     println!("Signed in to Swytchcode as {who}.");
                     if vault::secret_get("swytchcode-token")?.is_some() {
                         println!("A saved API key is used before this sign-in. Remove it with `swytchdrive token --clear` to use the sign-in.");
@@ -856,10 +857,13 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Token { clear: true } => {
             vault::secret_delete("swytchcode-token")?;
+            let ctx = Ctx::open()?;
+            let _ = ctx.note_account(ctx.swy.session().as_deref());
             println!("Saved key removed. Swytchcode now uses your browser sign-in, if any (`swytchdrive login`).");
         }
         Cmd::Token { clear: false } => {
             vault::secret_set("swytchcode-token", &read_stdin_secret("Swytchcode token: ")?)?;
+            let _ = Ctx::open()?.note_account(None);
             println!("Saved (OS keychain, or an encrypted file when SWYTCHDRIVE_PASSPHRASE is set).");
         }
         Cmd::Connect { side, email } => {

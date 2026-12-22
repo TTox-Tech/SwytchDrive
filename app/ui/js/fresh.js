@@ -16,7 +16,7 @@ export function offerFreshStart({ unfinished = false, onDone }) {
     try {
       const note = await quiet("start_fresh", { signOut: signOut.checked });
       S.accounts = { source: null, dest: null };
-      S.scan = S.plan = null;
+      S.scan = S.plan = S.job = null;
       S.nodes.clear();
       S.picked.clear();
       S.per = {};
