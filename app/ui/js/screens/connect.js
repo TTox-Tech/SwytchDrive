@@ -1,31 +1,14 @@
 // 1. Connect: where the files are now and where they go. Google accounts and storage sit in one list.
-import { el, button, chip, call, quiet, busy, head, notice, dialog } from "../ui.js";
-import { S } from "../state.js";
+import { el, button, chip, call, quiet, busy, head, notice } from "../ui.js";
+import { S, useAccounts } from "../state.js";
 import { go } from "../app.js";
 import { D, openDraft, moveName, route, samePlace, isDrive } from "../movedraft.js";
-import { accountField } from "../accountfield.js";
+import { addAccount } from "../addaccount.js";
 import { typeName } from "../providers.js";
 import { t } from "../strings.js";
 
 const KEY = { source: "source", dest: "destination" };
 const facts = rows => el("dl", {}, ...rows.filter(Boolean).map(([k, v]) => el("div", {}, el("dt", {}, t(k)), el("dd", {}, v))));
-
-/** Add a Google account or storage for one side, then use it. */
-function addAccount(side, done) {
-  const out = el("div", { role: "status", className: "small" });
-  const field = accountField(side, [], { fresh: true });
-  const add = button(t("connect.add"), ev => busy(ev.currentTarget, async () => {
-    out.textContent = "";
-    try { await field.submit(out); } catch (e) { if (String(e.message) !== "closed") out.textContent = e.message ?? String(e); return; }
-    if (!out.isConnected) return;
-    D[KEY[side]] = field.place();
-    d.close();
-    done();
-  }), { primary: true });
-  const d = dialog({ title: t("connect.addTitle"), body: [
-    S.accounts[side] ? el("p", { className: "quiet small" }, t("connect.replaces", { who: S.accounts[side].email })) : null, field.view, out].filter(Boolean),
-    actions: [button(t("connect.cancel"), () => d.close()), add] });
-}
 
 function side(name, endpoints, rerender) {
   const key = KEY[name], place = D[key], google = S.accounts[name];
@@ -33,7 +16,7 @@ function side(name, endpoints, rerender) {
   const options = [];
   if (google) options.push([{ kind: "google_drive", account: google.email }, t("connect.google", { email: google.email })]);
   for (const e of endpoints) options.push([{ kind: "endpoint", name: e.name }, t("connect.storage", { name: e.name, type: typeName(e.kind) })]);
-  const add = () => addAccount(name, rerender);
+  const add = () => addAccount({ side: name, done: place => { D[key] = place; rerender(); } });
   const box = el("section", { className: "box", ariaLabel: label }, el("div", { className: "sidehead" }, el("h2", {}, label)));
   if (!options.length) {
     box.firstChild.append(el("p", { className: "quiet" }, t(S.accounts[`${name}_issue`] ? "connect.issue" : name === "source" ? "connect.noneFrom" : "connect.noneTo")),
@@ -80,13 +63,7 @@ export default {
       main.replaceChildren(head(t("draft.new")), notice(t("connect.failed"), "error", button(t("connect.retry"), rerender)));
       return;
     }
-    if (S.accounts.source?.email !== got.source?.email || S.accounts.dest?.email !== got.dest?.email) {
-      S.scan = S.plan = null;
-      S.nodes.clear();
-      S.picked.clear();
-      S.per = {};
-    }
-    S.accounts = got;
+    useAccounts(got);
     await openDraft();
     if (!main.isConnected) return;
     const same = samePlace(D.source, D.destination), kind = route();

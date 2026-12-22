@@ -1,283 +1,228 @@
-// 9. Settings. One list of categories on the left, one category on the right. Policies are
-// read-only here: Swytchcode enforces them, the app can't loosen them.
-import { $, el, button, chip, call, quiet, busy, head, notice, signInLink, connectionProblem } from "../ui.js";
-import { swytchcodeAccount } from "../account.js";
+// Settings: a list of sections on the left, plain rows on the right. A row says what is set and has
+// the buttons that change it. Accounts, storage and policies have their own places in the menu.
+import { el, button, chip, quiet, busy, head, line, lines, table, toggle, dialog, confirm, say, activity, n } from "../ui.js";
 import { S, setAssistant } from "../state.js";
-import { gatewayCheck, privateNamesSwitch, seesLine } from "../gateway.js";
+import { AGENTS, agenticMode, askAgentKey, askGeminiKey, canStart, changeMode, codeBox, hideNames, installAgent, modelName, restartHermes, seesLine, signInChatGPT, startHermes, stopHermes } from "../gateway.js";
+import { allowGoogle } from "../addaccount.js";
 import { offerFreshStart } from "../fresh.js";
-import { go, SHORTCUTS } from "../app.js";
-import { t, plural } from "../strings.js";
-import { keyInputs, secretInput } from "../keycard.js";
+import { askToNotify } from "../notify.js";
+import { setupProblem } from "./setup.js";
+import { go, showShortcuts } from "../app.js";
+import { t } from "../strings.js";
 
-// [id, label, one-line summary]. Grouped so the list reads like the app: who you are, the agent,
-// the rules, then this device.
-const GROUPS = [
-  ["Accounts", [["account", "Swytchcode account", "Sign-in, API key and workspace"], ["google", "Google accounts", "Signed-in accounts and the workspace Drive app"], ["storage", t("storage.label"), t("storage.sub")]]],
-  ["Agent & governance", [["agent", "Agent", "Provider, mode and what it may see"], ["policies", "Policies", "Rules every Swytchcode call is checked against"], ["approvals", "Approvals", "Where held moves are approved"]]],
-  ["This device", [["data", "Data & privacy", "Local records and encryption"], ["device", "Device", "Runtime, Swytchcode CLI and shortcuts"]]],
-];
-const SECTIONS = new Map(GROUPS.flatMap(([, items]) => items.map(([id, label, sub]) => [id, { label, sub }])));
-// Older links still open the right category.
-const ALIAS = { connections: "account", rules: "policies", assistant: "agent", local: "data" };
-const EFFECT = { ALLOW: "ok", BLOCK: "bad", "REQUIRES APPROVAL": "pending" };
-let section = "account";
+const SECTIONS = ["swytchcode", "agent", "approvals", "data", "device", "advanced"];
+// Older links still open the right section.
+const ALIAS = { connections: "swytchcode", account: "swytchcode", assistant: "agent", local: "data" };
+let section = "swytchcode", sub = null;  // sub: a page under a section
 
-const rows = (...items) => el("div", { className: "box" }, el("dl", { className: "rows" }, ...items));
-const item = (label, ...value) => el("div", {}, el("dt", {}, label), el("dd", {}, ...value));
+const again = () => go("settings", { focus: false });
+const open = (name, page = null) => { section = name; sub = page; again(); };
+/** Run an action behind a button. Its error stays on the page, above the rows. */
+const act = (out, label, run, opts = {}) => button(label, ev => busy(ev.currentTarget, async () => {
+  out.textContent = "";
+  try { await run(); } catch (e) { out.textContent = e?.message ?? String(e); }
+}), opts);
+const guard = () => { if (S.running) throw t("settings.moveFirst"); };
+const text = (key, props = {}) => el("input", { type: "text", autocomplete: "off", spellcheck: false, ariaLabel: t(key), ...props });
+const field = (key, input) => el("label", { className: "field" }, el("span", {}, t(key)), input);
 
 export default {
   async render(main, opts = {}) {
-    if (opts.tab) section = ALIAS[opts.tab] ?? (SECTIONS.has(opts.tab) ? opts.tab : section);
-    const rerender = () => go("settings", { focus: false });
-    const guard = out => { if (S.running) { out.textContent = "Stop the active move first."; return true; } return false; };
-
-    const list = el("nav", { className: "setnav", ariaLabel: "Settings categories" });
-    for (const [group, items] of GROUPS) {
-      list.append(el("p", { className: "sect" }, group));
-      for (const [id, label] of items) {
-        const b = el("button", { type: "button", className: "flat", ariaCurrent: id === section ? "page" : null }, label);
-        b.onclick = () => { section = id; rerender(); };
-        list.append(b);
-      }
-    }
-    const { label, sub } = SECTIONS.get(section);
-    const body = el("section", { className: "setbody", ariaLabelledby: "set-title" },
-      el("header", {}, el("h2", { id: "set-title" }, label), el("p", { className: "quiet small" }, sub)));
-    main.append(head("Settings"), el("div", { className: "settings" }, list, body));
-    // A category with something to save gets its own Save, next to what it saves.
-    const out = el("p", { role: "status", className: "quiet small" });
-    const footer = save => el("div", { className: "setfoot" }, out, button("Save", ev => busy(ev.currentTarget, save), { primary: true }));
-
-    if (section === "account") {
-      const d = S.doctor = await quiet("doctor").catch(() => S.doctor ?? {});
-      const info = await quiet("settings_info").catch(() => null);
-      const account = swytchcodeAccount(out);
-      // A pasted key replaces the saved one only after setup checks it against the tenant.
-      const save = async () => {
-        const token = account.key.value.trim();
-        if (!token) { out.textContent = "Nothing to save. Paste a key to replace the saved one."; return; }
-        if (guard(out)) return;
-        account.key.value = "";
-        try { await quiet("setup", { token, workspaceName: null }); await account.refresh(); out.textContent = "API key checked and saved."; }
-        catch (e) { out.textContent = String(e).startsWith("Policy pack differs.") ? "The installed policy pack differs. Open Setup to replace it with a backup." : "Key not saved. " + String(e); }
-      };
-      const wsNow = el("code", {}, d?.workspace || "CLI default");
-      const wsName = el("input", { id: "workspace-name", maxLength: 128, autocomplete: "off", placeholder: "Existing workspace name", ariaLabel: "Swytchcode workspace" });
-      const useWorkspace = button("Use this workspace", ev => busy(ev.currentTarget, async () => {
-        if (guard(out)) return;
-        if (!wsName.value.trim()) { out.textContent = "Type the name of an existing Swytchcode workspace."; return; }
-        out.textContent = "Switching workspace and installing methods and policies there…";
-        try { await quiet("change_workspace", { name: wsName.value }); wsNow.textContent = wsName.value.trim(); wsName.value = ""; out.textContent = "Workspace changed."; }
-        catch (e) { out.textContent = String(e); }
-      }));
-      body.append(rows(
-        item("Account", account.view),
-        item("Workspace", el("div", { className: "row" }, wsNow),
-          el("div", { className: "row" }, wsName, useWorkspace),
-          el("small", {}, "Methods and policies are installed in the workspace you pick. A different policy pack is never replaced silently.")),
-        item("Project folder", el("code", {}, info?.project ?? "Unavailable"),
-          el("small", {}, "Set SWYTCHDRIVE_HOME before starting the app to keep everything in another folder."))),
-        footer(save));
-    }
-
-    if (section === "google") {
-      const d = S.doctor ?? {};
-      const operator = el("div", { role: "status", className: "small" });
-      body.append(rows(
-        item("Signed in", el("div", { className: "row" },
-          el("div", { className: "grow" }, ...(S.accounts.source || S.accounts.dest
-            ? [["A", S.accounts.source], ["B", S.accounts.dest]].map(([k, a]) => el("div", { className: "row" }, el("span", { className: "label" }, k), a ? el("span", {}, a.email) : el("span", { className: "quiet" }, "Not connected")))
-            : [el("span", { className: "quiet" }, "No Google accounts connected")])),
-          button("Start fresh", ev => busy(ev.currentTarget, async () => {
-            if (guard(out)) return;
-            S.accounts = await quiet("accounts").catch(() => S.accounts);
-            offerFreshStart({ unfinished: !!S.job?.resumable, onDone: signedOut => {
-              if (signedOut) go("setup");
-              else out.textContent = "Both Google accounts are signed out. Connect new ones on Connect.";
-            } });
-          }))),
-          el("small", {}, "Signs both accounts out of SwytchDrive, for a new person or a new session. Accounts are connected on Connect or in chat.")),
-        item("Workspace Drive app", el("details", {}, el("summary", {}, "Google Drive app (workspace owner only)"),
-          el("p", { className: "small" }, "Only for the person who runs the Swytchcode workspace: it authorizes the workspace's own Google Drive app once."),
-          button("Start Drive app authorization", ev => busy(ev.currentTarget, async () => {
-            if (!d?.configured) { operator.textContent = "Finish setup first."; return; }
-            operator.textContent = "Requesting a single-use link…";
-            try {
-              const url = await quiet("operator_login");
-              operator.replaceChildren(url ? signInLink(url) : el("p", {}, "Sent to your browser. Complete the authorization there."));
-            } catch (err) { operator.textContent = connectionProblem(err); }
-          })), operator))), out);
-    }
-
-    if (section === "storage") {
-      // UX-7: endpoints are managed here, not with terminal commands.
-      const said = el("p", { role: "status", className: "quiet small", id: "storage-said" });
-      const list = await quiet("list_endpoints").catch(() => []);
-      if (!list.length) { body.append(notice(t("storage.none")), said); return; }
-      const keys = e => !e.key_vars?.length ? t("storage.keysNone") : e.keys_saved ? t("storage.keysSaved") : t("storage.keysMissing");
-      const where = e => [e.bucket, e.region].filter(Boolean).join(" · ") || "—";
-      const actions = e => {
-        const box = el("div", { className: "row" });
-        const test = button(t("storage.test"), ev => busy(ev.currentTarget, async () => {
-          said.textContent = t("storage.testing", { name: e.name });
-          try {
-            const r = await call("endpoint_test", { name: e.name });
-            said.textContent = plural("storage.tested", r.listed, { name: e.name, n: r.listed, more: r.more ? "+" : "", read: r.read_ok ? t("storage.readOk") : t("storage.readNone") });
-          } catch (err) { said.textContent = String(err); }
-        }));
-        const dest = button(e.approved ? t("storage.unapprove") : t("storage.approve"), ev => busy(ev.currentTarget, async () => {
-          const approve = !e.approved;
-          try {
-            await call("endpoint_destination", { name: e.name, approved: approve });
-            sessionStorage.setItem("storage-said", t(approve ? "storage.nowApproved" : "storage.nowUnapproved", { name: e.name }));
-            rerender();
-          } catch (err) { said.textContent = String(err); }
-        }));
-        const forget = button(t("storage.forget"), () => {
-          // Asked in place, no dialog: the row turns into the question.
-          box.replaceChildren(el("span", { className: "small" }, t("storage.forgetConfirm", { name: e.name })),
-            button(t("storage.forgetYes", { name: e.name }), ev => busy(ev.currentTarget, async () => {
-              try {
-                await call("endpoint_remove", { name: e.name });
-                sessionStorage.setItem("storage-said", t("storage.forgotten", { name: e.name }));
-                rerender();
-              } catch (err) { said.textContent = String(err); box.replaceChildren(test, dest, forget); }
-            })),
-            button(t("storage.cancel"), () => box.replaceChildren(test, dest, forget), { flat: true }));
-          box.querySelector("button")?.focus();
-        }, { flat: true });
-        box.append(test, dest, forget);
-        if (e.key_vars?.length) box.append(keysButton(e));
-        return box;
-      };
-      // Keys for an endpoint: typed here straight into the keychain (SE-4), or forgotten.
-      const keysButton = e => button(e.keys_saved ? t("storage.replaceKeys") : t("storage.addKeys"), ev => {
-        const card = ev.currentTarget.closest("article");
-        if (card.querySelector(".keyform")) return;
-        const single = e.key_vars.length === 1;
-        const sas = e.key_vars[0]?.endsWith("_SAS_TOKEN");
-        const form = single
-          ? (e.kind === "gcs" ? secretInput(t("keys.gcsLabel"), t("keys.gcsHint"), { multiline: true })
-            : sas ? secretInput(t("keys.sasLabel"), t("keys.sasHint")) : secretInput(t("keys.azureKeyLabel"), t("keys.azureKeyHint")))
-          : keyInputs();
-        const msg = el("p", { role: "status", className: "small" });
-        const close = () => wrap.remove();
-        const wrap = el("div", { className: "keyform" }, el("p", { className: "small" }, t("keys.for", { name: e.name })), ...form.view, msg,
-          el("div", { className: "row" },
-            button(t("storage.saveKeys"), ev2 => busy(ev2.currentTarget, async () => {
-              const v = form.value(), bad = form.check();
-              if (bad || !v) { msg.textContent = bad ?? t("storage.keysEmpty"); return; }
-              try {
-                await call("save_endpoint_keys", { name: e.name, keyId: v.keyId, secret: v.secret });
-                form.clear();
-                sessionStorage.setItem("storage-said", t("storage.keysStored", { name: e.name }));
-                rerender();
-              } catch (err) { form.clear(); msg.textContent = String(err); }
-            }), { primary: true }),
-            ...(e.keys_saved ? [button(t("storage.forgetKeys"), ev2 => busy(ev2.currentTarget, async () => {
-              try {
-                await call("forget_endpoint_keys", { name: e.name });
-                sessionStorage.setItem("storage-said", t("storage.keysForgotten", { name: e.name }));
-                rerender();
-              } catch (err) { msg.textContent = String(err); }
-            }))] : []),
-            button(t("storage.cancel"), close, { flat: true })));
-        card.append(wrap);
-        wrap.querySelector("input, textarea")?.focus();
-      });
-      // One card per endpoint: a table with three buttons a row did not fit beside the chat.
-      body.append(el("div", { className: "endpoints" }, ...list.map(e => el("article", { className: "box", ariaLabel: e.name },
-        el("div", { className: "row" },
-          el("b", { className: "grow" }, e.name),
-          el("span", { className: "quiet small mono" }, `${e.kind} · ${where(e)}`)),
-        el("div", { className: "row small" },
-          el("span", {}, `${t("storage.colKeys")}: ${keys(e)}`),
-          e.approved ? chip("ok", t("storage.approved")) : chip("quiet", t("storage.notApproved"))),
-        actions(e)))), el("p", { className: "quiet small" }, t("storage.explain")), said);
-      said.textContent = sessionStorage.getItem("storage-said") ?? "";
-      sessionStorage.removeItem("storage-said");
-    }
-
-    if (section === "agent") {
-      const choices = [["none", "None"], ["hermes", "Hermes"], ["openclaw", "OpenClaw"]].map(([v, l]) => el("label", {}, el("input", { type: "radio", name: "assistant-pick", value: v, checked: S.assistant === v }), l));
-      const pick = { get value() { return choices.map(c => c.firstChild).find(r => r.checked)?.value ?? "none"; } };
-      const picker = el("div", { className: "radios", role: "radiogroup", ariaLabel: "Agent" }, ...choices);
-      const key = el("input", { type: "password", autocomplete: "off", placeholder: "API key (saved in your OS keychain)", ariaLabel: "Assistant API key" });
-      const gateway = gatewayCheck(key);
-      const sync = () => gateway.select(pick.value);
-      choices.forEach(c => (c.firstChild.onchange = sync));
-      sync();
-      const save = async () => {
-        const which = pick.value;
-        if (which !== "none" && key.value.trim()) await call("save_agent_key", { which, key: key.value });
-        if (pick.value !== which) return;
-        if (which !== "none") { await gateway.refresh(); gateway.ensureRunning(); }
-        key.value = "";
-        setAssistant(pick.value);
-        out.textContent = "Saved.";
-      };
-      const sees = el("p", { id: "agent-sees" }, seesLine());
-      body.append(rows(
-        item("Provider", picker, gateway.field),
-        item("What it sees", sees, privateNamesSwitch(() => (sees.textContent = seesLine()))),
-        item("What it can do", "An agent with SwytchDrive tools (Hermes today) can check both accounts and preview copying all of A. Any agent can propose selections. You review and start every move.")),
-        footer(save));
-    }
-
-    if (section === "policies") {
-      const rules = await call("rules").catch(() => []);
-      if (!rules.length) { body.append(notice("Cannot display the bundled policies.", "error", button("Check account", () => { section = "account"; rerender(); }))); return; }
-      body.append(el("div", { className: "box" },
-        el("div", { className: "boxhead" }, el("span", { className: "quiet small" }, `${rules.length} bundled policies, installed at setup. Workspace policies may differ.`), button("Open Policies", () => go("studio"), { flat: true })),
-        ...rules.map(r => el("div", { className: "rule" },
-          el("div", {}, chip(EFFECT[r.effect] ?? "info", r.effect)),
-          el("div", {}, el("p", {}, r.text || r.id), el("code", {}, `${r.id} · ${r.targets.join(", ")}`))))));
-    }
-
-    if (section === "approvals") {
-      const info = await quiet("settings_info").catch(() => null);
-      body.append(rows(
-        item("In the app", "Held files wait on Move, under Needs you. Approve covers one exact plan; a changed plan needs a new approval."),
-        item("On your phone", el("div", { className: "row" }, el("span", {}, info?.telegram ? "Telegram is on" : "Off")),
-          el("small", {}, "Turn on from a terminal: ", el("code", {}, "swytchdrive approvals telegram"))),
-        item("Shortcuts", "No key approves or starts a move. Those always need a click on a reviewed dialog.")),
-        el("div", { className: "setfoot" }, button("Open Move", () => go("move", { filter: "waiting" }))));
-    }
-
-    if (section === "data") {
-      const info = await quiet("settings_info").catch(() => null);
-      body.append(rows(
-        item("Local records", el("code", {}, info?.data_dir ?? "Unavailable")),
-        item("Encryption", "Scan, plan, chats and logs are encrypted with a data key kept in your OS keychain. Each file opens only in its own place."),
-        item("Data key", el("div", { className: "row" }, el("code", { id: "data-key" }, (await quiet("data_key").catch(() => null)) ?? "Unavailable")),
-          el("small", {}, "Rotate makes a new key and rewrites your records with it. Older audit lines keep opening with the old key, which stays in the keychain.")),
-        item("Secrets", "API keys and Google sessions stay in the OS keychain. Nothing secret is kept in the window."),
-        item("Where moves run", "In this app, on this device. Every Google call goes through Swytchcode.")));
-      const said = el("p", { role: "status", className: "quiet small" });
-      body.append(el("div", { className: "actions" }, button("Rotate data key", ev => busy(ev.currentTarget, async () => {
-        try {
-          const r = await call("rotate_data_key");
-          $("#data-key").textContent = r.current;
-          said.textContent = `New data key ${r.current}. ${r.rewritten} records rewritten.`;
-        } catch (e) { said.textContent = String(e); }
-      }))), said);
-    }
-
-    if (section === "device") {
-      const d = S.doctor = await quiet("doctor").catch(() => S.doctor ?? {});
-      body.append(rows(
-        item(d?.demo ? "Container" : "Device", d?.runtime ?? "Unknown"),
-        item("Swytchcode CLI", el("code", {}, d?.cli ?? "Not found")),
-        item("Drive methods", `${d?.missing ?? "Unknown"} missing · setup ${d?.configured ? "ready" : "incomplete"}`),
-        ...(d?.demo ? [item("Sign-in links", d.manual_login ? "Open each private link once in your browser." : d.relay ? "Opened through swytchdrive-demo." : "Open the private link on your desktop.")] : []),
-        item("Motion", "Follows your system's reduced-motion setting."),
-        item("Keyboard", el("div", { className: "shortcuts" }, ...SHORTCUTS.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])))));
-      // F-109: what support needs, and nothing personal.
-      const said = el("p", { role: "status", className: "quiet small" });
-      body.append(el("div", { className: "actions" }, button("Export diagnostics", ev => busy(ev.currentTarget, async () => {
-        try { const r = await call("export_diagnostics"); said.textContent = `Saved to ${r.path}. It holds versions, states and counts: no emails, file names or keys.`; }
-        catch { said.textContent = "Couldn't write the file. Check the data folder."; }
-      }))), said);
-    }
+    if (opts.tab) { section = ALIAS[opts.tab] ?? (SECTIONS.includes(opts.tab) ? opts.tab : section); sub = null; }
+    else if (opts.focus !== false) sub = null;
+    const list = el("nav", { className: "setnav", ariaLabel: t("settings.sections") }, ...SECTIONS.map(id =>
+      el("button", { type: "button", className: "flat", ariaCurrent: id === section ? "page" : null, onclick: () => open(id) }, t(`settings.${id}`))));
+    const out = el("p", { role: "status", className: "small bad" });
+    const body = el("section", { className: "setbody", ariaLabelledby: "set-title" }, el("h2", { id: "set-title" }, t(sub ? `settings.${sub}` : `settings.${section}`)),
+      sub ? el("div", {}, el("button", { type: "button", className: "link quiet", onclick: () => open(section) }, t("settings.back", { name: t(`settings.${section}`) }))) : null, out);
+    main.append(head(t("place.settings")), el("div", { className: "settings" }, list, body));
+    const view = await (sub === "setup" ? agentSetup(out) : sub === "log" ? appLog(out) : PAGES[section](out));
+    if (body.isConnected) body.append(...[].concat(view));
+    if (sub === "log") body.querySelector("#activity").onactivity();
   },
 };
+
+const PAGES = { swytchcode, agent, approvals, data, device, advanced };
+
+async function swytchcode() {
+  const [d, info] = await Promise.all([quiet("doctor").catch(() => S.doctor ?? {}), quiet("settings_info").catch(() => null)]);
+  S.doctor = d;
+  const signOut = () => confirm({ title: t("setup.outTitle"), text: t("setup.outText", { who: d.session ?? t("setup.thisAccount") }), yes: t("setup.out"), run: async () => {
+    guard();
+    await quiet("swytchcode_logout");
+    S.doctor = await quiet("doctor").catch(() => ({ ...d, session: null }));
+    go(S.doctor.session || S.doctor.token || S.doctor.environment ? "settings" : "setup");
+  } });
+  const addKey = () => {
+    const key = text("setup.key", { type: "password", id: "sc-key" });
+    confirm({ title: t("setup.keyTitle"), text: [t("setup.keyText"), key], note: t("setup.keySaved"), yes: t("agent.saveKey"), run: async () => {
+      const token = key.value.trim();
+      if (!token) throw t("setup.keyEmpty");
+      guard();
+      key.value = "";
+      try { await quiet("setup", { token, workspaceName: null }); } catch (e) { throw String(e).startsWith("Policy pack differs.") ? t("settings.packDiffers") : setupProblem(e); }
+      again();
+    } });
+    key.focus();
+  };
+  const forgetKey = () => confirm({ title: t("settings.keyForget"), text: t("settings.keyForgetText"), yes: t("settings.forget"), run: async () => {
+    guard();
+    await quiet("clear_token");
+    S.doctor = await quiet("doctor").catch(() => ({ ...d, token: false }));
+    go(S.doctor.session || S.doctor.environment ? "settings" : "setup");
+  } });
+  const workspace = () => {
+    const name = text("settings.workspaceName", { maxLength: 128 });
+    confirm({ title: t("settings.workspaceTitle"), text: [t("settings.workspaceText"), field("settings.workspaceName", name)], note: t("settings.workspaceNote"), yes: t("settings.change"), run: async () => {
+      if (!name.value.trim()) throw t("settings.workspaceEmpty");
+      guard();
+      await quiet("change_workspace", { name: name.value.trim() });
+      say(t("settings.workspaceDone"));
+      again();
+    } });
+    name.focus();
+  };
+  const fresh = async () => {
+    S.accounts = await quiet("accounts").catch(() => S.accounts);
+    offerFreshStart({ unfinished: !!S.job?.resumable, onDone: signedOut => go(signedOut ? "setup" : "accounts") });
+  };
+  return lines(
+    line(t("connect.account"), d.session ?? t(d.token || d.environment ? "settings.withKey" : "settings.signedOut"), d.session ? t("settings.withBrowser") : null,
+      d.session ? button(t("setup.out"), signOut, { disabled: S.running }) : d.token || d.environment ? null : button(t("setup.browser"), () => go("setup"))),
+    line(t("setup.key"), t(d.token ? "accounts.keysSaved" : d.environment ? "settings.keyEnv" : "settings.keyNone"), t("settings.keyNote"),
+      button(t(d.token ? "settings.replace" : "settings.add"), addKey, { disabled: S.running }), d.token ? button(t("settings.forget"), forgetKey, { disabled: S.running }) : null),
+    line(t("settings.workspace"), d.workspace || t("settings.workspaceDefault"), t("settings.workspaceHint"), button(t("settings.change"), workspace, { disabled: S.running })),
+    line(t("settings.usage"), info ? t("settings.usageCalls", { n: n(info.month_calls) }) : t("settings.unknown"), t("settings.usageNote")),
+    line(t("settings.google"), t("settings.googleText"), t("settings.googleNote"), button(t("connect.gmailOpen"), allowGoogle, { disabled: !d.configured })),
+    line(t("settings.folder"), el("code", {}, info?.project ?? t("settings.unknown")), t("settings.folderNote")),
+    line(t("fresh.start"), t("settings.freshText"), null, button(t("fresh.start"), ev => busy(ev.currentTarget, fresh), { disabled: S.running })));
+}
+
+const statusOf = async which => {
+  if (which === "hermes") return quiet("hermes_status").catch(() => null);
+  const [cli, running] = await Promise.all([quiet("assistant_cli", { which }).catch(() => [false]), quiet("agent_port_open", { which }).catch(() => false)]);
+  return { installed: cli[0], running };
+};
+const runs = (h, name) => !h ? chip("quiet", t("agent.unknown", { name })) : !h.installed ? chip("quiet", t("agent.notInstalled")) : h.running ? chip("ok", t("agent.running")) : chip("quiet", t("agent.stopped"));
+
+async function agent(out) {
+  const which = S.assistant, name = AGENTS[which], setup = button(t("settings.setup"), () => open("agent", "setup"));
+  if (!name) return lines(line(t("setup.agent"), t("agent.none"), t("agent.noneNote"), button(t("agent.choose"), () => open("agent", "setup"))));
+  const h = await statusOf(which);
+  const sees = el("small", { id: "agent-sees" }, seesLine());
+  const mode = el("select", { ariaLabel: t("agent.mode"), onchange: async () => {
+    const from = S.view;
+    out.textContent = "";
+    mode.disabled = true;
+    try { await changeMode(mode.value, which === "hermes" && h?.running); } catch (e) { out.textContent = String(e); }
+    mode.disabled = false;
+    if (from !== S.view && !out.textContent) again();
+  } }, ...["agentic", "manual"].map(v => el("option", { value: v, selected: v === (agenticMode() ? "agentic" : "manual") }, t(`agent.mode.${v}`))));
+  const own = which === "hermes";
+  return lines(
+    line(t("setup.agent"), name, runs(h, name), own && h?.running ? act(out, t("agent.restart"), async () => { await restartHermes(); again(); }) : null,
+      own && canStart(h) && agenticMode() ? act(out, t("agent.start"), async () => { await startHermes(); again(); }) : null, setup),
+    own ? line(t("agent.model"), modelName(h), t("agent.modelNote"), button(t(h?.gemini ? "settings.change" : "agent.addGemini"), () => h?.gemini ? open("agent", "setup") : askGeminiKey(again))) : null,
+    line(t("agent.mode"), mode),
+    line(t("agent.names"), t("agent.hide"), sees, toggle(t("agent.hide"), S.privateNames, async on => {
+      try { await hideNames(on); } catch (e) { out.textContent = t("agent.hideFailed"); throw e; }
+      sees.textContent = seesLine();
+    })),
+    line(t("agent.can"), t(own ? "agent.canText" : "agent.canLess"), t("agent.cannot")));
+}
+
+/** Everything about the agent's own program: choose it, start it, its model, its key and its limits. */
+async function agentSetup(out) {
+  const which = S.assistant, name = AGENTS[which];
+  const pick = el("select", { ariaLabel: t("setup.agent"), onchange: () => { setAssistant(pick.value); again(); } }, ...["none", ...Object.keys(AGENTS)].map(v => el("option", { value: v, selected: v === which }, AGENTS[v] ?? t("ask.none"))));
+  const chosen = line(t("setup.agent"), pick, t(name ? "agent.pickNote" : "agent.noneNote"));
+  if (!name) return lines(chosen);
+  const own = which === "hermes";
+  const [h, key] = await Promise.all([statusOf(which), quiet("agent_key_status", { which }).catch(() => null)]);
+  const redo = (label, run, opts) => act(out, label, async () => { await run(); again(); }, opts);
+  const forget = (title, words, command, args) => button(t("settings.forget"), () => confirm({ title, text: words, yes: t("settings.forget"), run: async () => { await quiet(command, args); again(); } }));
+  // A running Hermes reads its model and key when it starts.
+  const fresh = async () => { if (own && h?.running) await restartHermes(); again(); };
+  const box = h?.sandbox;
+  return lines(chosen,
+    line(t("agent.program"), runs(h, name), own ? null : t("agent.ownProgram"), !h || h.installed ? null : redo(t("agent.install", { name }), () => installAgent(which)),
+      own && h?.running ? redo(t("agent.stop"), stopHermes) : null, own && h?.installed && !h.running ? redo(t("agent.start"), startHermes, { disabled: !canStart(h) || !agenticMode() }) : null),
+    own ? line(t("agent.chatgpt"), el("div", { className: "field" }, t(h?.signed_in === "hermes" ? "agent.chatgptOwn" : h?.signed_in ? "agent.chatgptOn" : "agent.chatgptOff"), codeBox()), t("agent.chatgptNote"),
+      h?.installed ? redo(t(h.signed_in ? "agent.chatgptAgain" : "agent.chatgptSignIn"), signInChatGPT) : null) : null,
+    own ? line(t("agent.gemini"), t(h?.gemini ? "accounts.keysSaved" : "agent.notSaved"), t("agent.geminiNote"), button(t(h?.gemini ? "settings.replace" : "settings.add"), () => askGeminiKey(fresh)),
+      h?.gemini ? forget(t("agent.geminiForget"), t("agent.geminiForgetText"), "forget_gemini_key") : null) : null,
+    line(t("agent.connection"), h?.running ? chip("ok", t("agent.answers")) : chip("quiet", t("agent.silent")), t("agent.testNote"),
+      act(out, t("agent.test"), async () => { try { await quiet("test_agent", { which }); } catch { throw t("agent.testFailed"); } say(t("agent.testOk")); }, { disabled: !key || !h?.running })),
+    line(t("agent.key"), t(key ? "accounts.keysSaved" : "agent.notSaved"), t(own ? "agent.keyOwn" : "agent.keyText"), button(t(key ? "settings.replace" : "settings.add"), () => askAgentKey(which, again)),
+      key ? forget(t("agent.keyForget", { name }), t("agent.keyForgetText"), "forget_agent_key", { which }) : null),
+    own && h?.running ? line(t("agent.limits"), box?.state === "sandboxed" ? chip("ok", t("agent.limitsOk")) : chip("pending", t("agent.limitsOpen", { why: box?.why ?? t("agent.notStartedHere") })), t("agent.limitsNote")) : null);
+}
+
+const PHONE = "swytchdrive approvals telegram";
+async function approvals() {
+  const info = await quiet("settings_info").catch(() => null);
+  const phone = () => { const d = dialog({ title: t("approvals.phoneTitle"), body: [el("p", {}, t("approvals.phoneSteps")), el("pre", { className: "cmd" }, PHONE), el("p", { className: "quiet small" }, t("approvals.phoneNote"))],
+    actions: [button(t("scan.close"), () => d.close()), button(t("specPlan.copyCmd"), async () => { try { await navigator.clipboard.writeText(PHONE); say(t("specPlan.copied")); } catch { say(t("approvals.copyByHand"), true); } })] }); };
+  const state = "Notification" in window ? Notification.permission : "denied";
+  return lines(
+    line(t("approvals.here"), t("approvals.always"), t("approvals.alwaysNote")),
+    line(t("approvals.phone"), t(info?.telegram ? "approvals.on" : "approvals.off"), t("approvals.phoneText"), button(t(info?.telegram ? "settings.change" : "connect.gmailOpen"), phone)),
+    line(t("approvals.notify"), t(`approvals.notify.${state}`), t("approvals.notifyNote"), state === "default" ? button(t("approvals.allow"), async () => { await askToNotify(); again(); }) : null));
+}
+
+async function data() {
+  const [info, id] = await Promise.all([quiet("settings_info").catch(() => null), quiet("data_key").catch(() => null)]);
+  const rotate = () => confirm({ title: t("data.newKey"), text: t("data.newKeyText"), note: t("data.newKeyNote"), yes: t("data.newKeyYes"), run: async () => {
+    guard();
+    const r = await quiet("rotate_data_key");
+    say(t("data.newKeyDone", { n: n(r.rewritten) }));
+    again();
+  } });
+  return lines(
+    line(t("data.records"), t("data.recordsText"), el("code", {}, info?.data_dir ?? t("settings.unknown"))),
+    line(t("data.encryption"), t("data.encryptionText"), el("span", {}, t("data.keyId"), " ", el("code", { id: "data-key" }, id ?? t("settings.unknown"))), button(t("data.newKeyYes"), rotate, { disabled: S.running || !id })),
+    line(t("data.files"), t("data.filesText"), t("data.filesNote")),
+    line(t("data.secrets"), t("data.secretsText"), t("data.secretsNote")));
+}
+
+async function device() {
+  const [d, info] = await Promise.all([quiet("doctor").catch(() => S.doctor ?? {}), quiet("settings_info").catch(() => null)]);
+  S.doctor = d;
+  return lines(
+    line(t("device.version"), t("device.versionText", { v: info?.version ?? "" }), el("span", {}, d.runtime ?? "", el("br"), el("code", {}, d.cli || t("device.noCli")))),
+    line(t("device.signIn"), t(d.demo ? d.relay ? "device.signInRelay" : "device.signInLink" : "device.signInHere"), d.demo && !d.relay ? t("device.signInLinkNote") : null),
+    line(t("device.motion"), t("device.motionText")),
+    line(t("device.keyboard"), t("shortcuts.title"), null, button(t("device.view"), showShortcuts)),
+    line(t("device.diagnostics"), t("device.diagnosticsText"), t("device.diagnosticsNote"), button(t("device.view"), () => open("device", "log"))));
+}
+
+/** What the window asked the app to do since it opened. Operation names and counts only. */
+function appLog(out) {
+  const stream = el("div", { id: "activity", role: "log", ariaLabel: t("settings.log"), tabIndex: 0 });
+  stream.onactivity = () => stream.replaceChildren(...activity.slice().reverse().map(([time, operation, outcome]) =>
+    el("div", {}, el("time", {}, time), el("span", {}, operation), el("span", { className: outcome === "Failed" ? "bad" : "quiet" }, outcome))));
+  return [el("div", { className: "sectionhead" }, el("p", { className: "quiet small" }, t("device.logText")), act(out, t("device.export"), async () => {
+    try { const r = await quiet("export_diagnostics"); say(t("device.exported", { path: r.path })); } catch { throw t("export.failed"); }
+  })), stream];
+}
+
+const COMMANDS = [["swy whoami", "access"], ["swy policy validate", "policy"], ["swytchdrive status source", "from"], ["swytchdrive status dest", "to"], ["swytchdrive scan", "count"]];
+let answer = null, running = false;  // the last command's answer stays while you look around
+function advanced() {
+  const shown = el("div", { role: "log", ariaLabel: t("advanced.output"), id: "command-output" });
+  const paint = () => shown.replaceChildren(...(answer ? [el("h3", {}, t("advanced.output")), el("pre", { className: "cmd" }, answer)] : []));
+  const run = command => button(t("advanced.run"), ev => busy(ev.currentTarget, async () => {
+    if (running) return;
+    running = true;
+    answer = `${command}\n${t("advanced.running")}`;
+    paint();
+    let got;
+    try { got = await quiet("console", { input: command }); } catch (e) { got = t(String(e).startsWith("Another task is running") ? "advanced.busy" : "advanced.failed"); }
+    running = false;
+    answer = `${command}\n${got}`;
+    if (shown.isConnected) paint(); else if (document.querySelector("#command-output")) again();
+  }));
+  paint();
+  return [el("p", { className: "quiet small" }, t("advanced.text")),
+    el("div", { className: "plain" }, table([t("advanced.command"), t("advanced.does"), ""], COMMANDS.map(([command, id]) => [t(`advanced.${id}`), el("code", {}, command), run(command)]), t("settings.advanced"))), shown];
+}

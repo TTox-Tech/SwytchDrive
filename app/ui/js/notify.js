@@ -7,7 +7,7 @@ const supported = () => "Notification" in window;
 
 /** Ask once, from a click that starts a move (browsers only ask from a user gesture). */
 export function askToNotify() {
-  if (supported() && Notification.permission === "default") Promise.resolve(Notification.requestPermission()).catch(() => {});
+  return supported() && Notification.permission === "default" ? Promise.resolve(Notification.requestPermission()).catch(() => {}) : null;
 }
 
 export function notify(title, body) {

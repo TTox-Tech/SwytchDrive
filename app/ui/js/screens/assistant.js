@@ -2,7 +2,7 @@
 import { icon, el, button, quiet, n, plural as counted, dialog, busy, listen, shellParts } from "../ui.js";
 import { S } from "../state.js";
 import { go } from "../app.js";
-import { agenticMode, chatOn } from "../gateway.js";
+import { agenticMode, chatOn, startHermes } from "../gateway.js";
 import { askForm } from "../askform.js";
 import { startApproved, pauseMove, resumeMove } from "./move.js";
 import { statusPanel } from "./specstatus.js";
@@ -69,22 +69,16 @@ for (const name of ["progress", "finished", "failed", "paused-until"]) listen(na
 }));
 const watchers = new Set();
 listen("agent-files", () => { for (const w of [...watchers]) w(); });
-/** Start Hermes from the chat and wait up to 45 s for its port. */
+/** Start Hermes from the chat and wait until it answers. */
 async function startAgent(name) {
-  C.status = `Starting ${name}…`; paintAll();
-  try {
-    await quiet("start_hermes", { agentic: true });
-    for (let i = 0; i < 45; i++) {
-      if (await quiet("agent_port_open", { which: S.assistant }).catch(() => false)) { C.offline = false; H.state = "running"; C.status = `${name} is running.`; paintAll(); return; }
-      await new Promise(resolve => setTimeout(resolve, 1000));
-    }
-    C.status = `${name} did not start. Check Settings → Assistant.`;
-  } catch { C.status = `Could not start ${name}. Check Settings → Assistant.`; }
+  C.status = t("agent.starting", { name }); paintAll();
+  try { await startHermes(); C.offline = false; H.state = "running"; C.status = t("agent.started", { name }); }
+  catch (e) { C.status = String(e); }
   paintAll();
 }
 // What each agent tool did lives on one screen: a work item links there (UX-5).
 const WORK_LINKS = [[/scan_source|list_folder|job_status/, "inventory", "Open Scan"], [/draft_copy_plan|preview_copy_all/, "plan", "Open Plan"],
-  [/request_move|pause_move/, "move", "Open Move"], [/verify/, "verify", "Open Verify"], [/polic/, "studio", "Open Policies"],
+  [/request_move|pause_move/, "move", "Open Move"], [/verify/, "verify", "Open Verify"], [/polic/, "rules", "Open Policies"],
   [/check_accounts|save_endpoint|list_setups/, "accounts", "Open Connect"]];
 const workButton = tool => {
   const [, screen, label] = (tool && WORK_LINKS.find(([re]) => re.test(tool))) || [];
@@ -276,20 +270,20 @@ export function mountChat(host) {
         el("small", {}, "No Drive changes. No approval granted."),
         el("div", { className: "actions" },
           button("Review inventory", () => go("inventory", { rescan: !S.scan }), { disabled: S.running }),
-          button("Safety check", () => go("security")))));
+          button(t("nav.security"), () => go("policy", { check: true })))));
     }
     if (C.limited) {
       thread.append(card("Model usage limit",
         el("p", {}, "Your model provider refused more requests for now (HTTP 429). Your plan and files are unchanged."),
         el("p", {}, "Wait for the limit to reset, or add a second model in a terminal: ", el("code", {}, "hermes fallback add"),
           " (or switch with ", el("code", {}, "hermes model"), "). Then restart the agent in Settings."),
-        el("div", { className: "actions" }, button("Agent settings", () => go("settings", { tab: "agent" })))));
+        el("div", { className: "actions" }, button(t("agent.settings"), () => go("settings", { tab: "agent" })))));
     }
     if (C.offline) {
       const start = button(`Start ${name}`, ev => busy(ev.currentTarget, () => startAgent(name)), { primary: true, disabled: S.assistant !== "hermes" });
       thread.append(card(t("chat.stopped", { name }),
         el("p", {}, t("chat.notSent")),
-        el("div", { className: "actions" }, start, button("Assistant settings", () => go("settings", { tab: "assistant" }), { flat: true }))));
+        el("div", { className: "actions" }, start, button(t("agent.settings"), () => go("settings", { tab: "agent" }), { flat: true }))));
     }
     // The request names the accounts of its plan. With either one signed out it can't run.
     if (C.request && S.accounts.source && S.accounts.dest) {
@@ -317,7 +311,7 @@ export function mountChat(host) {
         el("div", { className: "actions" },
           button(t("chat.policyOn"), ev => decidePolicy(ev.currentTarget, true), { primary: true, disabled: S.running }),
           button("Deny", ev => decidePolicy(ev.currentTarget, false)),
-          button("Open Policies", () => go("studio", { tab: "Policies" }), { flat: true })));
+          button("Open Policies", () => go("rules"), { flat: true })));
       box.setAttribute("aria-label", "Policy proposal");
       thread.append(box);
     }
@@ -472,7 +466,7 @@ export function mountChat(host) {
       C.offline = why.includes("assistant offline");
       C.status = C.limited || C.offline ? "" : !S.scan && kind === "pick" ? "Scan account A first."
         : why.includes("assistant timed out") ? `${name} sent no reply in time. It may still be working: check Plan, Move and Approvals before asking again.`
-        : why.includes("key refused") || why.includes("API key first") ? `${name} did not accept the saved gateway key. Fix it in Settings → Assistant. Nothing changed.`
+        : why.includes("key refused") || why.includes("API key first") ? `${name} did not accept the saved connection key. Replace it in Settings, under Agent. Nothing changed.`
         : "Request failed. Check the local gateway, model and API key. Your plan is unchanged.";
     }
     done();

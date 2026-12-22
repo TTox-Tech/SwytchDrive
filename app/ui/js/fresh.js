@@ -20,7 +20,6 @@ export function offerFreshStart({ unfinished = false, onDone }) {
       S.nodes.clear();
       S.picked.clear();
       S.per = {};
-      try { sessionStorage.removeItem("drive-email-source"); sessionStorage.removeItem("drive-email-dest"); } catch { /* storage off */ }
       if (signOut.checked) S.doctor = await quiet("doctor").catch(() => S.doctor);
       d.close();
       if (note) say(note);

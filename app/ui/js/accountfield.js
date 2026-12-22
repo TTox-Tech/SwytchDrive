@@ -196,7 +196,8 @@ async function connectGoogle(side, email, out) {
   if (S.accounts[side]?.email?.toLowerCase() === email.toLowerCase()) return;
   if (S.accounts[side]) await quiet("disconnect", { account: side });
   S.accounts[side] = null;
-  const link = await quiet("connect", { account: side });
+  // The raw error can carry the one-time link, so only its plain meaning is shown.
+  const link = await quiet("connect", { account: side }).catch(e => { throw new Error(connectionProblem(e)); });
   out.replaceChildren(link ? signInLink(link) : el("span", {}, `Finish the Google sign-in for ${email} in your browser.`));
   const until = Date.now() + 10 * 60 * 1000;
   while (Date.now() < until) {
@@ -209,10 +210,11 @@ async function connectGoogle(side, email, out) {
 }
 
 /**
- * The whole account block. `saved` is the list of saved endpoints; `fresh` offers only a new account. Returns { view, submit },
+ * The whole account block. `saved` is the list of saved endpoints; `fresh` offers only a new account,
+ * and `email` starts it as that Google account. Returns { view, submit },
  * where submit(out) does the connect or save and returns the line for the agent, or throws.
  */
-export function accountField(side, saved, { fresh: newOnly = false } = {}) {
+export function accountField(side, saved, { fresh: newOnly = false, email = "" } = {}) {
   const existing = [];
   let place = null;
   if (S.accounts[side] && !newOnly) existing.push([`google:${S.accounts[side].email}`, `Google Drive · ${S.accounts[side].email}`]);
@@ -225,6 +227,7 @@ export function accountField(side, saved, { fresh: newOnly = false } = {}) {
   const fields = el("div", { className: "askgroup" });
   type.onchange = () => { current = providerFields(type.value, side); fields.replaceChildren(...current.view); };
   fresh.append(typeRow, fields);
+  if (email) { type.value = "google"; type.onchange(); current.email.value = email; }
 
   let mode = null, pick = null;
   const view = el("div", { className: "askgroup" });
@@ -263,7 +266,7 @@ export function accountField(side, saved, { fresh: newOnly = false } = {}) {
       card.clear();
       notes.push("keys saved in the keychain");
     } else if (r.keys) notes.push(`keys from ${res.saved.key_vars.join(" and ")}`);
-    if (res.approved === false) notes.push("not yet an approved destination: approve it in Settings › Storage endpoints");
+    if (res.approved === false) notes.push("not yet an approved destination: allow copies to it under Accounts");
     return `${typeName(type.value)} · ${res.saved.name} (${r.summary}), saved${notes.length ? `; ${notes.join("; ")}` : ""}`;
   };
   /** What submit() connected or saved, as a place in the migration spec. */
