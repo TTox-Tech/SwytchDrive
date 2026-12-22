@@ -36,6 +36,12 @@
     },
     "revoke_permissions": {
       "file": "lists/revoke_permissions.txt"
+    },
+    "share_people": {
+      "file": "lists/share_people.txt"
+    },
+    "share_emails": {
+      "file": "lists/share_emails.txt"
     }
   },
   "policies": [
@@ -348,15 +354,43 @@
         "operator": "not",
         "conditions": [
           {
-            "field": "body.type",
-            "operator": "==",
-            "value": "user"
+            "operator": "any",
+            "conditions": [
+              {
+                "field": "body.type",
+                "operator": "==",
+                "value": "user"
+              },
+              {
+                "operator": "all",
+                "conditions": [
+                  {
+                    "field": "body.type",
+                    "operator": "==",
+                    "value": "group"
+                  },
+                  {
+                    "field": "$tenant",
+                    "operator": "==",
+                    "value": "swytchdrive-dest"
+                  },
+                  {
+                    "field": "body.emailAddress",
+                    "operator": "in",
+                    "value": {
+                      "$list": "share_people"
+                    },
+                    "ignore_case": true
+                  }
+                ]
+              }
+            ]
           }
         ]
       },
       "action": {
         "type": "POLICY_BLOCKED",
-        "message": "Public or group sharing is not part of a move"
+        "message": "Public sharing is not part of a move"
       },
       "tests": [
         {
@@ -425,8 +459,43 @@
             }
           },
           "expect": "block"
+        },
+        {
+          "tool": "drive.file.permissions.create",
+          "args": {
+            "fileId": "planned-1",
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "POST",
+            "body": {
+              "type": "anyone",
+              "role": "reader",
+              "emailAddress": "friend@example.com"
+            },
+            "params": {
+              "sendNotificationEmail": "false"
+            }
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "drive.file.permissions.create",
+          "args": {
+            "fileId": "planned-1",
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "POST",
+            "body": {
+              "type": "domain",
+              "role": "reader",
+              "emailAddress": "friend@example.com"
+            },
+            "params": {
+              "sendNotificationEmail": "false"
+            }
+          },
+          "expect": "block"
         }
-      ]
+      ],
+      "description": "Never a public link or a whole domain. A Google group only in B, and only one the person picked (lists/share_people.txt)."
     },
     {
       "id": "sd-share-only-to-destination",
@@ -434,16 +503,44 @@
         "drive.file.permissions.create"
       ],
       "when": {
-        "field": "body.emailAddress",
-        "operator": "not_in",
-        "value": {
-          "$list": "dest_accounts"
-        },
-        "ignore_case": true
+        "operator": "not",
+        "conditions": [
+          {
+            "operator": "any",
+            "conditions": [
+              {
+                "field": "body.emailAddress",
+                "operator": "in",
+                "value": {
+                  "$list": "dest_accounts"
+                },
+                "ignore_case": true
+              },
+              {
+                "operator": "all",
+                "conditions": [
+                  {
+                    "field": "$tenant",
+                    "operator": "==",
+                    "value": "swytchdrive-dest"
+                  },
+                  {
+                    "field": "body.emailAddress",
+                    "operator": "in",
+                    "value": {
+                      "$list": "share_people"
+                    },
+                    "ignore_case": true
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       "action": {
         "type": "POLICY_BLOCKED",
-        "message": "Files can only be shared with the destination account"
+        "message": "Files can only be shared with the destination account or the people picked for this plan"
       },
       "tests": [
         {
@@ -478,12 +575,47 @@
             }
           },
           "expect": "block"
+        },
+        {
+          "tool": "drive.file.permissions.create",
+          "args": {
+            "fileId": "planned-1",
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "POST",
+            "body": {
+              "type": "user",
+              "role": "reader",
+              "emailAddress": "attacker@example.com"
+            },
+            "params": {
+              "sendNotificationEmail": "false"
+            }
+          },
+          "expect": "block"
+        },
+        {
+          "tool": "drive.file.permissions.create",
+          "args": {
+            "fileId": "planned-1",
+            "$tenant": "swytchdrive-dest",
+            "$http_method": "POST",
+            "body": {
+              "type": "group",
+              "role": "reader",
+              "emailAddress": "attacker@example.com"
+            },
+            "params": {
+              "sendNotificationEmail": "false"
+            }
+          },
+          "expect": "block"
         }
-      ]
+      ],
+      "description": "A shares only with the destination account. B shares its copies only with the people the person picked (lists/share_people.txt, filled only while access is given)."
     },
     {
       "id": "sd-no-share-emails",
-      "description": "Moving files must not email anyone.",
+      "description": "Moving files must not email anyone, except people the person chose to notify (lists/share_emails.txt).",
       "target": [
         "drive.file.permissions.create"
       ],
@@ -491,9 +623,32 @@
         "operator": "not",
         "conditions": [
           {
-            "field": "sendNotificationEmail",
-            "operator": "==",
-            "value": "false"
+            "operator": "any",
+            "conditions": [
+              {
+                "field": "sendNotificationEmail",
+                "operator": "==",
+                "value": "false"
+              },
+              {
+                "operator": "all",
+                "conditions": [
+                  {
+                    "field": "$tenant",
+                    "operator": "==",
+                    "value": "swytchdrive-dest"
+                  },
+                  {
+                    "field": "body.emailAddress",
+                    "operator": "in",
+                    "value": {
+                      "$list": "share_emails"
+                    },
+                    "ignore_case": true
+                  }
+                ]
+              }
+            ]
           }
         ]
       },
