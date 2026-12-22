@@ -14,7 +14,7 @@ let filter = "all", query = "", offset = 0, lastNotes = [], failure = null, refr
 // Google's daily copy limit: when the window reopens (ms) and the timer that starts again then.
 let resumeAt = null, resumeTimer, resumedFrom = 0;
 
-const KIND = { pending: "quiet", shared: "pending", moved: "info", placed: "ok", verified: "ok", skipped: "quiet", failed: "bad", waiting: "pending" };
+const KIND = { pending: "quiet", shared: "pending", moved: "info", placed: "ok", verified: "ok", mismatch: "bad", skipped: "quiet", failed: "bad", waiting: "pending" };
 export const statusChip = s => chip(KIND[s] ?? "quiet", KIND[s] ? t(`status.${s}`) : s);
 export const splitPath = path => { const at = path.lastIndexOf("/"); return at < 0 ? [path, ""] : [path.slice(at + 1), path.slice(0, at).replaceAll("/", " / ")]; };
 /** The name of the move in the job file: the person's own, or its folders and where they go. */
@@ -158,7 +158,7 @@ export default {
     }
     if (opts.filter) { filter = opts.filter; offset = 0; }
     const p = S.progress ?? saved ?? { done: 0, total: 0, failed: 0, waiting: 0 };
-    const complete = !S.running && p.total && p.done === p.total;
+    const complete = !S.running && p.total && p.done + (p.mismatch ?? 0) === p.total;
     // Nothing left to try but the failures: say so instead of "paused".
     const onlyFailed = !S.running && p.failed > 0 && p.done + p.failed === p.total;
     const resume = label => button(label, ev => startOrResume(ev.currentTarget), { primary: true });
@@ -171,7 +171,7 @@ export default {
     else if (failure) main.append(alertBox("bad", t("move.stopped"), failure, button(t("move.tryAgain"), ev => startOrResume(ev.currentTarget))));
     if (!S.running && p.shares_left > 0) main.append(alertBox("pending", plural("move.sharesLeft", p.shares_left, { n: n(p.shares_left), to: S.job.dest }), t("move.sharesText"),
       // Swytchcode needs the method that takes a share back; setup installs it, then the move finishes the job.
-      button(t("move.removeAccess"), ev => busy(ev.currentTarget, async () => { await call("setup", { token: null, workspaceName: null }); await startOrResume(null); }))));
+      button(t("move.removeAccess"), ev => busy(ev.currentTarget, async () => { await call("setup", { token: null, workspaceName: null }); await call("remove_access"); S.progress = S.job = null; go("move", { focus: false }); }))));
 
     const stat = (key, id) => el("div", {}, el("span", { className: "label" }, t(key)), el("strong", { id }));
     main.append(el("section", { className: "progress", id: "progressbox", ariaLabel: t("move.progress") },

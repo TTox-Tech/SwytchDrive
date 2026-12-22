@@ -17,7 +17,7 @@ listen("mail-finished", ({ payload }) => {
   running = false;
   view = payload;
   const p = payload.progress;
-  say(p.done + p.failed === p.total ? t("mail.sayDone") : t("mail.sayPaused"));
+  say(p.done + p.failed + (p.skipped ?? 0) === p.total ? t("mail.sayDone") : t("mail.sayPaused"));
   if (currentScreen() === "mail") go("mail", { focus: false });
 });
 listen("mail-failed", ({ payload }) => {
@@ -96,6 +96,15 @@ function confirmStart(btn) {
     actions: [button(t("connect.cancel"), () => d.close()), button(t("mail.import"), async () => { d.close(); await start(btn); }, { primary: true })] });
 }
 
+// Sent, but the answer was lost and Gmail can't be asked: only the person can tell.
+function unsure() {
+  const list = view.unsure, answer = (id, found) => ev => busy(ev.currentTarget, async () => { view = await call("mail_settle", { ids: [id], found }); go("mail", { focus: false }); });
+  const row = ([id, search]) => el("div", { className: "boxfoot" },
+    el("div", { className: "grow" }, search ? el("span", {}, t("mail.searchFor"), " ", el("code", {}, `rfc822msgid:${search}`)) : el("span", { className: "quiet" }, t("mail.noId"))),
+    el("div", { className: "actions" }, button(t("mail.there"), answer(id, "there")), button(t("mail.missing"), answer(id, "missing")), button(t("mail.skip"), answer(id, "skip"), { flat: true })));
+  return el("section", { className: "box asks", ariaLabel: t("mail.look") }, el("div", { className: "boxhead" }, el("div", {}, el("h2", {}, plural("mail.unsure", list.length, { n: n(list.length) })), el("small", {}, t("mail.unsureText", { to: view.dest })))), ...list.map(row));
+}
+
 export default {
   async render(main) {
     const back = button(t("mail.back"), () => go("connect"), { flat: true });
@@ -110,13 +119,16 @@ export default {
       view = saved;
     }
     const both = boxes.source && boxes.dest, p = view?.progress;
-    const complete = p && p.total && p.done + p.failed === p.total;
+    const settled = p ? p.done + p.failed + (p.skipped ?? 0) : 0, complete = p && p.total && settled === p.total;
+    // Nothing left to import until the person has answered.
+    const asking = !running && view?.unsure?.length > 0, waits = asking && settled + view.unsure.length === p.total;
     let act = null;
     if (running) act = button(t("mail.pause"), ev => busy(ev.currentTarget, async () => { await call("stop_move"); say(t("mail.pausing")); }));
     else if (complete) act = button(t("mail.verify"), ev => busy(ev.currentTarget, async () => { view = await call("mail_verify"); go("mail", { focus: false }); }), { primary: true });
-    else if (p?.total) act = button(t(p.done ? "mail.resume" : "mail.import"), ev => confirmStart(ev.currentTarget), { primary: true });
+    else if (p?.total && !waits) act = button(t(p.done ? "mail.resume" : "mail.import"), ev => confirmStart(ev.currentTarget), { primary: true });
     main.append(head(t("mail.title"), null, null, back, act), el("p", { className: "quiet lead" }, t("mail.text")));
     if (failure) main.append(alertBox("bad", t("mail.stopped"), failure, button(t("move.tryAgain"), ev => start(ev.currentTarget))));
+    if (asking) main.append(unsure());
     if (view && (running || p.done || complete)) {
       const stat = (key, id) => el("div", {}, el("span", { className: "label" }, t(key)), el("strong", { id }));
       main.append(el("section", { className: "progress", ariaLabel: t("mail.progress") },

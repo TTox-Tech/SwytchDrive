@@ -6,7 +6,7 @@ import { S } from "./state.js";
 import { t } from "./strings.js";
 
 export const LIMIT = 200;  // the most folders one spec can name
-const blank = () => ({ name: "", source: null, destination: null, include: [], exclude: [], conflicts: "keep_both", verify: "checksum", every: 0, max: null, all: false });
+const blank = () => ({ name: "", source: null, destination: null, include: [], exclude: [], conflicts: "keep_both", verify: "checksum", every: 0, max: null, ownedOnly: false, all: false });
 export const D = blank();
 
 export const isDrive = p => p?.kind === "google_drive";
@@ -33,7 +33,7 @@ export async function openDraft() {
     if (spec && !S.picked.size && !D.include.length) {
       savedName = spec.name;
       Object.assign(D, { name: spec.name, source: spec.source, destination: spec.destination, conflicts: spec.conflicts, verify: spec.verify,
-        every: spec.schedule.kind === "delta" ? spec.schedule.every_hours : 0, max: spec.scope.max_items ?? null });
+        every: spec.schedule.kind === "delta" ? spec.schedule.every_hours : 0, max: spec.scope.max_items ?? null, ownedOnly: !!spec.scope.owned_only });
       if (isDrive(spec.source)) {
         S.mode = spec.method;
         S.picked = new Set(spec.scope.include);
@@ -77,6 +77,7 @@ export function toSpec() {
     if (own.length) spec.methods = Object.fromEntries(own);
   }
   if (D.max) spec.scope.max_items = D.max;
+  if (drive && D.ownedOnly) spec.scope.owned_only = true;
   return spec;
 }
 export const tooMany = spec => spec.scope.include.length + spec.scope.exclude.length > LIMIT || Object.keys(spec.methods ?? {}).length > LIMIT;
