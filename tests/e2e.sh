@@ -162,6 +162,9 @@ assert scan["state"] == "done" and scan["result"]["files"] >= 2, scan
 scan["scan_id"] = scan["result"]["scan_id"]
 err, msg = tool("job_status", job_id="../job"); assert err, msg
 err, st = tool("status"); assert st["background_jobs"][0]["state"] == "done", st
+# F-215: looking again within 5 minutes asks Google nothing.
+billed = lambda: json.load(open(home + "/usage.json"))["calls"]
+seen = billed(); err, st = tool("status"); assert st["source"] == "a@example.com" and billed() == seen, (st, seen, billed())
 assert not re.search(r"\b(rootA|f1)\b", json.dumps(scan).replace(scan["job_id"], "").replace(scan["scan_id"], "")), "Drive IDs must not reach the assistant"
 photos = [r["ref"] for r in scan["top_level"] if r["name"] == "Photos"][0]
 err, msg = tool("draft_copy_plan", scan_id="stale", refs=[photos]); assert err and "scan changed" in msg

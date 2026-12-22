@@ -135,6 +135,11 @@ impl Ctx {
         mark_scan_stale(&self.data_dir);
     }
 
+    /// When an account was last connected, disconnected or changed by a move.
+    pub(crate) fn accounts_changed(&self) -> Option<std::time::SystemTime> {
+        std::fs::metadata(self.data_dir.join(SCAN_STALE)).and_then(|m| m.modified()).ok()
+    }
+
     /// The Swytchcode workspace this device's project uses, if one is set.
     pub fn workspace(&self) -> Option<String> {
         let bytes = std::fs::read(self.swy.project.join(".swytchcode/tooling.json")).ok()?;
