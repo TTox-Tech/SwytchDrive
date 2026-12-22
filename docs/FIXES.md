@@ -6,6 +6,13 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 |---|---|---|---|
 | F-231 | 2026-12-22 | A new `main` twice had no VM image, because the registry refused the upload once | CI on `main` after PR 98 and PR 99 |
 | F-190 | 2026-12-22 | Start fresh kept showing the last move, and history from every Swytchcode account was one list | Maintainer, first run on the VM after PR 97 |
+| F-204 | 2026-12-22 | "Your answer is sent when the agent finishes" vanished within a second | Desktop smoke test, one failure in several runs |
+| F-203 | 2026-12-22 | One Gmail message with a lost answer stopped the whole mail move, with no way to go on | Full audit of `main` (M7) |
+| F-202 | 2026-12-22 | Other people's files were copied without a word | Full audit of `main` (M4) |
+| F-201 | 2026-12-22 | Copies lost their date, description and star, shortcuts were dropped, and nothing said what stays behind | Full audit of `main` (M3) |
+| F-200 | 2026-12-22 | One failed file kept all the read access a copy had given open | Full audit of `main` (M6) |
+| F-199 | 2026-12-22 | A copy that did not match its original had no way forward | Full audit of `main` (M2) |
+| F-198 | 2026-12-22 | A speed policy or Google's "slow down" counted as a failed file | Full audit of `main` (M1) |
 | F-189 | 2026-12-22 | The plan's Swytchcode limit was not shown anywhere, only a count in Settings and under a scan | Maintainer review |
 | F-188 | 2026-12-22 | The agent's thinking was folded away while it worked and lost when the reply came | Maintainer review |
 | F-187 | 2026-12-22 | A saved API key and a browser sign-in could both be on the device, and the app did not say which one counted | Maintainer, first run on the VM after PR 97 |
@@ -202,6 +209,45 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Not covered.** This sorts records. It does not protect them from someone with the same computer account and keychain. A key has no known owner, so its history goes by workspace: the same person sees two histories if they switch between a key and the browser. Gmail moves and the app log are not split.
 - **Regression check.** `history::tests::each_account_sees_its_own_past_moves`, `tests/e2e.sh` "reset keeps the move in history", desktop smoke "history".
 - **Lesson.** Store the owner with a record when it is written. It can't be added later.
+### F-204 · The note about a waiting answer vanished
+- **Trigger.** The desktop smoke test failed once and passed on the next run.
+- **Cause.** Two places wrote the chat's status line. The seconds counter wrote it without the note.
+- **Fix.** One function writes the line. The test looks again after the counter has run.
+- **Lesson.** A test that fails now and then may have found a real race.
+
+### F-203 · One lost answer stopped a whole Gmail move
+- **Trigger.** Audit M7.
+- **Cause.** When the connection breaks during an import, the message may or may not have arrived. Sending again could make a duplicate, so the move stopped, and every restart stopped at the same message.
+- **Fix.** That message is put aside and the rest goes on. The Gmail screen and `mail settle` then ask: it is there, it is not there (send again), or skip.
+- **Regression check.** `tests/migration_gaps.py` (mail): one lost answer, the others arrive, each of the three answers does what it says.
+
+### F-202 · Other people's files were copied without a word
+- **Trigger.** Audit M4.
+- **Cause.** A folder can hold files that someone else owns and shared. The plan counted them like your own.
+- **Fix.** Plan says how many belong to other people and can leave them out. The spec has `scope.owned_only`, the command line `plan --owned-only`.
+
+### F-201 · What a copy keeps, and what it does not
+- **Trigger.** Audit M3.
+- **Cause.** Google gives a copy a new date and drops the description and the star. Shortcuts were skipped. Comments, older versions and sharing are not copied, and no screen said so.
+- **Fix.** Copies get the original's modified date, description and star. Shortcuts are made again and point to the copy of their target. A shortcut to something outside the move stays behind with a reason. Plan and the start dialog name what is not copied.
+- **Not verified live.** Google accepting these fields through Swytchcode.
+
+### F-200 · One failed file kept all the read access open
+- **Trigger.** Audit M6.
+- **Cause.** The access was taken back only when every file had finished.
+- **Fix.** Each share goes as soon as nothing below it still needs it. **Remove access** on Move, and `remove-access`, take the rest back at once. A later run shares again what it needs.
+
+### F-199 · A copy that did not match had no way forward
+- **Trigger.** Audit M2.
+- **Cause.** Verify reported a difference and left the file as "copied", so no run touched it again.
+- **Fix.** It is now its own state. **Copy again** (`copy-again`) makes a new copy and checks that one. The first copy stays in the destination for the person to remove, because the app never deletes there.
+
+### F-198 · A speed policy counted as a failed file
+- **Trigger.** Audit M1.
+- **Cause.** `swy` answers a full rate policy with the seconds to wait. The app read it as a block. Google's "slow down" was tried again only a few times.
+- **Fix.** Drive and Gmail calls wait as long as they are told, up to two minutes at a time and six tries. A real block is still final, and both are in the log.
+- **Regression check.** A unit test with the answer of `swy` 2.28.5, and a move where every fifth call is told to wait.
+
 ### F-197 · Published texts were behind the policy packs
 - **Trigger.** Audit, low findings.
 - **Cause.** The README listed 12 Drive policies of 13 and said every `DELETE` is blocked, while the read shares a copy gave B can be taken back. The agent was told that Google Cloud Storage and Azure Blob are missing.

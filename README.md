@@ -124,6 +124,7 @@ swytchdrive plan --select <id> --select <id>       # checks the fit; changes not
 swytchdrive move                                   # Ctrl-C pauses; run again to resume
 swytchdrive move --wait                            # at the 750 GB a day limit, wait and go on
 swytchdrive verify
+swytchdrive copy-again                             # new copies for files that did not match
 swytchdrive approvals telegram                     # optional: approve each move on your phone
 swytchdrive reset                                  # sign both Google accounts out
 ```

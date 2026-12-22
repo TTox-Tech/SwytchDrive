@@ -25,14 +25,17 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `status` | | Both accounts: email, plan size, used, free | No |
 | `scan` | | Reads the whole source Drive into encrypted `scan.sdv` | Local only |
 | `ls` | `--folder <id>` | Lists a folder from the scan with ids and sizes | No |
-| `plan` | `--select <id>`… · `--mode copy\|transfer` (default copy) · `--method <id>=copy\|transfer`… · `--agent hermes\|openclaw` `--ask "<text>"` `--agent-url <url>` | Builds the plan, checks the fit, saves `job.db` | Local only |
+| `plan` | `--select <id>`… · `--mode copy\|transfer` (default copy) · `--owned-only` · `--method <id>=copy\|transfer`… · `--agent hermes\|openclaw` `--ask "<text>"` `--agent-url <url>` | Builds the plan, checks the fit, saves `job.db` | Local only |
 | `move` | | Runs or resumes the job; Ctrl-C stops after the current item | **Yes, in Google** |
 | `verify` | | Re-reads B and marks verified items | No |
+| `copy-again` | | Copies again the files whose copy did not match; the first copies stay in B. Run `move` after it | Local only |
+| `remove-access` | | Takes back the read access the move gave B, now | **Yes, sharing in A** |
 | `approve` | | Shows the ownership requests waiting for B (OW-id) and accepts them as B after a yes on a terminal | Records B's decision |
 | `mail connect <source\|dest>` | `--email <addr>` | Enables Gmail in Swytchcode once, opens Google sign-in for mail, checks the email | Connects a mailbox |
 | `mail plan` | `--query "<gmail search>"` | Lists A's messages (Spam and Trash left out), saves encrypted `mail.sdv` | Read-only |
 | `mail move` | | Imports into B with labels and original dates; asks `[y/N]` on a terminal; resumes after a stop | **Yes, adds mail to B** |
 | `mail verify` · `mail status` | | Checks stored destination Gmail IDs in B · shows counts | No |
+| `mail settle` | `--found there\|missing\|skip` · `--id <id>`… | Says what happened to messages whose import lost its answer | Local only |
 | `cleanup on` · `cleanup off` | | Allows or stops cleanup of A. Off by default | Local only |
 | `cleanup review` | | Groups of up to 100 verified originals (TR-01…), with a review id | No |
 | `cleanup trash <TR-id>` | | Prints the exact files, asks `[y/N]` on a terminal, rechecks both sides per file, moves originals to Trash in A | **Yes, Trash in A** |
@@ -91,6 +94,8 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `start_move` | `plan` (reviewed job ID) | `()` | Errors if already running |
 | `stop_move` | | `()` | Pauses after the current item |
 | `verify` | | `()` | Reload `job_view` for counts |
+| `copy_again` | `ids`: string[] | `number` | Files that did not match go back to waiting. Empty means all of them |
+| `remove_access` | | `number` still shared | Refused while a run is active |
 | `plan` `per` | IDs mapped to copy, transfer, review or exclude | | Nested overrides, with ancestor holds taking priority |
 | `studio_library` | none | active rules, versions, changes, revision | Encrypted studio.sdv, up to 64 active rules, 20 versions and 100 changes with their time |
 | `studio_update` | rule, operation, revision, `replaces`? | library | `save`, `activate`, `retire` or `forget` under writer lock. `activate` with `replaces` swaps a rule that is on in one write. Changes to active rules validate the installed pack and change the revision. `forget` drops the saved versions of a rule that is off |
@@ -108,6 +113,7 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `mail_status` | | `MailView \| null` | |
 | `mail_start` | `plan` (reviewed job ID) | `()` | Background run; events `mail-progress`, `mail-finished`, `mail-failed`. `stop_move` pauses it |
 | `mail_verify` | | `MailView` | |
+| `mail_settle` | `ids`, `found`: `there`\|`missing`\|`skip` | `MailView` | Answers for messages whose import lost its answer |
 | `ownership_review` | | `{ id, actor, source, rows: [{ item, path }] }` or `null` | The exact list B reviews; `id` changes if the list does |
 | `accept_ownership` | `review` | `number` accepted | Refused if the list changed since `ownership_review`, or while a run is active |
 | `calls` | `decision`, `query`?, `offset`, `limit` | `{ total, matched, rows: Event[] }` newest first | `decision`: `all`, `ALLOW`, `BLOCK`, `REQUIRES APPROVAL`, `UNAVAILABLE`. `query` matches the target id or the method |
@@ -138,13 +144,14 @@ Every call is `swy exec <method> --tenant <tenant> --json --fail-on-http-error`.
 | Step | Method id (default) | Tenant | Key arguments |
 |---|---|---|---|
 | Account info | `google-drive.about.get` | A or B | `fields=user(emailAddress),storageQuota` |
-| Scan | `google-drive.files.list` | A | `q="trashed = false"`, `pageSize=200`, `pageToken`, fields incl. `quotaBytesUsed, md5Checksum, ownedByMe, capabilities/canCopy, parents, shortcutDetails` |
+| Scan | `google-drive.files.list` | A | `q="trashed = false"`, `pageSize=200`, `pageToken`, fields incl. `quotaBytesUsed, md5Checksum, ownedByMe, capabilities/canCopy, parents, shortcutDetails, description, starred` |
 | Make folder in B | `google-drive.files.create` | B | body `{name, mimeType: folder, parents}` |
 | Offer ownership | `google-drive.permissions.create` | A | `fileId`, body `{type:user, role:writer, emailAddress:B, pendingOwner:true}`, `sendNotificationEmail=false` |
 | Share for copy | `google-drive.permissions.create` | A | body `{type:user, role:reader, emailAddress:B}` |
 | Accept ownership | `google-drive.permissions.update` | B | `fileId`, `permissionId`, `transferOwnership=true`, body `{role:owner}` |
 | File into folder | `google-drive.files.update` | B | `fileId`, `addParents=<B folder>` |
-| Copy | `google-drive.files.copy` | B | `fileId`, body `{name, parents}` |
+| Copy | `google-drive.files.copy` | B | `fileId`, body `{name, parents, modifiedTime, description, starred}` |
+| Make shortcut in B | `google-drive.files.create` | B | body `{name, mimeType: shortcut, parents, shortcutDetails: {targetId}}` |
 | Verify | `google-drive.files.get` | B | `fields=id,name,md5Checksum,ownedByMe,parents` |
 | Mailbox info | `gmail.users.getProfile` | A or B | `userId=me` |
 | List mail | `gmail.users.messages.list` | A | `q`, `maxResults=500`, `pageToken` |
