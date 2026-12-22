@@ -31,7 +31,7 @@ impl Group {
             (true, true) => "Transfer and copy",
             (true, false) => "Transfer ownership",
             (false, true) => "Copy",
-            (false, false) => "Leave in A",
+            (false, false) => "Not moved",
         }
     }
 }
@@ -122,7 +122,7 @@ mod tests {
         assert_eq!(g[0].method(), "Copy");
         // Skipped items are counted but their bytes never reach B.
         assert_eq!((g[1].items, g[1].skipped, g[1].bytes), (1, 1, 0));
-        assert_eq!(g[1].method(), "Leave in A");
+        assert_eq!(g[1].method(), "Not moved");
 
         let mut large = p;
         large.items[1].item.bytes = u64::MAX;

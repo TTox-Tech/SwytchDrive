@@ -961,7 +961,7 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
 /// Does B's view of the file match what this entry should have produced?
 fn check(e: &Entry, v: &serde_json::Value) -> std::result::Result<(), &'static str> {
     if v["trashed"].as_bool() != Some(false) || v["id"].as_str() != e.dest_id.as_deref() {
-        return Err("B's active item could not be confirmed");
+        return Err("the item could not be confirmed at the destination");
     }
     let owned = v["ownedByMe"].as_bool().unwrap_or(false);
     let md5_ok = e.item.md5.is_none() || v["md5Checksum"].as_str() == e.item.md5.as_deref();
@@ -969,7 +969,7 @@ fn check(e: &Entry, v: &serde_json::Value) -> std::result::Result<(), &'static s
     // compare: a copy must not come back as something else.
     let type_ok = v["mimeType"].as_str().is_none_or(|m| m == e.item.mime);
     match e.action {
-        Action::Transfer | Action::Copy | Action::Folder if !owned => Err("B is not the owner yet"),
+        Action::Transfer | Action::Copy | Action::Folder if !owned => Err("the destination account is not the owner yet"),
         Action::Copy if !md5_ok => Err("checksum differs"),
         Action::Copy if !type_ok => Err("file type differs"),
         _ => Ok(()),
