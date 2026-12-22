@@ -41,7 +41,7 @@ fn main() -> Result<()> {
     let ctx = Ctx::open()?;
     let _lease = Lease::take(&ctx.data_dir)?;
     ctx.swy.validate_drive_policy(&ctx.methods)?;
-    let items = ctx.drive().scan(Role::Source, |_| {})?;
+    let items = ctx.list_source(|_| {})?;
     ensure!(
         items
             .iter()

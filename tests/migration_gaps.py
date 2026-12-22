@@ -130,6 +130,32 @@ def access(tmp):
     check("The failed file is shared again, copied and closed", len(c.in_b("X1.jpg")) == 1 and shared() == [], shared())
 
 
+def shared_drives(tmp):
+    in_drive = lambda name, parent, mime="image/jpeg", drive="D1": {**item(name, parent, mime, owner=None), "drive": drive}
+    c = Case(tmp, {"m": item("mine.jpg", "rootA"), "T": in_drive("Team", "D1", FOLDER), "t1": in_drive("t1.jpg", "T"),
+                   "x1": in_drive("x1.jpg", "D2", drive="D2"), "z1": in_drive("z1.jpg", "D3", drive="D3")})
+    data = c.read()
+    # B is a member of the first drive, not of the others. The third lets nobody share outside it.
+    data["drives"] = {"D1": {"name": "Sales", "members": [A, B]}, "D2": {"name": "Design", "members": [A]}, "D3": {"name": "Legal", "members": [A], "closed": True}}
+    c.save(data)
+    check("Shared drives stay out unless asked for", "1 items" in c.run("scan"))
+    check("The scan lists shared drives when asked", "8 items" in c.run("scan --shared-drives on"))
+    top = c.run("ls")
+    check("Each shared drive is a folder with its name", all(f"{d}/" in top for d in ("Sales", "Design", "Legal")), top)
+    plan = c.run("plan --mode transfer")
+    check("A shared drive's file is copied, never handed over", "someone else" not in plan, plan)
+    moved = c.run("move", yes=True, ok=False)
+    check("Files come from a drive B is in and from one A may share", [len(c.in_b(f"{x}.jpg")) for x in ("t1", "x1", "z1")] == [1, 1, 0], c.read()["files"])
+    files = c.read()["files"]
+    check("Only the file B could not open was shared, and the share is closed", files["t1"]["perms"] == {} and files["x1"]["perms"] == {}, files["x1"])
+    check("A drive that forbids sharing says what to do", "Add it there as Viewer" in moved, moved)
+    data = c.read()
+    data["drives"]["D3"]["members"].append(B)
+    c.save(data)
+    c.run("move", yes=True, ok=False)
+    check("After adding B to it, a retry copies the rest", len(c.in_b("z1.jpg")) == 1)
+
+
 def access_now(tmp):
     c = Case(tmp, {"F": item("F", "rootA", FOLDER), **{f"f{n}": item(f"f{n}.jpg", "F") for n in range(4)}})
     c.run("scan")
@@ -248,7 +274,7 @@ def share_again(tmp):
     check("Running again shares nothing twice", len(got("F")) == len(got("two.jpg")) == 1)
 
 
-for fn in (share_again, trial, filters, carried_over, copy_again, access, access_now, speed, mail):
+for fn in (shared_drives, share_again, trial, filters, carried_over, copy_again, access, access_now, speed, mail):
     print(f"-- {fn.__name__}", flush=True)
     case(fn)
 raise SystemExit(1 if failed else 0)

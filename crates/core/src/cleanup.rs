@@ -196,7 +196,7 @@ fn recheck(f: &Candidate, d: &Drive) -> std::result::Result<Check, SwyError> {
         Err(SwyError::Http(404, _)) => return Ok(Check::Keep("its copy is gone")),
         Err(e) => return Err(e),
     };
-    let a = match d.source_state(&f.source) {
+    let a = match d.source_state(&crate::drive::Item { id: f.source.clone(), ..Default::default() }) {
         Ok(v) => v,
         Err(SwyError::Http(404, _)) => return Ok(Check::Keep("the original is already gone")),
         Err(e) => return Err(e),

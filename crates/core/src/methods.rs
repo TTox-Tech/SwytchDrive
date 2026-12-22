@@ -24,6 +24,8 @@ pub struct Methods {
     /// Removes the read access a copy gave B (F-158). Optional: when the catalog lacks it,
     /// moves still run and B keeps that access.
     pub permissions_delete: String,
+    /// Names of A's shared drives (F-214). Optional: without it they are numbered.
+    pub drives_list: String,
     /// Gmail, used only for a mail move. Set under `[mail]` in methods.toml.
     pub mail: MailMethods,
 }
@@ -75,6 +77,7 @@ impl Default for Methods {
             permissions_list: "drive.file.permissions.get".into(),
             permissions_update: "drive.file.permissions.update".into(),
             permissions_delete: "drive.file.permissions.delete".into(),
+            drives_list: "drive.drive.list".into(),
             mail: MailMethods::default(),
         }
     }
@@ -105,7 +108,7 @@ impl Methods {
 
     /// Methods enabled when the catalog has them; nothing fails without them.
     pub fn optional(&self) -> Vec<&str> {
-        vec![&self.permissions_delete]
+        vec![&self.permissions_delete, &self.drives_list]
     }
 
     /// The policy pack with the default method ids swapped for the configured ones, so a fix

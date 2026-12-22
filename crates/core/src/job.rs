@@ -480,7 +480,7 @@ impl Job {
         for i in todo {
             let e = &self.entries[i];
             // Refused, held for approval or unreachable: left for the next run.
-            if d.unshare(&e.item.id, e.permission_id.as_deref().unwrap_or_default()).is_ok() {
+            if d.unshare(&e.item, e.permission_id.as_deref().unwrap_or_default()).is_ok() {
                 let e = &mut self.entries[i];
                 if again.contains(&i) {
                     e.permission_id = None;
@@ -721,7 +721,7 @@ impl Job {
             if e.permission_id.is_some() || e.dest_id.is_none() {
                 continue;
             }
-            if let Ok(id) = d.share_with(&e.item.id, &self.dest_email, "reader", false) {
+            if let Ok(id) = d.share_with(&e.item, &self.dest_email, "reader", false) {
                 self.entries[i].permission_id = Some(id);
                 self.journal(dir, i)?;
             }
@@ -1189,7 +1189,7 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
         }
         Action::Transfer => {
             if e.status == Status::Pending {
-                e.permission_id = Some(d.share_with(&e.item.id, dest, "writer", true)?);
+                e.permission_id = Some(d.share_with(&e.item, dest, "writer", true)?);
                 e.status = Status::Shared;
             }
             if e.status == Status::Shared {
@@ -1222,7 +1222,7 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
                     None => d.has_access(&e.item.id, dest)?,
                 };
                 if !open_to_b {
-                    e.permission_id = Some(d.share_with(&e.item.id, dest, "reader", false)?);
+                    e.permission_id = Some(d.share_with(&e.item, dest, "reader", false)?);
                 }
                 e.status = Status::Shared;
             }
@@ -1230,7 +1230,7 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
                 // Copying again after verify refused the last copy: A may have edited the file
                 // since the plan, and then the new copy must match what A has now.
                 if !e.replaced.is_empty() {
-                    if let Some(md5) = d.source_state(&e.item.id)?["md5Checksum"].as_str() {
+                    if let Some(md5) = d.source_state(&e.item)?["md5Checksum"].as_str() {
                         e.item.md5 = Some(md5.into());
                     }
                 }
@@ -1239,11 +1239,20 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
                 e.dest_id = Some(match earlier {
                     Some(id) => id,
                     None => match d.copy_into(&e.item, parent, job_id) {
+                        // B is not a member of the shared drive. Share this one file with it.
+                        // Google lets only some roles in a shared drive do that (F-214).
+                        Err(SwyError::Http(404, _)) if e.item.drive.is_some() && e.permission_id.is_none() => {
+                            e.permission_id = Some(d.share_with(&e.item, dest, "reader", false).map_err(|err| match err {
+                                SwyError::Http(400..=404, _) => SwyError::Other(anyhow!("{NOT_A_MEMBER}")),
+                                other => other,
+                            })?);
+                            d.copy_into(&e.item, parent, job_id)?
+                        }
                         // Google can take a moment to pass a new folder share down to the files
                         // in it, or B lost its own access since the scan. Share this one file and
                         // copy again rather than fail it.
                         Err(SwyError::Http(403 | 404, _)) if (covered || had != Some(false)) && e.permission_id.is_none() && e.item.owned_by_me => {
-                            e.permission_id = Some(d.share_with(&e.item.id, dest, "reader", false)?);
+                            e.permission_id = Some(d.share_with(&e.item, dest, "reader", false)?);
                             d.copy_into(&e.item, parent, job_id)?
                         }
                         r => r?,
@@ -1256,6 +1265,7 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
     Ok(())
 }
 
+const NOT_A_MEMBER: &str = "the destination account can't open this shared drive. Add it there as Viewer, then retry";
 const GONE: &str = "no longer at the destination, or in its Trash";
 const NOT_OWNER: &str = "the destination account is not the owner yet";
 

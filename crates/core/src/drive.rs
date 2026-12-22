@@ -105,6 +105,9 @@ pub struct Item {
     /// A shortcut's target: the id of the file or folder it points to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// The shared drive it lives in. Nobody owns such a file, so B can only get a copy (F-214).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<String>,
 }
 
 impl Item {
@@ -151,6 +154,14 @@ fn carry(item: &Item, body: &mut Value) {
     }
     if item.starred {
         body["starred"] = json!(true);
+    }
+}
+
+/// Drive answers "not found" for anything in a shared drive unless the call says it knows them.
+/// Sent only for those items, so an account without shared drives sees the same calls as before.
+fn knows_drives(params: &mut Vec<(&'static str, String)>, item: &Item) {
+    if item.drive.is_some() {
+        params.push(("supportsAllDrives", "true".into()));
     }
 }
 
@@ -211,7 +222,7 @@ impl<'a> Drive<'a> {
     /// setup raised swy's response limit to 1 MB, else 200 (about 60 KB of JSON with our field
     /// masks, under the default 100 KB). If a page is still cut, the same page is asked for again
     /// at half the size, down to 25, and later pages keep that size: a cut page is never used.
-    fn list_all(&self, role: Role, q: &str, fields: &str, mut progress: impl FnMut(usize)) -> Result<Vec<Value>> {
+    fn list_all(&self, role: Role, q: &str, fields: &str, drives: bool, mut progress: impl FnMut(usize)) -> Result<Vec<Value>> {
         let mut fields = fields.to_string();
         let mut files = Vec::new();
         let mut token: Option<String> = None;
@@ -221,8 +232,11 @@ impl<'a> Drive<'a> {
                 ("q", q.to_string()),
                 ("pageSize", page_size.to_string()),
                 ("spaces", "drive".into()),
-                ("fields", format!("nextPageToken,files({fields})")),
+                ("fields", format!("nextPageToken{},files({fields})", if drives { ",incompleteSearch" } else { "" })),
             ];
+            if drives {
+                params.extend([("corpora", "allDrives".into()), ("includeItemsFromAllDrives", "true".into()), ("supportsAllDrives", "true".into())]);
+            }
             if let Some(t) = &token {
                 params.push(("pageToken", t.clone()));
             }
@@ -239,6 +253,10 @@ impl<'a> Drive<'a> {
                 }
                 Err(e) => return Err(anyhow!("{e}")),
             };
+            // Google may give up on some drives without an error. Half a list must not become a plan.
+            if v["incompleteSearch"].as_bool() == Some(true) {
+                return Err(anyhow!("Google did not search every shared drive. Scan again in a few minutes, or turn shared drives off."));
+            }
             files.extend(v["files"].as_array().into_iter().flatten().cloned());
             progress(files.len());
             token = v.get("nextPageToken").and_then(Value::as_str).map(String::from);
@@ -248,18 +266,20 @@ impl<'a> Drive<'a> {
         }
     }
 
-    /// Everything in My Drive (not trash). Read-only.
-    pub fn scan(&self, role: Role, progress: impl FnMut(usize)) -> Result<Vec<Item>> {
+    /// Everything in My Drive and shared with the account (not trash), and with `drives` also in
+    /// the shared drives it is a member of. Read-only.
+    pub fn scan(&self, role: Role, drives: bool, progress: impl FnMut(usize)) -> Result<Vec<Item>> {
         let fields = "id,name,mimeType,parents,quotaBytesUsed,md5Checksum,modifiedTime,ownedByMe,permissionIds,capabilities/canCopy,description,starred,shortcutDetails(targetId)";
-        Ok(self
-            .list_all(role, "trashed = false", fields, progress)?
+        let mut items: Vec<Item> = self
+            .list_all(role, "trashed = false", &if drives { format!("{fields},driveId,size") } else { fields.into() }, drives, progress)?
             .iter()
             .map(|f| Item {
                 id: s(f, "id"),
                 name: s(f, "name"),
                 mime: s(f, "mimeType"),
                 parents: f["parents"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect(),
-                bytes: n(f, "quotaBytesUsed"),
+                // A shared drive's file uses nobody's quota until B has a copy.
+                bytes: n(f, "quotaBytesUsed").max(n(f, "size")),
                 md5: f.get("md5Checksum").and_then(Value::as_str).map(String::from),
                 owned_by_me: f["ownedByMe"].as_bool().unwrap_or(false),
                 can_copy: f["capabilities"]["canCopy"].as_bool().unwrap_or(true),
@@ -268,13 +288,38 @@ impl<'a> Drive<'a> {
                 description: Some(s(f, "description")).filter(|d| !d.is_empty()),
                 starred: f["starred"].as_bool().unwrap_or(false),
                 target: Some(s(&f["shortcutDetails"], "targetId")).filter(|t| !t.is_empty()),
+                drive: Some(s(f, "driveId")).filter(|d| !d.is_empty()),
             })
-            .collect())
+            .collect();
+        let found: std::collections::BTreeSet<String> = items.iter().filter_map(|i| i.drive.clone()).collect();
+        if !found.is_empty() {
+            let names = self.drive_names(role);
+            // Each shared drive stands as one folder at the top, with its id as Google uses it for
+            // the parent of what is inside.
+            items.extend(found.into_iter().enumerate().map(|(n, id)| Item {
+                name: names.get(&id).cloned().unwrap_or_else(|| format!("Shared drive {}", n + 1)),
+                mime: FOLDER.into(),
+                drive: Some(id.clone()),
+                id,
+                ..Default::default()
+            }));
+        }
+        Ok(items)
+    }
+
+    /// Names of the shared drives. Only for showing them, so a catalog without the call, or a
+    /// refusal, leaves them numbered.
+    fn drive_names(&self, role: Role) -> std::collections::HashMap<String, String> {
+        if !self.swy.missing_methods(&[&self.m.drives_list]).is_empty() {
+            return Default::default();
+        }
+        let v = self.exec(&self.m.drives_list, role, Call { params: vec![("pageSize", "100".into()), ("fields", "drives(id,name)".into())], ..Default::default() }).unwrap_or_default();
+        v["drives"].as_array().into_iter().flatten().map(|d| (s(d, "id"), s(d, "name"))).filter(|(_, name)| !name.is_empty()).collect()
     }
 
     /// Who can open each item of A, in one listing instead of one call per file (F-212).
     pub(crate) fn list_access(&self, role: Role, progress: impl FnMut(usize)) -> Result<std::collections::HashMap<String, Vec<Access>>> {
-        let found = self.list_all(role, "trashed = false and 'me' in owners", "id,permissions(type,role,emailAddress,domain,deleted)", progress)?;
+        let found = self.list_all(role, "trashed = false and 'me' in owners", "id,permissions(type,role,emailAddress,domain,deleted)", false, progress)?;
         Ok(found.iter().map(|f| {
             let people = f["permissions"].as_array().into_iter().flatten().filter(|p| p["deleted"].as_bool() != Some(true)).filter_map(|p| {
                 let (reach, who) = match p["type"].as_str()? {
@@ -293,14 +338,14 @@ impl<'a> Drive<'a> {
     /// Everything this job put in B, keyed by id: one listing instead of one call per file.
     pub fn job_files(&self, job: &str) -> Result<std::collections::HashMap<String, Value>> {
         let q = format!("appProperties has {{ key='{JOB_TAG}' and value='{}' }} and trashed = false", query_safe(job).map_err(|e| anyhow!("{e}"))?);
-        let found = self.list_all(Role::Dest, &q, "id,mimeType,md5Checksum,ownedByMe,trashed", |_| {})?;
+        let found = self.list_all(Role::Dest, &q, "id,mimeType,md5Checksum,ownedByMe,trashed", false, |_| {})?;
         Ok(found.into_iter().map(|f| (s(&f, "id"), f)).collect())
     }
 
     /// Source ids B already holds a copy of from another SwytchDrive job (the spec's conflict
     /// rule "skip"): one listing of B's own files, reading only our private tags.
     pub fn copied_by_other_jobs(&self, job: &str) -> Result<std::collections::HashSet<String>> {
-        let found = self.list_all(Role::Dest, "'me' in owners and trashed = false", "id,appProperties", |_| {})?;
+        let found = self.list_all(Role::Dest, "'me' in owners and trashed = false", "id,appProperties", false, |_| {})?;
         Ok(found.iter()
             .filter(|f| f["appProperties"][JOB_TAG].as_str().is_some_and(|j| j != job))
             .filter_map(|f| f["appProperties"][SRC_TAG].as_str().map(String::from))
@@ -334,20 +379,14 @@ impl<'a> Drive<'a> {
     }
 
     /// Share a file from A with B. `pending_owner` starts an ownership transfer (personal accounts).
-    pub fn share_with(&self, file: &str, email: &str, role: &str, pending_owner: bool) -> std::result::Result<String, SwyError> {
+    pub fn share_with(&self, item: &Item, email: &str, role: &str, pending_owner: bool) -> std::result::Result<String, SwyError> {
         let mut body = json!({ "type": "user", "role": role, "emailAddress": email });
         if pending_owner {
             body["pendingOwner"] = json!(true);
         }
-        let v = self.exec(
-            &self.m.permissions_create,
-            Role::Source,
-            Call {
-                inputs: vec![("fileId", file.into())],
-                params: vec![("sendNotificationEmail", "false".into()), ("fields", "id".into())],
-                body: Some(body),
-            },
-        )?;
+        let mut params = vec![("sendNotificationEmail", "false".into()), ("fields", "id".into())];
+        knows_drives(&mut params, item);
+        let v = self.exec(&self.m.permissions_create, Role::Source, Call { inputs: vec![("fileId", item.id.clone())], params, body: Some(body) })?;
         Ok(s(&v, "id"))
     }
 
@@ -385,11 +424,13 @@ impl<'a> Drive<'a> {
     }
 
     /// Take back read access A gave B for a copy (F-158). Google answers 204 with no body.
-    pub fn unshare(&self, file: &str, permission_id: &str) -> std::result::Result<(), SwyError> {
+    pub fn unshare(&self, item: &Item, permission_id: &str) -> std::result::Result<(), SwyError> {
+        let mut params = vec![];
+        knows_drives(&mut params, item);
         self.exec(
             &self.m.permissions_delete,
             Role::Source,
-            Call { inputs: vec![("fileId", file.into()), ("permissionId", permission_id.into())], ..Default::default() },
+            Call { inputs: vec![("fileId", item.id.clone()), ("permissionId", permission_id.into())], params, ..Default::default() },
         )
         .map(|_| ())
         .or_else(|e| match e {
@@ -439,15 +480,9 @@ impl<'a> Drive<'a> {
     pub fn copy_into(&self, item: &Item, new_parent: &str, job: &str) -> std::result::Result<String, SwyError> {
         let mut body = json!({ "name": item.name, "parents": [new_parent], "appProperties": tags(&item.id, job) });
         carry(item, &mut body);
-        let v = self.exec(
-            &self.m.files_copy,
-            Role::Dest,
-            Call {
-                inputs: vec![("fileId", item.id.clone())],
-                params: vec![("fields", "id".into())],
-                body: Some(body),
-            },
-        )?;
+        let mut params = vec![("fields", "id".into())];
+        knows_drives(&mut params, item);
+        let v = self.exec(&self.m.files_copy, Role::Dest, Call { inputs: vec![("fileId", item.id.clone())], params, body: Some(body) })?;
         Ok(s(&v, "id"))
     }
 
@@ -468,11 +503,13 @@ impl<'a> Drive<'a> {
     }
 
     /// A source file as A sees it now: md5, owner and whether it is already in Trash.
-    pub fn source_state(&self, file: &str) -> std::result::Result<Value, SwyError> {
+    pub fn source_state(&self, item: &Item) -> std::result::Result<Value, SwyError> {
+        let mut params = vec![("fields", "id,md5Checksum,ownedByMe,trashed".into())];
+        knows_drives(&mut params, item);
         self.exec(
             &self.m.files_get,
             Role::Source,
-            Call { inputs: vec![("fileId", file.into())], params: vec![("fields", "id,md5Checksum,ownedByMe,trashed".into())], ..Default::default() },
+            Call { inputs: vec![("fileId", item.id.clone())], params, ..Default::default() },
         )
     }
 
