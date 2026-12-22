@@ -43,3 +43,14 @@ export function setMode(v) {
   S.view = v === "manual" ? "manual" : "agentic";
   keep(null, S.view);
 }
+
+/** What Google says is signed in now. A different account makes the last scan and plan useless. */
+export function useAccounts(got) {
+  if (S.accounts.source?.email !== got.source?.email || S.accounts.dest?.email !== got.dest?.email) {
+    S.scan = S.plan = null;
+    S.nodes.clear();
+    S.picked.clear();
+    S.per = {};
+  }
+  S.accounts = got;
+}

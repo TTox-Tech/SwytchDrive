@@ -1,17 +1,18 @@
 // SwytchDrive desktop shell: menu, step links, keyboard, first-run gate. Screens live in their own files.
 import { $, $$, el, quiet, say, dialog, setFrame } from "./ui.js";
 import { S, setMode } from "./state.js";
-import { studio, security, rehearsal } from "./screens/studio.js";
-import power from "./screens/power.js";
 import setup from "./screens/setup.js";
-import accounts from "./screens/accounts.js";
+import accounts, { account } from "./screens/accounts.js";
+import pairs from "./screens/pairs.js";
+import { rules, policy, history as changes } from "./screens/policies.js";
+import { rule, tryRules } from "./screens/rule.js";
 import inventory from "./screens/inventory.js";
 import plan from "./screens/plan.js";
 import move from "./screens/move.js";
 import verify from "./screens/verify.js";
 import connect from "./screens/connect.js";
 import cleanup from "./screens/cleanup.js";
-import audit from "./screens/audit.js";
+import { moves, calls, files } from "./screens/activity.js";
 import settings from "./screens/settings.js";
 import mail from "./screens/mail.js";
 import consoleScreen from "./screens/console.js";
@@ -20,18 +21,19 @@ import { newChat } from "./screens/assistant.js";
 import { chatOn, autoStartHermes } from "./gateway.js";
 import { t, applyStrings } from "./strings.js";
 
-const SCREENS = { console: consoleScreen, studio, security, rehearsal, power, setup, welcome, accounts, connect, inventory, plan, move, verify, cleanup, log: audit, settings, mail };
+const SCREENS = { console: consoleScreen, setup, welcome, connect, inventory, plan, move, verify, cleanup, mail, accounts, account, pairs,
+  rules, rule, try: tryRules, policy, history: changes, moves, calls, files, settings };
 // Five places. A place with several screens lists them under its title: steps on Console, tabs elsewhere.
 const STEPS = ["connect", "inventory", "plan", "move", "verify"];
 const PLACES = {
   console: ["console", ...STEPS],
-  accounts: ["accounts"],
-  policies: ["studio", "security"],
-  activity: ["log", "power"],
+  accounts: ["accounts", "pairs"],
+  policies: ["rules", "policy", "history"],
+  activity: ["moves", "calls", "files"],
   settings: ["settings"],
 };
-// Screens that belong to another one: Gmail is part of a Google source, sample folders part of the rules.
-const PARENT = { mail: "connect", cleanup: "verify", rehearsal: "studio" };
+// Screens that belong to another one: Gmail is part of a Google source, one rule part of the rules.
+const PARENT = { mail: "connect", cleanup: "verify", account: "accounts", rule: "rules", try: "rules" };
 const placeOf = name => Object.keys(PLACES).find(p => PLACES[p].includes(PARENT[name] ?? name));
 let current = null;
 
@@ -89,7 +91,7 @@ setFrame(() => {
   const place = placeOf(current), screens = PLACES[place] ?? [];
   // In Agentic the chat runs the steps, so Console itself shows no links.
   if (place === "console") return { end: viewSwitch(), under: current === "console" && chatOn() ? null : links(STEPS, "steps", t("shell.steps")) };
-  // A screen with its own title, such as sample folders, is not a tab.
+  // A page under another one, such as a single rule, has its own title and no tabs.
   if (screens.length < 2 || !screens.includes(current)) return {};
   return { place: t(`place.${place}`), under: links(screens, "tabs", t("shell.sections")) };
 });
@@ -116,9 +118,9 @@ function buildChrome() {
   });
 }
 
-// Listed under Settings › Device and behind "?". Approve and Start never have a key.
-export const SHORTCUTS = [["Alt+1 … Alt+4", "places"], ["Alt+5", "settings"], ["Ctrl+N", "newChat"], ["Alt+P", "pause"], ["Alt+R", "retry"], ["Escape", "escape"], ["?", "list"]].map(([k, v]) => [k, t(`shortcuts.${v}`)]);
-function showShortcuts() {
+// Listed under Settings › This computer and behind "?". Approve and Start never have a key.
+const SHORTCUTS = [["Alt+1 … Alt+4", "places"], ["Alt+5", "settings"], ["Ctrl+N", "newChat"], ["Alt+P", "pause"], ["Alt+R", "retry"], ["Escape", "escape"], ["?", "list"]].map(([k, v]) => [k, t(`shortcuts.${v}`)]);
+export function showShortcuts() {
   dialog({ title: t("shortcuts.title"), body: [el("div", { className: "shortcuts" }, ...SHORTCUTS.flatMap(([k, v]) => [el("kbd", {}, k), el("span", {}, v)])), el("p", { className: "quiet small" }, t("shortcuts.never"))] });
 }
 

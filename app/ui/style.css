@@ -102,7 +102,7 @@ main:focus { outline: none; }
 .seg button { border: 0; border-radius: 4px; min-height: 26px; padding: 4px 10px; color: var(--q); font-size: 13px; line-height: 18px; font-weight: 400; }
 .seg button[aria-pressed=true] { background: var(--on); color: var(--t); }
 
-.box, .metrics, .notice, .panel, .inset { border: 1px solid var(--c); border-radius: var(--r-lg); }
+.box, .metrics, .notice, .panel { border: 1px solid var(--c); border-radius: var(--r-lg); }
 .box, .metrics { overflow: clip; }
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 20px; }
 .metric { padding: 12px 16px; min-width: 0; }
@@ -128,9 +128,8 @@ tbody tr { transition: background var(--motion-row) ease-out; }
 .notice p { flex: 1; min-width: 200px; white-space: pre-line; }
 .notice.warn { border-color: #6B5F35; } .notice.error { border-color: #7A4441; }
 .filtergroup { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
-.filtergroup button, .tabset button { color: var(--q); padding: 5px 10px; border-color: transparent; font-weight: 400; }
-.filtergroup button[aria-pressed=true], .tabset button[aria-pressed=true] { color: var(--t); background: var(--on); }
-.tabset { display: flex; gap: 2px; margin-bottom: 16px; flex-wrap: wrap; }
+.filtergroup button { color: var(--q); padding: 5px 10px; border-color: transparent; font-weight: 400; }
+.filtergroup button[aria-pressed=true] { color: var(--t); background: var(--on); }
 
 /* Progress */
 .track { height: 4px; border-radius: 2px; background: var(--l); display: flex; }
@@ -166,13 +165,8 @@ tbody tr { transition: background var(--motion-row) ease-out; }
 .inline { display: flex; gap: 8px; } .inline input { flex: 1; }
 fieldset { border: 1px solid var(--c); border-radius: var(--r-lg); padding: 12px 16px 16px; margin: 0; }
 legend { padding: 0 6px; font-size: 13px; color: var(--q); }
-.radios { display: flex; gap: 20px; flex-wrap: wrap; }
-.radios label { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
 .accounts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .panel { padding: 16px; display: grid; gap: 12px; align-content: start; }
-.pairbook { gap: 14px; overflow-wrap: anywhere; }
-.pairbook .panel { min-width: 0; gap: 10px; padding: 14px; }
-.pairbook summary { cursor: pointer; padding: 8px 0; }
 .panel .who { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 
 /* Inventory tree */
@@ -184,10 +178,6 @@ legend { padding: 0 6px; font-size: 13px; color: var(--q); }
 dl { margin: 0; }
 dl > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 10px; border-top: var(--edge); min-height: 36px; padding: 6px 0; }
 dt { color: var(--q); } dd { margin: 0; overflow-wrap: anywhere; }
-
-/* Rules */
-.rule { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; padding: 12px 16px; border-top: var(--edge); }
-.rule code { color: var(--q); }
 
 /* The move page: sections on the page itself, a box only around things you decide on */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 28px; align-items: start; }
@@ -231,7 +221,6 @@ dialog.wide { width: min(950px, 96vw); }
 .dialoghead { top: 0; justify-content: space-between; padding: 16px 20px 0; }
 .dialogfoot { bottom: 0; justify-content: flex-end; padding: 12px 20px 20px; }
 .content { padding: 12px 20px; display: grid; gap: 14px; overflow-wrap: anywhere; }
-.inset { padding: 14px 16px; }
 #live { position: fixed; bottom: 20px; right: 24px; max-width: min(460px, 90vw); z-index: 50; }
 #live:not(:empty) { padding: 12px 16px; background: var(--p); border: 1px solid var(--b); border-radius: var(--r-lg); box-shadow: var(--lift); }
 #live.error:not(:empty) { border-color: var(--bad); }
@@ -243,7 +232,7 @@ dialog.wide { width: min(950px, 96vw); }
   #app { display: block; } #app > aside { position: static; height: auto; flex-direction: row; align-items: center; padding: 8px 16px; border-right: 0; border-bottom: var(--edge); }
   .lockup { margin: 0 12px 0 0; } #nav { flex-direction: row; } #nav button { gap: 6px; }
   .metrics { grid-template-columns: 1fr 1fr; } .metric:nth-child(3) { border-left: none; }
-  .accounts, .rule, .split, .twocol, .threecol, .groups { grid-template-columns: 1fr; } .figures { grid-template-columns: 1fr 1fr; }
+  .accounts, .split, .twocol, .threecol, .groups { grid-template-columns: 1fr; } .figures { grid-template-columns: 1fr 1fr; }
   dl > div { grid-template-columns: 1fr; gap: 4px; } main { padding: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
@@ -251,33 +240,9 @@ dialog.wide { width: min(950px, 96vw); }
 #activity { overflow: auto; max-height: 55vh; }
 #activity > div { display: grid; grid-template-columns: 12ch 1fr 1.3fr; gap: 12px; border-top: var(--edge); padding: 10px 18px; font: 13px var(--m); overflow-wrap: anywhere; }
 #activity time { color: var(--q); }
-#transcript { max-height: 180px; overflow: auto; font: 13px var(--m); }
-#transcript > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-top: var(--edge); }
-#transcript button { font: inherit; color: var(--a); }
-
-/* Governance and batch editing share the existing desktop controls. */
-.bulk, .draftLine { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 16px; border-top: var(--edge); }
-.bulk button { font-size: 14px; padding-inline: 11px; }
 .toolbar + .bulk { border: 1px solid var(--c); border-radius: var(--r-lg); padding: 8px 12px 8px 14px; margin-bottom: 12px; }
-.workPanel { display: grid; gap: 16px; padding: clamp(12px, 2vw, 24px); grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
-.draftGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr)); gap: 18px; }
-.draftField { display: grid; gap: 6px; min-width: 0; }
-.draftField :is(input,select) { width: 100%; }
-.draftLine { justify-content: space-between; padding: 12px 0 0; }
-.draftLine > div { flex: 1 1 220px; min-width: 0; }
-.draftSummary { padding: 12px 16px; background: var(--g); border-left: 3px solid var(--a); }
-.draftJSON { width: 100%; min-height: 210px; font: 14px/1.6 var(--m); resize: vertical; }
-.draftError { color: var(--bad); }
-.draftError:empty { display: none; }
-input[aria-label^="Destination for "] { min-width: 150px; }
-.demoSteps { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-bottom: 18px; }
-.demoSteps [aria-current=step] { color: var(--a); }
-.draftLine summary { cursor: pointer; font-size: 14px; color: var(--blue); }
 /* Keep the current method visible while exploring a long selection. */
 .tree td select { min-width: 132px; padding: 6px 26px 6px 8px; }
-.workPanel pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 var(--m); }
-.workPanel + .workPanel, .workPanel + .metrics { margin-top: 18px; }
-
 /* Console, Agentic: the conversation fills the window; the message box stays at the bottom. */
 main:has(> .chat) { padding: 0; max-width: none; }
 .chat { --side: max(24px, calc((100% - 680px) / 2)); display: flex; flex-direction: column; height: 100dvh; min-width: 0; }
@@ -353,44 +318,40 @@ button.link { border: 0; padding: 0; min-height: 24px; color: inherit; text-deco
 .pills span { display: inline-flex; align-items: center; min-height: 36px; padding: 4px 14px; border: 1px solid var(--q); border-radius: var(--pill); }
 .pills input:checked + span { background: var(--a); border-color: var(--a); color: var(--g); font-weight: 700; }
 .pills input:focus-visible + span { outline: 2px solid var(--a); outline-offset: 2px; }
-.switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
-.switch input { appearance: none; width: 42px; min-width: 42px; height: 24px; min-height: 24px; padding: 0; border-radius: var(--pill); background: var(--l); position: relative; }
-.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--t); transition: left var(--motion-row); }
-.switch input:checked { background: var(--a); border-color: var(--a); }
-.switch input:checked::after { left: 21px; background: var(--g); }
 .askgroup { display: grid; gap: 10px; }
-.askgroup .askfield { padding-left: 2px; }
+.askform .askgroup .askfield { padding-left: 2px; }
 .askform details summary { cursor: pointer; color: var(--q); }
 
-/* Settings: categories on the left, one category on the right. */
-.settings { display: grid; grid-template-columns: 220px minmax(0, 760px); gap: 40px; align-items: start; }
-.setnav { display: grid; gap: 2px; position: sticky; top: 16px; }
-.setnav .sect { padding: 14px 10px 6px; font-size: 13px; color: var(--q); }
-.setnav .sect:first-child { padding-top: 0; }
-.setnav button { justify-content: flex-start; min-height: 38px; font-weight: 500; color: var(--q); border-radius: var(--r); }
-.setnav button:hover:not(:disabled) { color: var(--t); }
-.setnav button[aria-current=page] { background: var(--l); color: var(--t); font-weight: 600; }
-.setbody { display: grid; gap: 16px; min-width: 0; }
-.setbody > header { display: grid; gap: 2px; }
-dl.rows { margin: 0; padding: 0 20px; }
-dl.rows > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); align-items: start; min-height: 0; gap: 16px; padding: 14px 0; border-top: var(--edge); }
-dl.rows > div:first-child { border-top: 0; }
-dl.rows dt { color: var(--q); font-size: 14px; padding-top: 2px; }
-dl.rows dd { margin: 0; display: grid; gap: 8px; justify-items: start; }
-dl.rows dd > .row { width: 100%; }
-dl.rows dd > .row input { flex: 1; min-width: 200px; }
-.setfoot { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
-.setfoot [role=status] { margin-right: auto; }
-@media (max-width: 960px) { .settings { grid-template-columns: 1fr; gap: 20px; } .setnav { position: static; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } .setnav .sect { grid-column: 1 / -1; } dl.rows > div { grid-template-columns: 1fr; gap: 6px; } }
+/* Rows of a settings or account page: what it is, its value, its buttons */
+.line { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 4px 18px; align-items: start; padding: 14px 0; border-top: var(--edge); }
+.line > div { min-height: 20px; overflow-wrap: anywhere; } .line > .actions { min-height: 0; justify-content: flex-end; margin-block: -6px; }
+.line small { display: block; margin-top: 2px; } .line .state { white-space: normal; } .line select { width: min(260px, 100%); margin-block: -6px; }
+.linelist .actions button { font-size: 13px; }
+input[role=switch] { width: 34px; height: 20px; border-radius: var(--pill); background: #3A3835; border-color: #85827C; cursor: pointer; }
+input[role=switch]::after, input[role=switch]:checked::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--t); transform: none; transition: left var(--motion-row); }
+input[role=switch]:checked { background: var(--t); } input[role=switch]:checked::after { left: 16px; background: var(--g); }
+.line input[role=switch] { margin-block: 6px; }
+.ruleform { grid-template-columns: 270px minmax(0, 1fr); gap: 40px; } .ruleform .field { gap: 14px; } .ruleform label.field, .ruleform .more { gap: 6px; } .ruleform .more { padding-top: 14px; border-top: var(--edge); }
+.ruleform .figures { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 12px 0; }
+.devicecode { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--c); border-radius: var(--r-lg); } .devicecode .lead { margin: 0; font-size: 18px; }
+
+/* Settings: sections on the left, one section on the right */
+.settings { display: grid; grid-template-columns: 140px minmax(0, 720px); gap: 32px; align-items: start; }
+.setnav { display: grid; gap: 2px; margin-left: -10px; }
+.setnav button { justify-content: flex-start; font-weight: 400; padding-inline: 10px; }
+.setnav button[aria-current=page] { background: var(--on); color: var(--t); }
+.setbody { display: grid; gap: 10px; min-width: 0; } .setbody > [role=status]:empty { display: none; }
+@media (max-width: 960px) { .settings { grid-template-columns: 1fr; gap: 20px; } .setnav { display: flex; flex-wrap: wrap; } .ruleform { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .line { grid-template-columns: 1fr; } .line > .actions { justify-content: flex-start; margin-block: 4px 0; } .line select { margin: 0; } }
 
 /* The saved spec above the chat */
 .specstatus { display: flex; flex-wrap: wrap; gap: 4px 28px; padding: 8px 24px; border-bottom: var(--edge); }
 .specstatus > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .specstatus .label { min-width: 0; }
-/* Settings › Storage endpoints: one card per saved endpoint (UX-7). */
-.endpoints { display: grid; gap: 12px; }
-.endpoints article { display: grid; gap: 10px; padding: 14px 16px; }
 
 /* An object storage plan built from the spec: counts, route and the copy command. */
 .objplan { display: grid; gap: 6px; margin-top: 10px; }
 .objplan > button { justify-self: start; }
+.screen > header > button.flat { margin-left: -13px; }
+div[role=status] > dl.compact { margin: 12px 0 20px; }
+.line div:has(> select) + small { margin-top: 10px; }

@@ -1,6 +1,7 @@
 // Shared helpers. Every string from Google, Swytchcode or an assistant goes in with textContent.
 import { invoke } from "./vendor/tauri/core.js";
 import { listen } from "./vendor/tauri/event.js";
+import { t } from "./strings.js";
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -142,6 +143,50 @@ export function head(title, stateChip, loc, ...actions) {
     el("div", { className: "actions" }, ...actions, end)), under);
 }
 
+/** The head of a page under another one: a way back, its own title, its own actions. */
+export function subhead(parent, back, title, note, ...actions) {
+  return el("header", {}, button(t("page.back", { parent }), back, { flat: true }), el("div", { className: "head" },
+    el("div", {}, el("h1", { id: "screen-title" }, title), note ? el("p", { className: "quiet small" }, note) : null), el("div", { className: "actions" }, ...actions)));
+}
+
+/** One line of a settings or account page: what it is, its value with a quiet note, and its buttons. */
+export function line(label, value, note, ...actions) {
+  return el("div", { className: "line", role: "group", ariaLabel: label }, el("div", { className: "quiet" }, label),
+    el("div", {}, el("div", {}, value), note ? el("small", {}, note) : null), el("div", { className: "actions" }, ...actions));
+}
+export const lines = (...rows) => el("div", { className: "linelist" }, ...rows);
+
+/** An on/off switch. change(on) may throw: the switch then goes back. */
+export function toggle(label, checked, change, { disabled = false } = {}) {
+  const input = el("input", { type: "checkbox", role: "switch", checked, disabled, ariaLabel: label });
+  input.onchange = async () => {
+    input.disabled = true;
+    try { await change(input.checked); } catch { input.checked = !input.checked; }
+    input.disabled = disabled;
+  };
+  return input;
+}
+
+/** A question before a change. run() does it; its error is shown in place and nothing closes. */
+export function confirm({ title, text, note, yes, run, roomy = false, extra = [] }) {
+  const out = el("p", { role: "status", className: "small bad" });
+  const d = dialog({ title, body: [...[].concat(text).map(x => typeof x === "string" ? el("p", {}, x) : x), note ? el("p", { className: "quiet small" }, note) : null, out].filter(Boolean),
+    actions: [button(t("page.cancel"), () => d.close()), ...extra, button(yes, ev => busy(ev.currentTarget, async () => {
+      out.textContent = "";
+      try { if (await run(out) !== false) d.close(); } catch (e) { out.textContent = e?.message ?? String(e); }
+    }), { primary: true })] });
+  if (roomy) d.classList.add("roomy");
+  return d;
+}
+
+/** A saved UTC time in this computer's own time: the clock for today, the date too for older ones. */
+export function when(iso) {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso ?? "";
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
+}
+
 export function metrics(list) {
   return el("div", { className: "metrics" }, ...list.map(([label, value]) => el("div", { className: "metric" }, el("span", { className: "label" }, label), el("span", { className: "big" }, String(value)))));
 }
@@ -183,6 +228,8 @@ export function dialog({ title, body, actions, wide = false }) {
     el("div", { className: "dialoghead" }, el("h2", { id: "dialog-title" }, title), button("Close", () => d.close(), { flat: true, ico: "close" })),
     el("div", { className: "content" }, ...[].concat(body)),
     actions?.length ? el("div", { className: "dialogfoot" }, ...actions) : null);
+  // A closed dialog is emptied, so work that watches its own part of it (a sign-in that polls) stops.
+  d.onclose = () => { if (!d.open) d.replaceChildren(); };
   d.showModal();
   (actions?.[0] ?? $("button", d)).focus();
   return d;

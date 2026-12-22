@@ -1,19 +1,13 @@
 {
- "js/account.js": 27,
  "js/accountfield.js": 69,
  "js/app.js": 1,
  "js/fresh.js": 2,
- "js/gateway.js": 80,
+ "js/gateway.js": 1,
  "js/providers.js": 41,
- "js/screens/accounts.js": 26,
- "js/screens/assistant.js": 80,
- "js/screens/audit.js": 31,
- "js/screens/pairs.js": 18,
+ "js/screens/assistant.js": 75,
  "js/screens/plan.js": 1,
- "js/screens/power.js": 18,
- "js/screens/settings.js": 76,
- "js/screens/setup.js": 2,
+ "js/screens/settings.js": 2,
+ "js/screens/setup.js": 1,
  "js/screens/specstatus.js": 8,
- "js/screens/studio.js": 146,
  "js/ui.js": 17
 }

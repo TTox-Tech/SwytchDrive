@@ -28,7 +28,7 @@ function control(f, id) {
   }
   if (f.kind === "toggle") {
     const input = el("input", { type: "checkbox", role: "switch", ariaLabelledby: id });
-    return { view: el("label", { className: "switch" }, input, el("span", {}, t("ask.yes"))), value: () => (input.checked ? t("ask.yes") : t("ask.no")) };
+    return { view: el("label", { className: "row" }, input, el("span", {}, t("ask.yes"))), value: () => (input.checked ? t("ask.yes") : t("ask.no")) };
   }
   const input = el("input", { type: f.kind === "text" ? "text" : "email", maxLength: 254, autocomplete: "off", spellcheck: false, ariaLabelledby: id });
   return { view: input, value: () => input.value.trim(), input };
