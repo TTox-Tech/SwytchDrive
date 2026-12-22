@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# The app on this Linux computer, without the VM. Builds this checkout when it changed, then opens
+# the window. Link it under any name on your PATH, for example ~/.local/bin/swytchdrive-cachy.
+set -euo pipefail
+
+mode=${1:-run}
+case "$mode" in
+  run|--build) ;;
+  *) echo "Usage: ${0##*/} [--build]" >&2; exit 2 ;;
+esac
+self=$(readlink -f -- "$0")
+cd -- "${self%/*}/.."
+case $(uname -m) in
+  x86_64) plat=linux-x64 ;;
+  aarch64) plat=linux-arm64 ;;
+  *) echo "No Swytchcode CLI for $(uname -m)." >&2; exit 1 ;;
+esac
+
+# What a build needs. On Arch-based systems the missing packages are offered; elsewhere, named.
+need=()
+command -v cargo >/dev/null || need+=(rust)
+command -v node >/dev/null || need+=(nodejs)
+command -v npx >/dev/null || need+=(npm)
+if command -v pacman >/dev/null; then
+  mapfile -t -O "${#need[@]}" need < <(pacman -T webkit2gtk-4.1 gtk3 dbus pkgconf gcc xdg-utils || true)
+  if (( ${#need[@]} )); then
+    echo "Needed first: ${need[*]}"
+    sudo pacman -S --needed "${need[@]}"
+  fi
+elif (( ${#need[@]} )); then
+  echo "Install these first: ${need[*]} (and the WebKitGTK 4.1 development files)." >&2
+  exit 1
+fi
+
+out=${CARGO_TARGET_DIR:-$PWD/target}/release
+swy=$PWD/app/src-tauri/binaries/swy-$(uname -m)-unknown-linux-gnu
+# The commit and any local edits: the same state is not built twice.
+state=$({ git rev-parse HEAD; git diff HEAD; } | sha256sum | cut -d' ' -f1)
+stamp=$out/.swytchdrive-native
+if [[ $mode == --build || ! -x $out/swytchdrive-app || ! -x $swy || $(cat "$stamp" 2>/dev/null) != "$state" ]]; then
+  echo "Building SwytchDrive from $(git rev-parse --short HEAD). The first time takes several minutes."
+  node scripts/fetch-swy.mjs "$plat"
+  npx --yes @tauri-apps/cli@2.13.0 build --no-bundle
+  echo "$state" > "$stamp"
+fi
+[[ $mode == --build ]] && exit 0
+
+# Its own data folder, apart from an installed SwytchDrive. Swytchcode's sign-in is this user's.
+export SWYTCHDRIVE_HOME=${SWYTCHDRIVE_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/swytchdrive-native}
+export SWYTCHDRIVE_SWY=$swy
+echo "Opening SwytchDrive. Data: $SWYTCHDRIVE_HOME"
+exec "$out/swytchdrive-app"
