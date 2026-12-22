@@ -62,7 +62,7 @@ Headless machines (no keychain, `SWYTCHDRIVE_PASSPHRASE` set): the same entries 
 | 12 | 24 | XChaCha20-Poly1305 nonce |
 | 36 | rest | ciphertext ‖ 16-byte tag; plaintext is JSON |
 
-Associated data = `SDV2` ‖ key id ‖ purpose. The purpose says what the bytes are and where they belong: `scan`, `job-head`, `job:<job id>:row:<n>`, `chat:<chat id>`, `drive-pairs`, `studio`, `mail-job`, `mail-journal`, `audit`. A blob copied to another row, job or file fails to open. The key id picks the current key or a retired one.
+Associated data = `SDV2` ‖ key id ‖ purpose. The purpose says what the bytes are and where they belong: `scan`, `job-head`, `job:<job id>:row:<n>`, `chat:<chat id>`, `drive-pairs`, `pair-results`, `studio`, `mail-job`, `mail-journal`, `audit`. A blob copied to another row, job or file fails to open. The key id picks the current key or a retired one.
 
 ### SDV1: older local state, and secret files on headless machines
 

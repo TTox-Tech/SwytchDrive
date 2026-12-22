@@ -7,6 +7,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-231 | 2026-12-22 | A new `main` twice had no VM image, because the registry refused the upload once | CI on `main` after PR 98 and PR 99 |
 | F-190 | 2026-12-22 | Start fresh kept showing the last move, and history from every Swytchcode account was one list | Maintainer, first run on the VM after PR 97 |
 | F-212 | 2026-12-22 | A copy always started private: people who worked on the files lost access until each one was shared by hand | New screen 114 |
+| F-213 | 2026-12-22 | Several accounts could not be worked through: saved pairs did not say which one was done, and each had to be typed | New screen 119 |
 | F-211 | 2026-12-22 | After a finished move nothing said what is left to do, and copying what changed since needed a repeat schedule | New screen 118 |
 | F-210 | 2026-12-22 | What a copy does not bring along was spread over three lines and a dialog | New screen 112 |
 | F-209 | 2026-12-22 | The only way to see if a move comes out right was to start all of it | New screens 115 and 116 |
@@ -224,6 +225,16 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 **Rules:** the policy pack changed. The destination may share only its own copies of this plan, only with addresses in `lists/share_people.txt`, which is empty except while access is given. The source still shares with nobody but the destination. Public links and whole domains stay blocked. An installed project needs the new pack once (Settings, or `swytchdrive setup --replace-pack`).
 
 **Not covered:** comments. The Swytchcode methods SwytchDrive uses can't copy them. Roles are set by the app and not checked by a rule, because the real catalog's `role` field has not been seen yet.
+
+### F-213 · Many accounts had to be tracked by hand
+
+**Fix:** Saved pairs can be added from a CSV file (`from,to` and, if wanted, a name). Wrong lines are named with the reason, and adding the corrected file again doubles nothing. The list shows items and status for each account, and one button goes on with the first account that is not verified. Accounts run one after another. Each keeps its own sign-in, scan, plan and start. The command line has the same list: `swytchdrive pairs --add team.csv`.
+
+**Data:** a pair's last result (state, item count, size) is kept in `pair-results.sdv`, encrypted like the pairs, because the next account's plan replaces the job.
+
+**Also:** folders, people and options of one account's saved spec are no longer offered after signing in to another account.
+
+**Not covered:** two accounts at the same time. The app holds one signed-in pair.
 
 ### F-211 · No last steps after a move
 

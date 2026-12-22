@@ -104,6 +104,13 @@ enum Cmd {
     CopyAgain,
     /// Take back the read access the move gave the destination, now, even if it is not finished.
     RemoveAccess,
+    /// List the saved account pairs and where each move stands. They run one after another: sign in
+    /// to a pair with `connect`, then scan, plan, move and verify.
+    Pairs {
+        /// Add pairs from a CSV file first: old address, new address and, if you like, a name.
+        #[arg(long)]
+        add: Option<String>,
+    },
     /// List who can open the files of the saved plan today. Put the ones who should get the same
     /// access to the copies under `share.people` in the spec.
     People,
@@ -1312,6 +1319,35 @@ fn run(cli: Cli) -> Result<()> {
                 bail!("{left} files are still shared with {}. Try again, or remove the access in Google Drive.", job.dest_email);
             }
             println!("{} can no longer read A's originals through this move.", job.dest_email);
+        }
+        Cmd::Pairs { add } => {
+            use swytchdrive_core::pairs::{Book, State};
+            let workspace = ctx.workspace().context("No Swytchcode workspace yet. Run `swytchdrive setup` first.")?;
+            let mut wrong = 0;
+            if let Some(path) = add {
+                let text = std::fs::read_to_string(&path).with_context(|| format!("Could not read {path}"))?;
+                let (_, r) = Book::add_csv(&ctx.data_dir, &workspace, &text)?;
+                println!("{} pairs added, {} were there already.", r.added, r.already);
+                for w in &r.wrong {
+                    println!("  line {}: {}: {}", w.line, w.why, w.text);
+                }
+                wrong = r.wrong.len();
+            }
+            let book = Book::read(&ctx.data_dir, &workspace)?;
+            for ((_, from, to), l) in book.active().into_iter().zip(book.progress(&ctx.data_dir)?) {
+                let state = match l.state {
+                    State::Waiting => "waiting",
+                    State::Planned => "planned",
+                    State::Partly => "not finished",
+                    State::Copied => "not verified yet",
+                    State::Problem => "has problems",
+                    State::Verified => "verified",
+                };
+                println!("{state:<17} {:>9}  {from} -> {to}", l.items.map_or("-".into(), |n| n.to_string()));
+            }
+            if wrong > 0 {
+                bail!("{wrong} lines were left out. Correct them and add the file again.");
+            }
         }
         Cmd::People => {
             use swytchdrive_core::{drive::Reach, people};
