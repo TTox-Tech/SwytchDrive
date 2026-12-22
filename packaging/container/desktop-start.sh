@@ -7,7 +7,8 @@ set -eu
 umask 077
 mkdir -p "$HOME/.vnc"
 if [ ! -s "$HOME/.vnc/passwd" ]; then
-  pass=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) # VNC uses 8 chars
+  # VNC reads only 8 characters, so each one is a letter or digit that can't be mistaken for another.
+  pass=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-HJ-NP-Za-km-z2-9' | cut -c1-8)
   printf '%s\n' "$pass" | vncpasswd -f > "$HOME/.vnc/passwd"
   printf '%s\n' "$pass" > "$HOME/.vnc/password.txt"
   echo "New VNC password saved in the volume. Show it with:"

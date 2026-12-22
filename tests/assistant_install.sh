@@ -20,11 +20,19 @@ if (( EUID == 0 )); then
     exit 0
 fi
 bash "$script" openclaw <<<openclaw
-grep -Fq -- '--allow-scripts=openclaw openclaw@latest' "$HOME/npm"
+grep -Fq -- '--allow-scripts=openclaw openclaw@2026.12.18' "$HOME/npm"
 [[ ! -e "$HOME/curl" ]]
+# A changed installer is not run.
+if bash "$script" hermes <<<hermes; then exit 1; fi
+[[ ! -e "$HOME/flags" ]]
+sha256sum() { cat > /dev/null; }
+export -f sha256sum
 bash "$script" hermes <<<hermes
-grep -Fq 'https://hermesagent.com/install.sh' "$HOME/curl"
-grep -Fxq -- '--channel stable --skip-browser --skip-computer-use --skip-setup --no-gateway-service' "$HOME/flags"
+grep -Fq 'https://raw.githubusercontent.com/NousResearch/hermes-agent/f97608f178d1ffeca59860195ab7da295f7c8e5f/scripts/install.sh' "$HOME/curl"
+grep -Fxq -- '--branch v2026.9.24 --commit f97608f178d1ffeca59860195ab7da295f7c8e5f --skip-browser --skip-computer-use --skip-setup' "$HOME/flags"
+# The same Hermes as in the desktop image.
+image="$PWD/packaging/container/desktop.Containerfile"
+[[ $(grep -o 'HERMES_COMMIT=[0-9a-f]*' "$image" | head -1) == "HERMES_COMMIT=$(grep -o 'commit=[0-9a-f]*' "$script" | cut -d= -f2)" ]]
 if flock "$tmp/swytchdrive-agent-install.lock" bash "$script" openclaw <<<openclaw; then exit 1; fi
 [[ $(wc -l < "$HOME/npm") == 1 ]]
 echo 'PASS installer consent, fixed targets and lock'

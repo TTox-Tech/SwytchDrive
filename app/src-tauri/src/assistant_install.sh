@@ -4,12 +4,12 @@ umask 077
 export PATH=/usr/bin:/bin
 case "${1:-}" in
   openclaw)
-    echo 'OpenClaw • npm registry.npmjs.org • latest release'
+    echo 'OpenClaw 2026.12.18 • npm registry.npmjs.org'
     echo 'Installs the published package under ~/.local. No daemon or onboarding.'
     ;;
   hermes)
-    echo 'Hermes • https://hermesagent.com/install.sh • stable channel'
-    echo 'Runs the upstream installer. It may install dependencies and edit shell startup files.'
+    echo 'Hermes v0.21.5 • github.com/NousResearch/hermes-agent'
+    echo 'Runs the installer from that release after checking its SHA-256. It may install dependencies and edit shell startup files.'
     echo 'Skip extra browser, computer use, setup and gateway service.'
     ;;
   *) exit 2 ;;
@@ -28,14 +28,18 @@ if [[ -e "$HOME/.local/bin/$1" || -L "$HOME/.local/bin/$1" ]] || command -v "$1"
 fi
 case "$1" in
   openclaw)
-    npm install --global --prefix "$HOME/.local" --registry=https://registry.npmjs.org/ --allow-scripts=openclaw openclaw@latest
+    npm install --global --prefix "$HOME/.local" --registry=https://registry.npmjs.org/ --allow-scripts=openclaw openclaw@2026.12.18
     ;;
   hermes)
     if [[ -e "$HOME/.hermes" ]]; then echo 'Existing Hermes profile found. Use the official recovery guide.'; exit 1; fi
     file=$(mktemp)
     trap 'rm -f -- "$file"' EXIT
-    curl -q --proto '=https' --proto-redir '=https' -fsSL --max-time 90 https://hermesagent.com/install.sh -o "$file"
-    bash "$file" --channel stable --skip-browser --skip-computer-use --skip-setup --no-gateway-service
+    # The release the desktop image uses too (packaging/container/desktop.Containerfile).
+    tag=v2026.9.24 commit=f97608f178d1ffeca59860195ab7da295f7c8e5f
+    want=2017ddf0cc7bc6cfb70d40dc9fba1d916f47dbcccf5fe73bdee2cf93a11262af
+    curl -q --proto '=https' --proto-redir '=https' -fsSL --max-time 90 "https://raw.githubusercontent.com/NousResearch/hermes-agent/$commit/scripts/install.sh" -o "$file"
+    if ! echo "$want  $file" | sha256sum --check --status; then echo 'The installer is not the one that was reviewed. Nothing was run.'; exit 1; fi
+    bash "$file" --branch "$tag" --commit "$commit" --skip-browser --skip-computer-use --skip-setup
     ;;
 esac
 echo 'Installer finished. Return to SwytchDrive and recheck the CLI. Configure the gateway separately.'
