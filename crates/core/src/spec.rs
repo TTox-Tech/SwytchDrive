@@ -388,7 +388,7 @@ mod tests {
         let base = MigrationSpec::parse(DRIVE).unwrap();
         let s = with(|v| v["methods"] = serde_json::json!({"G": "transfer", "F": "copy"})).unwrap();
         assert_eq!(s.methods.get("G"), Some(&Method::Transfer));
-        assert!(s.summary().contains("2 folders with their own method"), "{}", s.summary());
+        assert!(s.summary().contains("2 folders with their own method"));
         assert_ne!(s.fingerprint(), base.fingerprint());
         // No methods: the field is left out, so a spec saved before it existed hashes the same.
         assert!(!serde_json::to_string(&base).unwrap().contains("methods"));

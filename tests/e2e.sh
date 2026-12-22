@@ -75,7 +75,8 @@ $BIN login >"$T/login" 2>&1
 grep -q "Signed in to Swytchcode" "$T/login"
 if grep -q "synthetic-only" "$T/login"; then exit 1; fi
 ok "device sign-in never prints its URL"
-if $BIN connect dest --email someone-else@example.com >/dev/null 2>&1; then echo "FAIL: wrong email accepted"; exit 1; fi
+if $BIN connect dest --email someone-else@example.com >"$T/wrong" 2>&1; then echo "FAIL: wrong email accepted"; exit 1; fi
+grep -q "you typed so…e@example.com but signed in as b…@example.com" "$T/wrong" || { cat "$T/wrong"; exit 1; }
 # F-184: swy asks before it disconnects, and a wrong account must really be gone afterwards.
 connected() { python3 -I -c "import json,sys; print(*sorted(json.load(open(sys.argv[1]))['connected']))" "$FAKE_STATE"; }
 test -z "$(connected)" || { echo "FAIL: the wrong account is still connected: $(connected)"; exit 1; }
@@ -575,7 +576,7 @@ ok "errors: a failing command names its code and fix; errors lists the catalogue
   $BIN diagnostics > "$T/pilot-diag.json"; python3 -I -c "import json,sys; p=json.load(open(sys.argv[1]))['progress']; assert p['total']==2, p" "$T/pilot-diag.json"  # Photos and a.jpg; 2024 and b.jpg excluded
   sed 's/b@example.com/c@example.com/' "$T/pilot-spec.json" > "$T/other-spec.json"; $BIN spec --set "$T/other-spec.json" > /dev/null
   if $BIN plan --spec > "$T/plan-other.txt" 2>&1; then echo "FAIL: spec for another account planned"; exit 1; fi
-  grep -q "the spec says c@example.com" "$T/plan-other.txt"
+  grep -q "the spec says c…@example.com" "$T/plan-other.txt"
   grep -q '^FAIL Plan is pilot-sized' "$T/pilot-big.txt" && grep -q 'Stopped before moving anything' "$T/pilot-big.txt"
 )
 ok "real-pilot script passes end to end, shares no names, refuses a plan over its limit; plan --spec binds the spec and excludes a folder"
@@ -594,7 +595,7 @@ json.dump(s, open(sys.argv[2], 'w'))" "$T/state0.json" "$FAKE_STATE" "$T"
   $BIN scan >/dev/null 2>&1
   $BIN plan --select F --mode copy > "$T/limit-plan.txt"; grep -q "at least 2 days" "$T/limit-plan.txt"
   move_yes > "$T/limit-move.txt" 2>&1 || true
-  grep -q "750 GB a day copy limit for b@example.com. Resume after 20" "$T/limit-move.txt" && grep -q "^E-212: " "$T/limit-move.txt" || { cat "$T/limit-move.txt"; exit 1; }
+  grep -q "750 GB a day copy limit for b…@example.com. Resume after 20" "$T/limit-move.txt" && grep -q "^E-212: " "$T/limit-move.txt" || { cat "$T/limit-move.txt"; exit 1; }
   copies() { python3 -I -c "import json,sys; print(sum(1 for f in json.load(open(sys.argv[1]))['files'].values() if f.get('owner')=='b@example.com' and f['mime']!='application/vnd.google-apps.folder'))" "$FAKE_STATE"; }
   [ "$(copies)" = 1 ]
   move_yes > "$T/limit-again.txt" 2>&1 || true

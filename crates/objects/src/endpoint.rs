@@ -398,13 +398,14 @@ impl Endpoint {
         }
     }
 
-    /// A one-line description for plans and logs. No secrets.
+    /// A one-line description for plans and logs. No secrets, and no account name: the saved
+    /// name says which one it is, and `settings` has the address.
     pub fn describe(&self) -> String {
         match &self.location {
             Location::Local { root } => format!("{} (local {})", self.name, root.display()),
             Location::S3 { provider, bucket, .. } => format!("{} ({:?} bucket {bucket})", self.name, provider).to_lowercase(),
             Location::Gcs { bucket, .. } => format!("{} (gcs bucket {bucket})", self.name),
-            Location::Azure { account, container, .. } => format!("{} (azure {account}/{container})", self.name),
+            Location::Azure { container, .. } => format!("{} (azure container {container})", self.name),
         }
     }
 }
