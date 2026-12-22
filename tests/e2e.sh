@@ -441,7 +441,7 @@ printf 'n\n' | script -qec "$BIN cleanup trash TR-01" /dev/null > "$T/cn.txt"; g
 [ "$(trashed)" = "[]" ]; ok "trash needs a yes on a terminal; no terminal or N trashes nothing"
 python3 -I -c "import json,sys;p=sys.argv[1];s=json.load(open(p));s['files']['f2']['md5']='edited';json.dump(s,open(p,'w'))" "$FAKE_STATE"
 FAKE_LOSE_TRASH_REPLY_EVERY=1 trash_yes TR-01 > "$T/ct1.txt"; grep -q "STOPPED" "$T/ct1.txt"
-trash_yes TR-01 > "$T/ct2.txt"; grep -q "1 trashed · 1 kept in A" "$T/ct2.txt"; grep -q "KEPT .*b.jpg: the original changed in A" "$T/ct2.txt"
+trash_yes TR-01 > "$T/ct2.txt"; grep -q "1 trashed · 1 kept in A" "$T/ct2.txt"; grep -q "KEPT .*b.jpg: the original changed after it was copied" "$T/ct2.txt"
 [ "$(trashed)" = "['f1']" ]
 python3 -I - "$FAKE_STATE" <<'PY'
 import json, sys
