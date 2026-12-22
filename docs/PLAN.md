@@ -56,6 +56,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | Many accounts | Screen 119: pairs from a CSV file, status for each, one after another (F-213) | #108 | In review |
 | Shared drives as a source | Audit M4: listed on request, always copied (F-214) | #109 | In review |
 | Large accounts | Audit M10, M11, M19: paged folder lists, fewer billed status checks, fast pages (F-215, F-216) | #110 | In review |
+| Low findings | The full audit's low findings on safety and reliability (F-217 to F-226) | #111 | In review |
 | OPS-3 cosign on the VM | `vm-setup.sh` fetches a pinned, hash-checked cosign so the image signature is always checked (F-162) | #91 | Merged |
 
 ## Next up
