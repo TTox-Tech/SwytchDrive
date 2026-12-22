@@ -6,7 +6,9 @@ tenants, exit code 6 (policy blocked) and 7 (approval), and the Drive v3 calls.
 Knobs: FAKE_CRASH_EVERY=N fails every Nth exec with a network error;
 FAKE_LOSE_CREATE_REPLY_EVERY / FAKE_LOSE_COPY_REPLY_EVERY make the call but lose its answer;
 FAKE_SLOW_DOWN_EVERY=N answers every Nth exec with HTTP 429;
-FAKE_DROP_OFFER_EVERY=N withdraws every Nth ownership offer.
+FAKE_DROP_OFFER_EVERY=N withdraws every Nth ownership offer;
+FAKE_SPEED_LIMIT_EVERY=N answers every Nth exec like a RATE_LIMITED policy (exit 6, retry_after 1);
+FAKE_BAD_COPY=id,id damages the first copy of these files.
 """
 import fcntl, hashlib, json, os, sys
 
@@ -32,6 +34,11 @@ DRIVE_ACTIONS = {
 def pid_of(email):
     """Like Google: one permission id per person, the same on every file."""
     return "p-" + hashlib.sha1(email.encode()).hexdigest()[:6]
+
+
+def extras(body):
+    """The file fields a write may set besides its name and place."""
+    return {"modified" if k == "modifiedTime" else k: body[k] for k in ("modifiedTime", "description", "starred", "shortcutDetails") if k in body}
 
 
 def load():
@@ -178,6 +185,14 @@ def main():
         save(s)
         out({"status_code": 429, "message": "Rate Limit Exceeded"}, 4)  # refused, nothing done
 
+    held = int(os.environ.get("FAKE_SPEED_LIMIT_EVERY", "0"))
+    if held and s["calls"] % held == 0:
+        s["held"] = s.get("held", 0) + 1
+        save(s)
+        # The answer of swy 2.28.5 to a RATE_LIMITED policy.
+        out({"error": 'blocked by policy "sd-write-speed-limit": Slowing down', "category": "rate_limit",
+             "source": "policy", "retry_after": 1}, 6)
+
     if tool.startswith("gmail."):
         gmail(s, tool[len("gmail.users."):], f, t, me)
 
@@ -236,7 +251,8 @@ def main():
         res = {"files": [{**who(files[k]), "id": k, "name": files[k]["name"], "mimeType": files[k]["mime"], "parents": files[k]["parents"],
                           "quotaBytesUsed": str(files[k]["size"]), "md5Checksum": files[k]["md5"], "ownedByMe": True, "trashed": False,
                           "capabilities": {"canCopy": True}, "appProperties": files[k].get("app", {}),
-                          "modifiedTime": files[k].get("modified", "2026-01-01T00:00:00Z")} for k in page]}
+                          "modifiedTime": files[k].get("modified", "2026-01-01T00:00:00Z"),
+                          **{key: files[k][key] for key in ("description", "starred", "shortcutDetails") if files[k].get(key)}} for k in page]}
         if start + step < len(mine):
             res["nextPageToken"] = str(start + step)
         limit = int(os.environ.get("FAKE_MAX_BYTES", "0"))
@@ -251,7 +267,7 @@ def main():
     if action == "files.create":
         k = f"n{len(files)}"
         files[k] = {"name": body["name"], "mime": body["mimeType"], "parents": body.get("parents", ["rootB"]), "size": 0,
-                    "md5": None, "owner": me, "perms": {}, "pending": None, "app": body.get("appProperties", {})}
+                    "md5": None, "owner": me, "perms": {}, "pending": None, "app": body.get("appProperties", {}), **extras(body)}
         save(s)
         s["creates"] = s.get("creates", 0) + 1
         save(s)
@@ -324,6 +340,7 @@ def main():
             out({"data": {"id": fid, "trashed": True}})
         if "addParents" in f["param"]:
             x["parents"] = [f["param"]["addParents"]]
+        x.update(extras(body))
         x.setdefault("app", {}).update(body.get("appProperties", {}))
         save(s)
         out({"data": {"id": fid}})
@@ -343,6 +360,15 @@ def main():
         k = f"c{len(files)}"
         files[k] = dict(x, name=body["name"], parents=body["parents"], owner=me, perms={}, pending=None,
                         app=body.get("appProperties", {}))
+        # Like Drive: a copy gets a new date and no star unless the call says otherwise, and a
+        # Google file loses its description.
+        files[k].update({"modified": "2026-12-31T00:00:00Z", "starred": False})
+        if x["md5"] is None:
+            files[k].pop("description", None)
+        files[k].update(extras(body))
+        if fid in os.environ.get("FAKE_BAD_COPY", "").split(",") and fid not in s.setdefault("damaged", []):
+            s["damaged"].append(fid)
+            files[k]["md5"] = "damaged"
         save(s)
         lose = int(os.environ.get("FAKE_LOSE_COPY_REPLY_EVERY", "0"))
         if lose and s["calls"] % lose == 0:
