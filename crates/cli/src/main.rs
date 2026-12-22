@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use swytchdrive_core::redact::short_addresses;
 use swytchdrive_core::{
-    agent, approve, drive::{AccountInfo, Item, Role}, human_bytes, job::{Job, Status}, objects_gate, plan::{Action, Mode, Plan}, summary, vault, Ctx,
+    agent, approve, drive::{About, Item, Role, Storage}, human_bytes, job::{Job, Status}, objects_gate, plan::{Action, Mode, Plan}, summary, vault, Ctx,
 };
 
 fn main() {
@@ -82,14 +82,15 @@ fn load_scan(ctx: &Ctx) -> Result<Vec<Item>> {
 }
 
 /// Spec: `swytchdrive plan` prints a dry run. Same words and columns as the desktop Plan screen.
-fn print_plan(plan: &Plan, a: &AccountInfo, b: &AccountInfo, fit: &swytchdrive_core::plan::Fit) {
-    let quota = |x: &AccountInfo| match x.limit {
+fn print_plan(p: &swytchdrive_core::draft::Prepared) {
+    let (plan, fit) = (&p.plan, &p.fit);
+    let quota = |x: &Storage| match x.limit {
         Some(l) => format!("{} used / {}", human_bytes(x.usage), human_bytes(l)),
         None => format!("{} used", human_bytes(x.usage)),
     };
     println!("DRY RUN");
-    println!("A  {:<40} {:>24}", short_addresses(&a.email), quota(a));
-    println!("B  {:<40} {:>24}", short_addresses(&b.email), quota(b));
+    println!("A  {:<40} {:>24}", short_addresses(&p.source.email), quota(&p.storage.0));
+    println!("B  {:<40} {:>24}", short_addresses(&p.dest.email), quota(&p.storage.1));
     println!("B  free space {:>52}", fit.free.map(human_bytes).unwrap_or_else(|| "unlimited".into()));
     println!();
     println!("{:<24} {:<20} {:>8} {:>11}   REVIEW", "SOURCE", "METHOD", "ITEMS", "SIZE");
@@ -160,16 +161,17 @@ fn ask_tty(text: &str) -> Option<bool> {
     Some(matches!(answer.trim(), "y" | "Y" | "yes"))
 }
 
-fn show(role: Role, a: &AccountInfo) {
-    let free = a.free().map(human_bytes).unwrap_or_else(|| "unlimited".into());
+fn show(role: Role, about: &About) {
+    let full = about.storage();
+    let free = full.free().map(human_bytes).unwrap_or_else(|| "unlimited".into());
     println!(
         "{}: {}\n  {} · used {} (Drive {}, trash {}) · free {}",
         role.label(),
-        short_addresses(&a.email),
-        a.plan_label(),
-        human_bytes(a.usage),
-        human_bytes(a.usage_in_drive),
-        human_bytes(a.usage_in_trash),
+        short_addresses(&about.account().email),
+        full.plan_label(),
+        human_bytes(full.usage),
+        human_bytes(full.usage_in_drive),
+        human_bytes(full.usage_in_trash),
         free
     );
 }
@@ -364,7 +366,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Status => {
             let d = ctx.drive();
             for role in [Role::Source, Role::Dest] {
-                match d.account(role) {
+                match d.about(role) {
                     Ok(a) => show(role, &a),
                     Err(e) => println!("{}: not connected ({e})", role.label()),
                 }
@@ -439,7 +441,7 @@ fn run(cli: Cli) -> Result<()> {
                 return Ok(());
             }
             let (job, p) = swytchdrive_core::draft::from_spec(&ctx, &spec)?;
-            print_plan(&p.plan, &p.source, &p.dest, &p.fit);
+            print_plan(&p);
             println!("From spec {}\nPlan {} bound to spec {}", short_addresses(&spec.summary()), job.id, spec.fingerprint());
             println!("No account data changed. To start, run swytchdrive move.");
         }
@@ -464,7 +466,7 @@ fn run(cli: Cli) -> Result<()> {
                 plan.leave_out_others();
             }
             let p = swytchdrive_core::draft::prepare(&ctx, plan, &items)?;
-            print_plan(&p.plan, &p.source, &p.dest, &p.fit);
+            print_plan(&p);
             p.save(&ctx, None)?;
             println!("No account data changed. To start, run swytchdrive move.");
         }

@@ -38,6 +38,13 @@ pub struct AccountInfo {
     /// The id Google uses for this person in every permission.
     #[serde(default)]
     pub permission_id: Option<String>,
+    #[serde(flatten)]
+    pub storage: Storage,
+}
+
+/// How full an account is. No address or id in it, so it can be printed anywhere.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Storage {
     /// None means unlimited.
     pub limit: Option<u64>,
     pub usage: u64,
@@ -45,7 +52,30 @@ pub struct AccountInfo {
     pub usage_in_trash: u64,
 }
 
-impl AccountInfo {
+/// Google's one answer about an account: who it is and how full it is, read separately.
+pub struct About(Value);
+
+impl About {
+    pub fn account(&self) -> AccountInfo {
+        let user = &self.0["user"];
+        AccountInfo {
+            email: s(user, "emailAddress").to_lowercase(),
+            permission_id: Some(s(user, "permissionId")).filter(|p| !p.is_empty()),
+            storage: self.storage(),
+        }
+    }
+    pub fn storage(&self) -> Storage {
+        let q = &self.0["storageQuota"];
+        Storage {
+            limit: q.get("limit").map(|_| n(q, "limit")),
+            usage: n(q, "usage"),
+            usage_in_drive: n(q, "usageInDrive"),
+            usage_in_trash: n(q, "usageInDriveTrash"),
+        }
+    }
+}
+
+impl Storage {
     pub fn free(&self) -> Option<u64> {
         self.limit.map(|l| l.saturating_sub(self.usage))
     }
@@ -215,18 +245,14 @@ impl<'a> Drive<'a> {
     }
 
     pub fn account(&self, role: Role) -> Result<AccountInfo> {
-        let v = self
-            .exec(&self.m.about_get, role, Call { params: vec![("fields", "user(emailAddress,permissionId),storageQuota".into())], ..Default::default() })
-            .map_err(|e| anyhow!("{e}"))?;
-        let q = &v["storageQuota"];
-        Ok(AccountInfo {
-            email: s(&v["user"], "emailAddress").to_lowercase(),
-            permission_id: Some(s(&v["user"], "permissionId")).filter(|p| !p.is_empty()),
-            limit: q.get("limit").map(|_| n(q, "limit")),
-            usage: n(q, "usage"),
-            usage_in_drive: n(q, "usageInDrive"),
-            usage_in_trash: n(q, "usageInDriveTrash"),
-        })
+        Ok(self.about(role)?.account())
+    }
+
+    /// One call for both the account and its storage.
+    pub fn about(&self, role: Role) -> Result<About> {
+        self.exec(&self.m.about_get, role, Call { params: vec![("fields", "user(emailAddress,permissionId),storageQuota".into())], ..Default::default() })
+            .map(About)
+            .map_err(|e| anyhow!("{e}"))
     }
 
     /// Every file matching `q`, page by page. Read-only.

@@ -73,7 +73,7 @@ fn main() -> Result<()> {
                     .all(|e| e.action == Action::Copy && ids.contains(&e.item.id)),
             "Review scope or local holds"
         );
-        let fit = preview.fit(&b);
+        let fit = preview.fit(&b.storage);
         ensure!(fit.free.is_some() && fit.fits, "Check destination capacity");
         for (i, e) in selected.iter().enumerate() {
             println!("item{i} · {} · {} bytes", e.path, e.item.bytes);

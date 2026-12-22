@@ -215,7 +215,7 @@ pub(crate) async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<St
         if b.email.trim().is_empty() || a.email.eq_ignore_ascii_case(&b.email) {
             return Err("source and destination are the same account".into());
         }
-        let fit = p.fit(&b);
+        let fit = p.fit(&b.storage);
         let mut job = String::new();
         if fit.fits {
             if let Some(old) = Job::load(&c.data_dir).map_err(e)? {

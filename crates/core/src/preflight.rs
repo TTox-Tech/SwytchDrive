@@ -39,7 +39,7 @@ struct CopyPreview {
 fn preview(
     items: &[Item],
     rules: &[crate::studio::Rule],
-    dest: &crate::drive::AccountInfo,
+    dest: &crate::drive::Storage,
 ) -> Result<CopyPreview> {
     let mut plan = Plan::build(items, &[], Mode::Copy);
     let ids: std::collections::HashSet<_> = items.iter().map(|i| &i.id).collect();
@@ -140,14 +140,14 @@ impl Ctx {
             _ => None,
         };
         let copy_preview = match (all, &items) {
-            (true, Some(items)) => Some(preview(items, &crate::studio::Library::load(&self.data_dir)?.active, &dest)?),
+            (true, Some(items)) => Some(preview(items, &crate::studio::Library::load(&self.data_dir)?.active, &dest.storage)?),
             _ => None,
         };
         Ok(Report {
             copy_preview,
             workspace: workspace.to_owned(),
             production: config["mode"] == "production",
-            destination_free: dest.free(),
+            destination_free: dest.storage.free(),
             inventory,
         })
     }
@@ -171,14 +171,7 @@ mod tests {
             permission_ids: None,
             ..Default::default()
         };
-        let dest = crate::drive::AccountInfo {
-            email: "b".into(),
-            permission_id: None,
-            limit: None,
-            usage: 0,
-            usage_in_drive: 0,
-            usage_in_trash: 0,
-        };
+        let dest = crate::drive::Storage::default();
         let result = preview(std::slice::from_ref(&file), &[], &dest).unwrap();
         assert_eq!((result.eligible, result.bytes, result.fits), (1, 15, None));
         assert!(preview(&[file.clone(), file], &[], &dest).is_err());
