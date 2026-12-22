@@ -90,7 +90,7 @@ function paintProgress() {
     : stuck >= 60 ? t("move.slow", { m: Math.floor(stuck / 60) }) : resumedFrom ? t("move.resumedFrom", { n: n(resumedFrom), before: n(resumedFrom - 1) }) : "";
 }
 
-function itemDetail(r) {
+export function itemDetail(r) {
   const [name, folder] = splitPath(r.path);
   const rows = [["scan.status", statusChip(r.status)], ["move.folder", folder || t("move.top")], r.action === "skip" ? null : ["scan.method", t(`method.${r.action}`)], ["scan.size", r.size],
     ["move.checksum", t(r.checksum ? "move.checksumYes" : "move.checksumNo")], r.note ? ["move.note", r.note] : null, ["move.itemId", el("code", {}, r.id)]].filter(Boolean);

@@ -1,85 +1,58 @@
-import { button, busy, dialog, el, quiet, say } from "../ui.js";
+// Saved pairs: two Google addresses that belong together. A pair never holds a sign-in.
+import { el, button, quiet, busy, head, table, notice, dialog, say } from "../ui.js";
+import { S } from "../state.js";
+import { go } from "../app.js";
+import { addAccount } from "../addaccount.js";
+import { t } from "../strings.js";
 
-// Only fill the sign-in form. Connected accounts require an explicit change.
-export async function openPairs(main, fields) {
-  if (main.querySelector(".accounts [aria-busy=true]")) {
-    say("Finish or cancel sign-in before choosing a preset.", true);
-    return;
-  }
-  const content = el("div", { className: "field pairbook" }, "Opening encrypted presets…");
-  const modal = dialog({ title: "Drive presets", body: content });
-  const current = () => main.isConnected && modal.open && content.isConnected;
-  let book;
-  try { book = await quiet("drive_pairs"); }
-  catch { content.textContent = "Cannot open presets. Check your workspace and local key."; return; }
-  if (!current()) return;
-  const status = el("p", { role: "status", className: "small" });
+const EMAIL = /^[^@\s]+@[^@\s]+$/;
+const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
 
-  function use(pair) {
-    if (!current()) return;
-    const addresses = [pair.source, pair.dest];
-    const conflict = fields.findIndex((field, i) => field.disabled && field.value.toLowerCase() !== addresses[i].toLowerCase());
-    if (conflict !== -1) {
-      status.textContent = "Account " + (conflict ? "B" : "A") + " differs. Close presets, choose Change account, then reopen this preset.";
-      return;
-    }
-    fields.forEach((field, i) => {
-      if (!field.disabled) {
-        field.value = addresses[i];
-        field.removeAttribute("aria-invalid");
-        try { sessionStorage.removeItem("drive-email-" + (i ? "dest" : "source")); } catch { /* Storage disabled. */ }
-      }
-    });
-    modal.close();
-    say(fields.every(f => f.disabled) ? "Both accounts already match." : "Check the addresses and connect each missing account.");
-    fields.find(f => !f.disabled)?.focus();
-  }
-
-  async function save(event, index, pair) {
-    await busy(event.currentTarget, async () => {
-      try {
-        book = await quiet("save_drive_pair", { workspaceName: book.workspace, revision: book.revision, index, pair });
-        if (current()) list("Saved locally.");
-      } catch {
-        status.textContent = "Could not save. Check the name and addresses, or reopen presets when no job is running.";
-      }
-    });
-  }
-
-  function edit(index, initial) {
-    const name = el("input", { maxLength: 64, value: initial.name, autocomplete: "off" });
-    const email = value => el("input", { type: "email", value, maxLength: 254, autocomplete: "off" });
-    const a = email(initial.source), b = email(initial.dest);
-    const field = (label, input) => el("label", { className: "field" }, label, input);
-    status.textContent = "";
-    content.replaceChildren(field("Preset name", name), field("Source email", a), field("Destination email", b),
-      status, el("div", { className: "row" }, button("Back", () => list()), button("Save preset", event => {
-        const pair = { name: name.value.trim(), source: a.value.trim(), dest: b.value.trim(), archived: false };
-        if (!pair.name || book.pairs.some((p, i) => i !== index && p.name.toLowerCase() === pair.name.toLowerCase())) {
-          status.textContent = "Choose a unique preset name."; return name.focus();
-        }
-        if (!pair.source || !pair.dest || !a.validity.valid || !b.validity.valid || pair.source.toLowerCase() === pair.dest.toLowerCase()) {
-          status.textContent = "Enter two different email addresses."; return;
-        }
-        return save(event, index, pair);
-      }, { primary: true })));
-    name.focus();
-  }
-
-  function list(message = "") {
-    status.textContent = message;
-    content.replaceChildren(el("p", { className: "quiet" }, "Encrypted on this device · " + book.workspace +
-      ". Presets fill sign-in fields only. Review each account before connecting."),
-      button("New preset", () => edit(null, { name: "", source: fields[0].value, dest: fields[1].value }), { primary: true }), status);
-    const archived = el("details", {}, el("summary", {}, "Archived presets"));
-    book.pairs.forEach((pair, index) => {
-      const toggle = button(pair.archived ? "Restore" : "Archive", event => save(event, index, { ...pair, archived: !pair.archived }));
-      const actions = pair.archived ? [toggle] : [button("Use preset", () => use(pair)),
-        button("Edit", () => edit(index, pair)), button("Duplicate", () => edit(null, { ...pair, name: "" })), toggle];
-      (pair.archived ? archived : content).append(el("section", { className: "panel" }, el("strong", {}, pair.name),
-        el("p", { className: "small" }, pair.source, " → ", pair.dest), el("div", { className: "row" }, ...actions)));
-    });
-    if (archived.childElementCount > 1) content.append(archived);
-  }
-  list();
+/** Sign in whatever is missing or different, one side at a time, then open Connect. */
+function use(pair) {
+  const side = ["source", "dest"].find(s => !same(S.accounts[s]?.email, pair[s]));
+  if (!side) { say(t("pairs.ready")); return go("connect"); }
+  addAccount({ side, email: pair[side], done: () => use(pair) });
 }
+
+export default {
+  async render(main) {
+    const book = await quiet("drive_pairs").catch(() => null);
+    if (!main.isConnected) return;
+    if (!book) { main.append(head(t("nav.pairs")), notice(t("pairs.failed"), "error")); return; }
+    const save = (index, pair) => quiet("save_drive_pair", { workspaceName: book.workspace, revision: book.revision, index, pair })
+      .then(() => go("pairs", { focus: false }), () => { throw t("pairs.notSaved"); });
+
+    const edit = (index, pair) => {
+      const field = (key, value, props) => { const input = el("input", { value, autocomplete: "off", ...props }); return [input, el("label", { className: "field" }, el("span", {}, t(key)), input)]; };
+      const [name, nameRow] = field("accounts.name", pair.name, { maxLength: 64 });
+      const [from, fromRow] = field("connect.from", pair.source, { type: "email", maxLength: 254 });
+      const [to, toRow] = field("connect.to", pair.dest, { type: "email", maxLength: 254 });
+      const out = el("p", { role: "status", className: "small bad" });
+      const store = (next, at = index) => async ev => busy(ev.currentTarget, async () => {
+        try { await save(at, next()); d.close(); } catch (e) { out.textContent = String(e); }
+      });
+      const typed = () => {
+        const next = { name: name.value.trim(), source: from.value.trim(), dest: to.value.trim(), archived: false };
+        if (!next.name || book.pairs.some((p, i) => i !== index && same(p.name, next.name))) throw t("pairs.badName");
+        if (!EMAIL.test(next.source) || !EMAIL.test(next.dest) || same(next.source, next.dest)) throw t("pairs.badEmails");
+        return next;
+      };
+      const d = dialog({ title: index === null ? t("pairs.new") : pair.name, body: [nameRow, fromRow, toRow, out], actions: [button(t("connect.cancel"), () => d.close()),
+        ...(index === null ? [] : [button(t("pairs.archive"), store(() => ({ ...pair, archived: true })), { flat: true }), button(t("pairs.duplicate"), () => edit(null, { ...pair, name: "" }), { flat: true })]),
+        button(t("pairs.save"), store(typed), { primary: true })] });
+      name.focus();
+    };
+    const blank = () => edit(null, { name: "", source: S.accounts.source?.email ?? "", dest: S.accounts.dest?.email ?? "" });
+    const list = archived => book.pairs.map((pair, i) => [pair, i]).filter(([p]) => !!p.archived === archived);
+    const cells = ([pair, i], ...last) => [last[0], { note: pair.source }, { note: pair.dest }, last[1]];
+    const heads = [t("accounts.name"), t("connect.from"), t("connect.to"), ""];
+    main.append(head(t("nav.pairs"), null, null, button(t("pairs.new"), blank, { primary: true })));
+    const live = list(false), old = list(true);
+    if (!live.length) main.append(el("div", { className: "blank" }, el("h2", {}, t("pairs.none")), el("p", { className: "quiet" }, t("pairs.noneText"))));
+    else main.append(el("div", { className: "plain" }, table(heads, live.map(x => cells(x, el("button", { type: "button", className: "link rowname", onclick: () => edit(x[1], x[0]) }, x[0].name),
+      button(t("pairs.use"), () => use(x[0])))), t("nav.pairs"))), el("p", { className: "quiet small" }, t("pairs.note")));
+    if (old.length) main.append(el("details", { className: "stay" }, el("summary", {}, t("pairs.archived")), el("div", { className: "plain" }, table(heads, old.map(x => cells(x, x[0].name,
+      button(t("pairs.restore"), ev => busy(ev.currentTarget, () => save(x[1], { ...x[0], archived: false }).catch(e => say(String(e), true)))))), t("pairs.archived")))));
+  },
+};

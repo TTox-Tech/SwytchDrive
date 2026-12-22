@@ -140,7 +140,7 @@ export default {
     if (opts.rescan === "fresh" || (opts.rescan && !S.scan)) return scan(main, opts.rescan === "fresh");
     if (!S.scan) {
       main.append(head(moveName()), el("div", { className: "blank" }, el("h2", {}, t("scan.emptyTitle")), el("p", { className: "quiet" }, t("scan.emptyText", { who: S.accounts.source.email })),
-        el("div", { className: "actions" }, button(t("scan.start", { who: S.accounts.source.email }), () => { main.replaceChildren(); scan(main); }, { primary: true }), button(t("scan.sample"), () => go("rehearsal"))),
+        el("div", { className: "actions" }, button(t("scan.start", { who: S.accounts.source.email }), () => { main.replaceChildren(); scan(main); }, { primary: true }), button(t("scan.sample"), () => go("try"))),
         el("small", {}, t("scan.cost"))));
       return;
     }
@@ -164,7 +164,7 @@ export default {
     main.append(el("div", { className: "underline" },
       el("span", {}, picked.length ? plural("scan.total", picked.length, { n: n(picked.length), files: n(picked.reduce((s, x) => s + x.files - x.restricted, 0)) }) : t("scan.hint")),
       S.scan.restricted ? el("small", {}, t("scan.stay")) : null,
-      S.picked.size ? button(t("scan.testRules"), () => go("studio", { tab: "Impact" }), { flat: true }) : null),
+      S.picked.size ? button(t("scan.testRules"), () => go("rule", { rule: null }), { flat: true }) : null),
       S.scan.month_calls ? el("p", { className: "quiet small" }, t("scan.calls", { n: S.scan.calls ? n(S.scan.calls) : "0", month: n(S.scan.month_calls) })) : "");
     if (opts.search != null) { search.value = opts.search; search.focus(); }
   },

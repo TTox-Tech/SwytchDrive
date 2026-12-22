@@ -1,16 +1,16 @@
 // First run, one question per step: sign in to Swytchcode, then choose how you want to work.
 // Workspace, device details and the agent's own controls live in Settings. Google accounts and
 // storage are connected inside the app, by chat or on Connect.
-import { el, button, call, quiet, busy, dialog } from "../ui.js";
+import { el, button, quiet, busy, dialog, toggle } from "../ui.js";
 import { S, setAssistant, setMode } from "../state.js";
-import { gatewayCheck, autoStartHermes, chatOn, privateNamesSwitch, seesLine } from "../gateway.js";
+import { AGENTS, connectAgent, autoStartHermes, chatOn, hideNames, seesLine } from "../gateway.js";
 import { go } from "../app.js";
 import { t } from "../strings.js";
 
-const AGENTS = { hermes: "Hermes", openclaw: "OpenClaw" };
 const signedIn = d => !!(d?.session || d?.token || d?.environment);
 // These come from the app in plain words. Anything else could carry details, so it is not shown.
 const SAFE = /^(Workspace selection failed|Check the API key format|Project setup failed|Check the project workspace|Tenant status failed|Unlock credential storage|Device busy)\./;
+export const setupProblem = e => SAFE.test(String(e)) || String(e) === t("setup.incomplete") ? String(e) : t("setup.prepFailed");
 
 export default {
   async render(main) {
@@ -110,7 +110,7 @@ export default {
       } catch (e) {
         const why = String(e);
         if (why.startsWith("Policy pack differs.")) return rules(token);
-        const text = SAFE.test(why) || why === t("setup.incomplete") ? why : t("setup.prepFailed");
+        const text = setupProblem(why);
         if (token) return apiKey(text);
         show("setup.prepFailTitle", text, button(t("setup.again"), () => prepare(null), { primary: true }), button(t("setup.otherAccount"), signOut, { flat: true }));
       }
@@ -148,7 +148,7 @@ export default {
       const sees = el("p", { className: "small quiet", id: "agent-sees" }, seesLine());
       const agentic = radio("agentic", "setup.withAgent", "setup.withAgentText",
         el("div", { className: "more" }, el("label", { className: "row" }, el("span", { className: "quiet small" }, t("setup.agent")), which),
-          el("details", {}, el("summary", {}, t("setup.sees")), sees, privateNamesSwitch(() => (sees.textContent = seesLine())))));
+          el("details", {}, el("summary", {}, t("setup.sees")), sees, el("label", { className: "row" }, toggle(t("agent.hide"), S.privateNames, async on => { await hideNames(on); sees.textContent = seesLine(); }), el("span", { className: "small" }, t("agent.hide"))))));
       const page = show("setup.modeTitle", t("setup.modeText"), el("div", { className: "options", role: "radiogroup", ariaLabel: t("setup.modeTitle") }, agentic, radio("manual", "setup.manual", "setup.manualText")),
         button(t("setup.open"), ev => busy(ev.currentTarget, async () => {
           const manual = page.querySelector("[name=work]:checked").value === "manual";
@@ -168,13 +168,10 @@ export default {
       return !!h?.installed && !!(h.gemini || h.signed_in);
     };
     const connect = which => {
-      const key = el("input", { type: "password", autocomplete: "off", ariaLabel: "Assistant gateway key" });
-      const gateway = gatewayCheck(key, { inSetup: true });
-      gateway.select(which);
-      show(which === "hermes" ? "setup.hermesTitle" : "setup.openclawTitle", t(which === "hermes" ? "setup.hermesText" : "setup.openclawText"), gateway.field,
+      const agent = connectAgent(which), out = el("p", { role: "status", className: "small bad" });
+      show(which === "hermes" ? "setup.hermesTitle" : "setup.openclawTitle", t(which === "hermes" ? "setup.hermesText" : "setup.openclawText"), agent.view, out,
         button(t("setup.open"), ev => busy(ev.currentTarget, async () => {
-          if (key.value.trim()) await call("save_agent_key", { which, key: key.value });
-          key.value = "";
+          try { await agent.save(); } catch (e) { out.textContent = String(e); return; }
           finish(which);
         }), { primary: true }), button(t("setup.back"), mode, { flat: true }), foot(t("setup.later")));
     };
