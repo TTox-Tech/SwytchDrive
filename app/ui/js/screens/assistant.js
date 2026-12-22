@@ -296,19 +296,20 @@ export function mountChat(host) {
         r.large ? el("p", { className: "warn" }, t("chat.large")) : null,
         el("small", {}, t("chat.approveNote")),
         el("div", { className: "actions" },
-          button(t("chat.approve"), ev => r.large ? confirmLarge(ev.currentTarget, r) : decide(ev.currentTarget, true), { primary: true, disabled: S.running }),
-          button(t("chat.deny"), ev => decide(ev.currentTarget, false)),
+          button(t("chat.approve"), ev => r.large ? confirmLarge(ev.currentTarget, r) : decide(ev.currentTarget, r, true), { primary: true, disabled: S.running }),
+          button(t("chat.deny"), ev => decide(ev.currentTarget, r, false)),
           button(t("plan.review"), () => go("plan", { review: true }), { flat: true })));
       box.setAttribute("aria-label", t("chat.request"));
       thread.append(box);
     }
     if (C.policy) {
-      const box = card(C.policy.name,
-        el("ul", {}, ...C.policy.lines.map(line => el("li", {}, line))),
+      const p = C.policy;
+      const box = card(p.name,
+        el("ul", {}, ...p.lines.map(line => el("li", {}, line))),
         el("small", {}, t("chat.policyNote")),
         el("div", { className: "actions" },
-          button(t("chat.policyOn"), ev => decidePolicy(ev.currentTarget, true), { primary: true, disabled: S.running }),
-          button(t("chat.deny"), ev => decidePolicy(ev.currentTarget, false)),
+          button(t("chat.policyOn"), ev => decidePolicy(ev.currentTarget, p, true), { primary: true, disabled: S.running }),
+          button(t("chat.deny"), ev => decidePolicy(ev.currentTarget, p, false)),
           button(t("chat.workRules"), () => go("rules"), { flat: true })));
       box.setAttribute("aria-label", t("chat.proposal"));
       thread.append(box);
@@ -338,29 +339,32 @@ export function mountChat(host) {
       el("p", {}, t("chat.largePlan", { plan: r.fingerprint })),
     ], actions: [
       button(t("chat.cancel"), () => d.close()),
-      button(t("chat.largeYes", { items: counted(r.items_left, "item") }), () => { d.close(); decide(btn, true, true); }, { primary: true }),
+      button(t("chat.largeYes", { items: counted(r.items_left, "item") }), () => { d.close(); decide(btn, r, true, true); }, { primary: true }),
     ] });
   };
-  const decide = (btn, approve, confirmedLarge = false) => busy(btn, async () => {
+  // `seen` is the request this card drew. If the assistant replaced it since, the backend
+  // refuses, and the new request is shown instead.
+  const decide = (btn, seen, approve, confirmedLarge = false) => busy(btn, async () => {
     try {
-      const fingerprint = C.request?.fingerprint ?? "";
-      const plan = await quiet("agent_request_decide", { approve, confirmedLarge });
+      const plan = await quiet("agent_request_decide", { approve, seen, confirmedLarge });
       C.request = null;
-      note(approve ? t("chat.approved", { plan: fingerprint }) : t("chat.denied"), true);
+      note(approve ? t("chat.approved", { plan: seen.fingerprint }) : t("chat.denied"), true);
       paintAll();
       if (plan) { await startApproved(plan); C.moved = C.chatId; paintAll(); }
     } catch (e) {
       if (!C.request) { C.status = t("chat.notStarted"); paintAll(); return; }  // approved, but the start failed
+      if (String(e).includes("replaced its request")) { C.request = null; C.status = t("chat.replaced"); return checkRequest(); }
       C.request = null;
       C.status = String(e).includes("plan changed") ? t("chat.planChanged") : t("chat.noAnswer");
       paintAll();
     }
   });
-  const decidePolicy = (btn, activate) => busy(btn, async () => {
+  const decidePolicy = (btn, seen, activate) => busy(btn, async () => {
     try {
-      const count = await quiet("policy_request_decide", { activate });
+      const count = await quiet("policy_request_decide", { activate, seen });
       note(activate ? plural("chat.rulesOn", count) : t("chat.rulesDenied"), true);
     } catch (e) {
+      if (String(e).includes("replaced its request")) { C.policy = null; C.status = t("chat.replaced"); return checkRequest(); }
       C.status = String(e).includes("changed") ? t("chat.rulesStale") : t("chat.rulesNoAnswer");
     }
     C.policy = null;

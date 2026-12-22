@@ -1056,14 +1056,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Move { wait } => {
             let mut job = Job::load(&ctx.data_dir)?.context("no plan; run `swytchdrive plan` first")?;
             if let Some(tg) = approve::Telegram::load()? {
-                let p = job.progress();
-                let summary = format!(
-                    "SwytchDrive wants to move {} items ({} left) from {} to {}.",
-                    p.total,
-                    p.total - p.done,
-                    job.source_email,
-                    job.dest_email
-                );
+                let summary = format!("SwytchDrive move request. {}", approve::describe(&job));
                 let fp = approve::fingerprint(&job);
                 eprintln!("Waiting for Approve on Telegram (plan {fp}, 10 min)...");
                 match tg.ask(&summary, &fp, std::time::Duration::from_secs(600))? {

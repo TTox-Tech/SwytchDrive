@@ -66,6 +66,8 @@ impl PolicyRequest {
                 for r in &req.rules {
                     r.check()?;
                 }
+                // The card shows `lines`, Activate uses `rules`: they must say the same.
+                ensure!(req.lines.iter().eq(req.rules.iter().map(|r| r.describe()).collect::<Vec<_>>().iter()), "Invalid policy request");
                 Ok(Some(req))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -81,9 +83,11 @@ impl PolicyRequest {
     }
 
     /// The person's Activate. Caller holds the writer lease. Valid only if the local rules did
-    /// not change since the assistant asked. Returns how many rules were turned on.
-    pub fn approve(dir: &Path) -> Result<usize> {
+    /// not change since the assistant asked. `seen` is the proposal on the card. Returns how many
+    /// rules were turned on.
+    pub fn approve(dir: &Path, seen: &Self) -> Result<usize> {
         let req = Self::load(dir)?.context("No policy proposal is waiting.")?;
+        ensure!(req == *seen, "{REPLACED}");
         Self::clear(dir)?;
         let mut library = crate::studio::Library::load(dir)?;
         ensure!(library.revision == req.revision, "Local rules changed after the assistant asked. Ask for a new proposal.");
@@ -203,6 +207,10 @@ impl AskRequest {
     }
 }
 
+/// The assistant can replace its request while a card is on screen. An answer counts only for
+/// the request the person was looking at.
+const REPLACED: &str = "The assistant replaced its request. Review the new one.";
+
 /// A move the assistant asked for. Only a person can turn it into a running job.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct MoveRequest {
@@ -247,9 +255,10 @@ impl MoveRequest {
     }
 
     /// The person's Approve. Valid only for the exact saved job the assistant asked about, and
-    /// for a large move only with the second confirmation.
-    pub fn approve(dir: &Path, confirmed_large: bool) -> Result<String> {
+    /// for a large move only with the second confirmation. `seen` is the request on the card.
+    pub fn approve(dir: &Path, seen: &Self, confirmed_large: bool) -> Result<String> {
         let req = Self::load(dir)?.context("No move request is waiting.")?;
+        ensure!(req == *seen, "{REPLACED}");
         ensure!(!req.large || confirmed_large, "This is a large move. Confirm it a second time to start it.");
         let job = Job::load(dir)?.context("No saved plan.")?;
         Self::clear(dir)?;
@@ -744,7 +753,6 @@ fn spec_name(ctx: &Ctx, job: &Job) -> Option<String> {
 fn request_move(ctx: &Ctx, plan_id: &str) -> Result<Value> {
     let job = Job::load(&ctx.data_dir)?.context("No saved plan. Draft one first.")?;
     ensure!(job.id == plan_id, "That plan is no longer the saved plan. Check status.");
-    let p = job.progress();
     let (items_left, bytes_left) = crate::agent_guard::left(&job);
     let req = MoveRequest {
         items_left,
@@ -754,12 +762,9 @@ fn request_move(ctx: &Ctx, plan_id: &str) -> Result<Value> {
         job_id: job.id.clone(),
         fingerprint: crate::approve::fingerprint(&job),
         summary: format!(
-            "{}Copy {} items ({} left) from {} to {}.",
+            "{}{}",
             spec_name(ctx, &job).map(|n| format!("{n}: ")).unwrap_or_default(),
-            p.total,
-            p.total - p.done,
-            job.source_email,
-            job.dest_email
+            crate::approve::describe(&job)
         ),
         at: crate::audit::now(),
     };
@@ -866,21 +871,28 @@ mod tests {
         std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
         let dir = std::env::temp_dir().join(format!("sd-mcp-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(MoveRequest::approve(&dir, false).is_err());
+        assert!(MoveRequest::approve(&dir, &MoveRequest::default(), false).is_err());
         let plan = Plan::build(&[], &[], Mode::Copy);
         let job = Job::new(&plan, "a", "b");
         job.save(&dir).unwrap();
         let req = MoveRequest { job_id: job.id.clone(), fingerprint: crate::approve::fingerprint(&job), summary: String::new(), at: crate::audit::now(), ..Default::default() };
         std::fs::write(dir.join(REQUEST), serde_json::to_vec(&req).unwrap()).unwrap();
-        assert_eq!(MoveRequest::approve(&dir, false).unwrap(), job.id);
+        // The assistant swaps the request while the card is open: the answer to the old card
+        // starts nothing, and the new request stays for review.
+        let shown = MoveRequest { job_id: "earlier".into(), fingerprint: "earlier".into(), ..req.clone() };
+        assert!(MoveRequest::approve(&dir, &shown, true).unwrap_err().to_string().contains("replaced its request"));
+        assert_eq!(MoveRequest::load(&dir).unwrap().unwrap(), req);
+        assert_eq!(MoveRequest::approve(&dir, &req, false).unwrap(), job.id);
         // A large move needs the second confirmation, and a refused Approve keeps the card.
-        std::fs::write(dir.join(REQUEST), serde_json::to_vec(&MoveRequest { large: true, ..req.clone() }).unwrap()).unwrap();
-        assert!(MoveRequest::approve(&dir, false).unwrap_err().to_string().contains("second time"));
+        let large = MoveRequest { large: true, ..req.clone() };
+        std::fs::write(dir.join(REQUEST), serde_json::to_vec(&large).unwrap()).unwrap();
+        assert!(MoveRequest::approve(&dir, &large, false).unwrap_err().to_string().contains("second time"));
         assert!(MoveRequest::load(&dir).unwrap().is_some());
-        assert_eq!(MoveRequest::approve(&dir, true).unwrap(), job.id);
+        assert_eq!(MoveRequest::approve(&dir, &large, true).unwrap(), job.id);
         assert!(MoveRequest::load(&dir).unwrap().is_none());
-        std::fs::write(dir.join(REQUEST), serde_json::to_vec(&MoveRequest { fingerprint: "old".into(), ..req }).unwrap()).unwrap();
-        assert!(MoveRequest::approve(&dir, false).is_err());
+        let old = MoveRequest { fingerprint: "old".into(), ..req };
+        std::fs::write(dir.join(REQUEST), serde_json::to_vec(&old).unwrap()).unwrap();
+        assert!(MoveRequest::approve(&dir, &old, false).is_err());
         assert!(MoveRequest::load(&dir).unwrap().is_none());
         std::fs::remove_dir_all(dir).unwrap();
         match previous {
@@ -899,7 +911,6 @@ mod tests {
         let tools = tools();
         let names: Vec<_> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert!(names.contains(&"draft_policy_preset") && !names.iter().any(|n| n.contains("retire") || n.contains("delete")));
-        assert!(PolicyRequest::approve(&dir).is_err());
         let rules: Vec<crate::studio::Rule> = serde_json::from_value(json!([
             {"name": "No videos", "folder": "", "type": "MP4", "action": "Any", "effect": "Block"},
             {"name": "Finance review", "folder": "Finance", "type": "Any", "action": "Any", "effect": "Review"}])).unwrap();
@@ -907,15 +918,21 @@ mod tests {
         assert!(serde_json::from_value::<crate::studio::Rule>(json!({"name": "x", "folder": "", "type": "Any", "action": "Any", "effect": "Allow"})).unwrap().check().is_err());
         let req = PolicyRequest { name: "Demo".into(), lines: rules.iter().map(|r| r.describe()).collect(), rules, revision: String::new(), at: crate::audit::now() };
         assert_eq!(req.lines[0], "No videos: Block MP4 files anywhere (any action)");
+        assert!(PolicyRequest::approve(&dir, &req).is_err());
         std::fs::write(dir.join(POLICY_REQUEST), serde_json::to_vec(&req).unwrap()).unwrap();
-        assert_eq!(PolicyRequest::approve(&dir).unwrap(), 2);
+        let shown = PolicyRequest { rules: req.rules[..1].to_vec(), ..req.clone() };
+        assert!(PolicyRequest::approve(&dir, &shown).unwrap_err().to_string().contains("replaced its request"));
+        assert_eq!(PolicyRequest::approve(&dir, &req).unwrap(), 2);
         assert!(PolicyRequest::load(&dir).unwrap().is_none());
         let library = crate::studio::Library::load(&dir).unwrap();
         assert_eq!(library.active.len(), 2);
         // A proposal made against old rules is refused and removed.
         std::fs::write(dir.join(POLICY_REQUEST), serde_json::to_vec(&req).unwrap()).unwrap();
-        assert!(PolicyRequest::approve(&dir).is_err());
+        assert!(PolicyRequest::approve(&dir, &req).is_err());
         assert!(PolicyRequest::load(&dir).unwrap().is_none());
+        // The words on the card must be the rules that get turned on.
+        std::fs::write(dir.join(POLICY_REQUEST), serde_json::to_vec(&PolicyRequest { lines: vec!["Block nothing".into()], ..req }).unwrap()).unwrap();
+        assert!(PolicyRequest::load(&dir).is_err());
         std::fs::remove_dir_all(dir).unwrap();
         match previous {
             Some(v) => std::env::set_var("SWYTCHDRIVE_PASSPHRASE", v),
