@@ -32,7 +32,8 @@ const paintAll = () => { for (const p of [...painters]) p(); };
 // While a reply is pending, every status line shows how long it has been waiting.
 const statuses = new Set();
 const waited = () => C.busy && C.since ? ` ${Math.round((Date.now() - C.since) / 1000)} s` : "";
-const tick = () => { for (const s of [...statuses]) s.isConnected ? (s.firstChild ? s.firstChild.textContent = C.status + waited() : null) : statuses.delete(s); };
+const statusLine = () => C.status + waited() + (C.queued ? ` ${t("chat.queued", { name: NAMES[S.assistant] || t("chat.agent") })}` : "");
+const tick = () => { for (const s of [...statuses]) s.isConnected ? (s.firstChild ? s.firstChild.textContent = statusLine() : null) : statuses.delete(s); };
 setInterval(() => { if (!C.busy) return; tick(); if (C.live?.trace.some(s => s.status === "running")) paintAll(); }, 1000);
 function useChat(key) {
   if (C.key === key) return;
@@ -241,7 +242,7 @@ export function mountChat(host) {
     paintTop();
     paintAsk();
     paintHealth();
-    status.firstChild.textContent = C.status + waited() + (C.queued ? ` ${t("chat.queued", { name: name || t("chat.agent") })}` : "");
+    status.firstChild.textContent = statusLine();
     status.lastChild.hidden = !C.busy;
     status.hidden = !C.busy && !C.status && !C.queued;
     sendButton.hidden = pickButton.hidden = C.busy;
