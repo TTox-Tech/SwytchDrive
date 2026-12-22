@@ -836,13 +836,14 @@ async fn agent_request() -> R<Option<swytchdrive_core::mcp::MoveRequest>> {
 
 /// The person's answer to the assistant's request. Approve returns the plan id to pass to
 /// `start_move`, which still asks Telegram when it is set up. Deny just removes the request.
+/// `seen` is the request the card showed; if the assistant replaced it since, nothing starts.
 #[tauri::command]
-async fn agent_request_decide(approve: bool, confirmed_large: Option<bool>) -> R<Option<String>> {
+async fn agent_request_decide(approve: bool, seen: swytchdrive_core::mcp::MoveRequest, confirmed_large: Option<bool>) -> R<Option<String>> {
     blocking(move || {
         let c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         if approve {
-            swytchdrive_core::mcp::MoveRequest::approve(&c.data_dir, confirmed_large.unwrap_or(false)).map(Some).map_err(e)
+            swytchdrive_core::mcp::MoveRequest::approve(&c.data_dir, &seen, confirmed_large.unwrap_or(false)).map(Some).map_err(e)
         } else {
             swytchdrive_core::mcp::MoveRequest::clear(&c.data_dir).map(|_| None).map_err(e)
         }
@@ -861,7 +862,7 @@ async fn policy_request() -> R<Option<swytchdrive_core::mcp::PolicyRequest>> {
 /// The person's answer to a policy preset the assistant proposed. Activate turns on exactly
 /// those rules (only restrictions); Deny removes the proposal.
 #[tauri::command]
-async fn policy_request_decide(activate: bool, app: tauri::AppHandle) -> R<usize> {
+async fn policy_request_decide(activate: bool, seen: swytchdrive_core::mcp::PolicyRequest, app: tauri::AppHandle) -> R<usize> {
     blocking(move || {
         let state = app.state::<AppState>();
         if state.running.load(Ordering::SeqCst) {
@@ -870,7 +871,7 @@ async fn policy_request_decide(activate: bool, app: tauri::AppHandle) -> R<usize
         let c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         if activate {
-            swytchdrive_core::mcp::PolicyRequest::approve(&c.data_dir).map_err(e)
+            swytchdrive_core::mcp::PolicyRequest::approve(&c.data_dir, &seen).map_err(e)
         } else {
             swytchdrive_core::mcp::PolicyRequest::clear(&c.data_dir).map(|_| 0).map_err(e)
         }
@@ -898,7 +899,7 @@ fn start_move(plan: String, app: tauri::AppHandle, state: State<'_, AppState>) -
                 let fp = swytchdrive_core::approve::fingerprint(&job);
                 p.current = format!("Waiting for Approve on Telegram (plan {fp})");
                 let _ = app.emit("progress", &p);
-                let summary = format!("SwytchDrive wants to move {} items ({} left) from {} to {}.", p.total, p.total - p.done, job.source_email, job.dest_email);
+                let summary = format!("SwytchDrive move request. {}", swytchdrive_core::approve::describe(&job));
                 match tg.ask(&summary, &fp, std::time::Duration::from_secs(600))? {
                     swytchdrive_core::approve::Decision::Approved => {}
                     d => anyhow::bail!("not approved ({d:?}); nothing was moved"),

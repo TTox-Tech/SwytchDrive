@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-180 | 2026-12-22 | Approve started whatever request was on disk, not the one on the card | Full audit of `main` (H2, M9) |
 | F-179 | 2026-12-22 | Taking the read shares back after a copy could also remove access B had before the move | Full audit of `main` (H1, M1) |
 | F-178 | 2026-12-22 | README and STATE were merged with conflict markers in them | Review of `main` after #83 |
 | F-162 | 2026-12-22 | The VM ran the desktop image without checking its signature, because nothing installed cosign | Gap audit (OPS-3 follow-up) |
@@ -176,6 +177,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-180 · Approve was not tied to the card
+- **Cause.** The window sent only "yes". If the assistant saved a second plan and request between drawing the card and the click, the click approved the second one. Rule suggestions had the same gap. The card and Telegram also said "Copy" or "move" for ownership transfers.
+- **Fix.** The window sends back the request it drew, and the backend refuses when it is not the one on disk. The new request stays and is shown for review. A rule suggestion must describe exactly the rules it turns on. The card and Telegram now name the method, the count, the size left and both accounts.
+- **Regression check.** Core tests swap a request and a rule suggestion under an open card. `tests/desktop_smoke.py` swaps one at the click: nothing starts and the new card is on screen.
+- **Lesson.** An approval has to carry what was approved.
 
 ### F-179 · Share cleanup removed access B already had
 - **Cause.** Google's permission id names the person, not the share, so our share and an older one on the same file look the same. The cleanup deleted by id. One failed copy also stopped the whole cleanup, so B kept access to everything.

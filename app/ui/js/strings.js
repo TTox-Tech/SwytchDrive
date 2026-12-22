@@ -1222,6 +1222,7 @@ const en = {
   "chat.approved": "You approved plan {plan}. Starting the move.",
   "chat.denied": "You denied this move. Nothing was copied.",
   "chat.planChanged": "The plan changed after this request, so nothing was copied. Open the plan to see it.",
+  "chat.replaced": "The agent replaced this request before you answered, so nothing was done. Review the new one.",
   "chat.noAnswer": "Your answer could not be saved. Nothing was copied.",
   "chat.rulesOn.one": "{n} rule is on from the next plan.",
   "chat.rulesOn.other": "{n} rules are on from the next plan.",

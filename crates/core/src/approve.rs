@@ -187,6 +187,20 @@ fn answer(q: &Value, chat: i64, nonce: &str) -> Option<Decision> {
     }
 }
 
+/// What the approver reads, on the card and on Telegram: the method, how much, and both accounts.
+pub fn describe(job: &crate::job::Job) -> String {
+    let p = job.progress();
+    let owned = job.entries.iter().filter(|e| e.action == crate::plan::Action::Transfer).count() as u64;
+    let rest = (p.total as u64).saturating_sub(owned);
+    let what = match (owned, rest) {
+        (0, n) => format!("Copy {n} items"),
+        (t, 0) => format!("Transfer ownership of {t} items"),
+        (t, n) => format!("Transfer ownership of {t} items and copy {n} items"),
+    };
+    let (_, bytes) = crate::agent_guard::left(job);
+    format!("{what} ({} left, {}) from {} to {}.", p.total - p.done, crate::human_bytes(bytes), job.source_email, job.dest_email)
+}
+
 /// What the approver signs off on: this job, this destination, exactly these files.
 pub fn fingerprint(job: &crate::job::Job) -> String {
     // Bind immutable scope, excluding retry counters and progress.

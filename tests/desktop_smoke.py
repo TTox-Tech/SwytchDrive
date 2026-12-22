@@ -107,7 +107,7 @@ with sync_playwright() as pl:
         return finish(window.reply);
       }
       if(name==='agent_request') return window.request ?? null;
-      if(name==='agent_request_decide') { window.decided=opts; window.request=null; return opts.approve ? 'plan1' : null; }
+      if(name==='agent_request_decide') { const {seen, ...answer} = opts; if (opts.approve && window.swapTo) { window.request=window.swapTo; window.swapTo=null; } if (opts.approve && JSON.stringify(seen) !== JSON.stringify(window.request)) throw 'The assistant replaced its request. Review the new one.'; window.decided=answer; window.request=null; return opts.approve ? 'plan1' : null; }
       if(name==='start_move') { window.started=opts; return null; }
       if(name==='assistant_copy_preview') {window.previews=(window.previews||0)+1;return {copy_preview:{eligible:3,skipped:1,bytes:120,fits:true}};}
       if(name==='agent_pick') return ['stale'];
@@ -392,6 +392,13 @@ with sync_playwright() as pl:
     page.evaluate(ask_request)
     page.get_by_label("Message the agent").fill("move photos again")
     page.get_by_label("Message the agent").press("Enter")
+    # F-180: the agent swaps the request as the person presses Approve. Nothing starts and the new
+    # request is on screen.
+    page.evaluate("window.swapTo={...window.request, fingerprint:'swapped1'}")
+    page.get_by_role("button", name="Approve and start", exact=True).click()
+    page.get_by_text("The agent replaced this request before you answered, so nothing was done. Review the new one.", exact=True).wait_for()
+    page.locator("#main [aria-label='Move request']").get_by_text("swapped1", exact=True).wait_for()
+    assert page.evaluate("window.started") is None
     page.get_by_role("button", name="Approve and start", exact=True).click()
     page.wait_for_function("window.started")
     assert page.evaluate("window.decided") == {"approve": True, "confirmedLarge": False} and page.evaluate("window.started") == {"plan": "plan1"}
