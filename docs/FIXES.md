@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-230 | 2026-12-22 | Nobody had tested putting the data folder back on another computer, or a lost passphrase | Full audit, recovery drill |
 | F-229 | 2026-12-22 | A new version had to be found, checked and installed by hand | Gap OPS-2b |
 | F-227 | 2026-12-22 | A Gmail move had no history: a new one replaced it, and another Swytchcode account still saw it | Open point of F-190 |
 | F-228 | 2026-12-22 | The app log showed the lines of every Swytchcode account used on the computer | Same |
@@ -220,6 +221,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-230 · Recovery drill
+
+`tests/e2e.sh` now moves the data folder of a half-done move to another place, as a new computer would have it. The move goes on where it stopped and copies nothing twice. A wrong passphrase opens nothing and changes nothing. [DATA-MODEL.md](DATA-MODEL.md#9-back-up-and-restore) says what to back up and what a lost passphrase or keychain means.
+
+**Not covered:** a computer with a keychain keeps the data key there, so the folder alone is not a backup of it.
 
 ### F-229 · Updates from inside the app
 
