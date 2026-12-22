@@ -1,13 +1,13 @@
 {
- "js/accountfield.js": 69,
+ "js/accountfield.js": 1,
  "js/app.js": 1,
  "js/fresh.js": 2,
  "js/gateway.js": 1,
  "js/providers.js": 41,
- "js/screens/assistant.js": 75,
+ "js/screens/assistant.js": 1,
  "js/screens/plan.js": 1,
  "js/screens/settings.js": 2,
  "js/screens/setup.js": 1,
- "js/screens/specstatus.js": 8,
- "js/ui.js": 17
+ "js/screens/specstatus.js": 1,
+ "js/ui.js": 3
 }
