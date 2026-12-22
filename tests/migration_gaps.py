@@ -217,7 +217,38 @@ def filters(tmp):
     check("A day that does not exist is refused", "Filter dates" in c.run(f"spec --set {path}", ok=False))
 
 
-for fn in (trial, filters, carried_over, copy_again, access, access_now, speed, mail):
+def share_again(tmp):
+    anna, team, link = dict(type="user", role="writer", emailAddress="anna@example.org"), dict(type="group", role="reader", emailAddress="team@example.org"), dict(type="anyone", role="reader")
+    ben = dict(type="user", role="reader", emailAddress="ben@example.net")
+    c = Case(tmp, {"F": item("F", "rootA", FOLDER, access=[anna]), "one": item("one.jpg", "F"), "two": item("two.jpg", "F", access=[team, link]), "three": item("three.jpg", "rootA", access=[ben])})
+    c.run("scan")
+    c.run("plan")
+    calls = lambda: len((c.home / "calls.log").read_text().splitlines())
+    before = calls()
+    out = c.run("people")
+    check("The people table names everyone and the link", all(w in out for w in ("anna@example.org", "team@example.org", "anyone with the link", "ben@example.net")), out)
+    c.run("people")
+    check("One listing serves the table until the next scan", calls() == before + 2, calls() - before)
+    spec = dict(version=1, name="Share", source=dict(kind="google_drive", account=A), destination=dict(kind="google_drive", account=B), share=dict(people=["anna@example.org", "team@example.org"]))
+    path = tmp / "spec.json"
+    path.write_text(json.dumps(spec))
+    out = c.run(f"spec --set {path}")
+    check("The summary says who gets access", "shared again with 2 people" in out, out)
+    c.run("plan --spec")
+    out = c.run("move", yes=True, FAKE_REFUSE_SHARE="team@example.org")
+    got = lambda name: [(a["emailAddress"], a["role"], a["mail"]) for a in c.in_b(name)[0].get("access", [])]
+    check("The folder is shared once, with the same access and no email", got("F") == [("anna@example.org", "writer", False)] and got("one.jpg") == [], (got("F"), got("one.jpg")))
+    check("A refused share is reported", "1 shares with other people are still missing" in out and got("two.jpg") == [], out)
+    check("Someone not picked gets nothing", got("three.jpg") == [])
+    c.run("share-again")
+    check("Share again gives what was left", got("two.jpg") == [("team@example.org", "reader", False)] and len(got("F")) == 1, got("two.jpg"))
+    lists = c.home / "swy-project/.swytchcode/integrations/lists"
+    check("Nothing stays open afterwards", not any((lists / f"{n}.txt").read_text() for n in ("share_people", "share_emails", "job_files")))
+    c.run("move", yes=True)
+    check("Running again shares nothing twice", len(got("F")) == len(got("two.jpg")) == 1)
+
+
+for fn in (share_again, trial, filters, carried_over, copy_again, access, access_now, speed, mail):
     print(f"-- {fn.__name__}", flush=True)
     case(fn)
 raise SystemExit(1 if failed else 0)

@@ -6,6 +6,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 |---|---|---|---|
 | F-231 | 2026-12-22 | A new `main` twice had no VM image, because the registry refused the upload once | CI on `main` after PR 98 and PR 99 |
 | F-190 | 2026-12-22 | Start fresh kept showing the last move, and history from every Swytchcode account was one list | Maintainer, first run on the VM after PR 97 |
+| F-212 | 2026-12-22 | A copy always started private: people who worked on the files lost access until each one was shared by hand | New screen 114 |
 | F-211 | 2026-12-22 | After a finished move nothing said what is left to do, and copying what changed since needed a repeat schedule | New screen 118 |
 | F-210 | 2026-12-22 | What a copy does not bring along was spread over three lines and a dialog | New screen 112 |
 | F-209 | 2026-12-22 | The only way to see if a move comes out right was to start all of it | New screens 115 and 116 |
@@ -216,6 +217,14 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Not covered.** This sorts records. It does not protect them from someone with the same computer account and keychain. A key has no known owner, so its history goes by workspace: the same person sees two histories if they switch between a key and the browser. Gmail moves and the app log are not split.
 - **Regression check.** `history::tests::each_account_sees_its_own_past_moves`, `tests/e2e.sh` "reset keeps the move in history", desktop smoke "history".
 - **Lesson.** Store the owner with a record when it is written. It can't be added later.
+### F-212 · Copies could not be shared again
+
+**Fix:** Plan can give people the same access to the copies that they have to the originals. One listing of the source says who can open what. Nobody is picked beforehand, and Google mails nobody unless the person asks. A folder is shared as a whole only when everything in it was open to that person; otherwise each file is shared by itself, so nobody sees more than before. Access is given after the copies are made. What Google refuses is listed with the reason and can be tried again (Verify, or `swytchdrive share-again`). The choice is part of the spec (`share`). The agent can't set it.
+
+**Rules:** the policy pack changed. The destination may share only its own copies of this plan, only with addresses in `lists/share_people.txt`, which is empty except while access is given. The source still shares with nobody but the destination. Public links and whole domains stay blocked. An installed project needs the new pack once (Settings, or `swytchdrive setup --replace-pack`).
+
+**Not covered:** comments. The Swytchcode methods SwytchDrive uses can't copy them. Roles are set by the app and not checked by a rule, because the real catalog's `role` field has not been seen yet.
+
 ### F-211 · No last steps after a move
 
 **Fix:** Verify ends with the last steps: copy what changed since, take back access, clean up the originals. "Look for changes" scans again and plans only new and changed files against the finished run, also for a move that runs once. The new plan needs its own yes.

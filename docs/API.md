@@ -29,6 +29,8 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `move` | | Runs or resumes the job; Ctrl-C stops after the current item | **Yes, in Google** |
 | `verify` | | Re-reads B and marks verified items | No |
 | `copy-again` | | Copies again the files whose copy did not match; the first copies stay in B. Run `move` after it | Local only |
+| `people` | | Lists who can open the plan's files today. At most one listing of A per scan | No |
+| `share-again` | | Gives people the planned access to the copies that is still missing | **Yes, sharing in B** |
 | `remove-access` | | Takes back the read access the move gave B, now | **Yes, sharing in A** |
 | `approve` | | Shows the ownership requests waiting for B (OW-id) and accepts them as B after a yes on a terminal | Records B's decision |
 | `mail connect <source\|dest>` | `--email <addr>` | Enables Gmail in Swytchcode once, opens Google sign-in for mail, checks the email | Connects a mailbox |
@@ -99,6 +101,8 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `objects_start` | `plan`: plan hash, `limit_mb`: MB per second or null | `()` | Starts, resumes or retries. Events `objects-progress`, `objects-finished`, `objects-failed`; `stop_move` pauses |
 | `objects_verify` | | `()` | Checks every copy, same events |
 | `copy_again` | `ids`: string[] | `number` | Files that did not match go back to waiting. Empty means all of them |
+| `share_people` | | `[{reach, who, files, from, to}]` | Who can open the plan's files today. At most one listing of A per scan |
+| `share_again` | | `[{path, who, why}]` still without access | Refused while a run is active |
 | `remove_access` | | `number` still shared | Refused while a run is active |
 | `plan` `per` | IDs mapped to copy, transfer, review or exclude | | Nested overrides, with ancestor holds taking priority |
 | `studio_library` | none | active rules, versions, changes, revision | Encrypted studio.sdv, up to 64 active rules, 20 versions and 100 changes with their time |
@@ -175,11 +179,11 @@ Rule pack (`policies/policies.json`, v2, `on_no_match: deny`):
 | `sd-never-delete` | POLICY_BLOCKED on any `DELETE` |
 | `sd-never-trash` | Only B tagging via `body.appProperties` without trash or A cleanup via `body.trashed` on a listed file without renaming or tagging can pass |
 | `sd-cleanup-trash-only` | POLICY_BLOCKED on any write to a file in `cleanup_files.txt` other than A trashing it |
-| `sd-no-public-links` | Require explicit `body.type` equal to `user` |
-| `sd-share-only-to-destination` | POLICY_BLOCKED if `body.emailAddress` isn't in `dest_accounts.txt` |
+| `sd-no-public-links` | `body.type` must be `user`. B may also use `group` for an address in `share_people.txt` |
+| `sd-share-only-to-destination` | POLICY_BLOCKED if `body.emailAddress` isn't in `dest_accounts.txt`, or for B in `share_people.txt` |
 | `sd-source-is-read-only` | Restrict A writes to permission creation and guarded cleanup |
 | `sd-only-planned-files` | Require listed IDs for copy, update and permission writes |
-| `sd-no-share-emails` | Force sendNotificationEmail to false |
+| `sd-no-share-emails` | Force sendNotificationEmail to false, except for B with an address in `share_emails.txt` |
 | `sd-write-speed-limit` | Rate: at most 300 writes per minute |
 | `sd-no-copy-loops` | At most 2 copies of the same `fileId` in 24 h |
 | `sd-redact-secrets` | REDACT secrets in responses |

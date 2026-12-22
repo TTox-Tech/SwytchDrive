@@ -58,6 +58,27 @@ impl AccountInfo {
     }
 }
 
+/// Who a permission is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reach {
+    /// Anyone with the link, or anyone at all.
+    Link,
+    Domain,
+    Group,
+    Person,
+}
+
+/// One permission on one of A's items.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Access {
+    pub reach: Reach,
+    /// Address or domain. Empty for a link.
+    pub who: String,
+    /// Drive's role word: `reader`, `commenter`, `writer`, `owner`…
+    pub role: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Item {
     pub id: String,
@@ -251,6 +272,24 @@ impl<'a> Drive<'a> {
             .collect())
     }
 
+    /// Who can open each item of A, in one listing instead of one call per file (F-212).
+    pub(crate) fn list_access(&self, role: Role, progress: impl FnMut(usize)) -> Result<std::collections::HashMap<String, Vec<Access>>> {
+        let found = self.list_all(role, "trashed = false and 'me' in owners", "id,permissions(type,role,emailAddress,domain,deleted)", progress)?;
+        Ok(found.iter().map(|f| {
+            let people = f["permissions"].as_array().into_iter().flatten().filter(|p| p["deleted"].as_bool() != Some(true)).filter_map(|p| {
+                let (reach, who) = match p["type"].as_str()? {
+                    "user" => (Reach::Person, s(p, "emailAddress")),
+                    "group" => (Reach::Group, s(p, "emailAddress")),
+                    "domain" => (Reach::Domain, s(p, "domain")),
+                    "anyone" => (Reach::Link, String::new()),
+                    _ => return None,
+                };
+                (reach == Reach::Link || !who.is_empty()).then(|| Access { reach, who: who.to_lowercase(), role: s(p, "role") })
+            }).collect();
+            (s(f, "id"), people)
+        }).collect())
+    }
+
     /// Everything this job put in B, keyed by id: one listing instead of one call per file.
     pub fn job_files(&self, job: &str) -> Result<std::collections::HashMap<String, Value>> {
         let q = format!("appProperties has {{ key='{JOB_TAG}' and value='{}' }} and trashed = false", query_safe(job).map_err(|e| anyhow!("{e}"))?);
@@ -310,6 +349,21 @@ impl<'a> Drive<'a> {
             },
         )?;
         Ok(s(&v, "id"))
+    }
+
+    /// B shares one of its copies with a person or group. Swytchcode allows it only for the copies
+    /// and addresses that are open right now (F-212).
+    pub fn share_copy(&self, copy: &str, who: &str, group: bool, role: &str, email: bool) -> std::result::Result<(), SwyError> {
+        self.exec(
+            &self.m.permissions_create,
+            Role::Dest,
+            Call {
+                inputs: vec![("fileId", copy.into())],
+                params: vec![("sendNotificationEmail", email.to_string()), ("fields", "id".into())],
+                body: Some(json!({ "type": if group { "group" } else { "user" }, "role": role, "emailAddress": who })),
+            },
+        )
+        .map(|_| ())
     }
 
     /// Whether `email` can already open this item of A. One call, for items whose scan did not say.

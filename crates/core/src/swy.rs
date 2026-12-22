@@ -105,11 +105,15 @@ fn entry_matches(key: &str, provider: &str, methods: &[&str]) -> bool {
     head == provider || methods.iter().any(|m| m.split('.').next() == Some(head))
 }
 
-pub const LIST_FILES: &[&str] = &["lists/dest_accounts.txt", JOB_FILES, CLEANUP_FILES, REVOKE_PERMISSIONS];
+pub const LIST_FILES: &[&str] = &["lists/dest_accounts.txt", JOB_FILES, CLEANUP_FILES, REVOKE_PERMISSIONS, SHARE_PEOPLE, SHARE_EMAILS];
 /// The file ids the approved plan may write to. Empty when no job is running.
 pub const JOB_FILES: &str = "lists/job_files.txt";
 /// Permission ids a finished copy may remove from A's files, open only while it does (F-158).
 pub const REVOKE_PERMISSIONS: &str = "lists/revoke_permissions.txt";
+/// The people B may share this plan's copies with, open only while it does (F-212).
+pub const SHARE_PEOPLE: &str = "lists/share_people.txt";
+/// Of those, the ones Google may mail about it.
+pub const SHARE_EMAILS: &str = "lists/share_emails.txt";
 /// The one source file an approved cleanup is trashing right now. Empty otherwise.
 pub const CLEANUP_FILES: &str = "lists/cleanup_files.txt";
 

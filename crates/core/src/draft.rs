@@ -20,6 +20,8 @@ pub struct Prepared {
     pub skip_existing: bool,
     /// The finished run a delta plan follows: its folders in B are reused.
     pub base: Option<Job>,
+    /// Who gets access to the copies again, and who can open the originals now (F-212).
+    pub share: Option<(crate::spec::Share, crate::people::Listing)>,
     revision: String,
 }
 
@@ -35,7 +37,7 @@ pub fn prepare(ctx: &Ctx, mut plan: Plan, items: &[Item]) -> Result<Prepared> {
     let (source, dest) = (d.account(Role::Source)?, d.account(Role::Dest)?);
     ensure!(!dest.email.trim().is_empty() && !source.email.eq_ignore_ascii_case(&dest.email), "Source and destination are the same account.");
     let fit = plan.fit(&dest);
-    Ok(Prepared { plan, source, dest, fit, skip_existing: false, base: None, revision: library.revision })
+    Ok(Prepared { plan, source, dest, fit, skip_existing: false, base: None, share: None, revision: library.revision })
 }
 
 impl Prepared {
@@ -52,6 +54,9 @@ impl Prepared {
         job.spec = spec;
         job.account = crate::history::current(&ctx.data_dir);
         job.skip_existing = self.skip_existing;
+        if let Some((share, listing)) = &self.share {
+            job.plan_access(listing, &share.people, share.email);
+        }
         if let Some(base) = &self.base {
             job.follow(base);
         }
@@ -192,6 +197,9 @@ pub fn prepare_run(ctx: &Ctx, spec: &MigrationSpec, changes: bool) -> Result<Pre
     let mut prepared = prepare(ctx, plan, &items)?;
     prepared.skip_existing = spec.conflicts == Conflicts::Skip;
     prepared.base = base;
+    if !spec.share.is_empty() {
+        prepared.share = Some((spec.share.clone(), crate::people::listing(ctx, |_| {})?));
+    }
     ensure!(prepared.source.email.eq_ignore_ascii_case(a), "The connected source is {}, the spec says {a}. Connect the right account.", prepared.source.email);
     ensure!(prepared.dest.email.eq_ignore_ascii_case(b), "The connected destination is {}, the spec says {b}. Connect the right account.", prepared.dest.email);
     Ok(prepared)

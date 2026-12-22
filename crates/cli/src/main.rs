@@ -104,6 +104,11 @@ enum Cmd {
     CopyAgain,
     /// Take back the read access the move gave the destination, now, even if it is not finished.
     RemoveAccess,
+    /// List who can open the files of the saved plan today. Put the ones who should get the same
+    /// access to the copies under `share.people` in the spec.
+    People,
+    /// Give people the planned access to the copies that the move did not get to.
+    ShareAgain,
     /// Review the ownership requests waiting for B and accept them as B.
     Approve,
     /// Show the audit log: one line per call with its rule decision and result.
@@ -1206,6 +1211,9 @@ fn run(cli: Cli) -> Result<()> {
             if p.awaiting_b > 0 {
                 println!("WAITING   {} ownership requests need B. Review them with `swytchdrive approve`.", p.awaiting_b);
             }
+            if p.access_left > 0 {
+                println!("SHARES    {} shares with other people are still missing. Give them with `swytchdrive share-again`.", p.access_left);
+            }
             let open = job.open_shares();
             if open > 0 && p.done == p.total {
                 println!("ACCESS    B can still read {open} of A's originals through this move's shares. Run `swytchdrive setup` (it enables removing them if Swytchcode offers it), then `swytchdrive move` again.");
@@ -1304,6 +1312,33 @@ fn run(cli: Cli) -> Result<()> {
                 bail!("{left} files are still shared with {}. Try again, or remove the access in Google Drive.", job.dest_email);
             }
             println!("{} can no longer read A's originals through this move.", job.dest_email);
+        }
+        Cmd::People => {
+            use swytchdrive_core::{drive::Reach, people};
+            let job = Job::load(&ctx.data_dir)?.context("no job")?;
+            let rows = people::table(&job, &people::listing(&ctx, |_| {})?);
+            if rows.is_empty() {
+                println!("Nobody else can open the files in this plan.");
+            }
+            for p in rows {
+                let who = match p.reach {
+                    Reach::Link => "anyone with the link".to_string(),
+                    Reach::Domain => format!("everyone at {}", p.who),
+                    _ => p.who,
+                };
+                println!("{:>8} files  {:9}  {who}", p.files, if p.from == p.to { p.to.role() } else { "mixed" });
+            }
+        }
+        Cmd::ShareAgain => {
+            let mut job = Job::load(&ctx.data_dir)?.context("no job")?;
+            let left = job.share_again(&ctx.drive(), &ctx.data_dir, &AtomicBool::new(false))?;
+            for (path, who, why) in job.access_refused().iter().take(50) {
+                println!("  {path}: {who}: {why}");
+            }
+            if left > 0 {
+                bail!("{left} shares are still missing. Run this again, or share those copies in Google Drive.");
+            }
+            println!("Everyone in the plan has access to the copies.");
         }
         Cmd::Report { verify: Some(file), signer, .. } => {
             let signed: swytchdrive_core::report::Signed = serde_json::from_slice(&std::fs::read(&file)?).context("not a signed report")?;
