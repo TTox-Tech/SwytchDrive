@@ -81,7 +81,8 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `save_private_names` | `on: bool` | Settings | Private names (F-138): the agent's tools return refs, kinds and sizes, never names; `agent_pick` refuses. `hermes_status` also returns `sandbox`: `{state: "sandboxed"}` or `{state: "open", why}` for the gateway this app started (F-136). |
 | `stop_hermes` | none | bool | Stop the gateway this app started. Returns false if none was running. Also runs on app exit. |
 | `agent_key_status`, `forget_agent_key`, `test_agent` | which | boolean or null | Check presence, forget a local key or send a fixed readiness probe. |
-| `agent_chat` | which, history, `agentic?: bool` | string | Manual: Hermes can request CHECK_DRIVE or PREVIEW_COPY_ALL; the chat maps these exact replies to read-only commands. Agentic: Hermes calls the tools itself. A usage limit returns an error starting `usage limit:`. |
+| `agent_chat` | which, chat, text, `agentic?: bool` | `{chat, reply, keys_removed, trace, took_ms}` | Manual: Hermes can request CHECK_DRIVE or PREVIEW_COPY_ALL; the chat maps these exact replies to read-only commands. Agentic: Hermes calls the tools itself. A usage limit returns an error starting `usage limit:`. |
+| `swytchcode_usage` | | `{month, used, limit, plan, here, reached}` | Swytchcode calls this month (F-189). `limit` and `plan` are null until `swy` has read them. Makes no call. |
 | `agent_request` | | `MoveRequest \| null` | `{job_id, fingerprint, summary, at}`: the move the assistant asked for. Shown inline in the chat as an Approve/Deny card. |
 | `agent_request_decide` | `approve: bool` | `string \| null` | Approve returns the plan id only if the saved plan still matches the request; the UI then calls `start_move`, which also asks Telegram when it is set up. Deny removes the request. |
 | `assistant_copy_preview` | none | report with copy_preview | Fresh full source scan, no job creation. Counts and quota only. |
