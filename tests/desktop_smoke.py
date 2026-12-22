@@ -50,6 +50,7 @@ with sync_playwright() as pl:
       if(name==='hermes_status') return {...window.hermes};
       // The app's settings.json, kept in sessionStorage like the chats.
       if(name==='app_settings') return JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic","stored":false}');
+      if(name==='save_shared_drives') { window.sharedDrives = opts.on; return {agent:'none',mode:'manual',shared_drives:opts.on}; }
       if(name==='save_private_names') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {...cur, private_names: opts.on, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.privateNames = opts.on; return next; }
       if(name==='save_app_settings') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {agent: opts.agent ?? cur.agent, mode: opts.mode ?? cur.mode, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.savedSettings = next; return next; }
       if(name==='readiness') return {agent: window.health ?? 'running', plan: 'none', move_request: false, policy_request: false, question: false, background: [], busy: null};
@@ -1225,6 +1226,12 @@ with sync_playwright() as pl:
       S.scan={top:['Alpha','Beta','Gamma'].map((name,i)=>({id:String(i),name,folder:i===0,files:1,restricted:0,size:'1 MB',reason:i===2?'Blocked':null})), files:3,size:'3 MB',restricted:1};
     }""")
     visit("inventory")
+    # F-214: shared drives are looked at only when asked, and asking lists the account again.
+    page.evaluate("import('/js/state.js').then(m=>{window.keptScan=m.S.scan})")
+    page.get_by_label("Look in shared drives too").check()
+    page.wait_for_function("window.sharedDrives===true")
+    page.evaluate("import('/js/state.js').then(m=>{m.S.sharedDrives=false; m.S.scan=keptScan})")
+    visit("console"); visit("inventory")
     page.get_by_label("Expand Alpha").click()
     page.get_by_label("Move Child").check()
     click("Select all 2")

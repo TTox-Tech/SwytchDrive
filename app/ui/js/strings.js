@@ -209,6 +209,7 @@ const en = {
   "scan.emptyTitle": "See what is in the account",
   "scan.emptyText": "SwytchDrive reads names, sizes and owners from {who}. Nothing is changed.",
   "scan.start": "Scan {who}",
+  "scan.sharedDrives": "Look in shared drives too. Their files are always copied.",
   "scan.sample": "Try with test folders",
   "scan.reading": "Reading {who}",
   "scan.readingText": "Only names, sizes and owners are read. Nothing is changed. Large accounts take a few minutes.",

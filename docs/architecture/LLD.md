@@ -206,4 +206,4 @@ Byte layouts: [DATA-MODEL.md](../DATA-MODEL.md#3-file-formats).
 | Policy field names unverified | Rule pack may not load | `swy policy validate` |
 | HKDF salt doesn't bind the recipient's X25519 public key (X-Wing does) | Weaker binding than X-Wing; not a known break | Move to X-Wing |
 | One thread, one item at a time | Slower on huge accounts | Parallel workers bounded by the rate rule |
-| No Gmail, shared drives or Photos | Out of scope for v0.1 | [ROADMAP.md](../ROADMAP.md) |
+| No Gmail or Photos | Out of scope for v0.1 | [ROADMAP.md](../ROADMAP.md) |

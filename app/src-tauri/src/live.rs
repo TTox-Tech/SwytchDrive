@@ -24,6 +24,12 @@ pub async fn save_app_settings(app: tauri::AppHandle, agent: Option<String>, mod
 }
 
 /// Private names (SE-7). Takes effect on the agent's next tool call; no restart needed.
+/// Whether the next scan lists shared drives too (F-214).
+#[tauri::command]
+pub async fn save_shared_drives(on: bool) -> R<Settings> {
+    blocking(move || Settings::set_shared_drives(&ctx()?.data_dir, on).map_err(e)).await
+}
+
 #[tauri::command]
 pub async fn save_private_names(on: bool) -> R<Settings> {
     blocking(move || Settings::set_private_names(&ctx()?.data_dir, on).map_err(e)).await

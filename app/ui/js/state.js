@@ -28,6 +28,7 @@ if (saved && !saved.stored && (localAgent || localMode))
 S.assistant = saved?.agent ?? localAgent ?? "none";
 S.view = saved?.mode ?? (localMode === "manual" ? "manual" : "agentic");
 S.privateNames = !!saved?.private_names;
+S.sharedDrives = !!saved?.shared_drives;
 
 function keep(agent, mode) {
   if (agent) localStorage.setItem("assistant", agent);

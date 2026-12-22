@@ -23,7 +23,7 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `login` | | Signs this device in to Swytchcode in the browser (`swy login`), waits up to 10 min | Swytchcode only |
 | `connect <source\|dest>` | `--email <addr>` (required) | Opens Google sign-in; waits up to 10 min; checks the email matches | Connects an account |
 | `status` | | Both accounts: email, plan size, used, free | No |
-| `scan` | | Reads the whole source Drive into encrypted `scan.sdv` | Local only |
+| `scan` | `--fresh`, `--shared-drives on\|off` | Reads the whole source Drive into encrypted `scan.sdv`. Shared drives are listed only when turned on; the choice is kept | Local only |
 | `ls` | `--folder <id>` | Lists a folder from the scan with ids and sizes | No |
 | `plan` | `--select <id>`… · `--mode copy\|transfer` (default copy) · `--owned-only` · `--method <id>=copy\|transfer`… · `--agent hermes\|openclaw` `--ask "<text>"` `--agent-url <url>` | Builds the plan, checks the fit, saves `job.db` | Local only |
 | `move` | | Runs or resumes the job; Ctrl-C stops after the current item | **Yes, in Google** |
@@ -85,6 +85,7 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `hermes_sign_in` | none | null | Browser PKCE through the standard user installation, always in the managed profile. No credentials returned. |
 | `start_hermes` | `agentic?: bool` | null | Rewrite the managed profile for the mode (Manual: no tools; Agentic: only the SwytchDrive MCP server) and start the loopback gateway. Requires the managed profile from `hermes_sign_in`. Test readiness separately. |
 | `save_private_names` | `on: bool` | Settings | Private names (F-138): the agent's tools return refs, kinds and sizes, never names; `agent_pick` refuses. `hermes_status` also returns `sandbox`: `{state: "sandboxed", layers}` or `{state: "open", why}` for the gateway this app started (F-136, F-191). |
+| `save_shared_drives` | `on: bool` | Settings | The next scan lists shared drives too (F-214) |
 | `stop_hermes` | none | bool | Stop the gateway this app started. Returns false if none was running. Also runs on app exit. |
 | `agent_key_status`, `forget_agent_key`, `test_agent` | which | boolean or null | Check presence, forget a local key or send a fixed readiness probe. |
 | `agent_chat` | which, chat, text, `agentic?: bool` | `{chat, reply, keys_removed, trace, took_ms}` | Manual: Hermes can request CHECK_DRIVE or PREVIEW_COPY_ALL; the chat maps these exact replies to read-only commands. Agentic: Hermes calls the tools itself. A usage limit returns an error starting `usage limit:`. |
