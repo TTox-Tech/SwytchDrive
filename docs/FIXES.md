@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-179 | 2026-12-22 | Taking the read shares back after a copy could also remove access B had before the move | Full audit of `main` (H1, M1) |
 | F-178 | 2026-12-22 | README and STATE were merged with conflict markers in them | Review of `main` after #83 |
 | F-162 | 2026-12-22 | The VM ran the desktop image without checking its signature, because nothing installed cosign | Gap audit (OPS-3 follow-up) |
 | F-161 | 2026-12-22 | A spec between two storage endpoints could be saved but not planned; the window sent people to a terminal | Gap AR-5, open since B5 |
@@ -175,6 +176,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-179 · Share cleanup removed access B already had
+- **Cause.** Google's permission id names the person, not the share, so our share and an older one on the same file look the same. The cleanup deleted by id. One failed copy also stopped the whole cleanup, so B kept access to everything.
+- **Fix.** The scan now asks for `permissionIds`, and B's own id comes from `about.get`. When B could already open a file or folder, nothing is shared and nothing is taken back. When Google leaves the ids out, one `permissions.list` answers it. A failed copy no longer blocks the cleanup, and the retry shares again. A withdrawn ownership offer must be reviewed again before the next one.
+- **Regression check.** `tests/e2e.sh`: B keeps the access it had, with and without ids in the listing; one failed copy leaves no share open and its retry works. The fake now uses one id per person, like Google.
+- **Lesson.** Record the state before a change if the change will be undone.
 
 ### F-162 · The image signature was only checked where cosign happened to be installed
 - **Trigger.** Gap audit, 22 Dec: F-152 signs both images and `vm-setup.sh` checks the signature, but only when `cosign` is on PATH. The demo VM has none, so every update said "Signature not checked" and ran the registry's digest.

@@ -173,6 +173,7 @@ mod tests {
             owned_by_me: true,
             can_copy: true,
             modified: None,
+            permission_ids: None,
         };
         let files: Vec<_> = ["c", "b", "a"]
             .into_iter()

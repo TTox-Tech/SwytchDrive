@@ -180,7 +180,7 @@ mod tests {
         let items = ids
             .iter()
             .map(|(id, bytes)| PlanItem {
-                item: crate::drive::Item { id: (*id).into(), name: format!("secret-{id}.pdf"), mime: "application/pdf".into(), parents: vec![], bytes: *bytes, md5: None, owned_by_me: true, can_copy: true, modified: None },
+                item: crate::drive::Item { id: (*id).into(), name: format!("secret-{id}.pdf"), mime: "application/pdf".into(), parents: vec![], bytes: *bytes, md5: None, owned_by_me: true, can_copy: true, modified: None, permission_ids: None },
                 action: Action::Copy,
                 path: (*id).into(),
             })

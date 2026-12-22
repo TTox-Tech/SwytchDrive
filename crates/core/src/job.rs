@@ -62,9 +62,12 @@ pub struct Job {
     pub dest_email: String,
     /// Folder in B that holds everything ("From a@gmail.com").
     pub dest_root: Option<String>,
+    /// B's permission id, read from Google at the start of each run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dest_permission: Option<String>,
     pub entries: Vec<Entry>,
-    /// Ownership offers B accepted in a review, as "item:permission". A fresh offer has a new
-    /// permission id, so it needs a new review.
+    /// Ownership offers B accepted in a review, as "item:permission". Google reuses a person's
+    /// permission id, so a refused offer is taken off this list and its next one is reviewed again.
     #[serde(default)]
     pub accepted: Vec<String>,
     /// Source ids an approved cleanup moved to Trash in A.
@@ -141,7 +144,7 @@ impl Job {
                 revoked: false,
             })
             .collect();
-        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None }
+        Job { rule_revision: String::new(), id: new_id(), source_email: source_email.into(), dest_email: dest_email.into(), dest_root: None, dest_permission: None, entries, accepted: vec![], trashed: vec![], kept: vec![], skip_existing: false, delta_of: None, finished_at: None, spec: None }
     }
 
     /// The saved job: a SQLite file whose rows are each sealed with the vault, so file names,
@@ -345,7 +348,7 @@ impl Job {
         self.entries
             .iter()
             .enumerate()
-            .filter(|(i, e)| matches!(e.action, Action::Transfer | Action::Copy) || shares.contains(i))
+            .filter(|(i, e)| matches!(e.action, Action::Transfer | Action::Copy) || shares.contains(i) || self.read_share(e))
             .filter(|(_, e)| e.action == Action::Folder || !matches!(e.status, Status::Verified | Status::Skipped) || self.read_share(e))
             .map(|(_, e)| e.item.id.as_str())
             .collect()
@@ -361,12 +364,14 @@ impl Job {
         self.entries.iter().filter(|e| self.read_share(e)).count()
     }
 
-    /// Take back the read access copies gave B, once every copy has landed (F-158): B owns its
-    /// copies and needs A's originals no more. Only the permission ids this job recorded are
+    /// Take back the read access copies gave B, once no copy is left to do (F-158): B owns its
+    /// copies and needs A's originals no more. A copy that failed does not hold the shares open:
+    /// its access goes too, and a retry shares it again (F-179). Only the permission ids this job recorded are
     /// open for removal, and only while this runs. Returns how many are still in place; a
     /// catalog without the delete method, or a refused call, leaves them for the next run.
     fn revoke_shares(&mut self, d: &Drive, dir: &Path) -> Result<usize> {
-        let copying = self.entries.iter().any(|e| e.action == Action::Copy && matches!(e.status, Status::Pending | Status::Shared | Status::Failed | Status::Waiting));
+        let copying = self.entries.iter().any(|e| e.action == Action::Copy && matches!(e.status, Status::Pending | Status::Shared | Status::Waiting));
+        let failed = self.entries.iter().any(|e| e.action == Action::Copy && e.status == Status::Failed);
         let todo: Vec<usize> = (0..self.entries.len()).filter(|&i| self.read_share(&self.entries[i])).collect();
         if copying || todo.is_empty() || !d.swy.missing_methods(&[&d.m.permissions_delete]).is_empty() {
             return Ok(self.open_shares());
@@ -378,7 +383,12 @@ impl Job {
             let e = &self.entries[i];
             // Refused, held for approval or unreachable: left for the next run.
             if d.unshare(&e.item.id, e.permission_id.as_deref().unwrap_or_default()).is_ok() {
-                self.entries[i].revoked = true;
+                let e = &mut self.entries[i];
+                if failed && (e.action == Action::Folder || e.status == Status::Failed) {
+                    e.permission_id = None; // shared again if the failed copies are retried
+                } else {
+                    e.revoked = true;
+                }
                 if let Err(err) = self.journal(dir, i) {
                     result = Err(err);
                     break;
@@ -394,7 +404,9 @@ impl Job {
     /// qualifies when A owns it and every item under it is copied and owned by A (no skip, no
     /// transfer, nothing someone else owns), and it holds at least two files, so B never gains
     /// read access to anything outside the plan and one call replaces two or more. Only the
-    /// topmost such folders. `SWYTCHDRIVE_SHARE_EACH_FILE=1` turns this off.
+    /// topmost such folders. A folder is also left out when B could already open anything in it, or
+    /// when the scan can't tell: sharing it could change that access, and taking the share back
+    /// could remove it (F-179). `SWYTCHDRIVE_SHARE_EACH_FILE=1` turns this off.
     pub(crate) fn folder_shares(&self) -> Vec<usize> {
         if std::env::var("SWYTCHDRIVE_SHARE_EACH_FILE").is_ok_and(|v| v == "1") {
             return Vec::new();
@@ -413,14 +425,14 @@ impl Job {
         let mut files_under: HashMap<usize, usize> = HashMap::new();
         for i in (0..self.entries.len()).rev() {
             let e = &self.entries[i];
-            if e.action != Action::Folder || !e.item.owned_by_me {
+            if e.action != Action::Folder || !e.item.owned_by_me || self.b_had(e) != Some(false) {
                 continue;
             }
             let mut n = 0;
             let ok = kids.get(&i).into_iter().flatten().all(|&k| {
                 let c = &self.entries[k];
                 match c.action {
-                    Action::Copy if c.item.owned_by_me && !c.item.is_folder() => {
+                    Action::Copy if c.item.owned_by_me && !c.item.is_folder() && self.b_had(c) == Some(false) => {
                         n += 1;
                         true
                     }
@@ -453,14 +465,27 @@ impl Job {
         out
     }
 
-    pub(crate) fn validate_accounts(&self, d: &Drive) -> Result<()> {
+    /// Returns B's permission id, when Google gives one.
+    pub(crate) fn validate_accounts(&self, d: &Drive) -> Result<Option<String>> {
         let a = d.account(Role::Source)?.email;
-        let b = d.account(Role::Dest)?.email;
+        let dest = d.account(Role::Dest)?;
+        let b = dest.email;
         if a.is_empty() || b.is_empty() || a.eq_ignore_ascii_case(&b)
             || !a.eq_ignore_ascii_case(&self.source_email) || !b.eq_ignore_ascii_case(&self.dest_email) {
             return Err(anyhow!("Drive accounts differ from this plan. Reconnect the original accounts or review a new plan."));
         }
-        Ok(())
+        Ok(dest.permission_id)
+    }
+
+    /// Could B open this item before the move? None: the scan can't tell. Access B already had
+    /// is not this job's to give or to take back (F-179).
+    fn b_had(&self, e: &Entry) -> Option<bool> {
+        let ids = e.item.permission_ids.as_ref()?;
+        // Only the owner is on the list.
+        if ids.len() <= 1 {
+            return Some(false);
+        }
+        self.dest_permission.as_ref().map(|b| ids.contains(b))
     }
 
     /// Run (or resume) the move. Stops cleanly when `stop` is set. Safe to call again.
@@ -476,7 +501,7 @@ impl Job {
         d.swy.validate_drive_policy(d.m)?;
         // A transfer changes owners in A: the next scan lists A again (F-132).
         crate::mark_scan_stale(dir);
-        self.validate_accounts(d)?;
+        self.dest_permission = self.validate_accounts(d)?;
         d.swy.set_list(JOB_FILES, &self.allowed_ids())?;
         // A pause asked for by the assistant (or any other process) arrives as a file.
         let request = dir.join(crate::mcp::STOP_REQUEST);
@@ -582,14 +607,14 @@ impl Job {
         }
 
         // Phase 2: files, by a few workers. Each file is independent once its folder exists.
+        let had: Vec<Option<bool>> = self.entries.iter().map(|e| self.b_had(e)).collect();
         let mut todo = Vec::new();
-        for i in 0..self.entries.len() {
-            let e = &mut self.entries[i];
+        for (i, (e, had)) in self.entries.iter_mut().zip(had).enumerate() {
             if e.action == Action::Folder || !open(e) {
                 continue;
             }
             match parent_of(e, &folders, &planned, &root) {
-                Some(parent) => todo.push((i, parent, covered.contains(&i))),
+                Some(parent) => todo.push((i, parent, covered.contains(&i), had)),
                 None => e.note = Some(WAITING_FOR_FOLDER.into()),
             }
         }
@@ -614,8 +639,8 @@ impl Job {
                         if stop.load(Ordering::Relaxed) || halt.load(Ordering::Relaxed) {
                             break;
                         }
-                        let Some((i, parent, covered)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
-                        let (i, covered) = (*i, *covered);
+                        let Some((i, parent, covered, had)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                        let (i, covered, had) = (*i, *covered, *had);
                         let claimed = {
                             let mut g = shared.lock().unwrap();
                             let (job, report, last, budget) = &mut *g;
@@ -637,11 +662,17 @@ impl Job {
                             Ok(e) => e,
                             Err(err) => break fail(err),
                         };
-                        let r = step_entry(&mut e, d, parent, &dest, &job_id, &accepted, covered);
+                        let r = step_entry(&mut e, d, parent, &dest, &job_id, &accepted, covered, had);
                         settle(&mut e, r);
                         let mut g = shared.lock().unwrap();
                         let (job, _, _, budget) = &mut *g;
                         budget.settle(&mut e, reserved);
+                        // A withdrawn offer: the next one carries the same permission id, so the
+                        // old review must not count for it.
+                        if e.action == Action::Transfer && e.permission_id.is_none() {
+                            let gone = key(&e.item.id, "");
+                            job.accepted.retain(|k| !k.starts_with(&gone));
+                        }
                         job.entries[i] = e;
                         if let Err(err) = job.journal(dir, i) {
                             break fail(err);
@@ -684,7 +715,7 @@ impl Job {
         let (dest, job_id) = (self.dest_email.clone(), self.id.clone());
         let accepted = self.accepted.clone();
         let e = &mut self.entries[i];
-        let r = step_entry(e, d, parent, &dest, &job_id, &accepted, false);
+        let r = step_entry(e, d, parent, &dest, &job_id, &accepted, false, Some(false));
         settle(e, r);
         self.journal(dir, i)
     }
@@ -883,7 +914,10 @@ fn settle(e: &mut Entry, r: std::result::Result<(), SwyError>) {
 
 /// Advance one entry as far as it can go. Each sub-step is recorded, so a retry resumes there.
 /// `covered`: B can already read this file through a folder shared with it (F-157).
-fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, accepted: &[String], covered: bool) -> std::result::Result<(), SwyError> {
+/// `had`: B could open it before the move (None: ask Google), so there is nothing to share or
+/// to take back (F-179).
+#[allow(clippy::too_many_arguments)]
+fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, accepted: &[String], covered: bool, had: Option<bool>) -> std::result::Result<(), SwyError> {
     if e.status == Status::Failed || e.status == Status::Waiting {
         // retry from the last good point
         e.status = if e.dest_id.is_some() { Status::Moved } else if e.permission_id.is_some() { Status::Shared } else { Status::Pending };
@@ -931,7 +965,11 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
         }
         Action::Copy => {
             if e.status == Status::Pending {
-                if e.item.owned_by_me && !covered {
+                let open_to_b = !e.item.owned_by_me || covered || match had {
+                    Some(yes) => yes,
+                    None => d.has_access(&e.item.id, dest)?,
+                };
+                if !open_to_b {
                     e.permission_id = Some(d.share_with(&e.item.id, dest, "reader", false)?);
                 }
                 e.status = Status::Shared;
@@ -943,8 +981,9 @@ fn step_entry(e: &mut Entry, d: &Drive, parent: &str, dest: &str, job_id: &str, 
                     Some(id) => id,
                     None => match d.copy_into(&e.item.id, &e.item.name, parent, job_id) {
                         // Google can take a moment to pass a new folder share down to the files
-                        // in it. Share this one file and copy again rather than fail it.
-                        Err(SwyError::Http(403 | 404, _)) if covered && e.permission_id.is_none() && e.item.owned_by_me => {
+                        // in it, or B lost its own access since the scan. Share this one file and
+                        // copy again rather than fail it.
+                        Err(SwyError::Http(403 | 404, _)) if (covered || had != Some(false)) && e.permission_id.is_none() && e.item.owned_by_me => {
                             e.permission_id = Some(d.share_with(&e.item.id, dest, "reader", false)?);
                             d.copy_into(&e.item.id, &e.item.name, parent, job_id)?
                         }
@@ -982,7 +1021,7 @@ mod tests {
     use crate::plan::PlanItem;
 
     fn item(id: &str, mime: &str) -> Item {
-        Item { id: id.into(), name: id.into(), mime: mime.into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true, modified: None }
+        Item { id: id.into(), name: id.into(), mime: mime.into(), parents: vec![], bytes: 1, md5: None, owned_by_me: true, can_copy: true, modified: None, permission_ids: Some(vec!["owner".into()]) }
     }
 
     #[test]
@@ -1024,12 +1063,19 @@ mod tests {
             // V: someone else owns v2.
             at("V", folder, ""), at("v1", "text/plain", "V"), at("v2", "text/plain", "V"),
             // W: X inside is transferred, not copied; X itself has only transfers.
+            // Y: B could already open y1, so sharing Y could change that.
+            at("Y", folder, ""), at("y1", "text/plain", "Y"), at("y2", "text/plain", "Y"),
+            // Z: an older scan did not say who can open z1.
+            at("Z", folder, ""), at("z1", "text/plain", "Z"), at("z2", "text/plain", "Z"),
             at("W", folder, ""), at("w1", "text/plain", "W"), at("X", folder, "W"), at("x1", "text/plain", "X"), at("x2", "text/plain", "X"),
         ];
         items.iter_mut().find(|i| i.id == "v2").unwrap().owned_by_me = false;
+        items.iter_mut().find(|i| i.id == "y1").unwrap().permission_ids = Some(vec!["owner".into(), "b".into()]);
+        items.iter_mut().find(|i| i.id == "z1").unwrap().permission_ids = None;
         let per = HashMap::from([("X".to_string(), crate::plan::Mode::Transfer)]);
         let plan = Plan::build_with(&items, &[], crate::plan::Mode::Copy, &per);
         let mut job = Job::new(&plan, "a@x", "b@x");
+        job.dest_permission = Some("b".into());
         let ids = |v: &[usize], job: &Job| v.iter().map(|&i| job.entries[i].item.id.clone()).collect::<Vec<_>>();
         let shares = job.folder_shares();
         assert_eq!(ids(&shares, &job), vec!["R"]);

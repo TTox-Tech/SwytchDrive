@@ -172,6 +172,7 @@ mod tests {
             owned_by_me: owned,
             can_copy: true,
             modified: None,
+            permission_ids: None,
         }
     }
 
@@ -233,7 +234,7 @@ mod tests {
         let items = [it("a", "root", false, u64::MAX, true), it("b", "root", false, 1, true)];
         let plan = Plan::build(&items, &[], Mode::Transfer);
         for limit in [None, Some(u64::MAX)] {
-            let dest = AccountInfo { email: "b@x".into(), limit, usage: 0, usage_in_drive: 0, usage_in_trash: 0 };
+            let dest = AccountInfo { email: "b@x".into(), permission_id: None, limit, usage: 0, usage_in_drive: 0, usage_in_trash: 0 };
             assert!(!plan.fit(&dest).fits);
             if limit.is_some() {
                 let one = Plan::build(&items[..1], &[], Mode::Transfer);
@@ -262,7 +263,7 @@ mod tests {
         let p = Plan::build(&items, &[], Mode::Transfer);
         assert_eq!(p.items[0].action, Action::Copy);
         let gib = 1u64 << 30;
-        let dest = AccountInfo { email: "b@x".into(), limit: Some(20 * gib), usage: 20 * gib - (gib + 50), usage_in_drive: 0, usage_in_trash: 0 };
+        let dest = AccountInfo { email: "b@x".into(), permission_id: None, limit: Some(20 * gib), usage: 20 * gib - (gib + 50), usage_in_drive: 0, usage_in_trash: 0 };
         assert!(!p.fit(&dest).fits, "1 GiB margin must hold");
         let roomy = AccountInfo { usage: 0, ..dest };
         assert!(p.fit(&roomy).fits);

@@ -29,6 +29,11 @@ DRIVE_ACTIONS = {
 }
 
 
+def pid_of(email):
+    """Like Google: one permission id per person, the same on every file."""
+    return "p-" + hashlib.sha1(email.encode()).hexdigest()[:6]
+
+
 def load():
     with open(STATE) as f:
         return json.load(f)
@@ -196,7 +201,7 @@ def main():
 
     if action == "about.get":
         used = sum(x["size"] for x in files.values() if x["owner"] == me)
-        out({"data": {"user": {"emailAddress": me},
+        out({"data": {"user": {"emailAddress": me, "permissionId": pid_of(me)},
                       "storageQuota": {"limit": str(s["limits"][me]), "usage": str(used), "usageInDrive": str(used), "usageInDriveTrash": "0"}}})
     if action == "files.list":
         mine = [k for k, x in files.items() if x["owner"] == me and not x.get("trashed")]
@@ -214,7 +219,13 @@ def main():
         # so call counts match a real account.
         step = min(size, 1000) if os.environ.get("FAKE_REAL_PAGES") else 2
         page = mine[start:start + step]
-        res = {"files": [{"id": k, "name": files[k]["name"], "mimeType": files[k]["mime"], "parents": files[k]["parents"],
+        def ids(x, depth=0):
+            # The owner, the file's own shares and those of the folders it sits in.
+            got = {pid_of(x["owner"]), *x["perms"]}
+            return got.union(*(ids(files[p], depth + 1) for p in x["parents"] if p in files and depth < 100))
+        # FAKE_NO_PERMISSION_IDS=1: a listing that does not say who can open a file.
+        who = (lambda x: {}) if os.environ.get("FAKE_NO_PERMISSION_IDS") else (lambda x: {"permissionIds": sorted(ids(x))})
+        res = {"files": [{**who(files[k]), "id": k, "name": files[k]["name"], "mimeType": files[k]["mime"], "parents": files[k]["parents"],
                           "quotaBytesUsed": str(files[k]["size"]), "md5Checksum": files[k]["md5"], "ownedByMe": True, "trashed": False,
                           "capabilities": {"canCopy": True}, "appProperties": files[k].get("app", {}),
                           "modifiedTime": files[k].get("modified", "2026-01-01T00:00:00Z")} for k in page]}
@@ -250,7 +261,7 @@ def main():
         allowed = open(s["dest_list"]).read().split()
         if body.get("emailAddress", "").lower() not in allowed:
             out({"message": "Files can only be shared with the destination account"}, 6)
-        pid = "p-" + hashlib.sha1(body["emailAddress"].encode()).hexdigest()[:6]
+        pid = pid_of(body["emailAddress"])
         x["perms"][pid] = body["emailAddress"]
         s["shares"] = s.get("shares", 0) + 1
         s["offers"] = s.get("offers", 0) + int(bool(body.get("pendingOwner")))
@@ -259,6 +270,13 @@ def main():
             x["pending"] = body["emailAddress"]  # else: shared, but the offer is withdrawn at once
         save(s)
         out({"data": {"id": pid}})
+    if action == "permissions.list":
+        x = files[fid]
+        s["perm_lists"] = s.get("perm_lists", 0) + 1
+        save(s)
+        def people(x):
+            return {x["owner"], *x["perms"].values()}.union(*(people(files[p]) for p in x["parents"] if p in files))
+        out({"data": {"permissions": [{"emailAddress": e} for e in sorted(people(x))]}})
     if action == "permissions.delete":
         # sd-revoke-only-our-shares: only in A, only on plan files (checked above), only a
         # permission id the move put on lists/revoke_permissions.txt.
@@ -303,6 +321,8 @@ def main():
         out({"data": {"id": fid}})
     if action == "files.copy":
         x = files[fid]
+        if fid in os.environ.get("FAKE_FAIL_COPY", "").split(","):
+            out({"status_code": 400, "message": "This file cannot be copied"}, 4)
         if not can_see(x):
             out({"status_code": 404, "message": "not found"}, 4)
         # Drive passes a new folder share down to its files after a moment: the first N copies

@@ -281,6 +281,7 @@ mod tests {
             owned_by_me: true,
             can_copy: true,
             modified: None,
+            permission_ids: None,
         };
         let file = Item {
             id: "f".into(),

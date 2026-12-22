@@ -35,6 +35,9 @@ impl Role {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountInfo {
     pub email: String,
+    /// The id Google uses for this person in every permission.
+    #[serde(default)]
+    pub permission_id: Option<String>,
     /// None means unlimited.
     pub limit: Option<u64>,
     pub usage: u64,
@@ -69,6 +72,11 @@ pub struct Item {
     /// Drive's modifiedTime (RFC 3339). Google Docs have no md5, so a delta run compares this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified: Option<String>,
+    /// Permission ids of everyone who could open the item when it was scanned (Drive's
+    /// `permissionIds`, the owner included). Google gives a person the same id on every item, so
+    /// this says whether B had access before the move. None: Google did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_ids: Option<Vec<String>>,
 }
 
 impl Item {
@@ -151,11 +159,12 @@ impl<'a> Drive<'a> {
 
     pub fn account(&self, role: Role) -> Result<AccountInfo> {
         let v = self
-            .exec(&self.m.about_get, role, Call { params: vec![("fields", "user(emailAddress),storageQuota".into())], ..Default::default() })
+            .exec(&self.m.about_get, role, Call { params: vec![("fields", "user(emailAddress,permissionId),storageQuota".into())], ..Default::default() })
             .map_err(|e| anyhow!("{e}"))?;
         let q = &v["storageQuota"];
         Ok(AccountInfo {
             email: s(&v["user"], "emailAddress").to_lowercase(),
+            permission_id: Some(s(&v["user"], "permissionId")).filter(|p| !p.is_empty()),
             limit: q.get("limit").map(|_| n(q, "limit")),
             usage: n(q, "usage"),
             usage_in_drive: n(q, "usageInDrive"),
@@ -202,7 +211,7 @@ impl<'a> Drive<'a> {
 
     /// Everything in My Drive (not trash). Read-only.
     pub fn scan(&self, role: Role, progress: impl FnMut(usize)) -> Result<Vec<Item>> {
-        let fields = "id,name,mimeType,parents,quotaBytesUsed,md5Checksum,modifiedTime,ownedByMe,capabilities/canCopy";
+        let fields = "id,name,mimeType,parents,quotaBytesUsed,md5Checksum,modifiedTime,ownedByMe,permissionIds,capabilities/canCopy";
         Ok(self
             .list_all(role, "trashed = false", fields, progress)?
             .iter()
@@ -216,6 +225,7 @@ impl<'a> Drive<'a> {
                 owned_by_me: f["ownedByMe"].as_bool().unwrap_or(false),
                 can_copy: f["capabilities"]["canCopy"].as_bool().unwrap_or(true),
                 modified: f.get("modifiedTime").and_then(Value::as_str).map(String::from),
+                permission_ids: f["permissionIds"].as_array().map(|ids| ids.iter().filter_map(|p| p.as_str().map(String::from)).collect()),
             })
             .collect())
     }
@@ -267,6 +277,24 @@ impl<'a> Drive<'a> {
             },
         )?;
         Ok(s(&v, "id"))
+    }
+
+    /// Whether `email` can already open this item of A. One call, for items whose scan did not say.
+    pub fn has_access(&self, file: &str, email: &str) -> std::result::Result<bool, SwyError> {
+        let v = self.exec(
+            &self.m.permissions_list,
+            Role::Source,
+            Call {
+                inputs: vec![("fileId", file.into())],
+                params: vec![("pageSize", "100".into()), ("fields", "nextPageToken,permissions(emailAddress)".into())],
+                ..Default::default()
+            },
+        )?;
+        let Some(list) = v["permissions"].as_array() else {
+            return Err(SwyError::Other(anyhow!("Google did not say who can open this file")));
+        };
+        // More than 100 people: treat it as "yes", so nothing B may have had is taken away.
+        Ok(!s(&v, "nextPageToken").is_empty() || list.iter().any(|p| s(p, "emailAddress").eq_ignore_ascii_case(email)))
     }
 
     /// Take back read access A gave B for a copy (F-158). Google answers 204 with no body.
