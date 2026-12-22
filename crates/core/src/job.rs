@@ -657,6 +657,7 @@ impl Job {
         });
         // No job, no writes: close the list even when the run failed.
         let closed = d.swy.set_list(JOB_FILES, &[]);
+        self.keep_result(dir);
         let p = self.progress();
         let how = match &result {
             Ok(()) if stop.load(Ordering::Relaxed) => "paused".to_string(),
@@ -932,6 +933,15 @@ impl Job {
         Ok(left)
     }
 
+    /// For the list of account pairs. It is a note beside the job, so a failure only gets logged.
+    fn keep_result(&self, dir: &Path) {
+        if self.trial.is_empty() {
+            if let Err(e) = crate::pairs::keep(dir, self) {
+                crate::applog::info(format!("the result for the pair list was not saved: {e}"));
+            }
+        }
+    }
+
     /// One entry, on this thread: claim, step, record.
     fn do_one(&mut self, i: usize, d: &Drive, dir: &Path, parent: &str, on_progress: &mut impl FnMut(&Progress), last: &mut Option<std::time::Instant>) -> Result<()> {
         if last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
@@ -988,6 +998,7 @@ impl Job {
             }
         }
         self.save(dir)?;
+        self.keep_result(dir);
         let p = self.progress();
         crate::applog::info(format!("verify: {} of {} confirmed in B, {} without a checksum", p.done, p.total, p.no_checksum));
         Ok(p)
