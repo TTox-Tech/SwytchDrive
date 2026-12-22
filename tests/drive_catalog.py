@@ -17,6 +17,7 @@ ROUTES = {
     "drive.file.permissions.get": ("GET", "/files/{fileId}/permissions"),
     "drive.file.permissions.update": ("PATCH", "/files/{fileId}/permissions/{permissionId}"),
     "drive.file.permissions.delete": ("DELETE", "/files/{fileId}/permissions/{permissionId}"),
+    "drive.drive.list": ("GET", "/drives"),
 }
 
 
