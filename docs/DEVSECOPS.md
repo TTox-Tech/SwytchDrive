@@ -42,7 +42,7 @@ Nothing merges and nothing ships while any of our sources knows a fixed vulnerab
 | A5 | TruffleHog on the whole history (verified and unknown findings fail) | security.yml, `secrets` job |
 | A6 | `cargo-deny` bans wildcards, yanked crates and any source other than crates.io; licences on an allow list | [deny.toml](../deny.toml) |
 | A7 | Policy pack is compiled into the binary; rule changes need review (roadmap: CI fails if a PR loosens a rule) | `policies/` |
-| A8 | `fetch-swy.mjs` checks npm's sha512 before using the binary; version pinned | [scripts/fetch-swy.mjs](../scripts/fetch-swy.mjs) |
+| A8 | `fetch-swy.mjs` checks the binary's package against a sha512 kept in the script; version pinned (F-194) | [scripts/fetch-swy.mjs](../scripts/fetch-swy.mjs) |
 | A9 | The assistant only returns ids; ids are checked against the scan; nothing moves without the user's click | [THREAT-MODEL.md](THREAT-MODEL.md) |
 
 ## 4. The gate: five vulnerability sources

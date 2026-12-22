@@ -455,8 +455,7 @@ fn list_setups(ctx: &Ctx) -> Result<Value> {
         "saved_plan": Job::load(&ctx.data_dir)?.map(|j| json!({"plan_id": j.id, "from": j.source_email, "to": j.dest_email, "unfinished": j.needs_resume()})),
         "supported": {
             "in_app_with_you": ["Google Drive to Google Drive", "Gmail to Gmail (part of a Google source)"],
-            "command_line_preview": ["Amazon S3", "Cloudflare R2", "Oracle OCI Object Storage", "other S3-compatible storage", "local folder"],
-            "not_yet": ["Azure Blob Storage", "Google Cloud Storage (native API)"]
+            "command_line_preview": ["Amazon S3", "Cloudflare R2", "Oracle OCI Object Storage", "other S3-compatible storage", "Google Cloud Storage", "Azure Blob Storage", "local folder"]
         },
         "note": "Only Google Drive and Gmail moves run from this chat today. Object storage copies are a command-line preview: say so and point to `swytchdrive objects`; never take keys in chat: ask with one endpoint_keys field and the app saves them in the keychain."
     }))
