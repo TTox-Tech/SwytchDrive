@@ -6,6 +6,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 |---|---|---|---|
 | F-231 | 2026-12-22 | A new `main` twice had no VM image, because the registry refused the upload once | CI on `main` after PR 98 and PR 99 |
 | F-190 | 2026-12-22 | Start fresh kept showing the last move, and history from every Swytchcode account was one list | Maintainer, first run on the VM after PR 97 |
+| F-206 | 2026-12-22 | A copy between storage accounts could be planned in the window but only started from a terminal, one folder at a time | Full audit of `main` (M13) |
+| F-205 | 2026-12-22 | An approved storage destination stayed approved when its bucket or account was changed | Full audit of `main` (M12) |
 | F-204 | 2026-12-22 | "Your answer is sent when the agent finishes" vanished within a second | Desktop smoke test, one failure in several runs |
 | F-203 | 2026-12-22 | One Gmail message with a lost answer stopped the whole mail move, with no way to go on | Full audit of `main` (M7) |
 | F-202 | 2026-12-22 | Other people's files were copied without a word | Full audit of `main` (M4) |
@@ -209,6 +211,19 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Not covered.** This sorts records. It does not protect them from someone with the same computer account and keychain. A key has no known owner, so its history goes by workspace: the same person sees two histories if they switch between a key and the browser. Gmail moves and the app log are not split.
 - **Regression check.** `history::tests::each_account_sees_its_own_past_moves`, `tests/e2e.sh` "reset keeps the move in history", desktop smoke "history".
 - **Lesson.** Store the owner with a record when it is written. It can't be added later.
+### F-206 · Storage copies could not start from the window
+- **Trigger.** Audit M13.
+- **Cause.** The window built the plan and then showed a command to paste. One plan took one folder and could not leave any out.
+- **Fix.** Plan starts the copy with the hash that was shown. Move shows progress, pauses, resumes and retries, and Verify checks every copy. Several folders and folders to leave out fit in one plan. Each batch still asks Swytchcode first. The agent can plan a storage copy, not start one.
+- **Not carried over.** Tags, access lists, older versions and object locks. Plan says so.
+- **Regression check.** A core test runs plan, copy, verify and a changed copy on two local folders; `tests/e2e.sh` plans two folders; the desktop smoke test runs the screens.
+
+### F-205 · An approval followed the name, not the place
+- **Trigger.** Audit M12.
+- **Cause.** The approved list held endpoint names. Changing the file behind a name sent copies somewhere else under the old approval.
+- **Fix.** The list holds the name and a hash of all settings, and every batch sends the same value to the policy. After a change the app asks again. Approvals given before this fix must be given once more.
+- **Regression check.** Unit tests, and the policy pack with the real `swy`: the bare name and the same name with other settings are blocked.
+
 ### F-204 · The note about a waiting answer vanished
 - **Trigger.** The desktop smoke test failed once and passed on the next run.
 - **Cause.** Two places wrote the chat's status line. The seconds counter wrote it without the note.
