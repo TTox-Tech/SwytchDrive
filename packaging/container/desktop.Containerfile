@@ -11,7 +11,7 @@
 # passes HTTPS and inspects TLS, pass its CA as a build secret (--secret id=ca,src=/path/ca.pem):
 # apt then uses HTTPS with that CA. Without one, nothing changes.
 
-# 1. Swytchcode CLI for the target arch, checked against npm's sha512 (same as the CLI image).
+# 1. Swytchcode CLI for the target arch, checked against the sha512 in the script (same as the CLI image).
 FROM public.ecr.aws/docker/library/node:24-trixie-slim AS swy
 ARG TARGETARCH
 WORKDIR /src
@@ -37,16 +37,16 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
  && apt-get install -y --no-install-recommends ca-certificates curl build-essential pkg-config \
       libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev \
  && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99ca
-# rustup-init, checked against the sha256 the Rust project publishes beside it.
+# rustup-init of one version, checked against the sha256 kept here.
 RUN --mount=type=secret,id=ca,required=false,mode=0444 \
     case "$TARGETARCH" in \
-      amd64) t=x86_64-unknown-linux-gnu ;; arm64) t=aarch64-unknown-linux-gnu ;; \
+      amd64) t=x86_64-unknown-linux-gnu; sum=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13 ;; \
+      arm64) t=aarch64-unknown-linux-gnu; sum=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125 ;; \
       *) echo "unsupported arch $TARGETARCH" >&2; exit 1 ;; \
     esac \
  && ca=""; if [ -f /run/secrets/ca ]; then ca="--cacert /run/secrets/ca"; fi \
- && u="https://static.rust-lang.org/rustup/dist/$t/rustup-init" \
- && curl -fsSL $ca --proto '=https' --tlsv1.2 -o /tmp/rustup-init "$u" \
- && echo "$(curl -fsSL $ca --proto '=https' --tlsv1.2 "$u.sha256" | cut -d' ' -f1)  /tmp/rustup-init" | sha256sum -c - \
+ && curl -fsSL $ca --proto '=https' --tlsv1.2 -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/1.29.4/$t/rustup-init" \
+ && echo "$sum  /tmp/rustup-init" | sha256sum -c - \
  && chmod +x /tmp/rustup-init \
  && /tmp/rustup-init -y -q --profile minimal --default-toolchain stable \
  && rm /tmp/rustup-init \

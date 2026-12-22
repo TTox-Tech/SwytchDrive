@@ -19,7 +19,8 @@ How a SwytchDrive release is built, signed and checked. Gap OPS-2 and OPS-3 in t
    git tag -s v0.2.0 -m "SwytchDrive v0.2.0" && git push origin v0.2.0
    ```
 4. CI runs every check on the tag. If all pass, the `release` job in `ci.yml` creates a **draft** GitHub release. A tag that does not match the app version fails the job.
-5. Read the draft, check one download as in section 3, then publish it by hand.
+5. Run `updpkgsums` in `packaging/arch` and commit the checksum it writes, so the Arch package builds only from that tag's exact content.
+6. Read the draft, check one download as in section 3, then publish it by hand.
 
 The container workflow publishes `ghcr.io/ttox-tech/swytchdrive:v0.2.0` and `ghcr.io/ttox-tech/swytchdrive-desktop:v0.2.0` from the same tag, signed (section 4).
 

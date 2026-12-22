@@ -13,13 +13,14 @@ optdepends=('gnome-keyring: stores the Swytchcode key and local encryption key'
             'kwallet: same, on KDE')
 options=('!lto')
 source=("$pkgname::git+$url.git#tag=v$pkgver")
+# Filled in at release time with `updpkgsums` (docs/RELEASE.md): the tag has to exist first.
 sha256sums=('SKIP')
 
 prepare() {
   cd "$pkgname"
   export CARGO_HOME="$srcdir/cargo-home"
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
-  # Swytchcode CLI sidecar: pinned version, checked against npm's published sha512.
+  # Swytchcode CLI sidecar: pinned version, checked against the sha512 kept in the script.
   case "$CARCH" in x86_64) _plat=linux-x64 ;; aarch64) _plat=linux-arm64 ;; esac
   node scripts/fetch-swy.mjs "$_plat"
 }
