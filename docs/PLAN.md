@@ -59,6 +59,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | Low findings | The full audit's low findings on safety and reliability (F-217 to F-226) | #111 | In review |
 | Gmail history, log per account | Gmail moves in Activity and only the own lines in `swytchdrive logs` (F-227, F-228) | #112 | In review |
 | Smaller files | The app, the CLI, the move and the agent's tools in files by subject, no change in behaviour | #113 | In review |
+| In-app updates | Screen 120: signed updates on request, ready for the maintainer's key (F-229) | #114 | In review |
 | OPS-3 cosign on the VM | `vm-setup.sh` fetches a pinned, hash-checked cosign so the image signature is always checked (F-162) | #91 | Merged |
 
 ## Next up
@@ -156,7 +157,7 @@ Read against main on 20 December 2026 and kept current through the Build status 
 |---|---|---|---|---|---|
 | OPS-1 | Critical | Nothing is done until the real run passes: real swy, real Google, real agent, the VM (UX spec Phase 5) | 3-file real Drive pilot, a real Hermes tool call, live freeze retest on the VM and a signed-in governed object copy never ran | Runbook with pass/fail per step, results recorded in STATE | R |
 | OPS-2 | High | Signed releases, SBOM, signed updater (desktop plan, engine plan §7b) | Workflows are ci, container, security only; no cosign, SBOM, provenance or updater | Release workflow on tags: CycloneDX SBOM, SLSA provenance, cosign, Tauri updater, checksums | B10 |
-| OPS-2b | Medium | In-app updater (Tauri updater, signed) | Needs the maintainer's updater key: `TAURI_SIGNING_PRIVATE_KEY` secret and the public key in `tauri.conf.json` | `tauri-plugin-updater`, `latest.json` in the release, Settings shows and installs updates only after a click | Waits on the key |
+| OPS-2b | Medium | In-app updater (Tauri updater, signed) | Built (F-229). Hidden until the maintainer adds the key: `TAURI_SIGNING_PRIVATE_KEY` secret and the public key in `tauri.conf.json` | `tauri-plugin-updater`, `latest.json` in the release, Settings shows and installs updates only after a click | Waits on the key |
 | OPS-3 | Medium | VM pulls a verified image (v1 G7, Dec 19 audit) | Pulled by tag, no signature check | Pull by digest, `cosign verify` in the launcher | B10 |
 | OPS-4 | Medium | Threat model covers every boundary (v1 H1) | Scope line still “v0.1, Google Drive” (`THREAT-MODEL.md:3`) | Boundaries for the MCP server, object stores, chats store, VM browser view | B8 |
 | OPS-5 | Medium | A new agent is supported only after it passes the conformance suite (engine plan §2) | Fake-model red-team only; OpenClaw never passed; Hermes VM pin v0.21.5 differs from laptop 1.0.4 | Conformance run per agent version, results table in docs | B8 |

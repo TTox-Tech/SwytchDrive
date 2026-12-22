@@ -28,6 +28,7 @@ SwytchDrive has no database. A move needs one job record and one scan, so it use
 | Settings | `<data>/settings.json` (0600): `agent`, `mode`, `private_names` | same | No (no secrets) |
 | Agent requests | `<data>/agent-request.sdv`, `policy-request.sdv`, `agent-ask.sdv`: what the agent asked for, one day at most | same | Yes (SDV2) |
 | Endpoints | `<data>/endpoints/<name>.toml` (0600): settings, never a key | same | No (a person can edit them) |
+| Move to go on with | `<data>/continue-after-update.sdv`: the id of the move an update paused; read once at the next start, ignored after 15 minutes (F-229) | same | Yes |
 | Last started plan | `<data>/last-started-plan.sdv`: the plan's fingerprint and, per item, a keyed 8-byte hash of its Drive id with its size; compared with the next agent move request (F-137) | same | Yes (SDV2) |
 | Agent tool socket | `$XDG_RUNTIME_DIR/swytchdrive-tools-<id>/tools.sock` (folder 0700, socket 0600), while the app runs (F-136) | not used | n/a |
 | Method overrides | `<config>/methods.toml` | same | No |

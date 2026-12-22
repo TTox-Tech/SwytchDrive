@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-229 | 2026-12-22 | A new version had to be found, checked and installed by hand | Gap OPS-2b |
 | F-227 | 2026-12-22 | A Gmail move had no history: a new one replaced it, and another Swytchcode account still saw it | Open point of F-190 |
 | F-228 | 2026-12-22 | The app log showed the lines of every Swytchcode account used on the computer | Same |
 | F-217 | 2026-12-22 | A crash while saving could leave half a scan, and the spec, the agent's request and the last started plan were readable text | Full audit of `main`, low findings |
@@ -219,6 +220,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 ---
 
 
+
+### F-229 · Updates from inside the app
+
+Settings has "Check for updates". It asks GitHub only when pressed, lists the changes and installs after "Install and restart". The download is checked before a running move is paused; the Drive move that was running goes on after the restart, and with Telegram approval on it asks there again. The file must be signed with the maintainer's key for exactly the announced version. Tested with a key made for the test and a local server: a changed file and an older release announced as newer are refused.
+
+**Not covered:** the button appears only after the maintainer adds the key ([RELEASE.md](RELEASE.md#5-updates-from-inside-the-app)). A Gmail move is paused and is resumed by hand. New dependency: `tauri-plugin-updater` (Apache-2.0 or MIT).
 
 ### F-227, F-228 · Gmail history and the app log, per account
 
