@@ -170,6 +170,8 @@ jobs:
       # UX-9: window text comes from strings.js; screens not moved yet can only shrink.
       - run: python3 tests/ui_strings.py
       - run: python3 tests/docs_match.py
+      # F-229: what installed apps read when they look for an update.
+      - run: python3 tests/latest_json.py
 
   # Object storage connectors against a real S3 API. s3s-fs (Apache-2.0) is a small S3 server
   # backed by a folder; it is pinned and built from crates.io, so no container image is trusted.
@@ -257,8 +259,18 @@ jobs:
           shared-key: release-${{ matrix.plat }}
           save-if: ${{ github.event_name != 'pull_request' }}
       - run: cargo build --locked --release -p swytchdrive
-      - run: npx --yes @tauri-apps/cli@2.13.0 build --bundles ${{ matrix.bundles }}
+      # On a version tag the installers are also signed for the in-app updater. The key is given
+      # to no other run, and only this step sees it (docs/RELEASE.md, section 5).
+      - shell: bash
         working-directory: app/src-tauri
+        env:
+          BUNDLES: ${{ matrix.bundles }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          signed=()
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then signed=(--config '{"bundle":{"createUpdaterArtifacts":true}}'); fi
+          npx --yes @tauri-apps/cli@2.13.0 build --bundles "$BUNDLES" ${signed[@]+"${signed[@]}"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: swytchdrive-${{ matrix.plat }}
@@ -270,6 +282,7 @@ jobs:
             target/release/bundle/**/*.AppImage
             target/release/bundle/**/*.msi
             target/release/bundle/**/*-setup.exe
+            target/release/bundle/**/*.sig
 
   # Marks this exact tree as passed, for the main push that follows the merge (see plan).
   passed:
@@ -320,6 +333,10 @@ jobs:
           done
           ls -l dist
           test "$(ls dist | wc -l)" -ge 8
+          # The "- " lines of the tag's message are the changes the app shows.
+          git fetch --quiet --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git tag -l --format='%(contents:body)' "$TAG" > changes.md
+          python3 scripts/latest_json.py "$TAG" artifacts dist changes.md
           (cd dist && sha256sum -- * > SHA256SUMS)
       - run: node scripts/fetch-swy.mjs linux-x64
       - name: SBOM (CycloneDX) of the source tree, lock files and the bundled swy
@@ -346,7 +363,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          cat > notes.md <<NOTES
+          grep "^- " changes.md > notes.md || true
+          cat >> notes.md <<NOTES
+
           Check a download before you install it:
 
               sha256sum --check --ignore-missing SHA256SUMS
