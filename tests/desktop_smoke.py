@@ -267,10 +267,10 @@ with sync_playwright() as pl:
     popup.get_by_label("Account type").select_option("google")
     popup.get_by_label("Google account email").fill("a@example.org")
     press("Add", popup)
-    popup.get_by_text("Missing sign-in link.", exact=False).wait_for()
+    popup.get_by_text("Swytchcode returned no sign-in page.", exact=False).wait_for()
     page.evaluate("window.retry = 'failed'")
     press("Add", popup)
-    popup.get_by_text("Browser launch failed.", exact=False).wait_for()
+    popup.get_by_text("Your browser did not open.", exact=False).wait_for()
     assert "synthetic-secret" not in page.locator("body").inner_text()
     page.evaluate("window.retry = true")
     press("Add", popup)
@@ -306,10 +306,10 @@ with sync_playwright() as pl:
       document.body.append(signInLink('https://auth.invalid/?state=sample'));
     }""")
     assert page.evaluate("window.copied") is None
-    page.get_by_role("button", name="Copy sign-in link").click()
+    page.get_by_role("button", name="Copy link").click()
     assert page.evaluate("window.copied") == "https://auth.invalid/?state=sample"
     page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied') }; }")
-    page.get_by_role("button", name="Copy sign-in link").click()
+    page.get_by_role("button", name="Copy link").click()
     page.get_by_text("Press Ctrl+C", exact=False).wait_for()
     assert page.evaluate("document.activeElement.selectionEnd === document.activeElement.value.length")
     visit("verify")
@@ -322,10 +322,10 @@ with sync_playwright() as pl:
     page.keyboard.press("Alt+1")
     page.wait_for_function("location.hash === '#/verify'")  # the step it was left at
     page.locator("#steps").wait_for()
-    assert not page.locator("#view-switch").count() and not page.get_by_label("Message the assistant").count()
+    assert not page.locator("#view-switch").count() and not page.get_by_label("Message the agent").count()
     page.evaluate("import('/js/state.js').then(m=>m.setAssistant('hermes'))")
     visit("console")
-    page.get_by_label("Message the assistant").wait_for()
+    page.get_by_label("Message the agent").wait_for()
     assert page.locator("#view-switch").is_visible() and not page.locator("#steps").count()
     page.set_viewport_size({"width":800,"height":600})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -348,50 +348,50 @@ with sync_playwright() as pl:
     assert "undefined" not in page.locator("#main").inner_text()
     page.evaluate("import('/js/state.js').then(m=>{m.S.scan={};m.setAssistant('hermes')})")
     page.evaluate("window.reply='PREVIEW_COPY_ALL'")
-    page.get_by_label("Message the assistant").fill("preview all copies")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("preview all copies")
+    page.get_by_label("Message the agent").press("Enter")
     page.get_by_role("button", name="Cancel", exact=True).click()
-    page.get_by_text("Full preview cancelled", exact=False).wait_for()
+    page.get_by_text("Nothing was scanned.", exact=False).wait_for()
     assert page.evaluate("window.previews") is None
-    page.get_by_label("Message the assistant").fill("preview all copies")
-    page.get_by_label("Message the assistant").press("Enter")
-    page.get_by_role("button", name="Scan all of A", exact=True).click()
-    page.locator(".thread").get_by_text("3 eligible files", exact=False).wait_for()
+    page.get_by_label("Message the agent").fill("preview all copies")
+    page.get_by_label("Message the agent").press("Enter")
+    page.get_by_role("button", name="Scan everything", exact=True).click()
+    page.locator(".thread").get_by_text("3 files can be copied", exact=False).wait_for()
     assert page.evaluate("window.previews") == 1
     page.evaluate("window.reply='START_MOVE'")
-    page.get_by_label("Message the assistant").fill("show status")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("show status")
+    page.get_by_label("Message the agent").press("Enter")
     page.get_by_text("START_MOVE", exact=False).wait_for()
     assert page.evaluate("window.previews") == 1
-    page.get_by_label("Message the assistant").fill("pick photos")
+    page.get_by_label("Message the agent").fill("pick photos")
     page.get_by_text("Suggest a selection", exact=True).click()
-    page.get_by_text("Apply to plan", exact=True).wait_for()
+    page.get_by_text("Use these files", exact=True).wait_for()
     page.evaluate("import('/js/state.js').then(m=>{m.S.scan={}})")
-    page.get_by_text("Apply to plan", exact=True).click()
-    page.get_by_text("The scan changed", exact=False).wait_for()
+    page.get_by_text("Use these files", exact=True).click()
+    page.get_by_text("Your files or selection changed", exact=False).wait_for()
     assert page.evaluate("import('/js/state.js').then(m=>!m.S.picked.has('stale'))")
     page.evaluate("import('/js/state.js').then(m=>m.setMode('agentic'))")
-    ask_request = "window.request={job_id:'plan1',fingerprint:'abc123',summary:'Copy 2 files (Photos) from A to B.',at:'now'}; window.reply='I asked SwytchDrive to move them.'"
+    ask_request = "window.request={job_id:'plan1',fingerprint:'abc123',summary:'Copy 2 files (Photos) from a@example.org to b@example.org.',at:'now'}; window.reply='I asked SwytchDrive to move them.'"
     page.evaluate(ask_request)
-    page.get_by_label("Message the assistant").fill("move photos")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("move photos")
+    page.get_by_label("Message the agent").press("Enter")
     page.get_by_text("I asked SwytchDrive to move them.", exact=True).wait_for()
     # A request names its plan's accounts: with either one signed out the card stays hidden.
     page.evaluate("import('/js/state.js').then(m=>{window.chatAccounts={...m.S.accounts}; m.S.accounts.source=null; m.S.accounts.dest=null})")
     page.wait_for_timeout(1500)
     assert page.locator("#main [aria-label='Move request']").get_by_text("abc123", exact=True).count() == 0
     page.evaluate("import('/js/state.js').then(m=>{m.S.accounts.source={email:'a@example.org',used:0}; m.S.accounts.dest={email:'b@example.org',used:0}})")
-    page.get_by_label("Message the assistant").fill("move photos")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("move photos")
+    page.get_by_label("Message the agent").press("Enter")
     page.locator("#main [aria-label='Move request']").get_by_text("abc123", exact=True).wait_for()
     assert page.evaluate("window.chatArgs.agentic") is True
     assert page.evaluate("window.started") is None
     page.get_by_role("button", name="Deny", exact=True).click()
-    page.locator(".thread").get_by_text("Denied the move request. Nothing moved.", exact=True).wait_for()
+    page.locator(".thread").get_by_text("You denied this move. Nothing was copied.", exact=True).wait_for()
     assert page.evaluate("window.decided") == {"approve": False, "confirmedLarge": False} and page.evaluate("window.started") is None
     page.evaluate(ask_request)
-    page.get_by_label("Message the assistant").fill("move photos again")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("move photos again")
+    page.get_by_label("Message the agent").press("Enter")
     page.get_by_role("button", name="Approve and start", exact=True).click()
     page.wait_for_function("window.started")
     assert page.evaluate("window.decided") == {"approve": True, "confirmedLarge": False} and page.evaluate("window.started") == {"plan": "plan1"}
@@ -403,21 +403,21 @@ with sync_playwright() as pl:
     assert move.get_by_role("button", name="Pause", exact=True).is_visible()
     assert page.evaluate("location.hash") == "#/console"
     page.evaluate("window.reply='LIMIT'")
-    page.get_by_label("Message the assistant").fill("status?")
-    page.get_by_label("Message the assistant").press("Enter")
-    page.get_by_text("Model usage limit", exact=True).wait_for()
+    page.get_by_label("Message the agent").fill("status?")
+    page.get_by_label("Message the agent").press("Enter")
+    page.get_by_text("Your model has reached its limit", exact=True).wait_for()
     page.get_by_text("hermes fallback add", exact=True).wait_for()
     print("PASS agentic request needs the person's Approve, Deny moves nothing, usage limit hint")
     visit("move")
     page.keyboard.press("Alt+1")
-    page.get_by_text("Model usage limit", exact=True).wait_for()
-    page.evaluate("window.request={job_id:'plan2',fingerprint:'def456',summary:'Copy 3 files (Tax) from A to B.',at:'now'}; window.reply='Asked.'; window.started=null")
-    page.get_by_label("Message the assistant").fill("move tax")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_text("Your model has reached its limit", exact=True).wait_for()
+    page.evaluate("window.request={job_id:'plan2',fingerprint:'def456',summary:'Copy 3 files (Tax) from a@example.org to b@example.org.',at:'now'}; window.reply='Asked.'; window.started=null")
+    page.get_by_label("Message the agent").fill("move tax")
+    page.get_by_label("Message the agent").press("Enter")
     page.locator("#main [aria-label='Move request']").get_by_text("def456", exact=True).wait_for()
     assert page.evaluate("window.started") is None
     page.get_by_role("button", name="Deny", exact=True).click()
-    page.locator(".thread").get_by_text("Denied the move request. Nothing moved.", exact=True).last.wait_for()
+    page.locator(".thread").get_by_text("You denied this move. Nothing was copied.", exact=True).last.wait_for()
     sent = page.evaluate("window.chatArgs.history.length")
     # The command palette is gone: Ctrl K opens nothing and the top bar has no jump button.
     page.keyboard.press("Control+k")
@@ -426,11 +426,11 @@ with sync_playwright() as pl:
     print("PASS the chat is kept when you leave Console, inline Deny moves nothing, no command palette")
     # SE-6: a large request shows what changed and asks once more before it starts.
     page.evaluate("import('/js/state.js').then(m=>{window.wasRunning=m.S.running; m.S.running=false})")
-    page.evaluate("window.request={job_id:'plan3',fingerprint:'fed789',summary:'Copy 12000 items from A to B.',at:'now',items_left:12000,bytes_left:14200000000,large:true,changes:{previous:'abc123',added:11000,added_bytes:14000000000,removed:2,removed_bytes:3000000}}; window.reply='Asked.'")
-    page.get_by_label("Message the assistant").fill("move everything")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.evaluate("window.request={job_id:'plan3',fingerprint:'fed789',summary:'Copy 12000 items from a@example.org to b@example.org.',at:'now',items_left:12000,bytes_left:14200000000,large:true,changes:{previous:'abc123',added:11000,added_bytes:14000000000,removed:2,removed_bytes:3000000}}; window.reply='Asked.'")
+    page.get_by_label("Message the agent").fill("move everything")
+    page.get_by_label("Message the agent").press("Enter")
     card = page.locator("#main [aria-label='Move request']")
-    card.get_by_text("Since the plan you last started (abc123): 11,000 items added (14.0 GB), 2 items removed (3.0 MB).", exact=True).wait_for()
+    card.get_by_text("Since the plan you last started: 11,000 items added (14.0 GB), 2 items removed (3.0 MB).", exact=True).wait_for()
     card.get_by_text("12,000 items, 14.2 GB", exact=True).wait_for()
     # F-139: a long chat scrolls inside the thread, so the newest card sits above the message box.
     page.wait_for_function("""(()=>{const t=document.querySelector('.thread[role=log]'), c=document.querySelector("[aria-label='Move request']"); return t.scrollHeight > t.clientHeight && c.getBoundingClientRect().bottom <= t.getBoundingClientRect().bottom + 1 && t.getBoundingClientRect().bottom <= innerHeight})()""")
@@ -442,7 +442,7 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Cancel", exact=True).click()
     assert page.evaluate("window.decided?.confirmedLarge") is not True
     card.get_by_role("button", name="Approve and start").click()
-    page.get_by_role("button", name="Yes, move 12,000 items").click()
+    page.get_by_role("button", name="Start with 12,000 items").click()
     page.wait_for_function("window.decided && window.decided.confirmedLarge === true")
     page.evaluate("import('/js/state.js').then(m=>{m.S.running=window.wasRunning})")
     print("PASS large agent move shows the plan diff and needs a second confirmation")
@@ -450,23 +450,23 @@ with sync_playwright() as pl:
     # F-89: a slow reply never locks the window. The person can leave, come back and stop waiting.
     page.keyboard.press("Alt+1")
     page.evaluate("window.reply='HANG'")
-    box = page.get_by_label("Message the assistant")
+    box = page.get_by_label("Message the agent")
     box.fill("slow question")
     box.press("Enter")
     page.get_by_role("button", name="Stop", exact=True).wait_for()
     assert box.is_disabled()
     # F-96: the steps, thinking and text stream in while the reply is pending.
     live = "(p) => window.events['chat-live'].forEach(f => f({payload: {chat: window.liveChat, ...p}}))"
-    page.evaluate(f"({live})({{kind:'tool', id:'c1', tool:'scan_source', label:'Scanning account A', status:'running'}})")
-    page.locator(".thread .live .steps li.running", has_text="Scanning account A").wait_for()
-    page.wait_for_function("document.querySelector('#main [role=status]').textContent.startsWith('Scanning account A…')")  # the status line names the running step
-    page.evaluate(f"({live})({{kind:'tool', id:'c1', tool:'scan_source', label:'Scanning account A', status:'completed'}})")
-    page.evaluate(f"({live})({{kind:'thinking', text:'A has two top folders.'}})")
+    page.evaluate(f"({live})({{kind:'tool', id:'c1', tool:'scan_source', label:'Listing the source account', status:'running'}})")
+    page.locator(".thread .live .steps li.running", has_text="Listing the source account").wait_for()
+    page.wait_for_function("document.querySelector('#main [role=status]').textContent.startsWith('Listing the source account…')")  # the status line names the running step
+    page.evaluate(f"({live})({{kind:'tool', id:'c1', tool:'scan_source', label:'Listing the source account', status:'completed'}})")
+    page.evaluate(f"({live})({{kind:'thinking', text:'There are two top folders.'}})")
     page.evaluate(f"({live})({{kind:'text', text:'Partial <b>answer</b>'}})")
     page.get_by_text("Partial <b>answer</b>").wait_for()  # shown as text, never as HTML
     page.locator(".thread .live .steps li.completed").wait_for()
     page.get_by_text("Thinking", exact=True).click()
-    page.get_by_text("A has two top folders.").wait_for()
+    page.get_by_text("There are two top folders.").wait_for()
     visit("verify")
     page.get_by_text("1 of 201 items needs another look", exact=True).wait_for()
     page.keyboard.press("Alt+1")
@@ -565,7 +565,7 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Open SwytchDrive").click()
     page.wait_for_function("window.startedHermes")
     assert page.evaluate("window.startedHermes") == {"agentic": True}
-    page.get_by_label("Message the assistant").wait_for()
+    page.get_by_label("Message the agent").wait_for()
     print("PASS first run: sign-in, waiting and API key steps, Not you?, existing Hermes sign-in reused, Agentic opens the chat")
     # The agent asks for missing setup with a small form docked right above the message box.
     page.evaluate("""window.askReq={question:'How should this move run?',at:'t1',fields:[
@@ -573,8 +573,8 @@ with sync_playwright() as pl:
       {id:'when',label:'Start',kind:'choice',options:['Now','Tonight','This weekend','Pick a date','Ask me later']},
       {id:'what',label:'Include',kind:'multi',options:['Docs','Photos']},
       {id:'keep',label:'Keep originals in A',kind:'toggle',options:[]}]}; window.reply='Noted.'""")
-    page.get_by_label("Message the assistant").fill("set me up")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("set me up")
+    page.get_by_label("Message the agent").press("Enter")
     form = page.locator("#main form.askform")
     form.wait_for()
     assert page.evaluate("document.querySelector('#main form.askform').parentElement.nextElementSibling.className") == "composer"
@@ -597,8 +597,8 @@ with sync_playwright() as pl:
     # Account B, nothing set up yet: pick the type, then that provider's standard settings.
     page.evaluate("import('/js/state.js').then(m=>{window.keptAccounts={...m.S.accounts}; m.S.accounts.source=null; m.S.accounts.dest=null})")
     page.evaluate("window.endpoints=[]; window.askReq={question:'Where should the files go?',at:'t2',fields:[{id:'b',label:'Account B',kind:'dest_account',options:[]}]}; window.reply='Thanks.'")
-    page.get_by_label("Message the assistant").fill("next")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("next")
+    page.get_by_label("Message the agent").press("Enter")
     form.wait_for()
     kind = form.get_by_label("Account type")
     kind.wait_for()
@@ -619,8 +619,8 @@ with sync_playwright() as pl:
     assert "service_account" not in page.evaluate("JSON.stringify(window.chatArgs.history)"), "the key file reached the agent"
     # BE-10: Azure Blob with a SAS token.
     page.evaluate("window.savedKeys=null; window.askReq={question:'And the Azure side?',at:'t2az',fields:[{id:'b',label:'Account B',kind:'dest_account',options:[]}]}")
-    page.get_by_label("Message the assistant").fill("azure")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("azure")
+    page.get_by_label("Message the agent").press("Enter")
     form.get_by_label("Account type").select_option("azure")
     form.get_by_label("Name in SwytchDrive").fill("az-arch")
     form.get_by_label("Storage account", exact=True).fill("Acme")
@@ -629,7 +629,7 @@ with sync_playwright() as pl:
     form.get_by_text("SWYTCHDRIVE_AZ_ARCH_AZURE_SAS_TOKEN", exact=False).wait_for()
     assert form.get_by_label("Shared access signature").get_attribute("type") == "password"
     form.get_by_role("button", name="Send answer").click()
-    page.get_by_text("Storage account: 3-24 lowercase letters and digits.").wait_for()
+    page.get_by_text("Storage account: use 3 to 24 lowercase letters and digits.").wait_for()
     form.get_by_label("Storage account", exact=True).fill("acmemedia")
     form.get_by_label("Shared access signature").fill("sv=2024-11-04&sp=rlc&sig=abc%3D")
     form.get_by_role("button", name="Send answer").click()
@@ -637,8 +637,8 @@ with sync_playwright() as pl:
     assert page.evaluate("window.savedEndpoint")["fields"] == {"name": "az-arch", "kind": "azure", "account": "acmemedia", "container": "archive", "ambient_credentials": False, "sas": True}
     assert page.evaluate("window.savedKeys") == {"name": "az-arch", "keyId": "", "secret": "sv=2024-11-04&sp=rlc&sig=abc%3D"}
     page.evaluate("window.savedKeys=null; window.askReq={question:'Where should the files go?',at:'t2b',fields:[{id:'b',label:'Account B',kind:'dest_account',options:[]}]}")
-    page.get_by_label("Message the assistant").fill("next again")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("next again")
+    page.get_by_label("Message the agent").press("Enter")
     kind = form.get_by_label("Account type")
     kind.select_option("aws")
     region = form.get_by_label("Region", exact=True)
@@ -665,8 +665,8 @@ with sync_playwright() as pl:
     assert "bucket my-archive, eu-west-1" in line and "SWYTCHDRIVE_ARCHIVE_SECRET_ACCESS_KEY" in line, line
     # SE-4: the key card. Masked inputs drawn by the app, saved to the keychain; the agent hears "saved".
     page.evaluate("window.askReq={question:'Add the keys for archive?',at:'t2k',fields:[{id:'k',label:'Storage access',kind:'endpoint_keys',options:['archive']}]}")
-    page.get_by_label("Message the assistant").fill("keys")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("keys")
+    page.get_by_label("Message the agent").press("Enter")
     form.get_by_text("Keys for archive", exact=True).wait_for()
     assert form.get_by_label("Secret access key").get_attribute("type") == "password"
     form.get_by_label("Access key ID").fill("AKIAEXAMPLEKEYID0001")
@@ -678,22 +678,22 @@ with sync_playwright() as pl:
     assert page.evaluate("window.savedKeys") == {"name": "archive", "keyId": "AKIAEXAMPLEKEYID0001", "secret": "s3cr3t/EXAMPLE+value/0123456789abcdefghij"}
     assert "s3cr3t" not in page.evaluate("JSON.stringify(window.chatArgs.history)"), "the secret reached the agent"
     # A key pasted into the message box is taken out; the person is told and the transcript shows what was sent.
-    page.get_by_label("Message the assistant").fill("my key is AKIAIOSFODNN7EXAMPLE ok")
-    page.get_by_label("Message the assistant").press("Enter")
-    page.get_by_role("log").get_by_text("Took a key out of your message", exact=False).wait_for()
+    page.get_by_label("Message the agent").fill("my key is AKIAIOSFODNN7EXAMPLE ok")
+    page.get_by_label("Message the agent").press("Enter")
+    page.get_by_role("log").get_by_text("A key was taken out of your message", exact=False).wait_for()
     page.get_by_text("my key is [key removed] ok", exact=True).wait_for()
     assert page.locator("body").get_by_text("AKIAIOSFODNN7EXAMPLE", exact=False).count() == 0
     # Account A when something exists: use it, or set up new (here Google, through Google's sign-in).
     page.evaluate("window.endpoints=[{name:'archive',kind:'aws',bucket:'my-archive',region:'eu-west-1'}]; window.askReq={question:'Where are the files now?',at:'t3',fields:[{id:'a',label:'Account A',kind:'source_account',options:[]}]}; window.retry=true")
-    page.get_by_label("Message the assistant").fill("and the source")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("and the source")
+    page.get_by_label("Message the agent").press("Enter")
     form.get_by_text("Use existing", exact=True).wait_for()
     form.get_by_text("Amazon S3 · archive (my-archive, eu-west-1)", exact=True).wait_for()
-    form.get_by_text("Set up new", exact=True).click()
+    form.get_by_text("Set up a new one", exact=True).click()
     form.get_by_label("Account type").select_option("google")
     form.get_by_label("Google account email").fill("not-an-email")
     form.get_by_role("button", name="Send answer").click()
-    page.get_by_text("Google account email: type a valid email.").wait_for()
+    page.get_by_text("Type the full email address.").wait_for()
     form.get_by_label("Google account email").fill("a2@example.org")
     form.get_by_role("button", name="Send answer").click()
     page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Google Drive · a2@example.org (connected)'))")
@@ -701,27 +701,27 @@ with sync_playwright() as pl:
     # Skip clears the form and sends nothing.
     page.evaluate("window.askReq={question:'Anything else?',at:'t3',fields:[{id:'x',label:'Note',kind:'text',options:[]}]}")
     sent = page.evaluate("window.chatArgs.history.length")
-    page.get_by_label("Message the assistant").fill("ok")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("ok")
+    page.get_by_label("Message the agent").press("Enter")
     form.wait_for()
     form.get_by_role("button", name="Skip").click()
     assert not form.count() and page.evaluate("window.chatArgs.history.length") == sent + 2
     print("PASS agent form above the chat box: no silent defaults, account type then provider fields, existing or new, Skip")
     # The form can arrive while the agent is still replying: the answer waits and is sent after.
     page.evaluate("window.reply='HANG'; window.askReq={question:'Which folder first?',at:'t4',fields:[{id:'f',label:'Folder',kind:'text',options:[]}]}")
-    page.get_by_label("Message the assistant").fill("start with one folder")
-    page.get_by_label("Message the assistant").press("Enter")
+    page.get_by_label("Message the agent").fill("start with one folder")
+    page.get_by_label("Message the agent").press("Enter")
     # F-103: the app pushes "agent-files" when the agent writes a form; nothing polls for it.
     page.evaluate("window.events['agent-files'].forEach(f => f({payload: null}))")
     form.wait_for()
     sent = page.evaluate("window.chatArgs.history.length")
     form.get_by_label("Folder").fill("Photos")
     form.get_by_role("button", name="Send answer").click()
-    page.get_by_text("Your answer is queued and sends when", exact=False).first.wait_for()
+    page.get_by_text("Your answer is sent when", exact=False).first.wait_for()
     assert page.evaluate("window.chatArgs.history.length") == sent, "nothing is sent while the agent is busy"
     page.evaluate("window.reply='Got it.'; window.release('Got it.')")
     page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Folder: Photos'))")
-    assert not page.get_by_text("Your answer is queued", exact=False).count()
+    assert not page.get_by_text("Your answer is sent when", exact=False).count()
     print("PASS an answer given while the agent is busy is queued, then sent")
     # Manual from the header switch: no chat anywhere; Console is the move page, step by step.
     page.evaluate("""window.googleBoth = {source:{email:'a@example.org',used:'3 KB',used_bytes:3000}, dest:{email:'b@example.org',free:'15 GB',free_bytes:15e9}};
@@ -730,7 +730,7 @@ with sync_playwright() as pl:
     page.evaluate("window.endpoints=[{name:'archive',kind:'aws',bucket:'my-archive',region:'eu-west-1',keys_saved:true,key_vars:['A']},{name:'r2-b',kind:'r2',bucket:'photos',keys_saved:true,key_vars:['B'],approved:false}]")
     page.locator("#view-switch").get_by_role("button", name="Manual", exact=True).click()
     assert page.locator("#view-switch").get_by_role("button", name="Manual").get_attribute("aria-pressed") == "true"
-    assert not page.get_by_label("Message the assistant").count()
+    assert not page.get_by_label("Message the agent").count()
     visit("connect")
     origin, target = page.get_by_role("region", name="From", exact=True), page.get_by_role("region", name="To", exact=True)
     target.get_by_text("15 GB", exact=True).wait_for()
@@ -774,17 +774,17 @@ with sync_playwright() as pl:
     # Back to Agentic: the status panel above the chat shows the same spec and its plan.
     page.locator("#view-switch").get_by_role("button", name="Agentic", exact=True).click()
     visit("console")
-    panel = page.get_by_role("region", name="Migration status")
+    panel = page.get_by_role("region", name="This move")
     panel.get_by_text("Photos to B", exact=True).wait_for()
-    panel.get_by_text("From this spec", exact=True).wait_for()
+    panel.get_by_text("From this setup", exact=True).wait_for()
     # A spec the agent saves shows up without a reload (the app's file watcher).
     page.evaluate("window.specStore.spec.name='Agent spec'; events['agent-files'].forEach(fn=>fn({}))")
     panel.get_by_text("Agent spec", exact=True).wait_for()
     # A delta spec whose last run finished: the panel says when the next check is due, then offers it.
     page.evaluate("window.specStore.next_run = Math.floor(Date.now()/1000) + 86400; events['agent-files'].forEach(fn=>fn({}))")
-    panel.get_by_text("Next check due", exact=False).wait_for()
+    panel.get_by_text("Next check", exact=False).wait_for()
     page.evaluate("window.specStore.next_run = Math.floor(Date.now()/1000) - 60; events['agent-files'].forEach(fn=>fn({}))")
-    panel.get_by_text("Due now: scan A, then build the plan again.", exact=False).wait_for()
+    panel.get_by_text("It is time to look for new and changed files.", exact=False).wait_for()
     assert panel.get_by_role("button", name="Scan for changes").is_visible()
     page.evaluate("import('/js/state.js').then(m=>{m.S.scan ??= {files:1,size:'1 KB',restricted:0,top:[]}})")
     panel.get_by_role("button", name="Scan for changes").click()
@@ -826,7 +826,7 @@ with sync_playwright() as pl:
     assert page.evaluate("workspace") == "my-drive"
     press("Set up", setrow("Google sign-in app"))
     press("Continue in browser", popup)
-    popup.get_by_text("Provider setup required", exact=False).wait_for()
+    popup.get_by_text("Swytchcode is not set up for Google yet", exact=False).wait_for()
     page.evaluate("window.operatorReady=true")
     press("Continue in browser", popup)
     page.get_by_text("Google opened in your browser. Finish there", exact=False).wait_for()
@@ -1110,7 +1110,7 @@ with sync_playwright() as pl:
     page.evaluate("history.replaceState(null, '', '#/console')")
     page.reload()
     page.evaluate("window.reply='Both accounts are connected. Which folder first?'")
-    page.get_by_label("Message the assistant").fill("Plan the Photos move")
+    page.get_by_label("Message the agent").fill("Plan the Photos move")
     page.get_by_role("button", name="Send", exact=True).click()
     page.get_by_text("Both accounts are connected. Which folder first?").wait_for()
     page.reload()
@@ -1123,7 +1123,7 @@ with sync_playwright() as pl:
     chats.get_by_role("button", name="New chat").click()
     assert not page.get_by_text("Both accounts are connected. Which folder first?").count()
     page.evaluate("window.reply='Second answer.'")
-    page.get_by_label("Message the assistant").fill("Check my policies")
+    page.get_by_label("Message the agent").fill("Check my policies")
     page.get_by_role("button", name="Send", exact=True).click()
     page.get_by_text("Second answer.").wait_for()
     open_chats()
@@ -1168,9 +1168,9 @@ with sync_playwright() as pl:
     health.get_by_text("Hermes ready").wait_for()
     # A step the agent ran links to the screen that shows its result.
     page.evaluate("""(() => { const d = JSON.parse(sessionStorage.getItem('chats')); const id = sessionStorage.getItem('chat-last');
-      d[id].messages.push({role:'assistant', text:'Ran Scanning account A', kind:'work', tool:'mcp_swytchdrive_scan_source'}); sessionStorage.setItem('chats', JSON.stringify(d)); })()""")
+      d[id].messages.push({role:'assistant', text:'Ran Listing the source account', kind:'work', tool:'mcp_swytchdrive_scan_source'}); sessionStorage.setItem('chats', JSON.stringify(d)); })()""")
     page.reload()
-    page.get_by_role("button", name="Open Scan").click()
+    page.get_by_role("button", name="Open the scan").click()
     page.wait_for_function("document.querySelector('[data-go=inventory]').getAttribute('aria-current')==='page'")
     assert not errors, errors
     print("PASS settings moved to the app, agent health dot with Start, agent steps link to their screen")
