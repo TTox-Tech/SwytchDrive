@@ -233,9 +233,7 @@ impl MailJob {
     }
 
     pub fn save(&self, dir: &Path) -> Result<()> {
-        let tmp = dir.join("mail.sdv.tmp");
-        std::fs::write(&tmp, crate::vault::lock_for(JOB_PURPOSE, &serde_json::to_vec(self)?)?)?;
-        std::fs::rename(tmp, Self::path(dir))?;
+        crate::files::save_sealed(&Self::path(dir), JOB_PURPOSE, self)?;
         let j = Self::journal_path(dir);
         if j.exists() {
             std::fs::write(j, b"")?;

@@ -450,7 +450,7 @@ pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
         let _guard = SETUP.try_lock().map_err(|_| "Setup is busy.")?;
         let a = Agent::Hermes;
         let dir = super::ctx()?.data_dir;
-        let mut gateway = GATEWAY.lock().unwrap();
+        let mut gateway = GATEWAY.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(child) = gateway.as_mut() {
             if child.try_wait().map_err(super::e)?.is_none() {
                 return Err("Hermes is already running. Test the saved connection.".into());
@@ -664,7 +664,7 @@ fn install(a: Agent, log: &Path) -> R<()> {
         return Err("Already installed.".into());
     }
     let details = match a {
-        Agent::Hermes => "Install Hermes stable from hermesagent.com? The installer can download dependencies and edit shell startup files.",
+        Agent::Hermes => "Install Hermes v0.21.5 from its GitHub release? The installer can download dependencies and edit shell startup files.",
         Agent::OpenClaw => "Install OpenClaw from registry.npmjs.org? npm will run the package installer under your account.",
     };
     if !confirm(details)? {

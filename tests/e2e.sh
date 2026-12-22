@@ -151,7 +151,8 @@ err, setups = tool("list_setups"); assert not err and setups["google"]["source_a
 err, msg = tool("ask_person", question="Your API key?", fields=[{"id": "k", "label": "API key", "kind": "text"}]); assert err and "keychain" in msg, msg
 err, msg = tool("ask_person", question="Which?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Only one"]}]); assert err, msg
 err, asked = tool("ask_person", question="Which move?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Drive to Drive", "Drive to S3"]}, {"id": "b", "label": "Account B", "kind": "dest_account"}]); assert not err and asked["state"] == "shown_to_person", asked
-assert json.load(open(home + "/agent-ask.json"))["fields"][0]["options"] == ["Drive to Drive", "Drive to S3"]
+sealed = lambda name: b"{" != open(home + "/" + name, "rb").read(1)
+assert sealed("agent-ask.sdv")
 err, reused = tool("scan_source"); assert not err and reused["state"] == "done" and reused["reused"] and reused["result"]["files"] >= 2 and reused["top_level"], reused
 err, started = tool("scan_source", fresh=True); assert not err and started["state"] == "running" and started["job_id"], started
 err, again = tool("scan_source"); assert not err and again["job_id"] == started["job_id"], "one scan at a time"
@@ -178,7 +179,7 @@ err, got = tool("get_spec"); assert not err and got["spec"]["include_refs"] == [
 err, msg = tool("plan_from_spec", spec_hash="0" * 64); assert err and "changed" in msg, msg
 err, fromspec = tool("plan_from_spec", spec_hash=saved["spec_hash"]); assert not err and fromspec["plan"]["files"] == 2, fromspec
 err, req = tool("request_move", plan_id=fromspec["plan_id"]); assert not err
-assert json.load(open(home + "/agent-request.json"))["summary"].startswith("Photos from chat: Copy"), "the card names the spec"
+err, st = tool("status"); assert sealed("agent-request.sdv") and st["move_request_waiting_for_person"]["summary"].startswith("Photos from chat: Copy"), "the card names the spec"
 # A new conversation: one message gives the agent 8 changes (F-137), and this script makes more.
 p.stdin.close(); p.wait()
 p = subprocess.Popen([binary, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -199,7 +200,7 @@ s = json.load(open(state))
 assert all(x["owner"] == "a@example.com" for x in s["files"].values()), "the assistant wrote to Drive"
 PY
 test "$before" = "$(python3 -I -c "import json,sys;print(len(json.load(open(sys.argv[1]))['files']))" "$FAKE_STATE")"
-rm -f "$SWYTCHDRIVE_HOME/agent-request.json" "$SWYTCHDRIVE_HOME/stop-request" "$SWYTCHDRIVE_HOME/policy-request.json" "$SWYTCHDRIVE_HOME/agent-ask.json"
+rm -f "$SWYTCHDRIVE_HOME/agent-request.sdv" "$SWYTCHDRIVE_HOME/stop-request" "$SWYTCHDRIVE_HOME/policy-request.sdv" "$SWYTCHDRIVE_HOME/agent-ask.sdv"
 $BIN plan --mode transfer >/dev/null
 ok "agentic tools list setups, ask with a short form, scan, draft and request without writing to Drive or exposing Drive IDs"
 
@@ -515,16 +516,16 @@ $BIN reset --sign-out | grep -q "signed out of Swytchcode"
 python3 -I -c "import json,sys;assert not json.load(open(sys.argv[1]))['logged_in']" "$FAKE_STATE"; ok "reset --sign-out ends the Swytchcode session"
 # Swytchcode out of reach: the local copies go, the waiting move request goes, and the reset
 # still finishes with a note instead of listing every connection as failed.
-echo '{"job_id":"j","fingerprint":"f","summary":"Copy 1 item","at":"now"}' > "$SWYTCHDRIVE_HOME/agent-request.json"
+echo '{"job_id":"j","fingerprint":"f","summary":"Copy 1 item","at":"now"}' > "$SWYTCHDRIVE_HOME/agent-request.sdv"
 FAKE_AUTH_OFFLINE=1 $BIN reset > "$T/reset-offline.txt"; grep -q "only this device was reset" "$T/reset-offline.txt"
-[ ! -e "$SWYTCHDRIVE_HOME/agent-request.json" ]; ok "reset without a Swytchcode sign-in clears this device and the stale move request"
+[ ! -e "$SWYTCHDRIVE_HOME/agent-request.sdv" ]; ok "reset without a Swytchcode sign-in clears this device and the stale move request"
 # Migration spec: checked before saving, unknown fields refused, shown with its hash.
 $BIN spec --check "$ROOT/docs/schema/examples/s3-to-r2-delta.json" > "$T/spec.txt"; grep -q "^Valid. Nothing saved." "$T/spec.txt"
-rm -f "$SWYTCHDRIVE_HOME/spec.json"  # the agent's spec from the MCP block above
+rm -f "$SWYTCHDRIVE_HOME/spec.sdv"  # the agent's spec from the MCP block above
 if $BIN spec >/dev/null 2>&1; then echo "FAIL: a spec shown before one was saved"; exit 1; fi
 sed 's/"version": 1,/"version": 1, "delete_source": true,/' "$ROOT/docs/schema/examples/drive-to-drive.json" > "$T/bad-spec.json"
 if $BIN spec --set "$T/bad-spec.json" > "$T/bad-spec.txt" 2>&1; then echo "FAIL: unknown spec field accepted"; exit 1; fi
-grep -q "delete_source" "$T/bad-spec.txt"; [ ! -e "$SWYTCHDRIVE_HOME/spec.json" ]
+grep -q "delete_source" "$T/bad-spec.txt"; [ ! -e "$SWYTCHDRIVE_HOME/spec.sdv" ]
 $BIN spec --set - < "$ROOT/docs/schema/examples/drive-to-drive.json" > "$T/spec.txt"; grep -q "^Saved." "$T/spec.txt"
 $BIN spec > "$T/spec.txt"; grep -qE "^spec [0-9a-f]{64}$" "$T/spec.txt"
 $BIN diagnostics | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d['spec']['method']=='copy' and 'example.com' not in json.dumps(d)"

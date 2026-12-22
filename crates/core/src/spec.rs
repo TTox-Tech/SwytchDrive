@@ -10,7 +10,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const VERSION: u32 = 1;
-pub const FILE: &str = "spec.json";
+pub const FILE: &str = "spec.sdv";
+pub(crate) const PURPOSE: &str = "spec";
+/// Before F-217 the spec was kept as plain text.
+pub(crate) const PLAIN: &str = "spec.json";
 /// Folder ids or prefixes in one spec; the same cap the agent's draft plan has.
 pub const MAX_SCOPE: usize = 200;
 
@@ -301,30 +304,26 @@ pub fn path(data: &Path) -> PathBuf {
     data.join(FILE)
 }
 
-/// Save after checking. Owner-only file, written to a unique temp name and renamed.
+/// Save after checking, sealed: it names accounts, folders and endpoints.
 pub fn save(data: &Path, s: &MigrationSpec) -> Result<String> {
     s.check()?;
     std::fs::create_dir_all(data)?;
-    let tmp = data.join(format!("spec.{}.tmp", crate::job::new_id()));
-    let text = serde_json::to_string_pretty(s)?;
-    {
-        use std::io::Write;
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        let mut f = o.open(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, path(data))?;
+    crate::files::save_sealed(&path(data), PURPOSE, s)?;
+    crate::files::remove(&data.join(PLAIN))?;
     Ok(s.fingerprint())
 }
 
-/// The saved spec, checked again: the file may have been edited by hand.
+/// The saved spec, checked again. One saved in plain text before F-217 is read and sealed.
 pub fn load(data: &Path) -> Result<Option<MigrationSpec>> {
-    match std::fs::read_to_string(path(data)) {
-        Ok(t) => MigrationSpec::parse(&t).map(Some).context("the saved migration spec"),
+    if let Some(v) = crate::files::load_sealed::<serde_json::Value>(&path(data), PURPOSE).context("the saved migration spec")? {
+        return MigrationSpec::parse(&v.to_string()).map(Some).context("the saved migration spec");
+    }
+    match std::fs::read_to_string(data.join(PLAIN)) {
+        Ok(t) => {
+            let s = MigrationSpec::parse(&t).context("the saved migration spec")?;
+            save(data, &s)?;
+            Ok(Some(s))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
@@ -430,6 +429,7 @@ mod tests {
 
     #[test]
     fn saved_specs_are_private_and_rechecked_on_load() {
+        let _key = crate::vault::test_key();
         let dir = tempfile::tempdir().unwrap();
         assert!(load(dir.path()).unwrap().is_none());
         let s = MigrationSpec::parse(DRIVE).unwrap();
@@ -440,7 +440,13 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(path(dir.path())).unwrap().permissions().mode() & 0o777, 0o600);
         }
-        std::fs::write(path(dir.path()), DRIVE.replace("\"F\"", "\"F\"],\"exclude\":[\"..\"")).unwrap();
+        assert!(!String::from_utf8_lossy(&std::fs::read(path(dir.path())).unwrap()).contains("example.com"), "the spec is readable on disk");
+        // One from before F-217 is read once, checked, and sealed.
+        std::fs::remove_file(path(dir.path())).unwrap();
+        std::fs::write(dir.path().join(PLAIN), DRIVE).unwrap();
+        assert!(load(dir.path()).unwrap().is_some() && !dir.path().join(PLAIN).exists() && path(dir.path()).exists());
+        std::fs::remove_file(path(dir.path())).unwrap();
+        std::fs::write(dir.path().join(PLAIN), DRIVE.replace("\"F\"", "\"F\"],\"exclude\":[\"..\"")).unwrap();
         assert!(load(dir.path()).is_err(), "a hand-edited bad spec loads");
     }
 

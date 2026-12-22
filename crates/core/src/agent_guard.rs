@@ -25,7 +25,8 @@ pub const TURN_WRITES: u32 = 8;
 /// Without a new message (a gateway started outside the app), the budget refills after this.
 const TURN_WINDOW: Duration = Duration::from_secs(15 * 60);
 
-const STARTED: &str = "last-started-plan.json";
+pub(crate) const STARTED: &str = "last-started-plan.sdv";
+pub(crate) const STARTED_PURPOSE: &str = "last-started";
 
 /// Tools that change something on this device or start work.
 const WRITES: &[&str] = &["ask_person", "scan_source", "draft_copy_plan", "draft_spec", "plan_from_spec", "request_move", "pause_move", "verify", "draft_policy_preset", "cancel_job"];
@@ -121,15 +122,12 @@ fn items(job: &Job) -> Vec<(String, u64)> {
 /// Called when the person starts a plan, so the next request can be compared with it.
 pub fn remember_started(dir: &Path, job: &Job) -> Result<()> {
     let s = Started { fingerprint: crate::approve::fingerprint(job), items: items(job) };
-    let tmp = dir.join(format!("{STARTED}.tmp"));
-    std::fs::write(&tmp, serde_json::to_vec(&s)?)?;
-    std::fs::rename(tmp, dir.join(STARTED))?;
-    Ok(())
+    crate::files::save_sealed(&dir.join(STARTED), STARTED_PURPOSE, &s)
 }
 
 /// None when no plan was started before, or this is the same plan again (a resume).
 pub fn changes_since_started(dir: &Path, job: &Job) -> Option<PlanChanges> {
-    let s: Started = serde_json::from_slice(&std::fs::read(dir.join(STARTED)).ok()?).ok()?;
+    let s: Started = crate::files::load_sealed(&dir.join(STARTED), STARTED_PURPOSE).ok()??;
     let fp = crate::approve::fingerprint(job);
     if s.fingerprint == fp {
         return None;
@@ -190,12 +188,13 @@ mod tests {
 
     #[test]
     fn a_request_shows_what_changed_since_the_last_started_plan() {
+        let _key = crate::vault::test_key();
         let d = tempfile::tempdir().unwrap();
         let first = job(&[("a", 10), ("b", 20)]);
         assert!(changes_since_started(d.path(), &first).is_none(), "nothing started yet");
         remember_started(d.path(), &first).unwrap();
         assert!(changes_since_started(d.path(), &first).is_none(), "a resume is not a change");
-        let saved = std::fs::read_to_string(d.path().join(STARTED)).unwrap();
+        let saved = serde_json::to_string(&crate::files::load_sealed::<Started>(&d.path().join(STARTED), STARTED_PURPOSE).unwrap()).unwrap();
         assert!(!saved.contains("secret") && !saved.contains("\"a\""), "no names or ids on disk: {saved}");
         let next = job(&[("b", 20), ("c", 5_000), ("d", 1)]);
         let c = changes_since_started(d.path(), &next).unwrap();

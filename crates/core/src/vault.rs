@@ -88,18 +88,11 @@ pub fn secret_get(name: &str) -> Result<Option<String>> {
 pub fn secret_set(name: &str, value: &str) -> Result<()> {
     if passphrase().is_some() {
         let path = secret_file(name)?;
-        let dir = path.parent().unwrap();
+        let dir = path.parent().context("no folder")?;
         std::fs::create_dir_all(dir)?;
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-            o.mode(0o600);
-        }
-        use std::io::Write;
-        return o.open(path)?.write_all(&lock_v1(value.as_bytes())?).map_err(Into::into);
+        std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+        return crate::files::write(&path, &lock_v1(value.as_bytes())?);
     }
     keyring::Entry::new(SERVICE, name)?.set_password(value).map_err(|e| anyhow!("keychain: {e}"))
 }
@@ -128,12 +121,12 @@ fn passphrase_key(pass: &str, salt: &[u8; 16]) -> Result<Key> {
     static CACHE: OnceLock<Cache> = OnceLock::new();
     let id: [u8; 32] = <Sha256 as sha2::Digest>::digest(pass.as_bytes()).into();
     let cache = CACHE.get_or_init(Default::default);
-    if let Some(k) = cache.lock().unwrap().get(&(id, *salt)) {
+    if let Some(k) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&(id, *salt)) {
         return Ok(k.clone());
     }
     let mut k = Zeroizing::new([0u8; 32]);
     argon2::Argon2::default().hash_password_into(pass.as_bytes(), salt, &mut *k).map_err(|e| anyhow!("argon2: {e}"))?;
-    cache.lock().unwrap().insert((id, *salt), k.clone());
+    cache.lock().unwrap_or_else(|e| e.into_inner()).insert((id, *salt), k.clone());
     Ok(k)
 }
 
@@ -180,6 +173,15 @@ fn keys() -> &'static std::sync::Mutex<Keys> {
     KEYS.get_or_init(|| std::sync::Mutex::new(Keys { current: None, known: Default::default() }))
 }
 
+/// Held while the first data key is made, by one process at a time.
+fn first_key_lock() -> Result<std::fs::File> {
+    let path = secret_file("first-key")?.with_file_name("first-key.lock");
+    std::fs::create_dir_all(path.parent().context("no folder")?)?;
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path)?;
+    f.lock()?;
+    Ok(f)
+}
+
 /// The current data key and its id; made on first use. On a headless machine it is a secret
 /// file sealed with the passphrase key, like every other secret.
 fn current_key() -> Result<(Key, [u8; KID_LEN])> {
@@ -187,12 +189,21 @@ fn current_key() -> Result<(Key, [u8; KID_LEN])> {
     if let Some(kid) = keys.current {
         return Ok((keys.known[&kid].clone(), kid));
     }
-    let key = match secret_get(DATA_KEY).context("no OS keychain; set SWYTCHDRIVE_PASSPHRASE on headless machines")? {
+    let saved = || secret_get(DATA_KEY).context("no OS keychain; set SWYTCHDRIVE_PASSPHRASE on headless machines");
+    let key = match saved()? {
         Some(b) => decode_key(&b)?,
         None => {
-            let k = Zeroizing::new(rand_bytes::<32>());
-            secret_set(DATA_KEY, &B64.encode(*k))?;
-            k
+            // The app and the CLI can both start for the first time at once. One makes the key and
+            // the other waits and reads it, or files sealed with the loser's key never open (F-222).
+            let _one = first_key_lock()?;
+            match saved()? {
+                Some(b) => decode_key(&b)?,
+                None => {
+                    let k = Zeroizing::new(rand_bytes::<32>());
+                    secret_set(DATA_KEY, &B64.encode(*k))?;
+                    k
+                }
+            }
         }
     };
     let kid = key_id(&key);
@@ -461,6 +472,14 @@ fn ml_kem_secret(raw: &[u8]) -> Result<ml_kem_768::DecapsulationKey> {
 /// Tests that set SWYTCHDRIVE_* variables hold this, so they don't race each other.
 #[cfg(test)]
 pub(crate) static TEST_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A test that seals or opens files: a passphrase is set for as long as the guard lives.
+#[cfg(test)]
+pub(crate) fn test_key() -> std::sync::MutexGuard<'static, ()> {
+    let guard = TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("SWYTCHDRIVE_PASSPHRASE", "correct horse");
+    guard
+}
 
 fn random32() -> [u8; 32] {
     let mut b = [0u8; 32];

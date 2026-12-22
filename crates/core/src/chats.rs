@@ -141,11 +141,8 @@ impl Store {
             chat.messages.drain(..chat.messages.len() - MAX_MESSAGES);
         }
         chat.updated = crate::audit::now();
-        let tmp = path.with_extension("sdv.tmp");
-        std::fs::write(&tmp, vault::lock_for(&format!("chat:{}", chat.id), &serde_json::to_vec(chat)?)?)?;
-        std::fs::rename(tmp, &path)?;
-        std::fs::write(self.dir.join("last"), &chat.id)?;
-        Ok(())
+        crate::files::save_sealed(&path, &format!("chat:{}", chat.id), chat)?;
+        crate::files::write(&self.dir.join("last"), chat.id.as_bytes())
     }
 
     /// Add one message. The first thing the person writes becomes the title.

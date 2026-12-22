@@ -30,7 +30,7 @@ pub fn rotate(dir: &Path) -> Result<Rotation> {
             Kind::Whole => vault::rewrap(&purpose, &data)?,
             Kind::Lines => rewrap_lines(&purpose, &data)?,
         };
-        replace(&path, &out)?;
+        crate::files::write(&path, &out)?;
         rewritten += 1;
     }
     if let Some(job) = crate::job::Job::load(dir)? {
@@ -54,6 +54,10 @@ fn collect(dir: &Path) -> Result<Vec<(std::path::PathBuf, String, Kind)>> {
         ("scan.sdv", "scan", Kind::Whole),
         ("drive-pairs.sdv", "drive-pairs", Kind::Whole),
         ("studio.sdv", "studio", Kind::Whole),
+        (crate::spec::FILE, crate::spec::PURPOSE, Kind::Whole),
+        (crate::agent_guard::STARTED, crate::agent_guard::STARTED_PURPOSE, Kind::Whole),
+        ("people.sdv", "people", Kind::Whole),
+        ("pair-results.sdv", "pair-results", Kind::Whole),
         ("mail.sdv", "mail-job", Kind::Whole),
         ("mail.log", "mail-journal", Kind::Lines),
         ("calls.head", "audit-head", Kind::Whole),
@@ -102,17 +106,6 @@ fn rewrap_lines(purpose: &str, data: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// Write next to the file, then rename over it, so a crash leaves the old or the new file.
-fn replace(path: &Path, data: &[u8]) -> Result<()> {
-    use std::io::Write;
-    let tmp = path.with_extension(format!("rekey-{}.tmp", crate::job::new_id()));
-    let mut f = std::fs::File::create_new(&tmp)?;
-    f.write_all(data)?;
-    f.sync_all()?;
-    drop(f);
-    std::fs::rename(&tmp, path)?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

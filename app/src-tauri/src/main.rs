@@ -628,7 +628,7 @@ async fn scan(app: tauri::AppHandle) -> R<ScanView> {
         c.save_scan(&items).map_err(e)?;
         let inventory = Inventory { source, items };
         inventory.verify(&drive.account(Role::Source).map_err(e)?.email)?;
-        *state.scan.lock().unwrap() = inventory;
+        *state.scan.lock().unwrap_or_else(|p| p.into_inner()) = inventory;
         Ok(view)
     })
     .await
@@ -641,14 +641,14 @@ async fn scan(app: tauri::AppHandle) -> R<ScanView> {
 async fn scan_saved(app: tauri::AppHandle) -> R<Option<ScanView>> {
     blocking(move || {
         let state = app.state::<AppState>();
-        let items = state.scan.lock().unwrap().items.clone();
+        let items = state.scan.lock().unwrap_or_else(|p| p.into_inner()).items.clone();
         if !items.is_empty() { return scan_view(&items).map(Some) }
         let c = ctx()?;
         let Some((items, _)) = c.reusable_scan() else { return Ok(None) };
         let Ok(source) = c.drive().account(Role::Source) else { return Ok(None) };
         let mut view = scan_view(&items)?;
         view.calls = 1;
-        *state.scan.lock().unwrap() = Inventory { source: source.email, items };
+        *state.scan.lock().unwrap_or_else(|p| p.into_inner()) = Inventory { source: source.email, items };
         Ok(Some(view))
     })
     .await
@@ -673,7 +673,7 @@ fn scan_view(items: &[Item]) -> R<ScanView> {
 async fn children(folder: Option<String>, app: tauri::AppHandle) -> R<Vec<Node>> {
     blocking(move || {
         let state = app.state::<AppState>();
-        let items = state.scan.lock().unwrap();
+        let items = state.scan.lock().unwrap_or_else(|p| p.into_inner());
         inventory_rows(&items.items, folder.as_deref())
     })
     .await
@@ -777,7 +777,7 @@ async fn plan(select: Vec<String>, copy: bool, per: Option<HashMap<String, Strin
         let state = app.state::<AppState>();
         let c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
-        let inventory = state.scan.lock().unwrap().clone();
+        let inventory = state.scan.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let items = &inventory.items;
         if items.is_empty() {
             return Err("scan first".into());
@@ -832,7 +832,7 @@ struct Matching {
 async fn filter_count(select: Vec<String>, filter: swytchdrive_core::filter::Filter, app: tauri::AppHandle) -> R<Matching> {
     blocking(move || {
         filter.check().map_err(e)?;
-        let items = app.state::<AppState>().scan.lock().unwrap().items.clone();
+        let items = app.state::<AppState>().scan.lock().unwrap_or_else(|p| p.into_inner()).items.clone();
         let mut p = Plan::build(&items, &select, swytchdrive_core::plan::Mode::Copy);
         let files = |p: &Plan| p.count(|a| matches!(a, Action::Copy | Action::Transfer));
         let of = files(&p);
@@ -856,7 +856,7 @@ async fn agent_pick(which: String, ask: String, scope: Vec<String>, state: State
         }
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
         let source = c.drive().account(Role::Source).map_err(e)?;
-        let inventory = state.scan.lock().unwrap();
+        let inventory = state.scan.lock().unwrap_or_else(|p| p.into_inner());
         inventory.verify(&source.email)?;
         agent::selection_scope(&inventory.items, &scope).map_err(e)?
     };
@@ -1273,8 +1273,7 @@ async fn doctor() -> R<Doctor> {
 
 fn doctor_now() -> Doctor {
     let cli = swytchdrive_core::swy::Swy::locate().ok().and_then(|p| {
-        let v = std::process::Command::new(&p).arg("--version").output().ok().filter(|o| o.status.success())?;
-        Some(format!("{} {}", p.display(), String::from_utf8_lossy(&v.stdout).trim()))
+        Some(format!("{} {}", p.display(), swytchdrive_core::diagnostics::swy_version()?))
     });
     let context = ctx().ok();
     let session = context.as_ref().and_then(|c| c.swy.session());
@@ -1384,12 +1383,6 @@ async fn swytchcode_usage() -> R<swytchdrive_core::usage::Meter> {
     blocking(|| Ok(swytchdrive_core::usage::meter(&ctx()?.data_dir))).await
 }
 
-/// Spreadsheet apps run cells that start with these. Prefix a quote so they stay text.
-fn csv_cell(s: &str) -> String {
-    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
-    format!("\"{}\"", s.replace('"', "\"\""))
-}
-
 #[derive(Serialize)]
 struct Export {
     count: usize,
@@ -1407,7 +1400,7 @@ async fn export_audit(filter: String) -> R<Export> {
         for x in job.entries.iter().filter(|x| row_matches(x, &filter, "", &job.trial)) {
             let status = serde_json::to_value(x.status).map_err(e)?;
             let row = [job.id.as_str(), x.item.id.as_str(), action_name(&x.action), status.as_str().unwrap_or(""), x.note.as_deref().unwrap_or("")];
-            out.push_str(&row.map(csv_cell).join(","));
+            out.push_str(&row.map(swytchdrive_core::audit::csv_cell).join(","));
             out.push('\n');
             count += 1;
         }
@@ -2034,12 +2027,5 @@ mod tests {
         for bad in ["short", "secret value", "secret\0value"] {
             assert_eq!(super::candidate_key(Some(bad)).unwrap_err(), "Check the API key format.");
         }
-    }
-
-    #[test]
-    fn csv_cells_never_run_as_formulas() {
-        assert_eq!(super::csv_cell("=HYPERLINK(1)"), "\"'=HYPERLINK(1)\"");
-        assert_eq!(super::csv_cell("say \"hi\""), "\"say \"\"hi\"\"\"");
-        assert_eq!(super::csv_cell("ok"), "\"ok\"");
     }
 }

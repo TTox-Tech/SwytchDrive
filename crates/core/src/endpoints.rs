@@ -62,9 +62,8 @@ pub fn save(data_dir: &Path, fields: serde_json::Map<String, serde_json::Value>)
     let d = dir(data_dir);
     std::fs::create_dir_all(&d)?;
     let path = d.join(format!("{}.toml", e.name));
-    let tmp = d.join(format!(".{}.toml.tmp", e.name));
-    std::fs::write(&tmp, &text)?;
-    std::fs::rename(&tmp, &path)?;
+    // Plain text, so a person can edit it: settings only, never a key. Readable by them alone.
+    crate::files::write(&path, text.as_bytes())?;
     Ok(describe(&e, &path))
 }
 
@@ -227,11 +226,11 @@ mod tests {
             schedule: Default::default(),
             share: Default::default(),
         };
-        std::fs::write(d.path().join("spec.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
+        crate::spec::save(d.path(), &spec).unwrap();
         let err = remove(d.path(), "disk").unwrap_err().to_string();
         assert!(err.contains("spec uses disk"), "{err}");
         assert!(test(d.path(), "disk").is_ok(), "refused removal leaves it in place");
-        std::fs::remove_file(d.path().join("spec.json")).unwrap();
+        std::fs::remove_file(crate::spec::path(d.path())).unwrap();
         let gone = remove(d.path(), "disk").unwrap();
         assert!(!Path::new(&gone.path).exists() && list(d.path()).is_empty());
         assert!(root.join("a.txt").exists(), "nothing in the storage itself changes");

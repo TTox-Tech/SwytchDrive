@@ -180,6 +180,19 @@ pub struct Drive<'a> {
     pub m: &'a Methods,
 }
 
+/// The id of what Google just made. Without one the work is not done, so a retry looks for it
+/// instead of filing things under "" (F-223).
+fn made(v: &Value) -> std::result::Result<String, SwyError> {
+    Some(s(v, "id")).filter(|id| !id.is_empty()).ok_or_else(|| SwyError::Other(anyhow!("Google answered without an id. Retry finds what it made")))
+}
+
+/// The files in one page of a list. A page without a list, or a file without an id, is a broken
+/// answer and not an empty folder.
+fn page_of(v: &Value) -> std::result::Result<&Vec<Value>, SwyError> {
+    v["files"].as_array().filter(|l| l.iter().all(|f| f["id"].as_str().is_some_and(|id| !id.is_empty())))
+        .ok_or_else(|| SwyError::Other(anyhow!("Google's file list could not be read. Try again")))
+}
+
 fn s(v: &Value, k: &str) -> String {
     v.get(k).and_then(Value::as_str).unwrap_or_default().to_string()
 }
@@ -257,7 +270,7 @@ impl<'a> Drive<'a> {
             if v["incompleteSearch"].as_bool() == Some(true) {
                 return Err(anyhow!("Google did not search every shared drive. Scan again in a few minutes, or turn shared drives off."));
             }
-            files.extend(v["files"].as_array().into_iter().flatten().cloned());
+            files.extend(page_of(&v).map_err(|e| anyhow!("{e}"))?.iter().cloned());
             progress(files.len());
             token = v.get("nextPageToken").and_then(Value::as_str).map(String::from);
             if token.is_none() {
@@ -375,7 +388,7 @@ impl<'a> Drive<'a> {
 
     fn create(&self, body: Value) -> std::result::Result<String, SwyError> {
         let v = self.exec(&self.m.files_create, Role::Dest, Call { params: vec![("fields", "id".into())], body: Some(body), ..Default::default() })?;
-        Ok(s(&v, "id"))
+        made(&v)
     }
 
     /// Share a file from A with B. `pending_owner` starts an ownership transfer (personal accounts).
@@ -387,7 +400,7 @@ impl<'a> Drive<'a> {
         let mut params = vec![("sendNotificationEmail", "false".into()), ("fields", "id".into())];
         knows_drives(&mut params, item);
         let v = self.exec(&self.m.permissions_create, Role::Source, Call { inputs: vec![("fileId", item.id.clone())], params, body: Some(body) })?;
-        Ok(s(&v, "id"))
+        made(&v)
     }
 
     /// B shares one of its copies with a person or group. Swytchcode allows it only for the copies
@@ -483,7 +496,7 @@ impl<'a> Drive<'a> {
         let mut params = vec![("fields", "id".into())];
         knows_drives(&mut params, item);
         let v = self.exec(&self.m.files_copy, Role::Dest, Call { inputs: vec![("fileId", item.id.clone())], params, body: Some(body) })?;
-        Ok(s(&v, "id"))
+        made(&v)
     }
 
     /// The copy (or stand-in folder) of `file` this job already made in B, if any, leaving out
@@ -499,7 +512,7 @@ impl<'a> Drive<'a> {
             Role::Dest,
             Call { params: vec![("q", q), ("pageSize", "25".into()), ("fields", "files(id)".into())], ..Default::default() },
         )?;
-        Ok(v["files"].as_array().into_iter().flatten().map(|f| s(f, "id")).find(|id| !bad.contains(id)))
+        Ok(page_of(&v)?.iter().map(|f| s(f, "id")).find(|id| !bad.contains(id)))
     }
 
     /// A source file as A sees it now: md5, owner and whether it is already in Trash.
@@ -536,6 +549,16 @@ impl<'a> Drive<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_broken_answer_is_not_an_empty_folder_or_a_made_file() {
+        assert_eq!(made(&json!({"id": "x"})).unwrap(), "x");
+        assert!(made(&json!({})).is_err() && made(&json!({"id": ""})).is_err());
+        assert!(page_of(&json!({"files": []})).unwrap().is_empty());
+        for broken in [json!({}), json!({"files": null}), json!({"files": [{"name": "no id"}]}), json!({"files": [{"id": ""}]})] {
+            assert!(page_of(&broken).is_err(), "{broken}");
+        }
+    }
+
     #[test]
     fn query_values_are_plain_ids() {
         assert!(query_safe("1aB-_x9").is_ok());

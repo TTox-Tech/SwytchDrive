@@ -28,6 +28,8 @@ fn exec_timeout() -> Duration {
 pub fn output_within(mut c: Command, limit: Duration, input: Option<&[u8]>) -> std::io::Result<Output> {
     use std::io::{Read, Write};
     c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
     let mut child = c.spawn()?;
     if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
         // A command that asks nothing closes stdin early; that is not an error.
@@ -46,8 +48,7 @@ pub fn output_within(mut c: Command, limit: Duration, input: Option<&[u8]>) -> s
             break st;
         }
         if std::time::Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
+            stop_tree(&mut child);
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 format!("Swytchcode did not answer within {} s and was stopped", limit.as_secs()),
@@ -56,6 +57,18 @@ pub fn output_within(mut c: Command, limit: Duration, input: Option<&[u8]>) -> s
         std::thread::sleep(Duration::from_millis(20));
     };
     Ok(Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
+}
+
+/// End a program and whatever it started: npm's `swy` is a script that runs the real one, and
+/// killing only the script would let the call go on (F-219).
+fn stop_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    let tree = Command::new("kill").args(["-KILL", "--", &format!("-{}", child.id())]).stderr(Stdio::null()).status();
+    #[cfg(windows)]
+    let tree = Command::new("taskkill").args(["/PID", &child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = tree;
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Why a call did not run. Policy outcomes are first-class: the UI shows them as-is.
@@ -370,18 +383,14 @@ impl Swy {
         for (k, v) in &call.params {
             c.arg("--param").arg(format!("{k}={v}"));
         }
-        // One argv string is capped (128 KiB on Linux), and a raw email can be megabytes:
-        // big bodies go through a private temp file that is removed right after the call.
+        // A body holds file names, people's addresses or a whole email. Other users of this
+        // computer can read a program's arguments, and one argument is capped at 128 KiB, so it
+        // goes through a private temp file that is removed right after the call (F-218).
         let mut body_file = None;
         if let Some(b) = &call.body {
-            let text = b.to_string();
-            if b.get("raw").is_some() || text.len() > BODY_INLINE_MAX {
-                let f = BodyFile::write(&self.project, &text).map_err(SwyError::Other)?;
-                c.arg("--body").arg(&f.0);
-                body_file = Some(f);
-            } else {
-                c.arg("--body").arg(text);
-            }
+            let f = BodyFile::write(&self.project, &b.to_string()).map_err(SwyError::Other)?;
+            c.arg("--body").arg(&f.0);
+            body_file = Some(f);
         }
         // A timed-out write may or may not have reached Google: it is reported as unknown
         // ("Outcome unknown" in the audit log), and the job's retry looks for it first.
@@ -615,15 +624,12 @@ impl Swy {
     /// reads half a list.
     pub fn set_list(&self, rel: &str, values: &[&str]) -> Result<()> {
         let p = self.policy_file(rel);
-        std::fs::create_dir_all(p.parent().unwrap())?;
-        let tmp = p.with_extension("tmp");
+        std::fs::create_dir_all(p.parent().context("no folder")?)?;
         let mut body = values.join("\n");
         if !body.is_empty() {
             body.push('\n');
         }
-        std::fs::write(&tmp, body)?;
-        std::fs::rename(tmp, p)?;
-        Ok(())
+        crate::files::write(&p, body.as_bytes())
     }
 
     /// A file in the folder swy loads policies from (`.swytchcode/integrations/`).
@@ -695,7 +701,6 @@ fn said(stdout: &[u8], stderr: &[u8]) -> String {
     if out.chars().count() > 400 { format!("{}…", out.chars().take(400).collect::<String>()) } else { out }
 }
 
-const BODY_INLINE_MAX: usize = 64 * 1024;
 
 /// A request body on disk, readable only by us, deleted when dropped.
 struct BodyFile(PathBuf);
@@ -739,10 +744,10 @@ impl Drop for BodyFile {
     }
 }
 
-/// swy --json wraps the provider response. Accept the common shapes.
 /// What `parse_response` says about an answer with no body at all.
 pub const EMPTY_ANSWER: &str = "swy returned an empty answer";
 
+/// swy --json wraps the provider response. Accept the common shapes.
 fn parse_response(stdout: &str) -> Result<Value> {
     if stdout.trim().is_empty() {
         return Err(anyhow!(EMPTY_ANSWER));
@@ -867,6 +872,18 @@ mod tests {
         let e = output_within(c, Duration::from_millis(300), None).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
         assert!(t.elapsed() < Duration::from_secs(5), "must not wait for the child: {:?}", t.elapsed());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_command_takes_what_it_started_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let late = dir.path().join("late");
+        let mut c = Command::new("sh");
+        c.args(["-c", "(sleep 1; echo x > \"$0\") & wait"]).arg(&late);
+        assert_eq!(output_within(c, Duration::from_millis(300), None).unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(!late.exists(), "the call went on after it was reported as stopped");
     }
 
     #[cfg(unix)]

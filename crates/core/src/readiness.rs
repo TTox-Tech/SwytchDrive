@@ -129,7 +129,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let empty = signature(dir.path());
         assert_eq!(empty, signature(dir.path()), "stable while nothing changes");
-        std::fs::write(dir.path().join("agent-ask.json"), "{}").unwrap();
+        std::fs::write(dir.path().join("agent-ask.sdv"), "{}").unwrap();
         let asked = signature(dir.path());
         assert_ne!(empty, asked);
         std::fs::write(dir.path().join("unrelated.log"), "x").unwrap();
