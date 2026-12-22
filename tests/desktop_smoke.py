@@ -1018,7 +1018,7 @@ with sync_playwright() as pl:
     assert page.evaluate("window.privateNames") is False
     print("PASS Hide names switch and what the agent sees")
     press("Setup", setrow("Agent"))
-    page.get_by_text("Runs without access to your keys or data folder", exact=True).wait_for()
+    page.get_by_text("Runs without access to your files or keys", exact=True).wait_for()
     page.evaluate("window.hermes.sandbox = {state: 'open', why: 'bubblewrap is not installed'}")
     page.evaluate(tab, "agent")
     press("Setup", setrow("Agent"))
