@@ -10,6 +10,7 @@ import { t, plural } from "../strings.js";
 function outcome(g) {
   const moving = g.items - g.skipped;
   if (!moving) return chip("quiet", t("verify.stays"));
+  if (g.mismatch) return chip("bad", t("verify.nMismatch", { n: n(g.mismatch) }));
   if (g.failed) return chip("bad", t("verify.nFailed", { n: n(g.failed) }));
   if (g.verified === moving) return chip("ok", t("status.verified"));
   if (g.waiting) return chip("pending", t("verify.nWaiting", { n: n(g.waiting) }));
@@ -28,11 +29,25 @@ async function saveReport(btn) {
   });
 }
 
+// Copies that verify refused: say so first, name them, and offer one way on.
+async function mismatches(v) {
+  const p = v.progress, bad = await quiet("job_view", { filter: "mismatch", query: "", offset: 0, limit: 50 }).catch(() => null);
+  const again = button(t("verify.copyAgain"), ev => busy(ev.currentTarget, async () => {
+    await call("copy_again", { ids: [] });
+    S.progress = null;
+    go("move", { start: true, plan: v.id });
+  }), { primary: true, disabled: S.running });
+  return [alertBox("bad", plural("verify.mismatch", p.mismatch, { n: n(p.mismatch) }), t("verify.mismatchText", { to: v.dest }), again),
+    bad?.rows.length ? el("div", { className: "sectionhead" }, el("h2", {}, t("verify.wrong"))) : "", bad?.rows.length ? el("div", { className: "plain" }, rowsTable(bad.rows, "verify.wrong")) : ""];
+}
+const rowsTable = (rows, title) => table([t("scan.name"), t("move.folder"), t("verify.different")], rows.slice(0, 50).map(r => { const [name, folder] = splitPath(r.path); return [{ name }, { note: folder }, { note: r.note ?? t("verify.notChecked") }]; }), t(title));
+
 export default {
   async render(main) {
     const v = await quiet("job_view", { filter: "unchecked", query: "", offset: 0, limit: 200 }).catch(() => null);
+    const wrong = v?.progress.mismatch ? await mismatches(v) : [];
     if (!main.isConnected) return;
-    if (!v || !v.progress.done) {
+    if (!v || !(v.progress.done || wrong.length)) {
       main.append(head(t("nav.verify")), notice(t("verify.nothing"), "", button(t("plan.openMove"), () => go("move"))));
       return;
     }
@@ -45,19 +60,21 @@ export default {
       status.textContent = t("verify.checking");
       await call("verify");
       if (main.isConnected) go("verify", { focus: false });
-    }), { primary: !all, disabled: S.running });
+    }), { primary: !all && !wrong.length, disabled: S.running });
     main.append(head(jobName(v), null, null, run, button(t("report.save"), ev => saveReport(ev.currentTarget), { primary: !!all })), status);
     // One sentence first: is it all there?
     main.append(all ? el("p", { className: "state ok result" }, el("span", { className: "dot", ariaHidden: "true" }), el("span", {}, el("strong", {}, plural("verify.all", passed, { n: n(passed), to: v.dest })), el("br"), el("span", { className: "quiet" }, t(sum("transfer") ? "verify.unchangedCopies" : "verify.unchanged"))))
-      : failed ? alertBox("bad", plural("verify.failed", failed, { n: n(failed), total: n(p.total) }), t("verify.failedText"), button(t("verify.see"), () => go("move", { filter: "failed" })))
+      : wrong.length ? "" : failed ? alertBox("bad", plural("verify.failed", failed, { n: n(failed), total: n(p.total) }), t("verify.failedText"), button(t("verify.see"), () => go("move", { filter: "failed" })))
         : alertBox("pending", passed ? plural("verify.some", v.matched, { n: n(v.matched), total: n(p.total) }) : t("verify.notYet"), t(passed ? "verify.someText" : "verify.notYetText")));
+    main.append(...wrong);
+    if (wrong.length) main.append(el("div", { className: "sectionhead" }, el("h2", {}, t("verify.byFolder"))));
     main.append(el("div", { className: "plain" }, table([t("plan.folder"), `#${t("scan.items")}`, `#${t("verify.checked")}`, `#${t("verify.google")}`, t("verify.result")],
       v.groups.map(g => [{ name: g.name }, { num: n(g.items - g.skipped) }, { num: n(g.verified) }, { num: n(g.unhashed) }, outcome(g)]), t("verify.byFolder"))));
     // Drive keeps no checksum for its own formats. Say what was checked instead.
     const google = p.no_checksum || sum("unhashed");
     if (google) main.append(el("p", { className: "quiet small prose" }, plural("verify.googleNote", google, { n: n(google) })));
     if (v.rows.length && passed) main.append(el("div", { className: "sectionhead" }, el("h2", {}, t("verify.look"))), el("div", { className: "plain" },
-      table([t("scan.name"), t("move.folder"), t("verify.different")], v.rows.slice(0, 50).map(r => { const [name, folder] = splitPath(r.path); return [{ name }, { note: folder }, { note: r.note ?? t("verify.notChecked") }]; }), t("verify.look"))));
+      rowsTable(v.rows, "verify.look")));
     main.append(el("div", { className: "notice" }, el("div", { className: "grow" }, el("strong", {}, t("cleanup.ask")), el("br"), el("span", { className: "quiet" }, t("cleanup.askText"))), button(t("cleanup.review"), () => go("cleanup"), { disabled: !passed })));
   },
 };

@@ -78,12 +78,20 @@ function staying(p) {
     p.excluded > rows.length ? el("p", { className: "quiet small" }, t("plan.stayMore", { n: n(rows.length) })) : null);
 }
 
+// Files that belong to other people: B gets copies, unless the person leaves them out.
+function othersLine(p, rerender) {
+  if (!p.others && !D.ownedOnly) return null;
+  const flip = button(t(D.ownedOnly ? "plan.othersIn" : "plan.othersOut"), () => { D.ownedOnly = !D.ownedOnly; rerender(); }, { flat: true });
+  return el("p", { className: "quiet small lineact" }, el("span", {}, D.ownedOnly ? t("plan.othersLeft") : plural("plan.others", p.others, { n: n(p.others) })), flip);
+}
+
 function confirmStart(p, name) {
   const from = S.accounts.source?.email, to = S.accounts.dest?.email, what = { n: n(p.in_scope), size: p.needed, from, to };
   const yes = button(t("plan.start"), ev => busy(ev.currentTarget, async () => { askToNotify(); d.close(); go("move", { start: true, plan: p.job }); }), { primary: true });
   const d = dialog({ title: t("plan.startTitle"), body: [
     el("p", {}, p.transfer && p.copy ? plural("plan.startBoth", p.in_scope, what) : p.transfer ? plural("plan.startTransfer", p.in_scope, what) : plural("plan.startCopy", p.in_scope, what)),
     p.transfer ? el("p", {}, plural("plan.startAccept", p.transfer, { n: n(p.transfer), to })) : null,
+    p.left_behind.shared ? el("p", {}, plural("plan.sharedStart", p.left_behind.shared, { n: n(p.left_behind.shared) })) : null,
     el("p", { className: "quiet" }, t("plan.startPause"))].filter(Boolean), actions: [button(t("plan.cancel"), () => d.close()), yes] });
   d.setAttribute("aria-description", name);
 }
@@ -142,7 +150,7 @@ export default {
     let p;
     try {
       // A spec names up to 200 folders. A longer hand-made selection is planned directly.
-      p = large ? await quiet("plan", { select: [...S.picked], copy: S.mode === "copy", per: S.per })
+      p = large ? await quiet("plan", { select: [...S.picked], copy: S.mode === "copy", per: S.per, ownedOnly: D.ownedOnly })
         : await quiet("plan_from_spec", { hash: (await quiet("spec_save", { spec, save: true })).hash });
     } catch (e) {
       if (main.isConnected) main.replaceChildren(head(moveName()), notice(String(e), "error", button(t("plan.chooseAgain"), () => go("inventory")), button(t("plan.again"), rerender)), large ? "" : options(rerender));
@@ -166,12 +174,13 @@ export default {
       el("div", { className: "split" },
         el("div", {},
           el("section", {}, el("div", { className: "sectionhead" }, el("h2", {}, t("plan.folders")), button(t("plan.whichLink"), compareMethods, { flat: true })), groupTable(p.groups, g => methodPick(g, rerender)),
-            p.unchanged ? el("p", { className: "quiet small" }, plural("plan.unchanged", p.unchanged, { n: n(p.unchanged) })) : null),
+            p.unchanged ? el("p", { className: "quiet small" }, plural("plan.unchanged", p.unchanged, { n: n(p.unchanged) })) : null, othersLine(p, rerender)),
           large ? el("p", { className: "quiet small" }, t("plan.tooMany")) : options(rerender), staying(p)),
         summary(plural("plan.itemsSize", p.in_scope, { n: n(p.in_scope), size: p.needed }), [["connect.from", from], ["connect.to", to],
           ["plan.freeAfter", p.free_after ?? t("connect.noLimit")], ["plan.time", copyTime(p)],
           p.transfer ? ["plan.newOwner", plural("plan.accept", p.transfer, { n: n(p.transfer) })] : null,
           ["plan.originals", t(p.transfer ? (p.copy ? "plan.originalsMixed" : "plan.originalsOwner") : "plan.originalsStay")],
+          p.left_behind.copies ? ["plan.notCopied", t("plan.notCopiedText")] : null,
           p.excluded ? ["plan.stayTitle", n(p.excluded)] : null])));
     // The plan replaced the saved job, so nothing of an earlier move is left to show.
     S.job = { id: p.job, source: from, dest: to, groups: p.groups, progress: { done: 0, total: p.in_scope, failed: 0, waiting: 0 } };
