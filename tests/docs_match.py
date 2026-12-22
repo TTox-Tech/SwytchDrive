@@ -24,7 +24,8 @@ heading = re.search(r"The (\d+) Drive policies", readme)
 assert heading and int(heading[1]) == len(only_drive), "README's Drive heading has the wrong count"
 
 # The agent must not call a kind of storage missing that the app can connect.
-mcp = (root / "crates/core/src/mcp.rs").read_text()
+mcp = "".join(f.read_text() for f in [root / "crates/core/src/mcp.rs", *sorted((root / "crates/core/src/mcp").glob("*.rs"))])
+assert "not_yet" in mcp or "list_setups" in mcp, "the agent's tools moved; look for them there"
 missing = re.search(r'"not_yet": \[(.*?)\]', mcp)
 assert not missing or not re.search("Azure|Google Cloud", missing[1]), "mcp.rs calls Azure or Google Cloud Storage missing"
 print(f"PASS docs match: {len(drive)} Drive and Gmail policies, {len(objects)} object storage policies")
