@@ -50,6 +50,7 @@ Three things carry the product. Every batch serves one of them; anything else wa
 | Audit phase 3, pipeline | M14 to M17: hashes in the repository, Python scan, checks that can fail, docs test, weekly fuzz and mutation tests (F-194 to F-197) | #102 | In review |
 | Audit phase 4, migration gaps, part 1 | M1 to M4, M6, M7: waits, copy again, access per share, what a copy keeps, other people's files, unsure mail (F-198 to F-203) | #103 | In review |
 | Audit phase 4, storage from the window | M12, M13: approval by settings, start, pause, retry and verify, several folders, folders left out (F-205, F-206) | #104 | In review |
+| Audit phase 4, when and how fast | M5: start time, hours, weekends, speed limit for storage copies, waits kept across restarts (F-207) | #105 | In review |
 | OPS-3 cosign on the VM | `vm-setup.sh` fetches a pinned, hash-checked cosign so the image signature is always checked (F-162) | #91 | Merged |
 
 ## Next up

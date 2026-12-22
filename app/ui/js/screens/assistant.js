@@ -5,6 +5,7 @@ import { go } from "../app.js";
 import { agenticMode, chatOn, startHermes } from "../gateway.js";
 import { askForm } from "../askform.js";
 import { startApproved, pauseMove, resumeMove } from "./move.js";
+import { clock, nextRun } from "../hours.js";
 import { statusPanel } from "./specstatus.js";
 import { eta } from "../eta.js";
 import { liveTrace, savedTrace } from "../trace.js";
@@ -364,7 +365,12 @@ export function mountChat(host) {
       C.request = null;
       note(approve ? t("chat.approved", { plan: seen.fingerprint }) : t("chat.denied"), true);
       paintAll();
-      if (plan) { await startApproved(plan); C.moved = C.chatId; paintAll(); }
+      if (plan) {
+        const started = await startApproved(plan);
+        C.moved = C.chatId;
+        if (!started) note(t("chat.startsLater", { at: clock(nextRun()) }), true);
+        paintAll();
+      }
     } catch (e) {
       if (!C.request) { C.status = t("chat.notStarted"); paintAll(); return; }  // approved, but the start failed
       if (String(e).includes("replaced its request")) { C.request = null; C.status = t("chat.replaced"); return checkRequest(); }

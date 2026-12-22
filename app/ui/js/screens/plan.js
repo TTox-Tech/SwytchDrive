@@ -6,6 +6,7 @@ import { go, refreshChrome } from "../app.js";
 import { askToNotify } from "../notify.js";
 import { D, openDraft, moveName, nameFrom, placeName, route, toSpec, tooMany, isDrive } from "../movedraft.js";
 import { confirmStorage, storageStatus, size } from "./storage.js";
+import { H, NONE, inWords, isSet, saveHours } from "../hours.js";
 import { callsLeft } from "../usage.js";
 import { t, plural } from "../strings.js";
 
@@ -29,12 +30,38 @@ function options(rerender) {
   const list = EVERY.includes(D.every) ? EVERY : [...EVERY, D.every].sort((a, b) => a - b);
   const set = (key, v) => { D[key] = v; rerender(); };
   return el("section", { ariaLabel: t("plan.options") },
-    el("div", { className: "sectionhead" }, el("h2", {}, t("plan.options")), button(t("plan.allOptions"), () => allOptions(rerender), { flat: true })),
+    el("div", { className: "sectionhead" }, el("h2", {}, t("plan.options")), el("div", { className: "row" }, button(t("hours.title"), () => whenAndHowFast(rerender), { flat: true }), button(t("plan.allOptions"), () => allOptions(rerender), { flat: true }))),
     el("div", { className: "threecol" },
       choice("plan.conflicts", CONFLICTS, drive ? D.conflicts : "skip", v => t(`plan.conflict.${v}`), v => set("conflicts", v), v => !drive && v === "keep_both"),
       choice("plan.verify", VERIFY, D.verify, v => t(`plan.verify.${v}`), v => set("verify", v), v => drive && v === "read_back"),
       choice("plan.repeat", list, D.every, every, v => set("every", Number(v)))),
-    el("p", { className: "quiet small" }, t("plan.neverOverwrite")));
+    isSet() ? el("p", { className: "small" }, inWords()) : null,
+    el("p", { className: "quiet small" }, t("plan.neverOverwrite")), D.every ? el("p", { className: "quiet small" }, t("hours.repeat")) : null);
+}
+
+function whenAndHowFast(rerender) {
+  const local = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+  const tonight = () => { const d = new Date(); if (d.getHours() >= 22) d.setDate(d.getDate() + 1); d.setHours(22, 0, 0, 0); return d.getTime(); };
+  const later = H.start && H.start > Date.now(), radio = (value, checked) => el("label", {}, el("input", { type: "radio", name: "start", value, checked }), el("span", {}, t(`hours.start.${value}`)));
+  const start = el("div", { className: "pills", role: "radiogroup", ariaLabel: t("hours.start") }, radio("now", !later), radio("tonight", false), radio("pick", !!later));
+  const pick = el("input", { type: "datetime-local", value: local(later ? H.start : tonight()), ariaLabel: t("hours.start.pick"), hidden: !later });
+  start.onchange = () => { pick.hidden = start.querySelector(":checked").value !== "pick"; };
+  const time = (key, label) => { const i = el("input", { type: "time", value: H[key] }); return [el("label", { className: "field" }, el("span", {}, t(label)), i), i]; };
+  const [fromBox, from] = time("from", "hours.from"), [toBox, to] = time("to", "hours.to");
+  const weekends = el("input", { type: "checkbox", checked: H.weekends });
+  const speeds = [0, 1, 5, 10, 25, 50, 100], mb = el("select", {}, ...speeds.map(v => el("option", { value: String(v), selected: v === H.mb }, v ? t("hours.mb", { n: v }) : t("hours.noLimit"))));
+  const out = el("p", { role: "status", className: "small bad" });
+  const save = button(t("plan.saveOptions"), () => {
+    const kind = start.querySelector(":checked").value, at = kind === "tonight" ? tonight() : kind === "pick" ? new Date(pick.value).getTime() : null;
+    if (kind === "pick" && !(at > Date.now())) { out.textContent = t("hours.past"); return; }
+    if (!from.value !== !to.value || (from.value && from.value === to.value)) { out.textContent = t("hours.both"); return; }
+    saveHours({ start: at, from: from.value, to: to.value, weekends: weekends.checked, mb: Number(mb.value) });
+    d.close();
+    rerender();
+  }, { primary: true });
+  const d = dialog({ title: t("hours.title"), body: [el("div", { className: "field" }, el("span", {}, t("hours.start")), start, pick), el("div", { className: "twocol" }, fromBox, toBox),
+    el("label", { className: "row tight" }, weekends, el("span", {}, t("hours.weekends"))), isDrive(D.destination) ? null : el("label", { className: "field" }, el("span", {}, t("hours.speedLimit")), mb, el("small", {}, t("hours.speedNote"))), el("p", { className: "quiet small" }, t("hours.open")), out].filter(Boolean),
+    actions: [isSet() ? button(t("hours.clear"), () => { saveHours(NONE); d.close(); rerender(); }, { flat: true }) : null, button(t("plan.cancel"), () => d.close()), save].filter(Boolean) });
 }
 
 function allOptions(rerender) {
