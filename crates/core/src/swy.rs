@@ -425,7 +425,15 @@ impl Swy {
         }
     }
 
-    /// Create the local project before choosing an existing workspace.
+    /// The Swytchcode workspace this project names, if one is set.
+    pub fn workspace(&self) -> Option<String> {
+        let bytes = std::fs::read(self.project.join(".swytchcode/tooling.json")).ok()?;
+        let config: Value = serde_json::from_slice(&bytes).ok()?;
+        let name = config["workspace"].as_str()?.trim();
+        (!name.is_empty()).then(|| name.to_owned())
+    }
+
+    /// Create the local project before choosing a workspace.
     pub fn init_project(&self) -> Result<()> {
         std::fs::create_dir_all(&self.project)?;
         if !self.project.join(".swytchcode").join("tooling.json").exists() {
@@ -640,7 +648,7 @@ impl Swy {
 
 /// Why swy could not start a connection, in our own words: its text can carry a one-time link.
 /// `key` is whether a saved API key was used, which swy prefers over the browser sign-in.
-fn connection_failure(message: &str, key: bool) -> &'static str {
+pub(crate) fn connection_failure(message: &str, key: bool) -> &'static str {
     for word in message.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
         match word {
             "setup_required" => return "setup_required",
@@ -653,13 +661,21 @@ fn connection_failure(message: &str, key: bool) -> &'static str {
     if says(&["login required", "not logged in", "not signed in", "not authenticated", "session expired", "unauthorized", "http 401"]) {
         return if key { "Swytchcode refused the saved API key." } else { "Not signed in to Swytchcode." };
     }
-    if says(&["no workspace linked", "no workspace found"]) {
+    // The last one is the server's 403 when the project's workspace is another account's (F-234).
+    if says(&["no workspace linked", "no workspace found", "no workspace named", "do not have access to this workspace"]) {
         return "No Swytchcode workspace is linked on this device.";
     }
-    if says(&["no such host", "connection refused", "network is unreachable", "i/o timeout"]) {
+    if says(&["no such host", "connection refused", "network is unreachable", "i/o timeout", "could not reach the registry"]) {
         return "Swytchcode can't be reached.";
     }
-    "Swytchcode connection failed. Check login, provider and tenant."
+    UNKNOWN_FAILURE
+}
+
+const UNKNOWN_FAILURE: &str = "Swytchcode did not start the connection.";
+
+/// Whether `connection_failure` knew the reason.
+pub(crate) fn is_known_failure(message: &str) -> bool {
+    message != UNKNOWN_FAILURE && !message.contains("could not be read")
 }
 
 /// swy's own words for the app log, without links or addresses (the log removes keys itself).
@@ -944,6 +960,12 @@ mod tests {
         assert_eq!(connection_failure(out, false), "Not signed in to Swytchcode.");
         assert_eq!(connection_failure(out, true), "Swytchcode refused the saved API key.");
         assert_eq!(connection_failure("no workspace linked for this directory", false), "No Swytchcode workspace is linked on this device.");
+        // Both from another account's workspace: the first from swy, the second from its server.
+        for out in ["error: no workspace named \"swy-project\" - create it with `swytchcode workspace use swy-project --create`",
+                    r#"error: start connect: backend returned status 403: {"error":"Access denied - you do not have access to this workspace"}"#] {
+            assert_eq!(connection_failure(out, false), "No Swytchcode workspace is linked on this device.");
+        }
+        assert_eq!(connection_failure("list workspaces: could not reach the registry after 3 attempts", false), "Swytchcode can't be reached.");
         assert_eq!(connection_failure("dial tcp: lookup x: no such host", true), "Swytchcode can't be reached.");
         assert_eq!(without_links("open https://auth.swytchcode.com/?state=abc for a@b.c now"), "open [removed] for [removed] now");
     }

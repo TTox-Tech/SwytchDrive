@@ -10,7 +10,7 @@ FAKE_DROP_OFFER_EVERY=N withdraws every Nth ownership offer;
 FAKE_SPEED_LIMIT_EVERY=N answers every Nth exec like a RATE_LIMITED policy (exit 6, retry_after 1);
 FAKE_BAD_COPY=id,id damages the first copy of these files.
 """
-import fcntl, hashlib, json, os, sys
+import fcntl, hashlib, json, os, sys, uuid
 
 STATE = os.environ["FAKE_STATE"]
 EMAILS = {"swytchdrive-source": os.environ.get("FAKE_A", "a@example.com"),
@@ -77,6 +77,37 @@ def flags(argv):
     return d
 
 
+def workspace(s, args):
+    """`swy workspace [use NAME [--create]]`, with the words of 2.28.5. s["workspaces"] is what the
+    account in use has; a test changes it to change the account."""
+    mine = s.setdefault("workspaces", {})
+    tj, wj = os.path.join(".swytchcode", "tooling.json"), os.path.join(".swytchcode", "workspace.json")
+    cfg = json.load(open(tj)) if os.path.exists(tj) else {"mode": "production", "tools": {}}
+    if not args:
+        if not mine:
+            print("No workspaces found for your account yet - run `swytchcode get <provider>` to create one automatically.")
+            sys.exit(0)
+        now = cfg.get("workspace")
+        print(f"Workspace: {now} - ~/x (this project)" if now in mine else f'This project uses workspace "{now}", which doesn\'t exist - run `swytchcode workspace use {now} --create` to create it.')
+        print("Your workspaces:")
+        for name, uid in mine.items():
+            print(f"{'*' if name == now else ' '} {name:<30} {uid}" + ("   (this project)" if name == now else ""))
+        print("\nRun `swytchcode workspace use <name>` to use another one in this project.")
+        sys.exit(0)
+    name = args[1]
+    if name not in mine:
+        if "--create" not in args:
+            print(f'error: no workspace named "{name}" - create it with `swytchcode workspace use {name} --create`', file=sys.stderr)
+            sys.exit(1)
+        mine[name] = str(uuid.uuid4())
+        save(s)
+    os.makedirs(".swytchcode", exist_ok=True)
+    json.dump({**cfg, "workspace": name}, open(tj, "w"))
+    json.dump({"workspace_uuid": mine[name], "alias": name}, open(wj, "w"))
+    print(f'This project now uses workspace "{name}".')
+    sys.exit(0)
+
+
 def main():
     argv = sys.argv[1:]
     # SwytchDrive runs several swy calls at once: one call at a time touches the state.
@@ -102,7 +133,14 @@ def main():
         s["logged_in"] = False
         save(s)
         return
+    if argv[0] == "workspace":
+        workspace(s, argv[1:])
     if argv[:2] == ["auth", "connect"]:
+        # Like the server: the id saved in the project counts, whoever it belongs to.
+        saved = json.load(open(".swytchcode/workspace.json"))["workspace_uuid"] if os.path.exists(".swytchcode/workspace.json") else None
+        if saved and saved not in s.get("workspaces", {}).values():
+            print('error: start connect: backend returned status 403: {"error":"Access denied - you do not have access to this workspace"}', file=sys.stderr)
+            sys.exit(1)
         t = flags(argv)["tenant"]
         s["connected"][t] = EMAILS[t]
         save(s)

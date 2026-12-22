@@ -72,8 +72,10 @@ pub(crate) async fn swytchcode_session() -> R<Option<String>> {
     .await
 }
 
+/// Returns the account's workspaces when the person has to choose one: nothing is set up or saved
+/// then, and the call comes again with the choice.
 #[tauri::command]
-pub(crate) async fn setup(token: Option<String>, workspace_name: Option<String>) -> R<()> {
+pub(crate) async fn setup(token: Option<String>, workspace_name: Option<String>, create: Option<bool>) -> R<Option<Vec<String>>> {
     blocking(move || {
         chat::forget_owner();
         let mut c = ctx()?;
@@ -84,16 +86,8 @@ pub(crate) async fn setup(token: Option<String>, workspace_name: Option<String>)
         if let Some(t) = candidate {
             c.swy.token = Some(t.into());
         }
-        if let Some(name) = workspace_name.as_deref() {
-            validate_workspace(name)?;
-            c.swy.init_project().map_err(|_| "Project setup failed. Check the local project.")?;
-            if workspace(&c).is_some() {
-                return Err("Workspace selection failed. Recheck the current workspace.".into());
-            }
-            c.swy.run(&["workspace", "use", name]).map_err(|_| "Workspace selection failed. Check the existing name and credentials.")?;
-            if workspace(&c).as_deref() != Some(name) {
-                return Err("Workspace selection failed. Recheck the local project.".into());
-            }
+        if let Some(all) = link(&c, workspace_name.as_deref(), create.unwrap_or(false))? {
+            return Ok(Some(all));
         }
         c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &c.methods.optional(), &pack)
             .map_err(|_| "Project setup failed. Check access, network, provider methods and workspace rules.")?;
@@ -112,7 +106,7 @@ pub(crate) async fn setup(token: Option<String>, workspace_name: Option<String>)
                 swytchdrive_core::applog::warn("the browser sign-in stayed after a key was saved");
             }
         }
-        Ok(())
+        Ok(None)
     })
     .await
 }
@@ -144,20 +138,65 @@ pub(crate) async fn keep_sign_in(keep: swytchdrive_core::SignIn) -> R<()> {
     .await
 }
 
-/// Switch this device's project to another existing Swytchcode workspace, then reinstall the
-/// methods and rules there. The policy pack is never replaced silently (see setup).
+/// Point the project at a workspace of the account in use (F-234). Some(names) when the person has
+/// to choose. The reasons are our own words, so the window may show them.
+fn link(c: &Ctx, pick: Option<&str>, create: bool) -> R<Option<Vec<String>>> {
+    use swytchdrive_core::workspaces::Linked;
+    if let Some(name) = pick {
+        validate_workspace(name)?;
+    }
+    match c.link_workspace(pick, create) {
+        Ok(Linked::Choose(all)) => Ok(Some(all)),
+        Ok(_) => Ok(None),
+        Err(why) => {
+            swytchdrive_core::applog::warn(format!("the workspace was not set: {why}"));
+            let why = why.to_string();
+            Err(if ["Swytchcode refused", "Swytchcode can't be reached", "Not signed in", "Your Swytchcode account has no"].iter().any(|s| why.starts_with(s)) {
+                format!("Workspace selection failed. {why}")
+            } else {
+                "Workspace selection failed. The reason is in the app log.".into()
+            })
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct WorkspaceChoice {
+    current: Option<String>,
+    names: Vec<String>,
+}
+
+/// The workspaces of the Swytchcode account in use, and the one the project names.
 #[tauri::command]
-pub(crate) async fn change_workspace(name: String) -> R<()> {
+pub(crate) async fn workspaces() -> R<WorkspaceChoice> {
     blocking(move || {
-        let name = name.trim().to_owned();
-        validate_workspace(&name)?;
+        let c = ctx()?;
+        let names = c.workspaces().map_err(e)?.into_iter().map(|w| w.name).collect();
+        Ok(WorkspaceChoice { current: workspace(&c), names })
+    })
+    .await
+}
+
+/// After a sign-in: the project may still use a workspace of the account before.
+#[tauri::command]
+pub(crate) async fn check_workspace() -> R<Option<Vec<String>>> {
+    blocking(move || {
         let c = ctx()?;
         let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
-        c.swy.init_project().map_err(|_| "Project setup failed. Check the local project.")?;
-        c.swy.run(&["workspace", "use", &name]).map_err(|_| "Workspace selection failed. Check the name and your access.")?;
-        if workspace(&c).as_deref() != Some(name.as_str()) {
-            return Err("Workspace selection failed. Recheck the local project.".into());
-        }
+        link(&c, None, false)
+    })
+    .await
+}
+
+/// Switch this device's project to another workspace of this account (`create` makes a new one),
+/// then reinstall the methods and rules. The policy pack is never replaced silently (see setup).
+#[tauri::command]
+pub(crate) async fn change_workspace(name: String, create: bool) -> R<()> {
+    blocking(move || {
+        let name = name.trim().to_owned();
+        let c = ctx()?;
+        let _lease = swytchdrive_core::lease::Lease::take(&c.data_dir).map_err(e)?;
+        link(&c, Some(&name), create)?;
         let pack = c.methods.policies(swytchdrive_core::POLICIES);
         c.swy.ensure_project(&c.methods.provider, &c.methods.all(), &c.methods.optional(), &pack)
             .map_err(|_| "Workspace changed, but setup there failed. Open Setup and press Continue.")?;
@@ -197,10 +236,7 @@ pub(crate) fn validate_workspace(name: &str) -> R<()> {
 }
 
 pub(crate) fn workspace(c: &Ctx) -> Option<String> {
-    let bytes = std::fs::read(c.swy.project.join(".swytchcode/tooling.json")).ok()?;
-    let config: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    let name = config["workspace"].as_str()?.trim();
-    (!name.is_empty()).then(|| name.to_owned())
+    c.workspace()
 }
 
 #[tauri::command]

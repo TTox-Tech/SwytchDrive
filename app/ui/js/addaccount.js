@@ -3,6 +3,7 @@
 import { el, button, quiet, busy, dialog, confirm, signInLink, connectionProblem } from "./ui.js";
 import { S } from "./state.js";
 import { accountField } from "./accountfield.js";
+import { workspaceField } from "./workspace.js";
 import { t } from "./strings.js";
 
 /** `side` fixes what it is for; without one the person picks. done(place) runs once it is saved. */
@@ -24,6 +25,7 @@ export function addAccount({ side = null, email = "", done }) {
       if (text === "closed") return;
       out.replaceChildren(el("p", { className: "bad" }, text));
       if (text === connectionProblem("setup_required")) out.append(button(t("google.allow"), allowGoogle));
+      if (text === connectionProblem("no swytchcode workspace")) await pickWorkspace(out, () => add.click());
       return;
     }
     if (!out.isConnected) return;
@@ -33,6 +35,17 @@ export function addAccount({ side = null, email = "", done }) {
   }), { primary: true });
   const d = dialog({ title: t("connect.addTitle"), body: [side ? null : el("label", { className: "field" }, el("span", {}, t("accounts.usedFor")), use), body, out].filter(Boolean),
     actions: [button(t("connect.cancel"), () => d.close()), add] });
+}
+
+/** The account in use has several workspaces: choose one here, then the sign-in goes on. */
+async function pickWorkspace(out, next) {
+  const has = await quiet("workspaces").catch(() => null);
+  if (!has) return;
+  const field = workspaceField(has.names, has.current), problem = el("p", { className: "bad" });
+  out.append(field.view, problem, button(t("workspace.use"), ev => busy(ev.currentTarget, async () => {
+    try { await quiet("change_workspace", field.value()); } catch (e) { problem.textContent = String(e); return; }
+    next();
+  })));
 }
 
 /** Once per workspace: the person who runs it lets SwytchDrive's Google Drive app in. */

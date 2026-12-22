@@ -198,13 +198,13 @@ fn run(cli: Cli) -> Result<()> {
     }
     let ctx = Ctx::open()?;
     match cli.cmd {
-        Cmd::Setup { replace_pack } => {
+        Cmd::Setup { replace_pack, workspace, create } => {
             if replace_pack {
                 if let Some(b) = ctx.replace_pack()? {
                     println!("Old policy pack kept at {}", b.display());
                 }
             }
-            ctx.setup().map_err(|e| if e.to_string().contains("policy pack differs") {
+            ctx.setup(workspace.as_deref(), create).map_err(|e| if e.to_string().contains("policy pack differs") {
                 anyhow!("{e} To keep a backup and install this version's pack: swytchdrive setup --replace-pack")
             } else { e })?;
             println!("Ready. Swytchcode project: {}", ctx.swy.project.display());

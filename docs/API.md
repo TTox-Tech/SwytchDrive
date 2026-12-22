@@ -71,7 +71,10 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `doctor` | | `{cli, token, session, configured, demo, runtime, relay, environment, workspace, missing}` | First-run checks |
 | `operator_login` | | `null` after dispatch, private link in manual mode | Explicit non-tenant Drive setup, separate from A and B |
 | `console` | `input: string` | Sanitized summary | Exact Power Play gallery phrases only, shared migration flag and writer lease |
-| `setup` | `token?: string, workspaceName?: string` | `()` | Optionally bind an unassigned project to an existing workspace. Install local project, check tenant status for key access, then save candidate |
+| `workspaces` | | `{current, names}` | The workspaces of the Swytchcode account in use |
+| `check_workspace` | | `string[]?` | After a sign-in: use a workspace of this account, or return the names to choose from |
+| `change_workspace` | `name, create: bool` | `()` | Use another workspace of this account, or make one |
+| `setup` | `token?: string, workspaceName?: string, create?: bool` | `string[]?` | Returns names when a workspace must be chosen; nothing is saved then. Use a workspace of the account, or make one when it has none. Install local project, check tenant status for key access, then save candidate |
 | `connect` | `account: "source"\|"dest"` | `null` after dispatch, private link in manual mode | Failed opener rejects the request before polling |
 | `confirm` | `account`, `email: string` | `Account` | Fails if the signed-in email differs |
 | `disconnect` | `account` | `()` | |

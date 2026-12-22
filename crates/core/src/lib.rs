@@ -47,6 +47,7 @@ pub mod tls;
 pub mod trace;
 pub mod usage;
 pub mod vault;
+pub mod workspaces;
 
 use anyhow::{anyhow, Context, Result};
 use drive::{Drive, Role};
@@ -145,10 +146,7 @@ impl Ctx {
 
     /// The Swytchcode workspace this device's project uses, if one is set.
     pub fn workspace(&self) -> Option<String> {
-        let bytes = std::fs::read(self.swy.project.join(".swytchcode/tooling.json")).ok()?;
-        let config: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-        let name = config["workspace"].as_str()?.trim();
-        (!name.is_empty()).then(|| name.to_owned())
+        self.swy.workspace()
     }
 
     /// A Swytchcode handle for the separate object storage project.
@@ -173,9 +171,14 @@ impl Ctx {
         self.swy.replace_pack(&self.methods.policies(POLICIES))
     }
 
-    /// First-run setup of the private Swytchcode project + policy pack.
-    pub fn setup(&self) -> Result<()> {
+    /// First-run setup of the private Swytchcode project + policy pack. `workspace` is the
+    /// person's choice of one of their Swytchcode workspaces, `create` makes it when it is new.
+    pub fn setup(&self, workspace: Option<&str>, create: bool) -> Result<()> {
         let _lease = lease::Lease::take_for(&self.data_dir, "setting up the Swytchcode project")?;
+        self.swy.check_existing_pack(&self.methods.policies(POLICIES))?;
+        if let workspaces::Linked::Choose(all) = self.link_workspace(workspace, create)? {
+            return Err(anyhow!("Your Swytchcode account has these workspaces: {}. Run `swytchdrive setup --workspace NAME` with one of them, or add --create for a new one.", all.join(", ")));
+        }
         self.swy.ensure_project(&self.methods.provider, &self.methods.all(), &self.methods.optional(), &self.methods.policies(POLICIES))?;
         self.swy.validate_drive_policy(&self.methods)
     }
@@ -183,6 +186,7 @@ impl Ctx {
     /// Explicit workspace operator setup. Never substitute this for either tenant.
     pub fn operator_link(&self) -> Result<String> {
         let _lease = lease::Lease::take_for(&self.data_dir, "authorizing the Drive app")?;
+        self.need_workspace()?;
         let out = self.swy.run(&["auth", "connect", &self.methods.provider, "--json"])?;
         drive_url(&out, &self.methods.provider, None)
             .ok_or_else(|| anyhow!("No usable HTTPS operator link. Check the workspace and CLI."))
@@ -192,6 +196,7 @@ impl Ctx {
     /// in the user's normal browser.
     pub fn connect_link(&self, role: Role) -> Result<String> {
         let _lease = lease::Lease::take_for(&self.data_dir, "connecting an account")?;
+        self.need_workspace()?;
         let out = self.swy.run(&["auth", "connect", &self.methods.provider, "--tenant", role.tenant(), "--json"])?;
         drive_url(&out, &self.methods.provider, Some(role.tenant())).ok_or_else(|| anyhow!("No usable HTTPS sign-in link from Swytchcode. Check the CLI version and retry."))
     }
@@ -223,13 +228,14 @@ impl Ctx {
     /// Enable Gmail in the private Swytchcode project. Separate from `setup`: Drive works
     /// without it.
     pub fn setup_mail(&self) -> Result<()> {
-        self.setup()?;
+        self.setup(None, false)?;
         self.swy.enable(&self.methods.mail.provider, &self.methods.mail.all())
     }
 
     /// Gmail is its own Swytchcode connection, even for the same Google account.
     pub fn connect_mail_link(&self, role: Role) -> Result<String> {
         let _lease = lease::Lease::take_for(&self.data_dir, "connecting Gmail")?;
+        self.need_workspace()?;
         let out = self.swy.run(&["auth", "connect", &self.methods.mail.provider, "--tenant", role.tenant(), "--json"])?;
         find_url(&out).ok_or_else(|| anyhow!("No usable HTTPS sign-in link from Swytchcode. Check the CLI version and retry."))
     }

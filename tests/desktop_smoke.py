@@ -129,10 +129,14 @@ with sync_playwright() as pl:
       if(name==='operator_login' && window.operatorReady) return privateLink;
       if(name==='operator_login') throw 'setup_required synthetic-secret';
       if(name==='setup' && window.packDiffers) { window.attempts++; throw 'Policy pack differs. The installed policy pack is from another SwytchDrive version or was edited. No rules replaced.'; }
+      if(name==='setup' && window.askWorkspace && !opts.workspaceName) return ['team', 'photos'];
+      if(name==='setup' && window.askWorkspace) { window.workspace=opts.workspaceName; window.created=opts.create; window.askWorkspace=false; return null; }
+      if(name==='check_workspace') { window.checked=(window.checked??0)+1; if (window.checkFails) throw window.checkFails; return window.otherAccount ? ['team', 'photos'] : null; }
+      if(name==='workspaces') return {current: window.workspace ?? 'team', names: ['team', 'photos']};
       if(name==='setup') { window.workspace=opts.workspaceName; window.attempts++; throw 'synthetic-secret'; }
       if(name==='swytchcode_logout') { window.loggedOut=true; window.loggedIn=false; sessionStorage.setItem('signedOut','1'); return null; }
       if(name==='keep_sign_in') { if (window.keepFails) throw 'Could not synthetic-secret'; sessionStorage.setItem('kept', opts.keep); if (opts.keep==='browser') { sessionStorage.removeItem('keySaved'); sessionStorage.removeItem('signedOut'); } else { sessionStorage.setItem('signedOut','1'); window.loggedIn=false; } return null; }
-      if(name==='change_workspace') { window.workspace=opts.name; return null; }
+      if(name==='change_workspace') { window.workspace=opts.name; window.created=opts.create; return null; }
       if(name==='export_calls' || name==='export_audit') { window.exported=[name, opts]; return {path:'/data/swytchdrive/exports/calls.csv', count:3}; }
       if(name==='calls') { window.callsAsked=opts; const call = {at:'2026-12-20T10:00:00Z',actor:'app',tool:'drive.files.copy',target:'item-1',decision:'ALLOW',result:'Succeeded',ms:120}; return {total:3, others:window.otherCalls ?? 0, matched:3, rows:[...(window.otherCalls ? [{...call, at:new Date().toISOString(), account:'aaa'}] : []), call]}; }
       if(name==='past_moves') { if (window.pastFails) throw 'synthetic-secret'; return window.past ?? []; }
@@ -311,13 +315,19 @@ with sync_playwright() as pl:
     # F-186: the reason Swytchcode gave, not one message for everything.
     for error, shown in [("Swytchcode refused the saved API key.\nE-112: Forget it", "Swytchcode refused the saved API key."),
                          ("Not signed in to Swytchcode.", "You are not signed in to Swytchcode"),
-                         ("No Swytchcode workspace is linked on this device.", "No Swytchcode workspace is linked"),
+                         ("No Swytchcode workspace is chosen for this account.", "Your Swytchcode account has no workspace chosen"),
                          ("SwytchDrive is busy: scan (app, 2 min).", "Another task is running.")]:
         page.evaluate("e => window.connectError = e", error)
         press("Add", popup)
         popup.get_by_text(shown, exact=False).wait_for()
-    page.evaluate("window.connectError = null; window.retry = 'failed'")
+    # F-234: the workspace can be chosen right there.
+    page.evaluate("window.connectError = 'No Swytchcode workspace is chosen for this account.'")
     press("Add", popup)
+    popup.get_by_role("radio", name="photos").check()
+    page.evaluate("window.connectError = null; window.retry = 'failed'")
+    press("Use this workspace", popup)
+    page.wait_for_function("window.workspace === 'photos'")
+    # The sign-in goes on by itself.
     popup.get_by_text("Your browser did not open.", exact=False).wait_for()
     assert "synthetic-secret" not in page.locator("body").inner_text()
     page.evaluate("window.retry = true")
@@ -664,6 +674,19 @@ with sync_playwright() as pl:
     page.wait_for_function("window.attempts===2")
     assert page.evaluate("window.replaced")
     page.get_by_text("Setup could not finish", exact=False).wait_for()
+    # F-234: the account of this key has workspaces already, so the person picks one.
+    page.evaluate("window.packDiffers=false; window.askWorkspace=true")
+    page.locator("#sc-key").fill("synthetic-secret")
+    page.get_by_role("button", name="Continue", exact=True).click()
+    page.get_by_role("heading", name="Choose a workspace").wait_for()
+    assert page.get_by_role("radio", name="New workspace for SwytchDrive").is_checked()
+    assert page.get_by_label("Name of the new workspace").input_value() == "swytchdrive"
+    page.get_by_role("radio", name="team").check()
+    page.get_by_role("button", name="Continue", exact=True).click()
+    page.wait_for_function("window.askWorkspace === false")
+    assert page.evaluate("[workspace, created]") == ["team", False]
+    page.goto("http://localhost/index.html?demo")
+    page.get_by_role("button", name="Use an API key").click()
     # Browser sign-in: a waiting step, a link only when no browser could be opened, then the next step.
     page.get_by_role("button", name="Back", exact=True).click()
     page.get_by_role("button", name="Sign in with browser").click()
@@ -1054,10 +1077,14 @@ with sync_playwright() as pl:
     page.evaluate(tab, "connections")
     setrow("Account").get_by_text("Signed in with your browser", exact=True).wait_for()
     press("Change", setrow("Workspace"))
-    popup.get_by_label("Workspace").fill("my-drive")
-    press("Change", popup)
+    popup.get_by_role("radio", name="New workspace for SwytchDrive").check()
+    popup.get_by_label("Name of the new workspace").fill("")
+    press("Use this workspace", popup)
+    popup.get_by_text("Type a name for the new workspace.").wait_for()
+    popup.get_by_label("Name of the new workspace").fill("my-drive")
+    press("Use this workspace", popup)
     page.get_by_text("Workspace changed.", exact=False).wait_for()
-    assert page.evaluate("workspace") == "my-drive"
+    assert page.evaluate("[workspace, created]") == ["my-drive", True]
     press("Set up", setrow("Google sign-in app"))
     press("Continue in browser", popup)
     popup.get_by_text("Swytchcode is not set up for Google yet", exact=False).wait_for()
