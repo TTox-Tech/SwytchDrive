@@ -509,6 +509,8 @@ python3 -I -c "import json,sys;s=json.load(open(sys.argv[1]));assert s['connecte
 [ ! -s "$SWYTCHDRIVE_HOME/swy-project/.swytchcode/integrations/lists/dest_accounts.txt" ]
 # F-190: the move is in history, sealed, and nothing is planned any more. The audit log stays.
 [ ! -e "$SWYTCHDRIVE_HOME/job.db" ] && [ ! -e "$SWYTCHDRIVE_HOME/scan.sdv" ]
+# F-227: the Gmail move too.
+[ ! -e "$SWYTCHDRIVE_HOME/mail.sdv" ] && [ ! -e "$SWYTCHDRIVE_HOME/mail.log" ]; ls "$SWYTCHDRIVE_HOME"/moves/*/*.mail.sdv > /dev/null
 ls "$SWYTCHDRIVE_HOME"/moves/*/*.head.sdv > /dev/null; ! grep -rqa "example\.com" "$SWYTCHDRIVE_HOME"/moves/*/*.sdv
 [ -s "$SWYTCHDRIVE_HOME/calls.log" ]; ok "reset keeps the move in history and the audit log"
 $BIN reset > /dev/null; ok "reset disconnects both accounts and is safe to repeat"

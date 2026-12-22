@@ -54,25 +54,28 @@ const whose = () => el("p", { className: "quiet small" }, S.doctor?.token || S.d
 
 export const moves = {
   async render(main) {
-    const [v, past] = await Promise.all([job("all", "", 0, 1), quiet("past_moves").catch(() => null)]);
+    const [v, past, mail] = await Promise.all([job("all", "", 0, 1), quiet("past_moves").catch(() => null), quiet("mail_line").catch(() => null)]);
     if (!main.isConnected) return;
     const p = v?.progress, begun = v && (v.resumable || p.done || p.failed || p.waiting);
     main.append(head(t("nav.moves")));
     if (!past) main.append(notice(t("moves.failed"), "error", button(t("connect.retry"), () => go("moves"))));
-    if (!begun && !past?.length) {
+    if (!begun && !mail && !past?.length) {
       if (past) main.append(el("div", { className: "blank" }, el("h2", {}, t("moves.none")), el("p", { className: "quiet" }, t("moves.noneText")), el("div", {}, button(t("moves.start"), () => go("connect"), { primary: true }))));
       return;
     }
     const line = (m, name, open, resume) => {
       const q = m.progress, over = q.done === q.total;
       const result = q.failed ? chip("bad", t("verify.nFailed", { n: n(q.failed) })) : q.waiting ? chip("pending", t("verify.nWaiting", { n: n(q.waiting) })) : over ? chip("ok", t("move.done")) : chip("quiet", t("moves.partly", { done: n(q.done), total: n(q.total) }));
-      return { at: m.at, recorded: m.recorded, row: [link(name, open), { note: m.source ?? "" }, { note: m.dest ?? "" }, { num: n(q.total) }, result, resume ?? ""] };
+      return { at: m.at, recorded: m.recorded, row: [open ? link(name, open) : name, { note: m.source ?? "" }, { note: m.dest ?? "" }, { num: n(q.total) }, result, resume ?? ""] };
     };
+    const mailName = m => m.names[0] ? t("moves.mailWith", { query: m.names[0] }) : t("moves.mail");
     const now = begun ? [line(v, jobName(v), () => go(p.done === p.total ? "verify" : "move"))] : [];
+    if (mail) now.push(line(mail, mailName(mail), () => go("mail")));
     const earlier = (past ?? []).map(m => {
       const out = el("small", { role: "status", className: "bad" });
-      return line(m, nameFrom(m.names, m.dest), () => go("files", { past: m }), m.resumable ? el("span", {}, button(t("fresh.resume"), ev => busy(ev.currentTarget, async () => {
+      return line(m, m.mail ? mailName(m) : nameFrom(m.names, m.dest), m.mail ? null : () => go("files", { past: m }), m.resumable ? el("span", {}, button(t("fresh.resume"), ev => busy(ev.currentTarget, async () => {
         try { await quiet("resume_past", { id: m.id }); } catch (e) { out.textContent = t(String(e).includes("is busy") ? "moves.busy" : "moves.notResumed"); return; }
+        if (m.mail) return go("mail");
         S.job = await job("all", "", 0, 1);
         go("move");
       }), { disabled: S.running }), out) : "");

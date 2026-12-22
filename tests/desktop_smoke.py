@@ -136,6 +136,7 @@ with sync_playwright() as pl:
       if(name==='export_calls' || name==='export_audit') { window.exported=[name, opts]; return {path:'/data/swytchdrive/exports/calls.csv', count:3}; }
       if(name==='calls') { window.callsAsked=opts; const call = {at:'2026-12-20T10:00:00Z',actor:'app',tool:'drive.files.copy',target:'item-1',decision:'ALLOW',result:'Succeeded',ms:120}; return {total:3, others:window.otherCalls ?? 0, matched:3, rows:[...(window.otherCalls ? [{...call, at:new Date().toISOString(), account:'aaa'}] : []), call]}; }
       if(name==='past_moves') { if (window.pastFails) throw 'synthetic-secret'; return window.past ?? []; }
+      if(name==='mail_line') return window.mailLine ?? null;
       if(name==='resume_past') { window.resumedPast = opts.id; return null; }
       if(name==='audit_integrity') return window.chainCut ? {lines:3,before_chain:0,unreadable:0,breaks:[],cut:true,head:'ab'} : window.chainBreaks ? {lines:3,before_chain:0,unreadable:0,breaks:[2],head:'ab'} : {lines:3,before_chain:1,unreadable:0,breaks:[],head:'ab'};
       if(name==='signed_report') return {path:'/data/swytchdrive/exports/report-20261220.json', signer:'0123456789abcdef0123.fedcba'};
@@ -1423,11 +1424,17 @@ with sync_playwright() as pl:
     page.evaluate("""() => { const p = {done:4,total:4,failed:0,waiting:0}, at = d => new Date(Date.now() - d * 864e5).toISOString();
       window.otherCalls = 7;
       window.past = [{id:'m1',source:'a@example.org',dest:'b@example.org',at:at(1),recorded:true,resumable:true,names:['Photos'],progress:{...p,done:1}},
-        {id:'m0',source:'a@example.org',dest:'b@example.org',at:'2026-11-02T10:00:00Z',recorded:false,resumable:false,names:['Work'],progress:p}]; }""")
+        {id:'m0',source:'a@example.org',dest:'b@example.org',at:'2026-11-02T10:00:00Z',recorded:false,resumable:false,names:['Work'],progress:p},
+        {id:'g1',source:'a@example.org',dest:'b@example.org',at:at(1),recorded:true,resumable:true,mail:true,names:['label:work'],progress:{...p,done:2}}];
+      window.mailLine = {id:'g2',source:'a@example.org',dest:'b@example.org',at:at(0),recorded:true,resumable:true,mail:true,names:[],progress:{...p,done:3}}; }""")
     visit("moves")
     page.get_by_text("History of test.", exact=False).wait_for()
     page.get_by_role("heading", name="Yesterday", exact=True).wait_for()
     page.get_by_role("heading", name="2026, account not recorded", exact=False).wait_for()
+    # F-227: Gmail moves stand in the same list, without a file list of their own.
+    page.get_by_role("button", name="Gmail", exact=True).wait_for()
+    page.get_by_text("Gmail: label:work", exact=True).wait_for()
+    assert page.get_by_role("button", name="Gmail: label:work", exact=True).count() == 0
     page.get_by_role("button", name="Photos to b@example.org", exact=True).click()
     page.get_by_text("Files of an earlier move: Photos to b@example.org, Yesterday.", exact=True).wait_for()
     visit("calls")
@@ -1440,7 +1447,7 @@ with sync_playwright() as pl:
     visit("moves")
     page.get_by_text("Earlier moves could not be read.", exact=True).wait_for()
     assert "synthetic-secret" not in page.locator("body").inner_text()
-    page.evaluate("window.pastFails = false; window.past = undefined; window.otherCalls = 0")
+    page.evaluate("window.pastFails = false; window.past = undefined; window.mailLine = undefined; window.otherCalls = 0")
     print("PASS history: this account's moves and requests by day, an earlier move opens and resumes")
     # F-107 to F-109: integrity check, signed report, diagnostics export.
     visit("calls")

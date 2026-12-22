@@ -7,6 +7,7 @@
 //! can use this computer account and its keychain.
 
 use crate::job::{Job, Progress, Status};
+use crate::mail::MailJob;
 use crate::files::write;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -63,6 +64,9 @@ pub struct Past {
     pub progress: Progress,
     /// False for a move from before accounts were recorded.
     pub recorded: bool,
+    /// A Gmail move. `names` then holds its search, if it had one.
+    #[serde(default)]
+    pub mail: bool,
 }
 
 impl Past {
@@ -77,6 +81,22 @@ impl Past {
             names: crate::summary::of_job(job).into_iter().filter(|g| g.items > g.skipped).map(|g| g.name).collect(),
             progress: job.progress(),
             recorded: job.account.is_some(),
+            mail: false,
+        }
+    }
+
+    pub fn of_mail(job: &MailJob, at: Option<u64>) -> Past {
+        let p = job.progress();
+        Past {
+            id: job.id.clone(),
+            source: job.source_email.clone(),
+            dest: job.dest_email.clone(),
+            at: at.map_or_else(crate::audit::now, crate::audit::rfc3339),
+            resumable: job.half_done(),
+            names: Some(job.query.clone()).filter(|q| !q.is_empty()).into_iter().collect(),
+            progress: Progress { done: p.done, total: p.total - p.skipped, failed: p.failed, waiting: p.unsure, ..Default::default() },
+            recorded: job.account.is_some(),
+            mail: true,
         }
     }
 }
@@ -101,8 +121,28 @@ pub fn keep(dir: &Path, job: &Job) -> Result<()> {
     write(&to.join(format!("{}.head.sdv", job.id)), &seal(format!("move:{}.head", job.id), serde_json::to_vec(&Past::of(job))?)?)
 }
 
-/// Start with nothing planned: the move goes to history if it began, the spec beside it, and the
-/// scan is dropped. The caller holds the lease.
+/// The same for a Gmail move: its list of messages and where each one stands, never their text.
+pub fn keep_mail(dir: &Path, job: &MailJob) -> Result<()> {
+    ensure!(plain(&job.id) && job.account.as_deref().is_none_or(plain), "not a move id");
+    let to = folder(dir, job.account.as_deref());
+    std::fs::create_dir_all(&to)?;
+    crate::files::save_sealed(&to.join(format!("{}.mail.sdv", job.id)), &format!("move:{}.mail", job.id), job)?;
+    let line = Past::of_mail(job, MailJob::last_at(dir));
+    crate::files::save_sealed(&to.join(format!("{}.head.sdv", job.id)), &format!("move:{}.head", job.id), &line)
+}
+
+fn put_mail_away(dir: &Path) -> Result<()> {
+    match MailJob::load(dir) {
+        Ok(Some(job)) if job.begun() => keep_mail(dir, &job)?,
+        Ok(_) => {}
+        // As with a Drive move: out of the way, but not gone.
+        Err(_) => std::fs::rename(MailJob::path(dir), dir.join(format!("mail-unreadable-{}.sdv", crate::audit::now().replace(':', ""))))?,
+    }
+    MailJob::remove(dir)
+}
+
+/// Start with nothing planned: the Drive and Gmail moves go to history if they began, the spec
+/// beside them, and the scan is dropped. The caller holds the lease.
 pub fn put_away(dir: &Path) -> Result<()> {
     let job = Job::load(dir).unwrap_or_else(|_| {
         // It can't be shown or resumed. Out of the way, but not gone.
@@ -126,10 +166,8 @@ pub fn put_away(dir: &Path) -> Result<()> {
             std::fs::rename(spec, to.join(format!("{SPEC}{}.{kind}", crate::audit::now().replace(':', ""))))?;
         }
     }
-    match std::fs::remove_file(dir.join(crate::SCAN)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(()),
-    }
+    put_mail_away(dir)?;
+    crate::files::remove(&dir.join(crate::SCAN))
 }
 
 /// This account's past moves, newest first, then the ones that name no account.
@@ -149,22 +187,29 @@ pub fn list(dir: &Path) -> Vec<Past> {
     all
 }
 
-fn find(dir: &Path, id: &str) -> Result<PathBuf> {
+fn find(dir: &Path, id: &str, kind: &str) -> Result<PathBuf> {
     ensure!(plain(id), "not a move id");
-    [current(dir), None].iter().map(|a| folder(dir, a.as_deref()).join(format!("{id}.sdv"))).find(|p| p.is_file())
+    [current(dir), None].iter().map(|a| folder(dir, a.as_deref()).join(format!("{id}{kind}.sdv"))).find(|p| p.is_file())
         .context("That move is not in this account's history.")
 }
 
 /// One past move of this account.
 pub fn open(dir: &Path, id: &str) -> Result<Job> {
-    let data = std::fs::read(find(dir, id)?)?;
+    let data = std::fs::read(find(dir, id, "")?)?;
     Ok(serde_json::from_slice(&crate::vault::unlock_for(&format!("move:{id}"), &data)?)?)
 }
 
 /// Make an unfinished past move the current one again. The current one goes to history.
 pub fn resume(dir: &Path, id: &str) -> Result<()> {
     let _lease = crate::lease::Lease::take_for(dir, "opening an earlier move")?;
-    let (path, job) = (find(dir, id)?, open(dir, id)?);
+    if let Ok(path) = find(dir, id, ".mail") {
+        let job: MailJob = crate::files::load_sealed(&path, &format!("move:{id}.mail"))?.context("That move is gone.")?;
+        ensure!(job.half_done(), "That move is finished.");
+        job.save(dir)?;
+        crate::files::remove(&path.with_file_name(format!("{id}.head.sdv")))?;
+        return crate::files::remove(&path);
+    }
+    let (path, job) = (find(dir, id, "")?, open(dir, id)?);
     ensure!(job.needs_resume(), "That move is finished.");
     job.save(dir)?;
     std::fs::remove_file(path.with_extension("head.sdv"))?;
@@ -238,6 +283,29 @@ mod tests {
         resume(dir, &mine_.id).unwrap();
         assert_eq!(Job::load(dir).unwrap().unwrap().id, mine_.id);
         assert_eq!(ids(), [old.id.as_str()]);
+
+        // Gmail moves too: a new one keeps the last, Start fresh puts it away, and it resumes.
+        let mail = |sent: bool| {
+            let mut m = MailJob::new(vec!["m1".into(), "m2".into()], "label:work", "a@x", "b@x");
+            m.account = current(dir);
+            if sent {
+                m.entries[0].status = crate::mail::MailStatus::Imported;
+            }
+            m.save(dir).unwrap();
+            m.id
+        };
+        let first = mail(true);
+        mail(false);
+        let line = list(dir).into_iter().find(|p| p.id == first).unwrap();
+        assert!(line.mail && line.resumable && line.names == ["label:work"] && (line.progress.done, line.progress.total) == (1, 2));
+        crate::keys::rotate(dir).unwrap();
+        resume(dir, &first).unwrap();
+        assert_eq!(MailJob::load(dir).unwrap().unwrap().id, first);
+        assert!(!ids().contains(&first), "a draft was replaced and the move is current again");
+        switch_to(dir, "bbb").unwrap();
+        assert!(MailJob::load(dir).unwrap().is_none() && !ids().contains(&first) && resume(dir, &first).is_err());
+        switch_to(dir, "aaa").unwrap();
+        assert!(ids().contains(&first));
 
         // A plan that no longer opens does not block Start fresh, and is not deleted.
         std::fs::write(Job::path(dir), "not a database").unwrap();

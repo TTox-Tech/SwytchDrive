@@ -795,7 +795,8 @@ fn mail_cmd(ctx: &Ctx, m: MailCmd) -> Result<()> {
                 bail!("source and destination are the same mailbox");
             }
             let ids = mail.list(&query)?;
-            let job = MailJob::new(ids, &query, &a, &b);
+            let mut job = MailJob::new(ids, &query, &a, &b);
+            job.account = swytchdrive_core::history::current(&ctx.data_dir);
             job.save(&ctx.data_dir)?;
             println!("DRY RUN   mail");
             println!("A  {a}  ->  B  {b}");
