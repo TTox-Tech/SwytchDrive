@@ -1,7 +1,7 @@
 # Security gate. Any finding fails the run, so vulnerable code can't be merged or released.
 # Sources checked (independent databases):
 #   1. RustSec advisory DB        -> cargo-deny (also licenses, registries, yanked crates)
-#   2. OSV.dev (GHSA, RustSec, Go, NVD-derived) -> osv-scanner on Cargo.lock
+#   2. OSV.dev (GHSA, RustSec, Go, NVD-derived) -> osv-scanner on Cargo.lock and the image's Python list
 #   3. GitHub Advisory Database   -> dependency-review on every pull request
 #   4. Go vulnerability DB        -> govulncheck on the bundled Swytchcode binary
 #   5. NVD + distro feeds         -> Trivy on the container image (container.yml)
@@ -55,7 +55,9 @@ jobs:
           key: osv-scanner-2.7.1-${{ runner.os }}-${{ runner.arch }}
       - run: test -x ~/.tools/osv-scanner/osv-scanner || GOBIN=~/.tools/osv-scanner go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
       # Non-zero on any finding and on any lookup error (fails closed).
-      - run: ~/.tools/osv-scanner/osv-scanner scan source --config osv-scanner.toml --lockfile Cargo.lock
+      - run: ~/.tools/osv-scanner/osv-scanner scan source --config osv-scanner.toml --lockfile Cargo.lock --lockfile fuzz/Cargo.lock
+      # Hermes' Python packages in the desktop image: the list is complete, so nothing is resolved.
+      - run: ~/.tools/osv-scanner/osv-scanner scan source --no-resolve --config osv-scanner.toml --lockfile packaging/container/hermes/requirements.txt
 
   github-advisories:
     if: github.event_name == 'pull_request'
