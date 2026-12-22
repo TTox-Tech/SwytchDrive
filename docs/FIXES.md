@@ -11,6 +11,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 | F-159 | 2026-12-22 | When something failed there was no local record of it to send in a bug report | Gap BE-12, open since B4 |
 | F-158 | 2026-12-22 | After a copy, B kept read access to every original in A for good | Maintainer decision during the gap audit |
 | F-157 | 2026-12-22 | A copy cost two billed Swytchcode calls per file: one share and one copy | Gap audit after the monthly limit ran out |
+| F-177 | 2026-12-22 | A scan or check that ended very quickly could show as still running | CI, `test` on PR 96 |
 | F-176 | 2026-12-22 | The chat, the account form and the README still used "A" and "B", internal terms and pictures of the old window | Maintainer review |
 | F-175 | 2026-12-22 | Accounts, rules, logs and settings were spread over ten screens with technical words | Maintainer review |
 | F-174 | 2026-12-22 | Moving files took a five-step form plus five separate screens, each with its own words and choices | Maintainer review |
@@ -216,6 +217,12 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 - **Fix.** When A owns a folder and everything under it, every item is copied (nothing skipped, transferred or owned by someone else) and it holds at least two files, A shares the folder once and the files inside skip their own share. Only the topmost such folders are shared, so B gains read access to nothing outside the plan. A copy refused with 403 or 404 while Google passes the folder share down falls back to a share of that file and copies again. `SWYTCHDRIVE_SHARE_EACH_FILE=1` keeps one share per file. A 10,000-file copy in a few folders now takes about 10,000 copy calls plus one per folder.
 - **Regression check.** `job::tests::a_folder_is_shared_once_only_when_everything_under_it_is_copied` (skipped shortcut, someone else's file, a transferred subfolder and a one-file folder all keep per-file shares); e2e counts two shares for three files and a fallback share under `FAKE_SHARE_LAG=1`. The fake Drive now lets a file inherit its folders' shares.
 - **Lesson.** Count calls per item, not per run: the per-file cost is what a big move multiplies.
+### F-177 · A quick background job could show as running after it ended
+- **Cause.** Starting a job saves the worker's process id into the job's file: read, change, write back. A worker that finished between the read and the write had its "done" replaced by "running". The next look then waited, or called the job interrupted.
+- **Fix.** Every read, change and write of a job's file happens under one file lock (`bg.lock`), shared by the app, the tool server and the worker.
+- **Regression check.** `bg::tests::a_job_that_ends_while_it_is_being_started_stays_done` starts and ends 200 jobs. Without the lock it or its neighbour failed in two of three runs; with it, five of five pass.
+- **Lesson.** Replacing a file in one step protects readers from half a file. It does not protect two writers from each other.
+
 ### F-176 · The last old words and pictures
 - **Cause.** The chat, the account form and the sign-in errors kept their sentences inline, next to the code, so the redesign changed the screens and left the words: "Scan all of A", "Credentials", tenants, gateways. The README still showed the window from before the redesign. A finished move also put a notice over the Send button, and the buttons above the scan list touched each other.
 - **Fix.** These texts are in `strings.js` and rewritten: source and destination, or the address. The agent's instructions say the same, so its replies can match. A finished move is reported on its card in the chat only. Choices in the account form have the shape of the other buttons. The README has two clips recorded from the new window and five new screenshots.
