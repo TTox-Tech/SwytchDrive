@@ -16,9 +16,9 @@ const NAMES = { hermes: "Hermes", openclaw: "OpenClaw" };
 
 // A model reply alone never starts a full scan. Large Drives take long and load the API quota.
 const confirmFullScan = () => new Promise(resolve => {
-  const d = dialog({ title: "Scan all of A?", body: [
-    el("p", {}, "The agent asked for a read-only preview of everything in account A. This lists every file and can take a long time on a large Drive. Nothing is copied and no plan is saved.")
-  ], actions: [button("Cancel", () => d.close()), button("Scan all of A", () => { d.returnValue = "scan"; d.close(); }, { primary: true })] });
+  const d = dialog({ title: t("chat.scanAll"), body: [
+    el("p", {}, t("chat.scanAllText"))
+  ], actions: [button(t("chat.cancel"), () => d.close()), button(t("chat.scanAllYes"), () => { d.returnValue = "scan"; d.close(); }, { primary: true })] });
   d.returnValue = "";
   d.addEventListener("close", () => resolve(d.returnValue === "scan"), { once: true });
 });
@@ -77,12 +77,12 @@ async function startAgent(name) {
   paintAll();
 }
 // What each agent tool did lives on one screen: a work item links there (UX-5).
-const WORK_LINKS = [[/scan_source|list_folder|job_status/, "inventory", "Open Scan"], [/draft_copy_plan|preview_copy_all/, "plan", "Open Plan"],
-  [/request_move|pause_move/, "move", "Open Move"], [/verify/, "verify", "Open Verify"], [/polic/, "rules", "Open Policies"],
-  [/check_accounts|save_endpoint|list_setups/, "accounts", "Open Connect"]];
+const WORK_LINKS = [[/scan_source|list_folder|job_status/, "inventory", "chat.workScan"], [/draft_copy_plan|preview_copy_all/, "plan", "chat.workPlan"],
+  [/request_move|pause_move/, "move", "chat.workMove"], [/verify/, "verify", "chat.workVerify"], [/polic/, "rules", "chat.workRules"],
+  [/check_accounts|save_endpoint|list_setups/, "accounts", "chat.workAccounts"]];
 const workButton = tool => {
   const [, screen, label] = (tool && WORK_LINKS.find(([re]) => re.test(tool))) || [];
-  return screen ? el("button", { type: "button", className: "flat link", onclick: () => go(screen, { review: screen === "plan" }) }, label) : "";
+  return screen ? el("button", { type: "button", className: "flat link", onclick: () => go(screen, { review: screen === "plan" }) }, t(label)) : "";
 };
 
 // Chats are saved per Swytchcode account by the app (F-95). The window only shows them.
@@ -114,7 +114,7 @@ function note(text, work = false) {
   // Notes are saved in order, and a new chat gets its id before the next message is sent.
   C.saving = (C.saving ?? Promise.resolve()).then(() => quiet("chat_note", { id: C.chatId, agent: S.assistant, text, work }))
     .then(id => { if (key === C.key) { C.chatId = id; refreshChats(); } })
-    .catch(() => { C.status = "This message was not saved. Check the data folder."; paintAll(); });
+    .catch(() => { C.status = t("chat.unsaved"); paintAll(); });
 }
 const chatKey = () => S.assistant + (agenticMode() ? ":agentic" : "");
 
@@ -124,13 +124,13 @@ export function mountChat(host) {
   const name = NAMES[S.assistant];
   const agentic = S.assistant === "hermes" && agenticMode();
   const thread = el("div", { className: "thread", role: "log", ariaLive: "polite" });
-  const ask = el("textarea", { maxLength: 4000, rows: 1, disabled: !name, ariaLabel: "Message the assistant" });
+  const ask = el("textarea", { maxLength: 4000, rows: 1, disabled: !name, ariaLabel: t("chat.box") });
   const status = el("p", { role: "status", className: "small quiet row" }, el("span", {}),
-    button("Stop", () => {
+    button(t("chat.stop"), () => {
       // Closes the stream, which ends the assistant's run. A step that already ran stays done.
       quiet("chat_stop").catch(() => {});
       C.turn++; C.busy = false; C.since = 0; C.live = null;
-      note("Stopped. Nothing new was approved; check Move and Approvals for anything already requested.");
+      note(t("chat.stoppedReply"));
       C.status = ""; paintAll(); ask.focus();
     }));
   statuses.add(status);
@@ -143,7 +143,7 @@ export function mountChat(host) {
     health.dataset.state = st;
     health.replaceChildren(el("span", { className: "dot", ariaHidden: "true" }),
       el("span", {}, t(st === "running" ? "chat.ready" : "chat.stopped", { name })),
-      st === "stopped" && S.assistant === "hermes" ? el("button", { type: "button", className: "flat link", onclick: ev => busy(ev.currentTarget, () => startAgent(name)) }, "Start") : "");
+      st === "stopped" && S.assistant === "hermes" ? el("button", { type: "button", className: "flat link", onclick: ev => busy(ev.currentTarget, () => startAgent(name)) }, t("chat.start")) : "");
   };
   // ask_person: a short form docked right above the message box. Answering sends a message.
   const askSlot = el("div", {});
@@ -171,7 +171,7 @@ export function mountChat(host) {
   const paintMove = () => {
     if (!thread.isConnected) { movePainters.delete(paintMove); return; }
     const p = S.progress ?? S.job?.progress;
-    moveCard.hidden = !p?.total || !(S.running || S.job?.resumable || (C.moved && C.moved === C.chatId));
+    moveCard.hidden = !p?.total || !(S.running || (S.job?.resumable && p.done < p.total) || (C.moved && C.moved === C.chatId));
     if (moveCard.hidden) return;
     const pct = Math.floor((p.done / p.total) * 100), finished = !S.running && p.done >= p.total;
     const key = `${S.running} ${finished}`;
@@ -226,7 +226,7 @@ export function mountChat(host) {
     paintTop();
     paintAsk();
     paintHealth();
-    status.firstChild.textContent = C.status + waited() + (C.queued ? ` · Your answer is queued and sends when ${name || "the agent"} finishes.` : "");
+    status.firstChild.textContent = C.status + waited() + (C.queued ? ` ${t("chat.queued", { name: name || t("chat.agent") })}` : "");
     status.lastChild.hidden = !C.busy;
     status.hidden = !C.busy && !C.status && !C.queued;
     sendButton.hidden = pickButton.hidden = C.busy;
@@ -239,7 +239,7 @@ export function mountChat(host) {
       queueMicrotask(() => send("chat"));
     }
     if (!name) {
-      thread.append(el("p", {}, "Ask about a move or propose a file selection."), button("Set up an agent", () => go("settings", { tab: "agent" })));
+      thread.append(el("p", {}, t("chat.noAgent")), button(t("chat.setUp"), () => go("settings", { tab: "agent" })));
       return;
     }
     const fresh = C.loaded && !C.history.length && !C.proposal;
@@ -248,7 +248,7 @@ export function mountChat(host) {
       el("h2", {}, t("chat.what")), el("p", { className: "quiet" }, t(agentic ? "chat.nothing" : "chat.youStart")),
       el("ul", {}, ...["copy", "storage", "changed", "rule", "space"].map(k =>
         el("li", {}, button(t(`starter.${k}`), () => { ask.value = t(`starter.${k}Ask`); ask.focus(); }, { flat: true }))))));
-    if (!C.loaded) thread.append(el("p", { className: "quiet small" }, "Opening your last chat…"));
+    if (!C.loaded) thread.append(el("p", { className: "quiet small" }, t("chat.opening")));
     for (const [w, text, kind, tool] of (C.review ? C.history.slice(0, -1) : C.history)) thread.append(
       kind === "work" ? el("p", { className: "work small" }, el("span", {}, text), workButton(tool))
         : w === "user" ? el("div", { className: "msg you" }, el("span", { className: "sr" }, t("chat.you")), el("p", {}, text)) : say(text));
@@ -256,31 +256,29 @@ export function mountChat(host) {
       const L = C.live;
       const steps = [...L.steps.values()];
       const thinking = L.thinking ? el("details", { className: "thinking", open: L.open, ontoggle: ev => { L.open = ev.currentTarget.open; } },
-        el("summary", {}, "Thinking"), el("p", {}, L.thinking)) : "";
+        el("summary", {}, t("chat.thinking")), el("p", {}, L.thinking)) : "";
       thread.append(el("div", { className: "msg live", ariaBusy: "true" }, el("span", { className: "sr" }, name),
         steps.length ? el("ul", { className: "steps" }, ...steps.map(st => el("li", { className: st.status },
           el("span", { className: "dot", ariaHidden: "true" }),
           el("span", {}, st.label), st.status === "running" ? el("small", {}, ` ${Math.round((Date.now() - st.since) / 1000)} s`) : ""))) : "",
         thinking,
-        L.text ? el("p", {}, L.text) : !steps.length && !L.thinking ? el("p", { className: "quiet" }, L.note || `${name} is working on it…`) : ""));
+        L.text ? el("p", {}, L.text) : !steps.length && !L.thinking ? el("p", { className: "quiet" }, L.note || t("chat.working", { name })) : ""));
     }
     if (C.review) {
-      thread.append(card("SwytchDrive · Read-only result",
+      thread.append(card(t("chat.result"),
         el("p", {}, C.review.details),
-        el("small", {}, "No Drive changes. No approval granted."),
         el("div", { className: "actions" },
-          button("Review inventory", () => go("inventory", { rescan: !S.scan }), { disabled: S.running }),
+          button(t("chat.pickFiles"), () => go("inventory", { rescan: !S.scan }), { disabled: S.running }),
           button(t("nav.security"), () => go("policy", { check: true })))));
     }
     if (C.limited) {
-      thread.append(card("Model usage limit",
-        el("p", {}, "Your model provider refused more requests for now (HTTP 429). Your plan and files are unchanged."),
-        el("p", {}, "Wait for the limit to reset, or add a second model in a terminal: ", el("code", {}, "hermes fallback add"),
-          " (or switch with ", el("code", {}, "hermes model"), "). Then restart the agent in Settings."),
+      thread.append(card(t("chat.limit"),
+        el("p", {}, t("chat.limitText")),
+        el("p", {}, t("chat.limitWait"), " ", el("code", {}, "hermes fallback add"), t("chat.limitThen")),
         el("div", { className: "actions" }, button(t("agent.settings"), () => go("settings", { tab: "agent" })))));
     }
     if (C.offline) {
-      const start = button(`Start ${name}`, ev => busy(ev.currentTarget, () => startAgent(name)), { primary: true, disabled: S.assistant !== "hermes" });
+      const start = button(t("chat.startName", { name }), ev => busy(ev.currentTarget, () => startAgent(name)), { primary: true, disabled: S.assistant !== "hermes" });
       thread.append(card(t("chat.stopped", { name }),
         el("p", {}, t("chat.notSent")),
         el("div", { className: "actions" }, start, button(t("agent.settings"), () => go("settings", { tab: "agent" }), { flat: true }))));
@@ -293,15 +291,15 @@ export function mountChat(host) {
         r.items_left ? ["chat.toMove", `${counted(r.items_left, "item")}, ${size(r.bytes_left)}`] : null,
         ["chat.plan", r.fingerprint]].filter(Boolean).map(([k, v]) => el("div", {}, el("dt", {}, t(k)), el("dd", {}, v)))),
         ch ? el("p", { className: "changes" }, (ch.added || ch.removed)
-          ? `Since the plan you last started (${ch.previous}): ${counted(ch.added, "item")} added (${size(ch.added_bytes)}), ${counted(ch.removed, "item")} removed (${size(ch.removed_bytes)}).`
-          : `Same items as the plan you last started (${ch.previous}), with different settings.`) : null,
-        r.large ? el("p", { className: "warn" }, "Large move: over 10 GB or 10,000 items. Approve asks you to confirm once more.") : null,
+          ? t("chat.changes", { added: counted(ch.added, "item"), addedSize: size(ch.added_bytes), removed: counted(ch.removed, "item"), removedSize: size(ch.removed_bytes) })
+          : t("chat.sameItems")) : null,
+        r.large ? el("p", { className: "warn" }, t("chat.large")) : null,
         el("small", {}, t("chat.approveNote")),
         el("div", { className: "actions" },
-          button("Approve and start", ev => r.large ? confirmLarge(ev.currentTarget, r) : decide(ev.currentTarget, true), { primary: true, disabled: S.running }),
-          button("Deny", ev => decide(ev.currentTarget, false)),
+          button(t("chat.approve"), ev => r.large ? confirmLarge(ev.currentTarget, r) : decide(ev.currentTarget, true), { primary: true, disabled: S.running }),
+          button(t("chat.deny"), ev => decide(ev.currentTarget, false)),
           button(t("plan.review"), () => go("plan", { review: true }), { flat: true })));
-      box.setAttribute("aria-label", "Move request");
+      box.setAttribute("aria-label", t("chat.request"));
       thread.append(box);
     }
     if (C.policy) {
@@ -310,19 +308,19 @@ export function mountChat(host) {
         el("small", {}, t("chat.policyNote")),
         el("div", { className: "actions" },
           button(t("chat.policyOn"), ev => decidePolicy(ev.currentTarget, true), { primary: true, disabled: S.running }),
-          button("Deny", ev => decidePolicy(ev.currentTarget, false)),
-          button("Open Policies", () => go("rules"), { flat: true })));
-      box.setAttribute("aria-label", "Policy proposal");
+          button(t("chat.deny"), ev => decidePolicy(ev.currentTarget, false)),
+          button(t("chat.workRules"), () => go("rules"), { flat: true })));
+      box.setAttribute("aria-label", t("chat.proposal"));
       thread.append(box);
     }
     if (C.proposal) {
-      thread.append(card("Proposed selection",
-        el("p", {}, `${n(C.proposal.length)} items from the scan match. Applying replaces your checked items. Review folder contents and overrides before starting.`),
+      thread.append(card(t("chat.picked"),
+        el("p", {}, plural("chat.pickedText", C.proposal.length, { n: n(C.proposal.length) })),
         el("div", { className: "actions" },
-          button("Dismiss", () => { C.proposal = null; paintAll(); }),
-          button("Apply to plan", () => { if (S.running || C.proposalScan !== S.scan || C.original.length !== S.picked.size || C.original.some(id => !S.picked.has(id))) {
+          button(t("chat.dismiss"), () => { C.proposal = null; paintAll(); }),
+          button(t("chat.usePicked"), () => { if (S.running || C.proposalScan !== S.scan || C.original.length !== S.picked.size || C.original.some(id => !S.picked.has(id))) {
             C.proposal = null;
-            C.status = "The scan changed, selection changed or a move started. Request a new selection.";
+            C.status = t("chat.pickedStale");
             paintAll();
             return;
           }
@@ -335,12 +333,12 @@ export function mountChat(host) {
 
   // Second confirmation for a large move (SE-6). The backend refuses it without this.
   const confirmLarge = (btn, r) => {
-    const d = dialog({ title: "Start a large move?", body: [
-      el("p", {}, `This moves ${counted(r.items_left, "item")} (${size(r.bytes_left)}) into B. It can take days and uses B's storage.`),
-      el("p", {}, `Plan ${r.fingerprint}. Originals stay in A.`),
+    const d = dialog({ title: t("chat.largeTitle"), body: [
+      el("p", {}, t("chat.largeText", { items: counted(r.items_left, "item"), size: size(r.bytes_left), to: S.accounts.dest.email })),
+      el("p", {}, t("chat.largePlan", { plan: r.fingerprint })),
     ], actions: [
-      button("Cancel", () => d.close()),
-      button(`Yes, move ${counted(r.items_left, "item")}`, () => { d.close(); decide(btn, true, true); }, { primary: true }),
+      button(t("chat.cancel"), () => d.close()),
+      button(t("chat.largeYes", { items: counted(r.items_left, "item") }), () => { d.close(); decide(btn, true, true); }, { primary: true }),
     ] });
   };
   const decide = (btn, approve, confirmedLarge = false) => busy(btn, async () => {
@@ -348,22 +346,22 @@ export function mountChat(host) {
       const fingerprint = C.request?.fingerprint ?? "";
       const plan = await quiet("agent_request_decide", { approve, confirmedLarge });
       C.request = null;
-      note(approve ? `Approved the move · plan ${fingerprint}. Starting it.` : "Denied the move request. Nothing moved.", true);
+      note(approve ? t("chat.approved", { plan: fingerprint }) : t("chat.denied"), true);
       paintAll();
       if (plan) { await startApproved(plan); C.moved = C.chatId; paintAll(); }
     } catch (e) {
       if (!C.request) { C.status = t("chat.notStarted"); paintAll(); return; }  // approved, but the start failed
       C.request = null;
-      C.status = String(e).includes("plan changed") ? "The plan changed after the request. Review it on Plan; nothing moved." : "Could not record your answer. Nothing moved.";
+      C.status = String(e).includes("plan changed") ? t("chat.planChanged") : t("chat.noAnswer");
       paintAll();
     }
   });
   const decidePolicy = (btn, activate) => busy(btn, async () => {
     try {
       const count = await quiet("policy_request_decide", { activate });
-      note(activate ? `Activated ${count} ${count === 1 ? "policy" : "policies"}${C.policy?.name ? ` (${C.policy.name})` : ""}. They apply to the next plan.` : "Denied the policy proposal. Nothing changed.", true);
+      note(activate ? plural("chat.rulesOn", count) : t("chat.rulesDenied"), true);
     } catch (e) {
-      C.status = String(e).includes("changed") ? "Your local rules changed after the proposal. Ask for a new one; nothing changed." : "Could not record your answer. Nothing changed.";
+      C.status = String(e).includes("changed") ? t("chat.rulesStale") : t("chat.rulesNoAnswer");
     }
     C.policy = null;
     paintAll();
@@ -397,16 +395,16 @@ export function mountChat(host) {
     C.busy = true;
     ask.value = "";
     const mine = C.history.push(["user", text]) - 1;
-    C.status = kind === "pick" ? "Preparing a proposal…" : `Waiting for ${name}…`;
+    C.status = kind === "pick" ? t("chat.picking") : t("chat.waiting", { name });
     paintAll();
     const done = () => { if (turn !== C.turn) return; C.busy = false; C.since = 0; C.live = null; paintAll(); };
     try {
       if (kind === "pick") {
-        if (!S.scan) throw new Error("Scan account A first, so there is something to pick from.");
-        if (S.running) throw new Error("This run is locked. Start a new plan to change the order.");
+        if (!S.scan) throw new Error("scan first");
+        if (S.running) throw new Error("move running");
         const scope = [...S.picked];
         if (scope.length > 200 || (!scope.length && S.scan.files > 200)) {
-          C.status = "Check 1–200 items in Scan first.";
+          C.status = t("chat.pickLimit");
           C.history.pop(); ask.value = text; done(); return;
         }
         C.original = scope;
@@ -414,7 +412,7 @@ export function mountChat(host) {
         const picked = await quiet("agent_pick", { which: S.assistant, ask: text, scope });
         if (turn !== C.turn) return;
         C.proposal = picked;
-        note(C.proposal.length ? `Proposed a selection of ${n(C.proposal.length)} items.` : "I couldn't match that to anything in the scan.", !!C.proposal.length);
+        note(C.proposal.length ? plural("chat.pickedNote", C.proposal.length, { n: n(C.proposal.length) }) : t("chat.pickedNone"), !!C.proposal.length);
         if (!C.proposal.length) C.proposal = null;
       } else {
         const which = S.assistant;
@@ -426,31 +424,30 @@ export function mountChat(host) {
           // Show what was really saved and sent: the message with the key taken out (SE-4).
           const saved = await quiet("chat_open", { id: C.chatId }).catch(() => null);
           const sent = saved?.messages.filter(m => m.role === "user").pop()?.text;
-          if (C.history[mine]?.[0] === "user") C.history[mine][1] = sent ?? "[message with a key removed]";
-          note("Took a key out of your message before it was sent. Use the key card for keys: it saves them in this computer's keychain and the agent never sees them.", true);
+          if (C.history[mine]?.[0] === "user") C.history[mine][1] = sent ?? t("chat.keyRemoved");
+          note(t("chat.keyTaken"), true);
         }
         const reply = turnResult.reply.trim();
         if (which === "hermes" && ["CHECK_DRIVE", "PREVIEW_COPY_ALL"].includes(reply)) {
           const preview = reply === "PREVIEW_COPY_ALL";
           if (preview && !(await confirmFullScan())) {
-            note("Full preview cancelled. No scan ran.");
+            note(t("chat.scanCancelled"));
             C.status = "";
             done();
             return;
           }
-          C.status = preview ? "Scanning all of A for a copy preview…" : "Checking accounts and local policies…";
+          C.status = preview ? t("chat.scanning") : t("chat.checking");
           paintAll();
           try {
             const result = await quiet(preview ? "assistant_copy_preview" : "drive_preflight");
             const p = result.copy_preview;
-            const size = bytes => bytes == null ? "unknown" : n(bytes) + " bytes";
             const details = preview
-              ? `All of A · ${n(p.eligible)} eligible files · ${n(p.skipped)} skipped · ${size(p.bytes)}. Capacity ${p.fits == null ? "unknown" : p.fits ? "sufficient" : "insufficient"}. This independent preview ignores manual selections. No plan saved.`
-              : `A and B are distinct. Free on B · ${size(result.destination_free)}. Local policy checks passed.`;
+              ? [plural("chat.previewFiles", p.eligible, { n: n(p.eligible), size: p.bytes == null ? t("chat.unknownSize") : size(p.bytes) }), p.skipped ? plural("chat.previewSkipped", p.skipped, { n: n(p.skipped) }) : "", t(p.fits == null ? "chat.fitUnknown" : p.fits ? "chat.fits" : "chat.fitsNot"), t("chat.noPlan")].filter(Boolean).join(" ")
+              : [t("chat.checked"), result.destination_free == null ? t("chat.fitUnknown") : t("chat.destFree", { free: size(result.destination_free) })].join(" ");
             C.review = { details };
-            note(details + " No Drive changes. No approval granted.", true);
+            note(details, true);
           } catch {
-            note("Read-only check incomplete. Check your accounts, the safety check and active tasks. No migration started.");
+            note(t("chat.checkFailed"));
           }
         } else C.history.push(["assistant", reply, null]);
         refreshChats();
@@ -464,43 +461,43 @@ export function mountChat(host) {
       const why = String(e);
       C.limited = why.includes("usage limit");
       C.offline = why.includes("assistant offline");
-      C.status = C.limited || C.offline ? "" : !S.scan && kind === "pick" ? "Scan account A first."
-        : why.includes("assistant timed out") ? `${name} sent no reply in time. It may still be working: check Plan, Move and Approvals before asking again.`
-        : why.includes("key refused") || why.includes("API key first") ? `${name} did not accept the saved connection key. Replace it in Settings, under Agent. Nothing changed.`
-        : "Request failed. Check the local gateway, model and API key. Your plan is unchanged.";
+      C.status = C.limited || C.offline ? "" : why.includes("scan first") ? t("chat.scanFirst") : why.includes("move running") ? t("chat.moveRunning")
+        : why.includes("assistant timed out") ? t("chat.timedOut", { name })
+        : why.includes("key refused") || why.includes("API key first") ? t("chat.keyRefused", { name })
+        : t("chat.failedSend");
     }
     done();
   };
   ask.onkeydown = ev => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); send("chat"); } };
 
   // Saved chats, newest first, each with the last thing done in it. They take the place of the conversation.
-  const side = el("section", { className: "chats", ariaLabel: "Saved chats" });
+  const side = el("section", { className: "chats", ariaLabel: t("chat.saved") });
   const when = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" }); };
   const removeChat = c => {
-    const d = dialog({ title: "Remove this chat?", body: [
+    const d = dialog({ title: t("chat.remove"), body: [
       el("p", {}, el("strong", {}, c.title)),
-      el("p", { className: "quiet small" }, "Removes the conversation from this device. Plans, moves, approvals and the audit log are not changed."),
-    ], actions: [button("Remove chat", async () => {
+      el("p", { className: "quiet small" }, t("chat.removeText")),
+    ], actions: [button(t("chat.removeYes"), async () => {
       d.close();
       try { await quiet("chat_delete", { id: c.id }); if (c.id === C.chatId) newChat(); await refreshChats(); }
-      catch { C.status = "Could not remove that chat."; paintAll(); }
+      catch { C.status = t("chat.removeFailed"); paintAll(); }
     }), button("Keep", () => d.close(), { primary: true })] });
   };
-  const search = el("input", { type: "search", placeholder: "Search chats", ariaLabel: "Search chats", autocomplete: "off", spellcheck: false, value: C.query ?? "" });
+  const search = el("input", { type: "search", placeholder: t("chat.search"), ariaLabel: t("chat.search"), autocomplete: "off", spellcheck: false, value: C.query ?? "" });
   let searchTimer;
   search.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { C.query = search.value.trim(); refreshChats(); }, 200); };
   const rename = async (c, title) => {
     C.renaming = null;
     if (title.trim() && title.trim() !== c.title) {
       try { await quiet("chat_rename", { id: c.id, title }); }
-      catch { C.status = "A chat title is 1 to 80 characters."; }
+      catch { C.status = t("chat.titleRule"); }
     }
     await refreshChats();
   };
   const row = c => {
     const current = c.id === C.chatId;
     if (C.renaming === c.id) {
-      const input = el("input", { type: "text", value: c.title, maxLength: 80, ariaLabel: "Chat title" });
+      const input = el("input", { type: "text", value: c.title, maxLength: 80, ariaLabel: t("chat.title") });
       input.onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); rename(c, input.value); } else if (ev.key === "Escape") { ev.preventDefault(); C.renaming = null; paintAll(); } };
       input.onblur = () => { if (C.renaming === c.id) rename(c, input.value); };
       queueMicrotask(() => { input.focus(); input.select(); });
@@ -511,8 +508,8 @@ export function mountChat(host) {
         el("span", { className: "title" }, c.title),
         el("small", {}, c.last_work || (c.messages ? counted(c.messages, "message") : "")), el("small", { className: "when" }, when(c.updated))),
       el("span", { className: "rowacts" },
-        el("button", { type: "button", className: "flat", ariaLabel: `Rename chat: ${c.title}`, title: "Rename", disabled: C.busy, onclick: () => { C.renaming = c.id; paintAll(); } }, icon("edit", 14)),
-        el("button", { type: "button", className: "flat", ariaLabel: `Remove chat: ${c.title}`, title: "Remove from this device", disabled: C.busy, onclick: () => removeChat(c) }, icon("close", 14))));
+        el("button", { type: "button", className: "flat", ariaLabel: t("chat.renameName", { title: c.title }), title: t("chat.rename"), disabled: C.busy, onclick: () => { C.renaming = c.id; paintAll(); } }, icon("edit", 14)),
+        el("button", { type: "button", className: "flat", ariaLabel: t("chat.removeName", { title: c.title }), title: t("chat.removeHere"), disabled: C.busy, onclick: () => removeChat(c) }, icon("close", 14))));
   };
   const list = el("ul", {});
   const empty = el("p", { className: "quiet small" });
@@ -524,7 +521,7 @@ export function mountChat(host) {
     if (C.renaming && list.querySelector(".renaming")) return;
     list.replaceChildren(...C.chats.map(row));
     empty.hidden = !!C.chats.length;
-    empty.textContent = C.query ? "No chat matches." : "Your chats are saved here, per Swytchcode account.";
+    empty.textContent = C.query ? t("chat.noMatch") : t("chat.empty");
   };
   const sendButton = button(t("chat.send"), () => send("chat"), { disabled: !name });
   const pickButton = button(t("chat.suggest"), () => send("pick"), { disabled: !name, flat: true, title: t("chat.suggestTitle") });

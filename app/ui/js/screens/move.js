@@ -31,7 +31,8 @@ listen("finished", ({ payload }) => {
   S.progress = payload.progress;
   lastNotes = payload.notes;
   const p = payload.progress;
-  say(p.done === p.total ? t("move.finished") : t("move.pausedSaved"));
+  // The chat shows the result on its own card.
+  if (currentScreen() !== "console") say(p.done === p.total ? t("move.finished") : t("move.pausedSaved"));
   if (currentScreen() === "move") go("move", { focus: false });
 });
 listen("failed", ({ payload }) => {

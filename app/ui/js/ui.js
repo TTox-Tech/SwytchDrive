@@ -28,16 +28,16 @@ export function el(tag, props = {}, ...kids) {
 
 // VNC runs the app on a different computer. Copy only on a deliberate click.
 export function signInLink(url) {
-  const field = el("input", { value: url, readOnly: true, spellcheck: false, ariaLabel: "Sign-in link", onfocus: e => e.target.select() });
-  const hint = el("p", { className: "quiet small", role: "status" }, "The sign-in page did not open by itself. Open this private link once in your own browser.");
-  const copy = button("Copy sign-in link", async () => {
+  const field = el("input", { value: url, readOnly: true, spellcheck: false, ariaLabel: t("signin.link"), onfocus: e => e.target.select() });
+  const hint = el("p", { className: "quiet small", role: "status" }, t("signin.manual"));
+  const copy = button(t("signin.copy"), async () => {
     field.focus();
     field.select();
     try {
       await navigator.clipboard.writeText(url);
-      hint.textContent = "Paste once into your own browser. Keep this window open.";
+      hint.textContent = t("signin.copied");
     } catch {
-      hint.textContent = "Press Ctrl+C to copy the selected link, then paste it into your own browser.";
+      hint.textContent = t("signin.copyKey");
     }
   });
   return el("div", { className: "field" }, hint, field, copy);
@@ -241,13 +241,13 @@ export const n = v => Number(v).toLocaleString("en-US");
 /** Never echo a CLI response, login link or OAuth state in a connection error. */
 export function connectionProblem(error, polling = false) {
   const message = String(error).toLowerCase();
-  if (message.includes("browser launch failed")) return "Browser launch failed. Check your default browser and click Connect again.";
-  if (message.includes("setup_required")) return "Provider setup required. Configure this integration in Swytchcode first.";
-  if (message.includes("plan_limit")) return "Check the Swytchcode workspace limit or provider app requirements.";
-  if (message.includes("blocked by")) return "Swytchcode blocked this check. Inspect the effective policy and audit.";
-  if (message.includes("needs approval") || message.includes("waiting for approval")) return "This check needs approval in Swytchcode.";
-  if (message.includes("wrong account") || message.includes("you typed")) return "Google returned a different account. Retry with the intended email.";
-  if (message.includes("no usable https")) return "Missing sign-in link. Check the desktop build and Swytchcode version.";
-  if (message.includes("another swytchdrive")) return "Wait for the active migration to finish before changing accounts.";
-  return polling ? null : "Could not start sign-in. Check Swytchcode login, enabled methods and tenant access.";
+  if (message.includes("browser launch failed")) return t("signin.noBrowser");
+  if (message.includes("setup_required")) return t("signin.setup");
+  if (message.includes("plan_limit")) return t("signin.limit");
+  if (message.includes("blocked by")) return t("signin.blocked");
+  if (message.includes("needs approval") || message.includes("waiting for approval")) return t("signin.approval");
+  if (message.includes("wrong account") || message.includes("you typed")) return t("signin.wrong");
+  if (message.includes("no usable https")) return t("signin.noLink");
+  if (message.includes("another swytchdrive")) return t("signin.moving");
+  return polling ? null : t("signin.failed");
 }
