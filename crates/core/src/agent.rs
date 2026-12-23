@@ -135,10 +135,11 @@ pub const KEY_REFUSED: &str = "assistant key refused: the gateway did not accept
 /// to do instead of one generic line.
 fn explain(e: ureq::Error) -> anyhow::Error {
     match e {
-        ureq::Error::Status(429, _) => anyhow!("{USAGE_LIMIT}"),
-        ureq::Error::Status(401 | 403, _) => anyhow!("{KEY_REFUSED}"),
-        ureq::Error::Transport(t) if t.kind() == ureq::ErrorKind::ConnectionFailed => anyhow!("{OFFLINE}"),
-        ureq::Error::Transport(t) if t.kind() == ureq::ErrorKind::Io && t.to_string().to_ascii_lowercase().contains("timed out") => anyhow!("{TIMED_OUT}"),
+        ureq::Error::StatusCode(429) => anyhow!("{USAGE_LIMIT}"),
+        ureq::Error::StatusCode(401 | 403) => anyhow!("{KEY_REFUSED}"),
+        ureq::Error::ConnectionFailed | ureq::Error::Timeout(ureq::Timeout::Connect) => anyhow!("{OFFLINE}"),
+        ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => anyhow!("{OFFLINE}"),
+        ureq::Error::Timeout(_) => anyhow!("{TIMED_OUT}"),
         e => anyhow!("agent request failed: {e}"),
     }
 }
@@ -154,12 +155,12 @@ fn complete(url: &str, key: &str, body: Value) -> Result<String> {
 }
 
 fn request(url: &str, key: &str, body: Value, seconds: u64) -> Result<String> {
-    let resp: Value = crate::tls::agent().redirects(0).build().post(&format!("{}/chat/completions", url.trim_end_matches('/')))
-        .set("Authorization", &format!("Bearer {key}"))
-        .timeout(std::time::Duration::from_secs(seconds))
+    let resp: Value = crate::tls::agent().max_redirects(0).timeout_global(Some(std::time::Duration::from_secs(seconds))).build().new_agent()
+        .post(format!("{}/chat/completions", url.trim_end_matches('/')))
+        .header("Authorization", format!("Bearer {key}"))
         .send_json(body)
         .map_err(explain)?
-        .into_json()?;
+        .body_mut().read_json().map_err(explain)?;
     Ok(resp["choices"][0]["message"]["content"].as_str().ok_or_else(|| anyhow!("agent sent no answer"))?.to_string())
 }
 
@@ -191,7 +192,7 @@ pub enum Live {
 }
 
 /// No event for this long means the gateway stalled. Tools that report progress keep it alive.
-pub const IDLE_SECONDS: u64 = 120;
+pub const IDLE_SECONDS: u64 = if cfg!(test) { 1 } else { 120 };
 
 /// The longest line read from an agent: more than any tool call or piece of an answer needs.
 pub const MAX_LINE: usize = 4 * 1024 * 1024;
@@ -224,15 +225,15 @@ pub fn chat_stream(url: &str, model: &str, key: &str, context: &Value, history: 
     use std::sync::atomic::Ordering;
     let mut body = chat_body(url, model, context, history)?;
     body["stream"] = json!(true);
-    let resp = crate::tls::agent().redirects(0).timeout_connect(std::time::Duration::from_secs(10))
-        .timeout_read(std::time::Duration::from_secs(IDLE_SECONDS)).build()
-        .post(&format!("{}/chat/completions", url.trim_end_matches('/')))
-        .set("Authorization", &format!("Bearer {key}"))
-        .set("Accept", "text/event-stream")
+    let mut resp = crate::tls::agent().max_redirects(0).timeout_connect(Some(std::time::Duration::from_secs(10)))
+        .timeout_per_read(Some(std::time::Duration::from_secs(IDLE_SECONDS))).build().new_agent()
+        .post(format!("{}/chat/completions", url.trim_end_matches('/')))
+        .header("Authorization", format!("Bearer {key}"))
+        .header("Accept", "text/event-stream")
         .send_json(body)
         .map_err(explain)?;
-    if !resp.content_type().contains("event-stream") {
-        let v: Value = resp.into_json()?;
+    if !resp.body().mime_type().is_some_and(|m| m.contains("event-stream")) {
+        let v: Value = resp.body_mut().read_json().map_err(explain)?;
         let reply = v["choices"][0]["message"]["content"].as_str().ok_or_else(|| anyhow!("agent sent no answer"))?.to_string();
         if is_usage_limit(&reply) {
             bail!("{USAGE_LIMIT}");
@@ -246,7 +247,7 @@ pub fn chat_stream(url: &str, model: &str, key: &str, context: &Value, history: 
     // line. That thread ends at the next line, or when the gateway has been silent too long.
     let (send, lines) = std::sync::mpsc::sync_channel(64);
     std::thread::spawn(move || {
-        let mut from = std::io::BufReader::new(resp.into_reader());
+        let mut from = std::io::BufReader::new(resp.into_body().into_reader());
         while let Some(line) = next_line(&mut from).transpose() {
             let failed = line.is_err();
             if send.send(line).is_err() || failed {
@@ -263,7 +264,10 @@ pub fn chat_stream(url: &str, model: &str, key: &str, context: &Value, history: 
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         };
-        let line = line.map_err(|e| if e.kind() == std::io::ErrorKind::TimedOut || e.kind() == std::io::ErrorKind::WouldBlock { anyhow!("{TIMED_OUT}") } else { anyhow!("agent stream broke: {e}") })?;
+        let line = line.map_err(|e| match ureq::Error::from(e) {
+            ureq::Error::Timeout(_) => anyhow!("{TIMED_OUT}"),
+            e => anyhow!("agent stream broke: {e}"),
+        })?;
         if line.is_empty() {
             event.clear();
             continue;
@@ -388,6 +392,83 @@ mod tests {
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let err = request(&format!("http://127.0.0.1:{port}/v1"), "k", json!({}), 2).unwrap_err();
         assert_eq!(err.to_string(), OFFLINE);
+    }
+
+    /// Answers one request with `head` and `body`, then keeps the connection open for `hold`.
+    fn answers(head: &'static str, body: &'static str, hold: std::time::Duration) -> (String, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", server.local_addr().unwrap());
+        let seen = std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let (mut req, mut buf) = (vec![], [0u8; 8192]);
+            loop {
+                let text = String::from_utf8_lossy(&req).to_ascii_lowercase();
+                let length = text.lines().find_map(|l| l.strip_prefix("content-length:")?.trim().parse::<usize>().ok());
+                if text.find("\r\n\r\n").is_some_and(|end| req.len() >= end + 4 + length.unwrap_or(0)) { break; }
+                let n = s.read(&mut buf).unwrap();
+                if n == 0 { break; }
+                req.extend_from_slice(&buf[..n]);
+            }
+            write!(s, "HTTP/1.1 {head}\r\n\r\n{body}").unwrap();
+            std::thread::sleep(hold);
+            let _ = s.shutdown(std::net::Shutdown::Write);
+            let _ = s.read(&mut buf);
+            String::from_utf8_lossy(&req).into_owned()
+        });
+        (url, seen)
+    }
+
+    #[test]
+    fn each_refusal_keeps_its_own_error_and_a_redirect_is_not_followed() {
+        let none = std::time::Duration::ZERO;
+        for (head, want) in [("429 Too Many Requests\r\nContent-Length: 0", USAGE_LIMIT), ("401 Unauthorized\r\nContent-Length: 0", KEY_REFUSED), ("403 Forbidden\r\nContent-Length: 0", KEY_REFUSED)] {
+            let (url, _) = answers(head, "", none);
+            assert_eq!(request(&url, "k", json!({}), 5).unwrap_err().to_string(), want);
+        }
+        let (away, _) = answers("200 OK\r\nContent-Length: 2", "{}", none);
+        let head: &'static str = Box::leak(format!("307 Temporary Redirect\r\nLocation: {away}\r\nContent-Length: 2").into_boxed_str());
+        let (url, _) = answers(head, "{}", none);
+        assert_eq!(request(&url, "k", json!({}), 5).unwrap_err().to_string(), "agent sent no answer");
+        // Nobody asked the other server: its one connection is still free.
+        assert!(std::net::TcpStream::connect(away.trim_start_matches("http://").trim_end_matches("/v1")).is_ok());
+    }
+
+    #[test]
+    fn a_slow_answer_reads_as_timed_out_before_and_during_the_body() {
+        let hold = std::time::Duration::from_secs(3);
+        let (url, _) = answers("200 OK\r\nContent-Length: 99", "{", hold);
+        assert_eq!(request(&url, "k", json!({}), 1).unwrap_err().to_string(), TIMED_OUT);
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", silent.local_addr().unwrap());
+        assert_eq!(request(&url, "k", json!({}), 1).unwrap_err().to_string(), TIMED_OUT);
+    }
+
+    #[test]
+    fn a_stream_that_goes_silent_reads_as_timed_out() {
+        let (url, _) = answers("200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 999", ": hello\n\n", std::time::Duration::from_secs(4));
+        let on = std::sync::atomic::AtomicBool::new(false);
+        let e = chat_stream(&url, "m", "k", &json!({}), &[("user".into(), "hi".into())], &on, |_| {}).unwrap_err();
+        assert_eq!(e.to_string(), TIMED_OUT);
+    }
+
+    /// The key goes to the local gateway only, also where the system sets a proxy (F-236).
+    #[test]
+    fn a_proxy_from_the_environment_is_not_used() {
+        if std::env::var_os("SD_PROXY_TEST").is_none() {
+            // In a process of its own, so no other test sees the variables.
+            let run = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "agent::tests::a_proxy_from_the_environment_is_not_used"])
+                .env("SD_PROXY_TEST", "1")
+                .envs(["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "HTTPS_PROXY"].map(|k| (k, "http://127.0.0.1:9")))
+                .env_remove("NO_PROXY").env_remove("no_proxy")
+                .output().unwrap();
+            assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
+            return;
+        }
+        let (url, seen) = answers("200 OK\r\nContent-Length: 43", r#"{"choices":[{"message":{"content":"yes"}}]}"#, std::time::Duration::ZERO);
+        assert_eq!(request(&url, "k", json!({}), 5).unwrap(), "yes");
+        assert!(seen.join().unwrap().starts_with("POST /v1/chat/completions "));
     }
 
     #[test]
