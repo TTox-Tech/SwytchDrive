@@ -1,8 +1,10 @@
 # Current state
 
-Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-22.
+Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-23.
 
 ## Where we are
+
+23 December 2026. Telegram approvals and the agent's gateway use ureq 3 (F-236), with no proxy from the environment. Verified with the Rust tests and `tests/e2e.sh` (fake Telegram). Not verified: the real Telegram API, a real agent's gateway.
 
 22 December 2026. The Swytchcode workspace follows the account that is signed in (F-234), and the agent opens the account form itself (F-235). Setup, a new sign-in and every Google sign-in check the project's workspace against the account's own list. Verified with the Rust tests, `tests/e2e.sh` (fake `swy`), the desktop smoke test (Chromium, mocked IPC) and the real `swy` 2.28.5 against a local stand-in for its server. On the VM a missing workspace was the cause, confirmed there. Not verified: this build with a real second Swytchcode account, and a real agent opening the form.
 
