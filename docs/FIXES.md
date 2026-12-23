@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-236 | 2026-12-23 | The update to ureq 3 did not build, and its new default would send the agent's key through a system proxy | Dependabot PR 116 |
 | F-235 | 2026-12-22 | The agent told people to connect their accounts elsewhere, although it can open the form | Maintainer, first agent run on the VM |
 | F-234 | 2026-12-22 | After a change of Swytchcode account no Google account could be added, and the message blamed the sign-in | Maintainer, first agent run on the VM |
 | F-233 | 2026-12-22 | The CLI printed email addresses and a storage account name in full, also into CI logs and screenshots | CodeQL alerts 24 to 27, 32 and 33 |
@@ -269,6 +270,15 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 **F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
+
+### F-236 · ureq 3 for Telegram and the agent gateway
+
+- **Trigger.** Dependabot's update from ureq 2.12 to 3.6 failed clippy, the tests and every build.
+- **Cause.** ureq 3 has a new API. It also reads `HTTP_PROXY` and `ALL_PROXY` by default, which ureq 2 did not. On a computer with a system proxy, calls to the gateway on 127.0.0.1 would go to the proxy with the agent's key.
+- **Fix.** `tls.rs`, `agent.rs` and `approve.rs` use the new API with the same time limits, no redirects for the agent and the post-quantum TLS setup. The proxy is switched off in `tls::agent`. ureq 3 has a per-read timeout now, the reason F-129 stayed on 2. `webpki-roots` is no longer a direct dependency.
+- **Regression check.** `agent::tests`: a proxy in the environment is not used, 401, 403 and 429 keep their own messages, a redirect is not followed, a slow answer and a silent stream read as timed out. The TLS test against a server that accepts only X25519MLKEM768. `tests/e2e.sh` asks for approval through the fake Telegram.
+- **Not covered.** The real Telegram API and a real agent's gateway.
+- **Lesson.** Read what a new major version does by default, not only what stops compiling.
 
 ### F-235 · The agent opens the account form
 
