@@ -43,16 +43,17 @@ fn api_base() -> Result<String> {
 
 fn call(token: &str, method: &str, body: Value, wait: Duration) -> Result<Value> {
     let url = format!("{}/bot{token}/{method}", api_base()?);
-    let resp = crate::tls::agent().build().post(&url).timeout(wait + Duration::from_secs(10)).send_json(body);
+    // An error status is read below: Telegram says why in the body.
+    let agent = crate::tls::agent().timeout_global(Some(wait + Duration::from_secs(10))).http_status_as_error(false).build().new_agent();
     // Never let the token reach an error message: ureq errors include the URL.
-    let v: Value = match resp {
-        Ok(r) => r.into_json().map_err(|_| anyhow!("Telegram {method}: unreadable answer"))?,
-        Err(ureq::Error::Status(code, r)) => {
-            let v: Value = r.into_json().unwrap_or(Value::Null);
-            bail!("Telegram {method}: HTTP {code} {}", v["description"].as_str().unwrap_or(""));
-        }
-        Err(_) => bail!("Telegram {method}: no connection"),
-    };
+    let mut resp = agent.post(&url).send_json(body).map_err(|_| anyhow!("Telegram {method}: no connection"))?;
+    let code = resp.status().as_u16();
+    let answer = resp.body_mut().read_json::<Value>();
+    if code >= 400 {
+        let v = answer.unwrap_or(Value::Null);
+        bail!("Telegram {method}: HTTP {code} {}", v["description"].as_str().unwrap_or(""));
+    }
+    let v = answer.map_err(|_| anyhow!("Telegram {method}: unreadable answer"))?;
     if v["ok"].as_bool() != Some(true) {
         bail!("Telegram {method}: {}", v["description"].as_str().unwrap_or("refused"));
     }

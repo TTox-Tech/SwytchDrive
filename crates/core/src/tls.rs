@@ -4,29 +4,21 @@
 //! servers that don't support it. Object storage (OpenDAL, reqwest) already uses the same
 //! provider. Swytchcode's own calls go through `swy`, which has its own TLS stack.
 
-use rustls::{ClientConfig, RootCertStore};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+use ureq::config::ConfigBuilder;
+use ureq::tls::{RootCerts, TlsConfig};
+use ureq::typestate::AgentScope;
 
 /// The key exchange offered first. Telegram and most CDNs accept it today.
 pub const PQ_GROUP: &str = "X25519MLKEM768";
 
-/// A client config on aws-lc-rs with its default groups (post-quantum hybrid first).
-pub fn client_config(roots: RootCertStore) -> Arc<ClientConfig> {
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    Arc::new(
-        ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .expect("aws-lc-rs supports TLS 1.2 and 1.3")
-            .with_root_certificates(roots)
-            .with_no_client_auth(),
-    )
-}
-
-fn config() -> Arc<ClientConfig> {
-    static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
-    CONFIG
-        .get_or_init(|| client_config(RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() }))
-        .clone()
+/// TLS on aws-lc-rs with its default groups (post-quantum hybrid first). The provider is named
+/// here, so another library's process default can't replace it.
+fn config(roots: RootCerts) -> TlsConfig {
+    TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .root_certs(roots)
+        .build()
 }
 
 /// The same provider for a library that asks for the process default (the updater's downloads).
@@ -34,9 +26,11 @@ pub fn use_everywhere() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
-/// A ureq agent builder with this TLS setup. Use it for every HTTPS call instead of `ureq::post`.
-pub fn agent() -> ureq::AgentBuilder {
-    ureq::AgentBuilder::new().tls_config(config())
+/// Settings for a ureq agent with this TLS setup. Use it for every HTTPS call instead of `ureq::post`.
+/// No proxy from the environment: ureq 3 would send even calls to 127.0.0.1, and the agent's key
+/// with them, through `HTTP_PROXY` (F-236).
+pub fn agent() -> ConfigBuilder<AgentScope> {
+    ureq::Agent::config_builder().tls_config(config(RootCerts::WebPki)).proxy(None)
 }
 
 #[cfg(test)]
@@ -53,7 +47,7 @@ mod tests {
 
     #[test]
     fn the_default_setup_offers_the_post_quantum_hybrid_first() {
-        let first = config().crypto_provider().kx_groups[0].name();
+        let first = rustls::crypto::aws_lc_rs::default_provider().kx_groups[0].name();
         assert_eq!(format!("{first:?}"), PQ_GROUP);
     }
 
@@ -86,15 +80,16 @@ mod tests {
             let _ = tls.flush();
             group
         });
-        let mut roots = RootCertStore::empty();
-        roots.add(CertificateDer::from_pem_slice(CA).unwrap()).unwrap();
-        let body = ureq::AgentBuilder::new()
-            .tls_config(client_config(roots))
+        let ca = ureq::tls::Certificate::from_pem(CA).unwrap();
+        let body = agent()
+            .tls_config(config(RootCerts::new_with_certs(&[ca])))
             .build()
-            .get(&format!("https://localhost:{port}/"))
+            .new_agent()
+            .get(format!("https://localhost:{port}/"))
             .call()
             .unwrap()
-            .into_string()
+            .body_mut()
+            .read_to_string()
             .unwrap();
         assert_eq!(body, "ok");
         assert_eq!(handle.join().unwrap().as_deref(), Some(PQ_GROUP));
