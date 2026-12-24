@@ -333,8 +333,24 @@ impl Swy {
         if matches!(r, Ok(_) | Err(SwyError::Http(..)) | Err(SwyError::Truncated)) {
             crate::usage::record(self.audit_dir.as_deref());
         }
+        self.log(tool, tenant, call, &r, started)?;
+        r
+    }
+
+    /// Ask the installed policies about a call without making it (`swy exec --explain`): nothing is
+    /// sent and nothing is billed. A refusal goes in the audit log like that of a real call.
+    pub fn would_allow(&self, tool: &str, tenant: &str, call: &Call) -> std::result::Result<(), SwyError> {
+        let started = std::time::Instant::now();
+        let r = self.exec_raw(tool, tenant, call, &["--explain"]);
+        if r.is_err() {
+            self.log(tool, tenant, call, &r, started)?;
+        }
+        r.map(|_| ())
+    }
+
+    fn log(&self, tool: &str, tenant: &str, call: &Call, r: &std::result::Result<Value, SwyError>, started: std::time::Instant) -> std::result::Result<(), SwyError> {
         if let Some(dir) = &self.audit_dir {
-            let (decision, result, code) = match &r {
+            let (decision, result, code) = match r {
                 Ok(_) => ("ALLOW", "Succeeded", None),
                 Err(SwyError::Blocked(_)) => ("BLOCK", "Blocked or withheld", None),
                 Err(SwyError::Wait(..)) => ("BLOCK", "Told to wait", None),
@@ -408,7 +424,7 @@ impl Swy {
         }
         match out.status.code() {
             Some(0) => parse_response(&stdout).map_err(SwyError::Other),
-            Some(6) => Err(match retry_after(&stdout) {
+            Some(6) => Err(match retry_after(&stdout, &stderr) {
                 Some(secs) => SwyError::Wait(msg(), secs),
                 None => SwyError::Blocked(msg()),
             }),
@@ -797,8 +813,8 @@ fn was_truncated(stdout: &str, stderr: &str) -> bool {
 /// Seconds until one of our own speed policies lets this call through. swy reports a
 /// RATE_LIMITED policy with the same exit code as a block; `category` and `retry_after` tell
 /// them apart. Only a limit from a policy counts: it means the call never left this computer.
-fn retry_after(stdout: &str) -> Option<u64> {
-    let v: Value = serde_json::from_str(stdout.trim()).ok()?;
+fn retry_after(stdout: &str, stderr: &str) -> Option<u64> {
+    let v = refusal(stdout, stderr)?;
     (v["source"] == "policy" && v["category"] == "rate_limit").then(|| v["retry_after"].as_u64()).flatten()
 }
 
@@ -818,11 +834,18 @@ pub(crate) fn hold(err: &SwyError, attempt: u32) -> Option<Duration> {
     }
 }
 
+/// swy's own answer about a call it did not make. It is one JSON line on stderr, between log lines.
+fn refusal(stdout: &str, stderr: &str) -> Option<Value> {
+    let one = |s: &str| serde_json::from_str::<Value>(s.trim()).ok().filter(Value::is_object);
+    one(stdout).or_else(|| stderr.lines().filter_map(one).find(|v| v["error"].is_string()))
+}
+
 fn first_message(stdout: &str, stderr: &str) -> String {
-    if let Ok(v) = serde_json::from_str::<Value>(stdout.trim()) {
+    if let Some(v) = refusal(stdout, stderr) {
         for key in ["message", "error", "reason"] {
             if let Some(s) = v.get(key).and_then(Value::as_str) {
-                return s.to_string();
+                // The errors above already say "blocked by Swytchcode policy".
+                return s.strip_prefix("blocked by policy ").unwrap_or(s).to_string();
             }
         }
     }
@@ -838,10 +861,10 @@ mod tests {
     fn a_speed_policy_is_a_wait_and_a_block_is_not() {
         let limited = r#"{"error":"blocked by policy \"rate\": Slowing down","category":"rate_limit","source":"policy","retry_after":51}"#;
         let blocked = r#"{"error":"blocked by policy \"rep\": already","category":"policy_denied","source":"policy"}"#;
-        assert_eq!(retry_after(limited), Some(51));
-        assert_eq!(retry_after(blocked), None);
-        assert_eq!(retry_after(r#"{"category":"rate_limit","source":"provider","retry_after":5}"#), None, "Google's answer: the call was made");
-        assert_eq!(retry_after(r#"{"category":"rate_limit","source":"policy"}"#), None, "no end in sight: report it");
+        assert_eq!(retry_after(limited, ""), Some(51));
+        assert_eq!(retry_after(blocked, ""), None);
+        assert_eq!(retry_after(r#"{"category":"rate_limit","source":"provider","retry_after":5}"#, ""), None, "Google's answer: the call was made");
+        assert_eq!(retry_after(r#"{"category":"rate_limit","source":"policy"}"#, ""), None, "no end in sight: report it");
         let secs = |e: SwyError, n| hold(&e, n).map(|d| d.as_secs());
         assert!(matches!(secs(SwyError::Wait(String::new(), 51), 0), Some(51 | 52)));
         assert_eq!(secs(SwyError::Wait(String::new(), 3600), 0), None, "a daily cap is not waited out in a call");
@@ -849,6 +872,19 @@ mod tests {
         assert_eq!(secs(SwyError::Blocked(String::new()), 0), None);
         assert_eq!(secs(SwyError::Http(500, String::new()), 0), None, "it may have run");
         assert!(secs(SwyError::Http(429, String::new()), 0).is_some());
+    }
+
+    /// What swy 2.28.5 really prints for a refused call: nothing on stdout, and its JSON between
+    /// log lines on stderr (F-238).
+    #[test]
+    fn a_refusal_is_read_from_the_line_swy_prints_it_on() {
+        let around = |json: &str| format!("2026/12/24 11:36:32 [swytchcode exec] request tool=t\n{json}\n2026/12/24 11:36:32 [swytchcode exec] failed tool=t exit_code=6 error=policy violation\n");
+        let blocked = around(r#"{"error":"blocked by policy \"so-approved-destinations\": This destination is not on the approved list","category":"policy_denied","source":"policy"}"#);
+        assert_eq!(first_message("", &blocked), r#""so-approved-destinations": This destination is not on the approved list"#);
+        assert_eq!(retry_after("", &blocked), None);
+        let limited = around(r#"{"error":"blocked by policy \"rate\": Slowing down","category":"rate_limit","source":"policy","retry_after":51}"#);
+        assert_eq!(retry_after("", &limited), Some(51));
+        assert_eq!(first_message("", "plain words"), "plain words");
     }
 
     #[test]
