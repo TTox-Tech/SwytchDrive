@@ -44,7 +44,7 @@ The bigger picture matches the research. Across 182 online services, large servi
 | The assistant never calls Google. It sees names and sizes only and returns ids, and anything not in the scan is dropped. | R1, R3, R4 | `crates/core/src/agent.rs` (`validate`) |
 | The mover is plain code, not a model. A model can't change which calls are made. | R2, R4 | `crates/core/src/job.rs` |
 | Swytchcode denies every call not on a 9-method allowlist (`on_no_match: deny`). | R5 fail-safe defaults | `policies/policies.json` |
-| Every Google call passes through Swytchcode, with no direct HTTP path in the app. | R5 complete mediation | `crates/core/src/swy.rs` |
+| Drive and Gmail are reached only by Swytchcode calls, with no direct HTTP path in the app. | R5 complete mediation | `crates/core/src/swy.rs` |
 | Never delete, never trash, share only with Account B. | R2 (the risky actions ToolEmu observed) | `policies/policies.json` |
 | Hybrid X25519 + ML-KEM-768 for sealed reports. | R6, R7 | `crates/core/src/vault.rs` |
 | Pick a subset, see the fit first, resume, never all-or-nothing. | R8, R9 and the Takeout Transfer limits | `crates/core/src/plan.rs`, `job.rs` |
