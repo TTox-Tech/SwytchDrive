@@ -1,8 +1,8 @@
 # High-level design (HLD)
 
-SwytchDrive is a local desktop app and CLI. It moves files from one cloud account (A) to another (B). Every provider call goes through Swytchcode, which holds the account keys and enforces a rule pack. An optional local assistant can suggest what to pick, but it never acts.
+SwytchDrive is a local desktop app and CLI. It moves files from one cloud account (A) to another (B). Every Google call and every storage copy batch passes Swytchcode, which enforces a rule pack. Swytchcode holds the Google sign-ins; storage keys stay in this computer's keychain. An optional local assistant can suggest what to pick, but it never acts.
 
-Status: v0.1 is built for Google Drive and has been tested only against a fake Google and a fake Swytchcode. See [README status](../../README.md#status).
+Status: pre-alpha. Object storage (S3, R2, OCI, GCS, Azure) and Google accounts are built. What has run on real accounts is in the [README status](../../README.md#status).
 
 ## Contents
 
