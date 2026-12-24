@@ -1,6 +1,6 @@
 # High-level design (HLD)
 
-SwytchDrive is a local desktop app and CLI. It moves files from one cloud account (A) to another (B). Every Google call and every storage copy batch passes Swytchcode, which enforces a rule pack. Swytchcode holds the Google sign-ins; storage keys stay in this computer's keychain. An optional local assistant can suggest what to pick, but it never acts.
+SwytchDrive is a local desktop app and CLI. It is an agentic migration engine built on Swytchcode: an agent drafts the plan for a move between two clouds, a person approves it, and SwytchDrive carries it out through Swytchcode calls. Swytchcode checks each call against a policy pack. For Drive and Gmail it then makes the provider's call through its own integration and sign-in. For object storage it allows or blocks each copy batch, and the engine moves the bytes with keys from this computer's keychain. The agent can look, plan and ask. It can't approve, delete, share or read a key.
 
 Status: pre-alpha. Object storage (S3, R2, OCI, GCS, Azure) and Google accounts are built. What has run on real accounts is in the [README status](../../README.md#status).
 
@@ -24,23 +24,24 @@ Status: pre-alpha. Object storage (S3, R2, OCI, GCS, Azure) and Google accounts 
 | Show before starting whether it fits in B | Deleting from A (the user does it after checking) |
 | Survive crashes, sleep and network loss, and resume | Running as a hosted service |
 | Every provider call is checked by Swytchcode rules | Holding provider tokens in the app |
-| Optional assistant that only suggests | An assistant that moves, shares or deletes |
+| An agent that looks, plans and asks | An agent that approves, shares or deletes |
 | Linux and Windows on x64 and arm64, then macOS | 32-bit builds (Swytchcode ships none) |
 
 ## 2. System context
 
 ```mermaid
 flowchart LR
-  U([You]) -->|pick files, click Move| SD[SwytchDrive<br/>desktop app or CLI]
-  AS[Assistant on your PC<br/>Hermes, OpenClaw, ZeroClaw] -. suggests ids only .-> SD
-  SD -->|swy exec, one call per step| SW[Swytchcode CLI<br/>bundled sidecar]
-  SW -->|checks rules, adds key| G[(Google Drive API)]
-  G --- A[(Account A)]
-  G --- B[(Account B)]
+  U([You]) -->|say from and to| AG[Agent on your PC<br/>Hermes, OpenClaw, ZeroClaw]
+  AG -->|18 MCP tools: look, plan, ask| SD[SwytchDrive<br/>desktop app or CLI]
+  U ==>|approve one plan| SD
+  SD ==>|Swytchcode call| SW{{Swytchcode CLI<br/>policies + integrations}}
+  SW -->|allows the batch| EN[Copy engine]
+  EN --> OS[(S3, R2, GCS,<br/>Azure, OCI)]
+  SW -->|makes the provider's call| G[(Drive, Gmail)]
   SW -.->|sign-in links, account| SWC[(Swytchcode service)]
 ```
 
-Files never pass through the user's machine. The app sends instructions (share, accept, copy, file under a folder), and Google moves the data inside its own servers.
+SwytchDrive has no direct path to Drive or Gmail: it makes a Swytchcode call, and Swytchcode calls the provider. On that route files never pass through the user's machine, because the provider copies them inside its own servers. Storage objects stream through the machine that runs the engine, unless both sides are on one endpoint. Listing and reading a bucket use that account's own keys and are not policy calls.
 
 ## 3. Containers
 
@@ -52,16 +53,46 @@ Files never pass through the user's machine. The app sends instructions (share, 
 | Core | Rust (`crates/core`) | Plan, mover, verify, vault, assistant client, Swytchcode wrapper | Reads keys from the OS keyring only |
 | Swytchcode CLI | Go binary `swy`, pinned 2.28.5, checked against its sha512 | Allowlist, policies, auth, the actual HTTP calls | Yes: provider tokens in `~/.swytchcode/credentials.db` |
 | OS keyring | Secret Service (GNOME Keyring or KWallet), Windows Credential Manager | Swytchcode token, local state key, assistant keys, recipient key | Yes |
-| Assistant (optional) | Hermes, OpenClaw or ZeroClaw, OpenAI-style chat API on 127.0.0.1 | Turn "skip the movies" into a list of item ids | Its own model keys |
+| Copy engine | Rust (`crates/objects`, Apache OpenDAL) | Storage listings, plan file, parallel copy, SHA-256 verify. Asks Swytchcode before each batch | Reads keys from the OS keyring only |
+| Agent (optional) | Hermes, OpenClaw or ZeroClaw on 127.0.0.1, with SwytchDrive's MCP tools | Turns "move the photos folder to R2" into a plan | Its own model keys |
 
 ## 4. Main flow
+
+Accounts are saved once. A storage move from the chat:
+
+```mermaid
+sequenceDiagram
+  actor U as You
+  participant AG as Agent
+  participant App as SwytchDrive
+  participant S as Swytchcode
+  participant P as Clouds
+  U->>AG: Move the photos folder from my S3 bucket to R2
+  AG->>App: draft_spec, plan_from_spec
+  App->>P: list both sides (read-only)
+  App-->>U: one plan: what goes, what is skipped, route, hash
+  U->>App: start this plan
+  loop each batch, up to 100 objects or 1 GiB
+    App->>S: copy_batch intent
+    alt allowed
+      S-->>App: allowed
+      App->>P: copy the batch, never overwrite
+    else blocked
+      S-->>App: policy and reason, nothing copied
+    end
+  end
+  App->>P: read back and compare SHA-256
+  App-->>U: N of N verified
+```
+
+A Drive move uses the same plan and approval. Here Swytchcode makes the provider's calls:
 
 ```mermaid
 sequenceDiagram
   actor U as You
   participant App as SwytchDrive
   participant S as Swytchcode
-  participant G as Google
+  participant G as Drive
   U->>App: email for A, Connect
   App->>S: auth connect google-drive --tenant source
   S-->>App: one-time sign-in link (10 min)
@@ -79,6 +110,7 @@ sequenceDiagram
     App->>S: permissions.create (B as pending owner) as source
     App->>S: permissions.update (accept owner) as dest
     App->>S: files.update (add parent in B) as dest
+    S->>G: each of these calls, if the policy allows it
   end
   App->>S: files.get as dest (verify owner)
   App-->>U: N of N verified
@@ -95,14 +127,15 @@ flowchart TB
     R[Rust core and mover]
     K[(OS keyring)]
     S[Swytchcode CLI + local credentials]
-    AS[Assistant: untrusted output]
+    AS[Agent: untrusted output]
   end
-  G[(Google: data partly untrusted, such as file names)]
+  G[(Clouds: data partly untrusted, such as file names)]
   W <-->|Tauri IPC, allowlisted commands| R
   R --> K
   R -->|argv only, no shell| S
-  AS -. ids, validated .-> R
-  S <-->|TLS, X25519MLKEM768| G
+  AS -. tool calls, validated .-> R
+  S <-->|provider calls, TLS, X25519MLKEM768| G
+  R <-->|storage bytes for allowed batches, TLS| G
 ```
 
 Full analysis: [THREAT-MODEL.md](../THREAT-MODEL.md).

@@ -108,7 +108,7 @@ Called from the UI with `invoke(name, args)` from the pinned `@tauri-apps/api` m
 | `copy_again` | `ids`: string[] | `number` | Files that did not match go back to waiting. Empty means all of them |
 | `share_people` | | `[{reach, who, files, from, to}]` | Who can open the plan's files today. At most one listing of A per scan |
 | `share_again` | | `[{path, who, why}]` still without access | Refused while a run is active |
-| `pair_progress` | | `{lines: [{index, state, items, size}], items, size}` | No Google call |
+| `pair_progress` | | `{lines: [{index, state, items, size}], items, size}` | No Swytchcode call |
 | `add_drive_pairs` | `text` | `{added, already, wrong: [{line, text, why}]}` | CSV text of at most 1 MB |
 | `remove_access` | | `number` still shared | Refused while a run is active |
 | `plan` `per` | IDs mapped to copy, transfer, review or exclude | | Nested overrides, with ancestor holds taking priority |
@@ -221,7 +221,7 @@ Temporary references resolve only within one request. Redirects are disabled. Ch
 
 ### 5.1 Assistant tools (inbound, MCP)
 
-In Agentic mode Hermes starts the app binary as an MCP stdio server. Swytchcode policies still check every Google call the tools make; the tools add nothing a person could not do in the app, and less.
+In Agentic mode Hermes starts the app binary as an MCP stdio server. Swytchcode policies still check every Swytchcode call the tools make; the tools add nothing a person could not do in the app, and less.
 
 | Tool | Args | Does |
 |---|---|---|
