@@ -4,6 +4,12 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
+24 December 2026. The README presents a multi-cloud engine, with object storage first and Google accounts as one source. The eight old clips are gone: they showed the earlier window, made-up terabyte counts and a Drive delete rule on a storage copy. The two new ones are the app's real window with sample data (Chromium, mocked IPC), and a recorded terminal run. That run used the real CLI and `swy` 2.28.5, not signed in, between two local S3-compatible servers: the first copy was blocked by `so-approved-destinations`, then 96 objects (250 MB) were copied in one Swytchcode call and all 96 verified. Not verified: a real bucket.
+
+23 December 2026, first real Google Drive copy. The maintainer started a small copy between two real accounts from the chat on the VM, and the copies appeared in the destination's Drive. Not recorded: the number of files and the result of Verify.
+
+24 December 2026. The public repository is `swytchcodehq/swytchdrive`, with the full history. Work lands first on `main` of `TTox-Tech/SwytchDrive` and is merged from there into the public repository about once a day. The README and this page are the same in both. Links in the other files, image names, the update address and the signer the VM scripts accept name the repository they are in. Verified with `tests/vm_update.sh` and `tests/latest_json.py`. Not verified: running the first image published by the public repository.
+
 24 December 2026. When the base image registry refuses, an image build is tried once more with the same images from `mirror.gcr.io` (F-240).
 
 24 December 2026. The agent cannot save a storage move to a destination nobody allowed: the installed policy refuses it before the spec is saved (F-237). A blocked call shows the policy's name and message (F-238). The count of Swytchcode calls moves during a storage copy, and the chat links to the storage plan (F-239). Verified with the real `swy` 2.28.5 and the agent's real tools against a local S3 server, the Rust tests and the desktop smoke test (Chromium, mocked IPC). Not verified: a real S3 or R2 bucket, the native window.
@@ -85,8 +91,8 @@ B9 (Google Cloud Storage and Azure Blob endpoints, server-side copy inside one e
 
 | Check | Where | Since |
 |---|---|---|
-| One small real Drive copy end to end with `scripts/real-pilot.sh` (plan, Approve, move, verify, signed report, `log --verify`) | Laptop, then the 1 vCPU demo VM | 20 Dec |
-| A real agent (Hermes) calling the tools: `scan_source` as a background job, `job_status`, `draft_spec`, `plan_from_spec`, `request_move`, `ask_person`, `list_setups` | Laptop and VM | 16 to 20 Dec |
+| The rest of a real Drive run after the first copy of 23 December: Verify, signed report, `log --verify`, `scripts/real-pilot.sh` | Laptop, then the 1 vCPU demo VM | 20 Dec |
+| A real agent (Hermes) on a storage move, and a record of which tools it called on the Drive copy of 23 December | Laptop and VM | 16 to 20 Dec |
 | Streaming replies and thinking text from a real Hermes, including the VM's pinned v0.21.5 | Laptop and VM | 20 Dec |
 | The native WebKitGTK window: spec wizard, status panel, file watcher, health dot, agent auto-start | Laptop and VM | 20 Dec |
 | Report-signing seed and endpoint keys in the passphrase vault on a headless box | VM | 20 Dec |
