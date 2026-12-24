@@ -25,7 +25,7 @@ How a SwytchDrive release is built, signed and checked. Gap OPS-2 and OPS-3 in t
 5. Run `updpkgsums` in `packaging/arch` and commit the checksum it writes, so the Arch package builds only from that tag's exact content.
 6. Read the draft, check one download as in section 3, then publish it by hand.
 
-The container workflow publishes `ghcr.io/ttox-tech/swytchdrive:v0.2.0` and `ghcr.io/ttox-tech/swytchdrive-desktop:v0.2.0` from the same tag, signed (section 4).
+The container workflow publishes `ghcr.io/swytchcodehq/swytchdrive:v0.2.0` and `ghcr.io/swytchcodehq/swytchdrive-desktop:v0.2.0` from the same tag, signed (section 4).
 
 ## 2. What a release contains
 
@@ -46,22 +46,22 @@ Every file also has a SLSA build provenance attestation and an SBOM attestation 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity "https://github.com/TTox-Tech/SwytchDrive/.github/workflows/ci.yml@refs/tags/v0.2.0" \
+  --certificate-identity-regexp '^https://github\.com/swytchcodehq/[Ss]wytch[Dd]rive/\.github/workflows/ci\.yml@refs/tags/v0\.2\.0$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
-gh attestation verify swytchdrive_0.2.0_amd64.deb -R TTox-Tech/SwytchDrive
+gh attestation verify swytchdrive_0.2.0_amd64.deb -R swytchcodehq/swytchdrive
 ```
 
 The first line proves the file matches the list, the second that the list came from this repository's CI on that tag, the third which commit and workflow built the file.
 
 ## 4. Container images
 
-The `publish` and `desktop-publish` jobs in `container.yml` sign each multi-arch image by digest with keyless cosign and push a SLSA provenance attestation next to it, on every push to `main` and every version tag. Check one by hand:
+The `publish` and `desktop-publish` jobs in `container.yml` sign each multi-arch image by digest with keyless cosign and push a SLSA provenance attestation next to it, on every push to `main` and every version tag. An organisation's new package starts private: an owner makes `swytchdrive` and `swytchdrive-desktop` public once, or no server can pull them. Check one by hand:
 
 ```sh
-cosign verify ghcr.io/ttox-tech/swytchdrive-desktop:latest \
-  --certificate-identity-regexp '^https://github\.com/TTox-Tech/SwytchDrive/\.github/workflows/container\.yml@refs/(heads/main|tags/v[0-9][0-9.]*)$' \
+cosign verify ghcr.io/swytchcodehq/swytchdrive-desktop:latest \
+  --certificate-identity-regexp '^https://github\.com/swytchcodehq/[Ss]wytch[Dd]rive/\.github/workflows/container\.yml@refs/(heads/main|tags/v[0-9][0-9.]*)$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify oci://ghcr.io/ttox-tech/swytchdrive-desktop:latest -R TTox-Tech/SwytchDrive
+gh attestation verify oci://ghcr.io/swytchcodehq/swytchdrive-desktop:latest -R swytchcodehq/swytchdrive
 ```
 
 `scripts/vm-setup.sh` and `swytchdrive-demo` always run an image by digest. When `cosign` is installed on the server they take the digest from a valid signature and refuse an image whose signature does not check out. Without `cosign` they pin the registry's digest and say that the signature was not checked; set `SWYTCHDRIVE_REQUIRE_SIGNED=1` to refuse instead. See [DEPLOY-VM.md](DEPLOY-VM.md).

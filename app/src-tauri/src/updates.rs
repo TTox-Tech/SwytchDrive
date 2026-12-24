@@ -125,7 +125,7 @@ mod tests {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let updater = &conf["plugins"]["updater"];
         assert_eq!(updater["requireSignedVersion"], true, "an old release must not pass as a new one");
-        assert!(updater["endpoints"].as_array().unwrap().iter().all(|u| u.as_str().unwrap().starts_with("https://github.com/TTox-Tech/SwytchDrive/")));
+        assert!(updater["endpoints"].as_array().unwrap().iter().all(|u| u.as_str().unwrap().starts_with("https://github.com/swytchcodehq/swytchdrive/")));
         for unsafe_key in ["dangerousInsecureTransportProtocol", "dangerousAcceptInvalidCerts", "dangerousAcceptInvalidHostnames", "allowDowngrades"] {
             assert!(updater.get(unsafe_key).is_none(), "{unsafe_key}");
         }

@@ -11,4 +11,4 @@
 
 <!-- Identify untested cases, live retests and recovery steps where applicable. -->
 
-- [ ] I checked the [contributor checklist](https://github.com/TTox-Tech/SwytchDrive/blob/main/CONTRIBUTING.md#pull-request-checklist), signatures and documentation against the final diff.
+- [ ] I checked the [contributor checklist](https://github.com/swytchcodehq/swytchdrive/blob/main/CONTRIBUTING.md#pull-request-checklist), signatures and documentation against the final diff.

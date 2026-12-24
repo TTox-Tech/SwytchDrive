@@ -180,15 +180,15 @@ For desktop deployment, upgrades and rollback, follow the [VM acceptance guide](
 **Once it's published** (after the code is on `main`):
 
 ```sh
-docker pull ghcr.io/ttox-tech/swytchdrive:latest
+docker pull ghcr.io/swytchcodehq/swytchdrive:latest
 ```
 
 **Before that**, build it on your own PC and copy it over SSH (your PC does the heavy part):
 
 ```sh
 # on your PC, in the repo folder; use --platform linux/arm64 for an arm64 server
-docker build --platform linux/amd64 -t ghcr.io/ttox-tech/swytchdrive:latest .
-docker save ghcr.io/ttox-tech/swytchdrive:latest | gzip | ssh you@your-server 'gunzip | docker load'
+docker build --platform linux/amd64 -t ghcr.io/swytchcodehq/swytchdrive:latest .
+docker save ghcr.io/swytchcodehq/swytchdrive:latest | gzip | ssh you@your-server 'gunzip | docker load'
 ```
 
 ## Step 3: a short command for every run
@@ -201,7 +201,7 @@ sd() {
   docker run --rm -it --network host \
     -v swytchdrive:/data \
     -e SWYTCHDRIVE_PASSPHRASE \
-    ghcr.io/ttox-tech/swytchdrive:latest "$@"
+    ghcr.io/swytchcodehq/swytchdrive:latest "$@"
 }
 SH
 source ~/.bashrc
@@ -289,7 +289,7 @@ Your computer: VNC viewer ──▶ ssh tunnel ──▶ server 127.0.0.1:5901 �
 **Fastest way, on a fresh server:** `scripts/vm-setup.sh` does everything below in one go: system update, Podman, a 2 GB swap file, image download, start, and prints the VNC password.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/TTox-Tech/SwytchDrive/main/scripts/vm-setup.sh
+curl -fsSLO https://raw.githubusercontent.com/swytchcodehq/swytchdrive/main/scripts/vm-setup.sh
 bash vm-setup.sh
 ```
 
@@ -352,10 +352,10 @@ The VNC connection and the browser view are encrypted by SSH, not by VNC or HTTP
 
 | Do | Command |
 |---|---|
-| Update | `docker pull ghcr.io/ttox-tech/swytchdrive:latest` |
+| Update | `docker pull ghcr.io/swytchcodehq/swytchdrive:latest` |
 | Log out of Google | `sd disconnect` |
 | Delete everything SwytchDrive stored | `sd disconnect && docker volume rm swytchdrive` |
-| Remove the image | `docker image rm ghcr.io/ttox-tech/swytchdrive:latest` |
+| Remove the image | `docker image rm ghcr.io/swytchcodehq/swytchdrive:latest` |
 
 ## If something goes wrong
 

@@ -121,7 +121,7 @@ if DIRTY=changed bash "$T/demo" --check; then exit 1; fi
 bash "$T/demo" --check
 grep -q '^git merge --ff-only FETCH_HEAD' "$TRACE"
 grep -q '^pull -q --arch .*swytchdrive-desktop:abc123' "$TRACE"
-grep -Eq '^pull -q --arch [a-z0-9]+ ghcr.io/ttox-tech/swytchdrive-desktop@sha256:0{64}$' "$TRACE"
+grep -Eq '^pull -q --arch [a-z0-9]+ ghcr.io/swytchcodehq/swytchdrive-desktop@sha256:0{64}$' "$TRACE"
 ! grep -Eq '^(stop|exec .*password.txt)' "$TRACE" || exit 1
 script -qec "bash $T/demo" /dev/null </dev/null
 grep -q '^exec -d swytchdrive-desktop tigervncconfig -nowin' "$TRACE"
@@ -192,15 +192,15 @@ echo '[{"critical":{"image":{"docker-manifest-digest":"sha256:$signed"}}}]'
 STUB
 chmod +x "$T/cosign/cosign"
 : > "$TRACE"
-[[ $(PATH="$T/cosign:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 amd64) == "ghcr.io/ttox-tech/swytchdrive-desktop@sha256:$signed" ]]
-grep -q "^pull -q --arch amd64 ghcr.io/ttox-tech/swytchdrive-desktop@sha256:$signed$" "$TRACE"
+[[ $(PATH="$T/cosign:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/swytchcodehq/swytchdrive-desktop:abc123 amd64) == "ghcr.io/swytchcodehq/swytchdrive-desktop@sha256:$signed" ]]
+grep -q "^pull -q --arch amd64 ghcr.io/swytchcodehq/swytchdrive-desktop@sha256:$signed$" "$TRACE"
 ! grep -q ':abc123$' <(grep '^pull' "$TRACE") || exit 1
 : > "$TRACE"
-if BAD_SIGNATURE=1 PATH="$T/cosign:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 2>/dev/null; then exit 1; fi
+if BAD_SIGNATURE=1 PATH="$T/cosign:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/swytchcodehq/swytchdrive-desktop:abc123 2>/dev/null; then exit 1; fi
 ! grep -q '^pull' "$TRACE" || exit 1
 if command -v cosign >/dev/null; then echo "skip: host cosign hides the no-cosign path" >&2; else
   : > "$TRACE"
-  if SWYTCHDRIVE_REQUIRE_SIGNED=1 bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 2>/dev/null; then exit 1; fi
+  if SWYTCHDRIVE_REQUIRE_SIGNED=1 bash scripts/vm-setup.sh --pin ghcr.io/swytchcodehq/swytchdrive-desktop:abc123 2>/dev/null; then exit 1; fi
   ! grep -q '^pull' "$TRACE" || exit 1
 fi
 echo "PASS images run by digest: signed digest used, bad signature and required-but-missing cosign refused"
@@ -220,20 +220,20 @@ STUB
   local_cosign="$HOME/.local/lib/swytchdrive/cosign"
   : > "$TRACE"
   if FAKE_DOWNLOAD="$T/cosign/cosign" SWYTCHDRIVE_COSIGN_INSTALL=1 SWYTCHDRIVE_COSIGN_PIN="https://mirror.example/cosign $(printf %064d 1)" SWYTCHDRIVE_REQUIRE_SIGNED=1 \
-    PATH="$T/dl:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 2>"$T/cosign-bad.txt"; then exit 1; fi
+    PATH="$T/dl:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/swytchcodehq/swytchdrive-desktop:abc123 2>"$T/cosign-bad.txt"; then exit 1; fi
   grep -q "Could not fetch cosign v3.1.5 with the expected SHA-256" "$T/cosign-bad.txt"
   [[ ! -e $local_cosign ]] && ! compgen -G "$local_cosign.*" >/dev/null && ! grep -q "^pull" "$TRACE" || exit 1
   [[ $(FAKE_DOWNLOAD="$T/cosign/cosign" SWYTCHDRIVE_COSIGN_INSTALL=1 SWYTCHDRIVE_COSIGN_PIN="https://mirror.example/cosign $good" \
-    PATH="$T/dl:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 amd64 2>"$T/cosign-ok.txt") == "ghcr.io/ttox-tech/swytchdrive-desktop@sha256:$signed" ]]
+    PATH="$T/dl:$PATH" bash scripts/vm-setup.sh --pin ghcr.io/swytchcodehq/swytchdrive-desktop:abc123 amd64 2>"$T/cosign-ok.txt") == "ghcr.io/swytchcodehq/swytchdrive-desktop@sha256:$signed" ]]
   grep -q "Installed cosign v3.1.5 (SHA-256 checked)" "$T/cosign-ok.txt"
   [[ -x $local_cosign ]] && grep -q -- "--proto =https" "$TRACE" && grep -q "^cosign verify" "$TRACE"
   # Already there with the right hash: used without a download.
   : > "$TRACE"
-  SWYTCHDRIVE_COSIGN_PIN="https://mirror.example/cosign $good" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 >/dev/null 2>&1
+  SWYTCHDRIVE_COSIGN_PIN="https://mirror.example/cosign $good" bash scripts/vm-setup.sh --pin ghcr.io/swytchcodehq/swytchdrive-desktop:abc123 >/dev/null 2>&1
   grep -q "^cosign verify" "$TRACE" && ! grep -q "^curl" "$TRACE"
   # Changed on disk: not trusted, and with downloads off the check is reported as skipped.
   echo tampered >> "$local_cosign"; : > "$TRACE"
-  SWYTCHDRIVE_COSIGN_PIN="https://mirror.example/cosign $good" bash scripts/vm-setup.sh --pin ghcr.io/ttox-tech/swytchdrive-desktop:abc123 2>"$T/cosign-tamper.txt" >/dev/null
+  SWYTCHDRIVE_COSIGN_PIN="https://mirror.example/cosign $good" bash scripts/vm-setup.sh --pin ghcr.io/swytchcodehq/swytchdrive-desktop:abc123 2>"$T/cosign-tamper.txt" >/dev/null
   ! grep -q "^cosign verify" "$TRACE" && grep -q "Signature not checked" "$T/cosign-tamper.txt"
   # The real pin matches what CI installs.
   grep -q "^COSIGN_VERSION=v3.1.5$" scripts/vm-setup.sh && grep -q "cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4" .github/workflows/container.yml

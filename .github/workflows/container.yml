@@ -48,7 +48,7 @@ jobs:
       contents: read
       packages: write
     env:
-      IMAGE: ghcr.io/ttox-tech/swytchdrive
+      IMAGE: ghcr.io/swytchcodehq/swytchdrive
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,7 +97,7 @@ jobs:
       id-token: write       # Sigstore keyless signing (OPS-3)
       attestations: write   # build provenance pushed next to the image
     env:
-      IMAGE: ghcr.io/ttox-tech/swytchdrive
+      IMAGE: ghcr.io/swytchcodehq/swytchdrive
     steps:
       - name: Multi-arch tags
         id: tags
@@ -139,7 +139,7 @@ jobs:
       contents: read
       packages: write
     env:
-      IMAGE: ghcr.io/ttox-tech/swytchdrive-desktop
+      IMAGE: ghcr.io/swytchcodehq/swytchdrive-desktop
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -203,7 +203,7 @@ jobs:
       id-token: write       # Sigstore keyless signing (OPS-3)
       attestations: write   # build provenance pushed next to the image
     env:
-      IMAGE: ghcr.io/ttox-tech/swytchdrive-desktop
+      IMAGE: ghcr.io/swytchcodehq/swytchdrive-desktop
     steps:
       - name: Multi-arch tags
         id: tags

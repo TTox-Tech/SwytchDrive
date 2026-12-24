@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/TTox-Tech/SwytchDrive/blob/main/docs/schema/migration-spec.v1.json",
+  "$id": "https://github.com/swytchcodehq/swytchdrive/blob/main/docs/schema/migration-spec.v1.json",
   "title": "SwytchDrive migration spec, version 1",
   "description": "What moves, from where to where, how conflicts and checks work, and when it runs. Mirrors crates/core/src/spec.rs; that code is the validator and also enforces rules this schema cannot express (source differs from destination, transfer only Drive to Drive, read_back only for object storage, no hidden characters).",
   "type": "object",

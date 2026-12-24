@@ -2,7 +2,7 @@
 # Set up a fresh Ubuntu server to run the SwytchDrive desktop app, viewed over an SSH tunnel
 # with a VNC viewer (port 5901) or a browser (port 6080).
 # Run it on the server as your normal user (it uses sudo where needed):
-#   curl -fsSLO https://raw.githubusercontent.com/TTox-Tech/SwytchDrive/main/scripts/vm-setup.sh
+#   curl -fsSLO https://raw.githubusercontent.com/swytchcodehq/swytchdrive/main/scripts/vm-setup.sh
 #   bash vm-setup.sh
 # Safe to run again: each step checks whether it is already done.
 set -euo pipefail
@@ -10,7 +10,7 @@ set -euo pipefail
 # conmon outlives the launcher. Never let it inherit either setup lock.
 podman() { command podman "$@" 8>&- 9>&-; }
 
-IMAGE=${SWYTCHDRIVE_IMAGE:-ghcr.io/ttox-tech/swytchdrive-desktop:latest}
+IMAGE=${SWYTCHDRIVE_IMAGE:-ghcr.io/swytchcodehq/swytchdrive-desktop:latest}
 NAME=swytchdrive-desktop
 SWAP_GB=${SWAP_GB:-2}
 
@@ -20,7 +20,7 @@ step() { printf '\n== %s\n' "$*"; }
 # valid keyless signature names, made by this repository's container workflow on main or a
 # version tag. Without cosign the registry's digest is pinned and the missing check is said;
 # SWYTCHDRIVE_REQUIRE_SIGNED=1 refuses that. Prints repo@sha256:...
-SIGNER='^https://github\.com/TTox-Tech/SwytchDrive/\.github/workflows/container\.yml@refs/(heads/main|tags/v[0-9][0-9.]*)$'
+SIGNER='^https://github\.com/swytchcodehq/[Ss]wytch[Dd]rive/\.github/workflows/container\.yml@refs/(heads/main|tags/v[0-9][0-9.]*)$'
 
 # F-162: so the check above always runs, fetch a pinned cosign when the server has none. Same
 # version and SHA-256 as the cosign-installer step CI signs with (sigstore/cosign-installer

@@ -45,7 +45,7 @@ Never cut: validation at trust boundaries, data-loss handling, security, accessi
 | Python 3 | for the fake Swytchcode | same |
 
 ```sh
-git clone https://github.com/TTox-Tech/SwytchDrive && cd SwytchDrive
+git clone https://github.com/swytchcodehq/swytchdrive && cd swytchdrive
 node scripts/fetch-swy.mjs
 cargo test --workspace
 cargo build -p swytchdrive && tests/e2e.sh

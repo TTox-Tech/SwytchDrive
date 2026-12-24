@@ -9,7 +9,7 @@ nothing is written."""
 import base64, json, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-RELEASES = "https://github.com/TTox-Tech/SwytchDrive/releases/download"
+RELEASES = "https://github.com/swytchcodehq/swytchdrive/releases/download"
 KINDS = {".deb": ("linux", "deb"), ".rpm": ("linux", "rpm"), ".AppImage": ("linux", "appimage"), ".msi": ("windows", "msi"), "-setup.exe": ("windows", "nsis")}
 CPUS = {"x86_64": ("x86_64", "amd64", "x64"), "aarch64": ("aarch64", "arm64")}
 

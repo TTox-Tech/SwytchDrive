@@ -12,9 +12,9 @@
 An agent drafts the move, you approve it, plain code copies the bytes.<br>
 Every provider call passes [Swytchcode](https://swytchcode.com) policy first.
 
-[![CI](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/ci.yml/badge.svg)](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/ci.yml)
-[![Security](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/security.yml/badge.svg)](docs/DEVSECOPS.md)
-[![Container](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/container.yml/badge.svg)](docs/DEPLOY-VM.md)
+[![CI](https://github.com/swytchcodehq/swytchdrive/actions/workflows/ci.yml/badge.svg)](https://github.com/swytchcodehq/swytchdrive/actions/workflows/ci.yml)
+[![Security](https://github.com/swytchcodehq/swytchdrive/actions/workflows/security.yml/badge.svg)](docs/DEVSECOPS.md)
+[![Container](https://github.com/swytchcodehq/swytchdrive/actions/workflows/container.yml/badge.svg)](docs/DEPLOY-VM.md)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-161614?labelColor=F29424)](LICENSE)
 [![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-F29424?labelColor=161614)](#status)
 <br>
@@ -86,8 +86,8 @@ No release is published yet. [CI](.github/workflows/ci.yml) builds these package
 | Ubuntu, Debian, Mint | `.deb` or `.AppImage` | `.deb` or `.AppImage` |
 | Fedora, openSUSE | `.rpm` or `.AppImage` | `.rpm` or `.AppImage` |
 | Windows 10/11 | `.msi` or `-setup.exe` | `-setup.exe` |
-| Server, CLI only | `ghcr.io/ttox-tech/swytchdrive` ([server guide](docs/DEPLOY-VM.md)) | same |
-| Server, app window over SSH | `ghcr.io/ttox-tech/swytchdrive-desktop` with Hermes inside ([demo](#run-the-demo-on-a-server)) | same |
+| Server, CLI only | `ghcr.io/swytchcodehq/swytchdrive` ([server guide](docs/DEPLOY-VM.md)) | same |
+| Server, app window over SSH | `ghcr.io/swytchcodehq/swytchdrive-desktop` with Hermes inside ([demo](#run-the-demo-on-a-server)) | same |
 | macOS | planned | planned |
 
 No 32-bit builds: Swytchcode ships no 32-bit CLI. The Swytchcode CLI is bundled, pinned to 2.28.5 and checked against a hash kept in this repository.
