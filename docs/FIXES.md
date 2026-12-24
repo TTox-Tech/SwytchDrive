@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-240 | 2026-12-24 | An image build failed twice, because the base image registry kept refusing for more than half an hour | Image check of the pull request for F-237 |
 | F-239 | 2026-12-24 | During a storage copy the count of Swytchcode calls stood still, and the chat had no link to the storage plan | Rehearsal of the first real storage run |
 | F-238 | 2026-12-24 | A blocked call showed swy's log lines instead of the policy's words, and a speed policy was never waited out | Rehearsal of the first real storage run |
 | F-237 | 2026-12-24 | The agent could save and plan a move to a storage destination nobody had allowed | Rehearsal of the first real storage run |
@@ -273,6 +274,14 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 **F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
+
+### F-240 · The second image build uses another registry
+
+- **Symptom.** `desktop (amd64)` failed with "429 Too Many Requests, Data limit exceeded" from `public.ecr.aws`, and again on a re-run 30 minutes later. On `main` this leaves the VM without an image.
+- **Cause.** The second build of F-232 waited a few minutes for the same registry. The limit can last longer.
+- **Fix.** The second build takes the same base images from `mirror.gcr.io`, Google's copy of the Docker Official Images. A real build error still fails both times.
+- **Regression check.** On 24 December 2026 all four base images had the same digest on the mirror and on Docker Hub. A two-stage build with this override took both stages from the mirror (local Docker).
+- **Lesson.** Waiting is no fallback. A second source is.
 
 ### F-239 · What the window shows during a storage move
 
