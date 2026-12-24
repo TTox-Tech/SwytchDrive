@@ -321,7 +321,7 @@ impl Swy {
     /// Execute one canonical method for one tenant (source or destination account).
     pub fn exec(&self, tool: &str, tenant: &str, call: &Call) -> std::result::Result<Value, SwyError> {
         let started = std::time::Instant::now();
-        let r = self.exec_raw(tool, tenant, call);
+        let r = self.exec_raw(tool, tenant, call, &[]);
         let ms = started.elapsed().as_millis();
         // The app log keeps failures and slow calls, never inputs or answers (BE-12).
         match &r {
@@ -376,7 +376,7 @@ impl Swy {
                 return Err(SwyError::Other(anyhow!("Audit log unavailable, new writes are paused: {e:#}")));
             }
         }
-        r
+        Ok(())
     }
 
     /// `exec`, sent again after a wait when the call was refused before it ran (see `hold`).
@@ -390,9 +390,9 @@ impl Swy {
         }
     }
 
-    fn exec_raw(&self, tool: &str, tenant: &str, call: &Call) -> std::result::Result<Value, SwyError> {
+    fn exec_raw(&self, tool: &str, tenant: &str, call: &Call, extra: &[&str]) -> std::result::Result<Value, SwyError> {
         let mut c = self.command();
-        c.args(["exec", tool, "--tenant", tenant, "--json", "--fail-on-http-error"]);
+        c.args(["exec", tool, "--tenant", tenant, "--json", "--fail-on-http-error"]).args(extra);
         for (k, v) in &call.inputs {
             c.arg("--input").arg(format!("{k}={v}"));
         }

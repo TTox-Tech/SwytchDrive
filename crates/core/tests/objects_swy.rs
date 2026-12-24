@@ -45,15 +45,22 @@ fn objects_pack_blocks_unapproved_destinations_and_oversized_batches() {
     objects_gate::setup(&swy).expect("setup");
     objects_gate::setup(&swy).expect("setup is repeatable");
 
+    // What the agent is told when it asks for a move there, in swy's own words (F-237, F-238).
+    let disk = |root: &str| -> swytchdrive_objects::Endpoint { serde_json::from_value(json!({"name": "r2-archive", "kind": "local", "root": root})).unwrap() };
+    let src = serde_json::from_value(json!({"name": "src", "kind": "local", "root": "/src"})).unwrap();
+    let refused = objects_gate::check(&swy, &src, &disk("/archive")).expect_err("not allowed yet").to_string();
+    assert_eq!(refused, "blocked by Swytchcode policy: \"so-approved-destinations\": This destination is not on the approved list");
+
     let (code, text) = explain(&swy, &intent("r2-archive", 3, 10));
     assert_eq!(code, 6, "empty list must block: {text}");
     assert!(text.contains("so-approved-destinations"), "{text}");
 
-    let disk = |root: &str| -> swytchdrive_objects::Endpoint { serde_json::from_value(json!({"name": "r2-archive", "kind": "local", "root": root})).unwrap() };
     objects_gate::approve(&swy, &disk("/archive")).unwrap();
     let approved = disk("/archive").approval();
     let (code, text) = explain(&swy, &intent(&approved, 3, 10));
     assert_eq!(code, 0, "approved destination: {text}");
+    objects_gate::check(&swy, &src, &disk("/archive")).expect("allowed now");
+    objects_gate::check(&swy, &src, &disk("/elsewhere")).expect_err("the same name with other settings");
     for other in ["r2-archive".to_string(), disk("/elsewhere").approval()] {
         let (code, text) = explain(&swy, &intent(&other, 3, 10));
         assert_eq!(code, 6, "the same name with other settings: {text}");
