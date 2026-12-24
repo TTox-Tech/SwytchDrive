@@ -128,6 +128,26 @@ fn change(swy: &Swy, name: &str, entry: Option<String>) -> Result<Vec<String>> {
     Ok(list)
 }
 
+/// Would Swytchcode let anything be copied from `src` to `dst`? The same question as before a
+/// batch, asked before the agent may save such a move. Nothing is sent and nothing is billed.
+pub fn check(swy: &Swy, src: &Endpoint, dst: &Endpoint) -> Result<()> {
+    ensure!(swy.missing_methods(&[TOOL]).is_empty() && swy.policy_file("policies.json").exists(), "No storage destination is allowed yet. The person allows one on its page under Accounts.");
+    let intent = Intent {
+        job_id: "0".repeat(64),
+        batch: 1,
+        source: src.name.clone(),
+        source_kind: src.kind().into(),
+        source_bucket: src.bucket().into(),
+        dest: dst.approval(),
+        dest_kind: dst.kind().into(),
+        dest_bucket: dst.bucket().into(),
+        dest_prefix: String::new(),
+        objects: 1,
+        bytes: 1,
+    };
+    Ok(swy.would_allow(TOOL, TENANT, &Call { body: Some(serde_json::to_value(intent)?), ..Default::default() })?)
+}
+
 #[derive(Default)]
 struct Slot {
     expected: Option<Value>,

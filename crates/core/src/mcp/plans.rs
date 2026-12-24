@@ -60,6 +60,11 @@ pub(super) fn draft_spec(ctx: &Ctx, args: &Value) -> Result<Value> {
         ensure!(inc.is_empty() && exc.is_empty(), "Object storage scopes are key prefixes in spec.scope; refs are for Drive scans.");
     }
     spec.check()?;
+    // A storage destination nobody allowed is refused here, by the policy that would stop the copy,
+    // and the move saved before stays as it was (F-237).
+    if let Some((from, to)) = crate::objects_plan::endpoint_parts(&spec) {
+        crate::objects_gate::check(&ctx.objects_swy(), &crate::endpoints::load(&ctx.data_dir, from)?, &crate::endpoints::load(&ctx.data_dir, to)?)?;
+    }
     crate::spec::save(&ctx.data_dir, &spec)?;
     Ok(json!({"saved": true, "summary": spec.summary(), "spec_hash": spec.fingerprint(),
         "next": "Read the summary back to the person. For Drive to Drive, call plan_from_spec with spec_hash, then request_move. Nothing has started."}))
