@@ -3,7 +3,7 @@
 pkgname=swytchdrive
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="Move files between two Google accounts, with every call checked by Swytchcode policies"
+pkgdesc="Multi-cloud migration engine with copies checked by Swytchcode policies"
 arch=('x86_64' 'aarch64')
 url="https://github.com/TTox-Tech/swytchdrive"
 license=('Apache-2.0')
