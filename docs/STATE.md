@@ -4,6 +4,8 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
+24 December 2026, evening. The README and the design pages say what the engine does: SwytchDrive makes Swytchcode calls, and Swytchcode decides and makes the Drive and Gmail calls through its own integration. For object storage Swytchcode allows or blocks the batch and the copy engine moves the bytes. The README opens with one move from start to finish. Three new clips show the app's real window with sample data (Chromium, mocked IPC) in 3D: a move from the chat to the check, two refused requests, and the layers. The recorded terminal run stays, folded. A new chat suggests a storage move first. Verified with `tests/docs_match.py` and the desktop smoke test. Not verified: a real bucket.
+
 24 December 2026. The README presents a multi-cloud engine, with object storage first and Google accounts as one source. The eight old clips are gone: they showed the earlier window, made-up terabyte counts and a Drive delete rule on a storage copy. The two new ones are the app's real window with sample data (Chromium, mocked IPC), and a recorded terminal run. That run used the real CLI and `swy` 2.28.5, not signed in, between two local S3-compatible servers: the first copy was blocked by `so-approved-destinations`, then 96 objects (250 MB) were copied in one Swytchcode call and all 96 verified. Not verified: a real bucket.
 
 23 December 2026, first real Google Drive copy. The maintainer started a small copy between two real accounts from the chat on the VM, and the copies appeared in the destination's Drive. Not recorded: the number of files and the result of Verify.
