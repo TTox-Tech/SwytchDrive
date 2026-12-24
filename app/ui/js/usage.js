@@ -19,7 +19,7 @@ export function readUsage() {
     return now;
   });
 }
-for (const name of ["progress", "finished", "mail-progress", "mail-finished", "agent-files"]) listen(name, () => { if (painters.size) readUsage(); });
+for (const name of ["progress", "finished", "mail-progress", "mail-finished", "objects-progress", "objects-finished", "objects-failed", "agent-files"]) listen(name, () => { if (painters.size) readUsage(); });
 listen("chat-live", ({ payload }) => { if (payload.kind === "tool" && payload.status !== "running") readUsage(); });
 
 const share = m => !m.limit ? null : m.reached ? 100 : Math.min(100, Math.floor(m.used / m.limit * 100));

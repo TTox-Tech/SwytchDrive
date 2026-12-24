@@ -85,12 +85,12 @@ async function startAgent(name) {
   paintAll();
 }
 // What each agent tool did lives on one screen: a work item links there (UX-5).
-const WORK_LINKS = [[/scan_source|list_folder|job_status/, "inventory", "chat.workScan"], [/draft_copy_plan|preview_copy_all/, "plan", "chat.workPlan"],
+const WORK_LINKS = [[/scan_source|list_folder|job_status/, "inventory", "chat.workScan"], [/draft_copy_plan|plan_from_spec|preview_copy_all/, "plan", "chat.workPlan"],
   [/request_move|pause_move/, "move", "chat.workMove"], [/verify/, "verify", "chat.workVerify"], [/polic/, "rules", "chat.workRules"],
   [/check_accounts|save_endpoint|list_setups/, "accounts", "chat.workAccounts"]];
 const workButton = tool => {
   const [, screen, label] = (tool && WORK_LINKS.find(([re]) => re.test(tool))) || [];
-  return screen ? el("button", { type: "button", className: "flat link", onclick: () => go(screen, { review: screen === "plan" }) }, t(label)) : "";
+  return screen ? el("button", { type: "button", className: "flat link", onclick: () => go(screen, { review: screen === "plan" && (tool.includes("plan_from_spec") ? "spec" : true) }) }, t(label)) : "";
 };
 
 // Chats are saved per Swytchcode account by the app (F-95). The window only shows them.
