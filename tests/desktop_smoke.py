@@ -1053,12 +1053,19 @@ with sync_playwright() as pl:
     page.evaluate("Object.assign(window.objStatus,{verified:1199,different:1,differ:['photos/2024/c.jpg']}); window.events['objects-finished'].forEach(f => f({payload:window.objStatus}))")
     page.get_by_text("1 copy is not what was sent").wait_for()
     page.get_by_text("c.jpg", exact=True).wait_for()
+    # F-239: these events also refresh the count of Swytchcode calls.
+    assert page.evaluate("window.events['objects-progress'].length") >= 2
     # A finished copy is not planned over without asking.
     page.evaluate("import('/js/app.js').then(m=>m.go('plan'))")
     page.evaluate("import('/js/movedraft.js').then(m=>{m.D.include=['photos','docs/']})")
     page.evaluate("import('/js/app.js').then(m=>m.go('plan', {fresh:true}))")
     page.wait_for_function("window.savedSpec.scope.include.join() === 'photos/,docs/'")
     page.evaluate("window.objStatus=null")
+    # F-239: "Open the plan" under the agent's own plan shows the move it saved, not the one chosen here.
+    page.evaluate("window.specStore.spec = {...window.savedSpec, name:'', scope:{...window.savedSpec.scope, include:['from-chat/']}}; window.savedSpec = null")
+    page.evaluate("import('/js/app.js').then(m=>m.go('plan', {review:'spec'}))")
+    page.wait_for_function("window.savedSpec?.scope.include.join() === 'from-chat/'")
+    page.get_by_text("1,200 items, 3.4 GB", exact=True).wait_for()
     print("PASS a storage copy starts from the window, pauses, retries, is checked, and asks again when the destination's settings changed")
     page.locator("#view-switch").get_by_role("button", name="Agentic", exact=True).click()
     page.evaluate("window.endpoints=[]; window.specStore=null; import('/js/movedraft.js').then(m=>Object.assign(m.D, {source:null, destination:null, include:[], name:''}))")

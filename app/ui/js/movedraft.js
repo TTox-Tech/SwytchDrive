@@ -20,9 +20,10 @@ let read = false, savedName = "";
 export const forgetName = () => { if (D.name === savedName) D.name = ""; };
 /** Read the saved spec again, for a repeat run that starts from a new scan. */
 export const rereadDraft = () => { read = false; };
-/** Another account's turn: everything in it, and nothing left over from the account before. */
-export function freshAccount() {
-  read = true;
+/** Another account's turn: everything in it, and nothing left over from the account before.
+ *  `keep` false: the saved spec is read again next. */
+export function freshAccount(keep = true) {
+  read = keep;
   savedName = "";
   S.picked.clear();
   S.per = {};

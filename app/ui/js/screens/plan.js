@@ -4,7 +4,7 @@ import { el, button, call, quiet, busy, head, notice, table, dialog, say, n } fr
 import { S } from "../state.js";
 import { go, refreshChrome } from "../app.js";
 import { askToNotify } from "../notify.js";
-import { D, filtered, openDraft, moveName, nameFrom, placeName, route, toSpec, tooMany, isDrive } from "../movedraft.js";
+import { D, filtered, openDraft, freshAccount, moveName, nameFrom, placeName, route, toSpec, tooMany, isDrive } from "../movedraft.js";
 import { TRY } from "./trial.js";
 import { confirmStorage, storageStatus, size } from "./storage.js";
 import { H, NONE, inWords, isSet, saveHours } from "../hours.js";
@@ -192,11 +192,13 @@ export default {
   async render(main, opts = {}) {
     const rerender = () => go("plan", { focus: false });
     if (S.running) { main.append(head(t("nav.plan")), notice(t("plan.running"), "", button(t("plan.openMove"), () => go("move")))); return; }
-    if (opts.review) return agentPlan(main);
+    // The agent's plan came from the spec it saved, not from what this window chose before.
+    if (opts.review === "spec") freshAccount(false);
+    else if (opts.review) return agentPlan(main);
     await openDraft();
     if (!main.isConnected) return;
     if (route() === "storage") return storagePlan(main, rerender, opts);
-    if (!S.picked.size) return agentPlan(main);
+    if (opts.review || !S.picked.size) return agentPlan(main);
     main.append(head(moveName()), el("p", { role: "status", className: "quiet" }, t("plan.checking")));
     const spec = toSpec(), large = tooMany(spec);
     let p;
