@@ -1,8 +1,8 @@
 # Object storage (preview)
 
-SwytchDrive copies objects between storage systems companies run: Amazon S3, Cloudflare R2, Oracle OCI Object Storage, other S3-compatible servers, Google Cloud Storage, Azure Blob Storage and local disk. This is the first step from a Drive-only tool to a migration engine.
+SwytchDrive copies objects between storage systems companies run: Amazon S3, Cloudflare R2, Oracle OCI Object Storage, other S3-compatible servers, Google Cloud Storage, Azure Blob Storage and local disk.
 
-**Status, 16 December 2026: preview, CLI only.** Copy only: no overwrite, no delete. Every copy batch is checked by a Swytchcode policy before its bytes move ([governance](#governance)). Not yet in the desktop app and not offered to the assistant. Tested against local disk and three local test servers (S3-compatible, fake-gcs-server for Google Cloud Storage, Azurite for Azure Blob), not yet against real AWS, R2, OCI, GCS or Azure accounts. Endpoints can be added from the desktop app's account form and managed in Settings › Storage endpoints (test, approve as destination, keys, forget); copies still run from the CLI.
+**Status, 24 December 2026: preview.** Copy only: no overwrite, no delete. Every copy batch is checked by a Swytchcode policy before its bytes move ([governance](#governance)). Copies start from the app's Plan page or the CLI. The agent can save a storage move and build its plan; a person starts it. Tested against local disk and three local test servers (S3-compatible, fake-gcs-server for Google Cloud Storage, Azurite for Azure Blob), not yet against real AWS, R2, OCI, GCS or Azure accounts.
 
 ## Contents
 
@@ -208,7 +208,7 @@ Each batch is one Swytchcode command against the plan's monthly quota. Anonymous
 - Same name and same size at the destination counts as already copied; contents are compared only by `verify` on copied objects. Checksum-based comparison is planned.
 - Fixed parallelism; adaptive backoff on throttling is planned. Each object in flight can hold up to four parts in memory (32 MiB at the default part size).
 - Listing 100 million keys is still sequential per side; ranged parallel listing and inventory-report import are planned.
-- Metadata (content type, tags, storage class) is not carried yet. Versions: latest only.
+- The source's storage class is not carried: the destination's setting or default applies. Versions: latest only.
 - `If-None-Match` support varies across S3-compatible servers, which is why the explicit check runs first. Not yet confirmed on OCI.
 - Not yet run against real AWS, R2, OCI, GCS or Azure accounts. Azure Copy Blob can finish asynchronously across accounts; inside one account it is expected to finish before it answers, and SwytchDrive checks the landed size and checksum either way (unverified on real Azure).
 - A large object interrupted mid-upload starts again from its first part on the next run; parts are not checkpointed (OpenDAL 0.60 does not expose a resumable multipart upload). Planned as BE-11b.
