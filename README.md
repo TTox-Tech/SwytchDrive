@@ -9,8 +9,8 @@
 
 ### Agentic multi-cloud migration engine, powered by Swytchcode
 
-Plan a move between S3, R2, Google Cloud Storage, Azure Blob and Oracle Cloud by chat, by hand or from a terminal.<br>
-You approve one exact plan, [Swytchcode](https://swytchcode.com) policy checks every batch, and each copy is read back and verified.
+Tell your agent what to move between S3, R2, Google Cloud Storage, Azure Blob and Oracle Cloud. It drafts one exact plan.<br>
+You approve it, [Swytchcode](https://swytchcode.com) policy checks every batch, and each copy is read back and verified.
 
 Built on Swytchcode. Get it: https://swytchcode.com/?utm_source=github&utm_medium=readme&utm_campaign=swytchdrive
 
@@ -28,7 +28,7 @@ Built on Swytchcode. Get it: https://swytchcode.com/?utm_source=github&utm_mediu
 [![Post-quantum](https://img.shields.io/badge/crypto-X25519%20%2B%20ML--KEM--768-161614?labelColor=333)](docs/architecture/LLD.md#9-vault-encryption)
 [![Governed by Swytchcode](https://img.shields.io/badge/governed%20by-Swytchcode-F29424?labelColor=161614)](policies/policies.json)
 
-<img src="docs/media/storage-move.gif" alt="The app copies a folder from an Amazon S3 bucket to a Cloudflare R2 bucket: allow the destination, build the plan, start the copy, then check every object" width="960">
+<img src="docs/media/move.gif" alt="A chat message asks for a folder to move from an S3 bucket to R2. The agent drafts a plan, a person starts it, every batch passes Swytchcode, and all files are checked" width="960">
 
 <sub>The app's own window, with sample accounts and numbers.</sub>
 
@@ -36,7 +36,7 @@ Built on Swytchcode. Get it: https://swytchcode.com/?utm_source=github&utm_mediu
 
 ## Contents
 
-[Why](#why) · [Sources and destinations](#sources-and-destinations) · [Swytchcode policies](#swytchcode-policies) · [Built for large moves](#built-for-large-moves) · [Agents](#agents) · [Install](#install) · [Quick start](#quick-start) · [Google Drive and Gmail](#google-drive-and-gmail) · [How it works](#how-it-works) · [Status](#status) · [Security](#security) · [Server demo](#run-the-demo-on-a-server) · [Documentation](#documentation) · [Roadmap](#roadmap)
+[Why](#why) · [One move](#one-move-start-to-finish) · [Sources and destinations](#sources-and-destinations) · [Swytchcode policies](#swytchcode-policies) · [Built for large moves](#built-for-large-moves) · [Agents](#agents) · [Install](#install) · [Quick start](#quick-start) · [Google Drive and Gmail](#google-drive-and-gmail) · [How it works](#how-it-works) · [Status](#status) · [Security](#security) · [Server demo](#run-the-demo-on-a-server) · [Documentation](#documentation) · [Roadmap](#roadmap)
 
 ## Why
 
@@ -52,6 +52,21 @@ A migration gets broad access to two clouds at once. SwytchDrive keeps the agent
 | "Did everything arrive?" | Streamed objects are read back from the destination and compared by SHA-256 |
 
 We started with Google account migration and grew it into a multi-cloud engine.
+
+## One move, start to finish
+
+Accounts are saved once. After that a move needs no setup: one sentence and one approval.
+
+| Step | Who | What happens |
+|---|---|---|
+| 1. Save your clouds | You, once | Add each bucket or account under **Accounts** and allow the ones that may receive files |
+| 2. Say from and to | You | "Move the photos folder from my S3 bucket to R2." |
+| 3. Check and plan | Agent | Looks at both sides, read-only, and drafts one exact plan: what goes, what is skipped, the route and its hash |
+| 4. Approve | You | Start that plan. The agent can't |
+| 5. Copy | Engine | Asks Swytchcode before every batch |
+| 6. Verify | Engine | Compares every copy with its original |
+
+Prefer to click or type commands? **Manual** mode and the [terminal](#quick-start) run the same plan, approval and policies.
 
 ## Sources and destinations
 
@@ -84,10 +99,17 @@ What has run on real accounts and what has only passed tests is under [Status](#
 The rules run in Swytchcode, outside the agent and outside the copy engine. Before each batch, the engine asks Swytchcode and copies only if a one-time grant comes back. A blocked batch moves no bytes.
 
 <p align="center">
-  <img src="docs/media/storage-policy.gif" alt="Terminal: a plan is made, the copy is blocked by the so-approved-destinations policy, the destination is allowed, then 96 objects are copied and verified" width="860">
+  <img src="docs/media/blocked.gif" alt="The agent is asked to copy to a bucket nobody approved, and Swytchcode blocks it. Asked to delete the originals, the agent has no tool for it" width="860">
 </p>
 
-<p align="center"><sub>A recorded run: the real CLI and Swytchcode CLI 2.28.5, between two S3-compatible servers on one computer. Typing and pauses are retimed.</sub></p>
+<details>
+<summary><b>The same block in a terminal, recorded from a real run</b></summary>
+<br>
+<p align="center">
+  <img src="docs/media/storage-policy.gif" alt="Terminal: a plan is made, the copy is blocked by the so-approved-destinations policy, the destination is allowed, then 96 objects are copied and verified" width="860">
+</p>
+<p align="center"><sub>The real CLI and Swytchcode CLI 2.28.5, between two S3-compatible servers on one computer. Typing and pauses are retimed.</sub></p>
+</details>
 
 | Object storage policy | What it does |
 |---|---|
@@ -98,7 +120,7 @@ The rules run in Swytchcode, outside the agent and outside the copy engine. Befo
 | Pack | Policies | Covers |
 |---|---|---|
 | [Object storage](policies/objects/policies.json) | 3 | Every copy batch between storage accounts |
-| [Drive and Gmail](policies/policies.json) | 18 | Every Google call. [See the list](#google-drive-and-gmail) |
+| [Drive and Gmail](policies/policies.json) | 18 | Every Drive and Gmail call Swytchcode makes. [See the list](#google-drive-and-gmail) |
 
 Setup stops if the installed pack differs from the one that shipped. CI fails a change that loosens a rule without recording it in [`CHANGES.md`](policies/CHANGES.md).
 
@@ -270,16 +292,28 @@ How this compares with Takeout and sharing by hand: [research notes](docs/RESEAR
 
 ## How it works
 
+SwytchDrive is built on Swytchcode. The agent plans, you approve, and SwytchDrive makes **Swytchcode calls**. Swytchcode decides what is allowed, and its integrations talk to the provider.
+
+<p align="center">
+  <img src="docs/media/layers.gif" alt="Four layers: your agent, SwytchDrive, Swytchcode, your clouds. An allowed batch passes through all four. A batch to a bucket nobody approved stops at Swytchcode" width="860">
+</p>
+
 ```mermaid
-flowchart LR
-  U([You]) -->|approve one plan| SD[SwytchDrive]
-  AG[Agent] <-->|look, plan, ask| SD
-  SD -->|every batch and Google call| SW{{Swytchcode<br/>policy}}
-  SW -->|batch allowed| EN[Copy engine]
+flowchart TB
+  U([You]) -->|say from and to| AG[Agent]
+  AG -->|drafts one plan| SD[SwytchDrive]
+  U ==>|approve that plan| SD
+  SD ==>|Swytchcode call| SW{{Swytchcode<br/>policies + integrations}}
+  SW -->|allows the batch| EN[Copy engine]
   EN --> OS[(S3 · R2 · GCS<br/>Azure · OCI · local)]
-  SW -->|call allowed| G[(Drive · Gmail)]
+  SW -->|makes the provider's call| G[(Drive · Gmail)]
   SW -.->|blocked| X[Logged, nothing sent]
 ```
+
+| Route | The Swytchcode call | Who talks to the provider |
+|---|---|---|
+| Object storage | One per batch, before any byte moves | SwytchDrive's copy engine, with that account's own keys, only for a batch Swytchcode allowed |
+| Drive and Gmail | One per action | Swytchcode, through its own integration and sign-in. SwytchDrive never holds the token |
 
 | Crate / folder | What's in it |
 |---|---|
