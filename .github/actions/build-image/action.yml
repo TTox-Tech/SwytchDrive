@@ -1,6 +1,7 @@
 # Builds one image and loads it into the local Docker. The base images come from
 # public.ecr.aws, which limits downloads per address, and GitHub's machines share addresses.
-# So a failed build waits until the registry answers and is tried once more (F-232).
+# So a failed build is tried once more with the same base images from mirror.gcr.io, Google's
+# copy of the Docker Official Images (F-232, F-240).
 name: Build image
 description: Build an image, and try once more when the first build fails
 inputs:
@@ -27,19 +28,19 @@ runs:
         no-cache: ${{ github.event_name != 'pull_request' }}
         cache-from: type=gha,scope=${{ inputs.scope }}
         cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope={0}', inputs.scope) || '' }}
-    - name: Wait for the registry
+    - name: Take the base images from the mirror
+      id: mirror
       if: steps.first.outcome == 'failure'
       shell: bash
       env:
         FILE: ${{ inputs.file }}
       run: |
-        echo "::warning::first build failed, one more try once the base images answer"
-        for base in $(awk 'toupper($1) == "FROM" && $2 ~ /^public\.ecr\.aws\// { print $2 }' "$FILE" | sort -u); do
-          for wait in 30 60 120 0; do
-            docker buildx imagetools inspect "$base" >/dev/null && break
-            sleep "$wait"
-          done
-        done
+        echo "::warning::first build failed, one more try with the base images from mirror.gcr.io"
+        {
+          echo "contexts<<END"
+          awk 'toupper($1) == "FROM" && sub(/^public\.ecr\.aws\/docker\/library\//, "", $2) { print "public.ecr.aws/docker/library/" $2 "=docker-image://mirror.gcr.io/library/" $2 }' "$FILE" | sort -u
+          echo END
+        } | tee -a "$GITHUB_OUTPUT"
     - name: Build again
       if: steps.first.outcome == 'failure'
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -47,6 +48,7 @@ runs:
         context: .
         file: ${{ inputs.file }}
         pull: true
+        build-contexts: ${{ steps.mirror.outputs.contexts }}
         load: true
         tags: ${{ inputs.tag }}
         no-cache: ${{ github.event_name != 'pull_request' }}
