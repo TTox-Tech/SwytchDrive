@@ -12,6 +12,8 @@
 An agent drafts the move, you approve it, plain code copies the bytes.<br>
 Every provider call passes [Swytchcode](https://swytchcode.com) policy first.
 
+Built on Swytchcode. Get it: https://swytchcode.com/?utm_source=github&utm_medium=readme&utm_campaign=swytchdrive
+
 [![CI](https://github.com/swytchcodehq/swytchdrive/actions/workflows/ci.yml/badge.svg)](https://github.com/swytchcodehq/swytchdrive/actions/workflows/ci.yml)
 [![Security](https://github.com/swytchcodehq/swytchdrive/actions/workflows/security.yml/badge.svg)](docs/DEVSECOPS.md)
 [![Container](https://github.com/swytchcodehq/swytchdrive/actions/workflows/container.yml/badge.svg)](docs/DEPLOY-VM.md)
