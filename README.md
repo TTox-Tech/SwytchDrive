@@ -68,13 +68,13 @@ Sources: [research notes](docs/RESEARCH.md#1-why-not-just-use-googles-own-tools)
 |---|---|---|
 | Google Drive | App, CLI, agent | Real accounts, read-only: scan and plan of 10,000 files |
 | Gmail (labels and dates kept) | App, CLI | Fake Google |
-| Amazon S3, Cloudflare R2, Oracle Cloud | CLI | S3 test server |
-| Google Cloud Storage | CLI | fake-gcs-server |
-| Azure Blob Storage | CLI | Azurite |
-| MinIO, Wasabi, Backblaze B2 and other S3-compatible | CLI | S3 test server |
-| Folder on this computer | CLI | Real disk |
+| Amazon S3, Cloudflare R2, Oracle Cloud | App, CLI | S3 test server |
+| Google Cloud Storage | App, CLI | fake-gcs-server |
+| Azure Blob Storage | App, CLI | Azurite |
+| MinIO, Wasabi, Backblaze B2 and other S3-compatible | App, CLI | S3 test server |
+| Folder on this computer | App, CLI | Real disk |
 
-Drive moves to Drive and Gmail to Gmail. Any object store or folder can be the source or destination of another. Within one endpoint the service copies server-side; otherwise bytes stream through the machine running SwytchDrive. The app and the agent can save object storage accounts, but the copy itself starts from the CLI. [Object storage guide](docs/OBJECT-STORAGE.md).
+Drive moves to Drive and Gmail to Gmail. Any object store or folder can be the source or destination of another. Within one endpoint the service copies server-side; otherwise bytes stream through the machine running SwytchDrive. The agent plans a storage copy; you start it on the Plan page or from the CLI. [Object storage guide](docs/OBJECT-STORAGE.md).
 
 ## Install
 
