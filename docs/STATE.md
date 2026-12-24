@@ -1,8 +1,10 @@
 # Current state
 
-Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-23.
+Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-24.
 
 ## Where we are
+
+24 December 2026. The agent cannot save a storage move to a destination nobody allowed: the installed policy refuses it before the spec is saved (F-237). A blocked call shows the policy's name and message (F-238). The count of Swytchcode calls moves during a storage copy, and the chat links to the storage plan (F-239). Verified with the real `swy` 2.28.5 and the agent's real tools against a local S3 server, the Rust tests and the desktop smoke test (Chromium, mocked IPC). Not verified: a real S3 or R2 bucket, the native window.
 
 23 December 2026. Telegram approvals and the agent's gateway use ureq 3 (F-236), with no proxy from the environment. Verified with the Rust tests and `tests/e2e.sh` (fake Telegram). Not verified: the real Telegram API, a real agent's gateway.
 
