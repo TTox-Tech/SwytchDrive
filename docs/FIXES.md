@@ -4,6 +4,9 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-239 | 2026-12-24 | During a storage copy the count of Swytchcode calls stood still, and the chat had no link to the storage plan | Rehearsal of the first real storage run |
+| F-238 | 2026-12-24 | A blocked call showed swy's log lines instead of the policy's words, and a speed policy was never waited out | Rehearsal of the first real storage run |
+| F-237 | 2026-12-24 | The agent could save and plan a move to a storage destination nobody had allowed | Rehearsal of the first real storage run |
 | F-236 | 2026-12-23 | The update to ureq 3 did not build, and its new default would send the agent's key through a system proxy | Dependabot PR 116 |
 | F-235 | 2026-12-22 | The agent told people to connect their accounts elsewhere, although it can open the form | Maintainer, first agent run on the VM |
 | F-234 | 2026-12-22 | After a change of Swytchcode account no Google account could be added, and the message blamed the sign-in | Maintainer, first agent run on the VM |
@@ -270,6 +273,32 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 **F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
+
+### F-239 · What the window shows during a storage move
+
+- **Trigger.** A storage move planned in chat, started on Plan.
+- **Cause.** The count of Swytchcode calls was read again on the events of a Drive and a Gmail move, not of a storage copy. The link to Plan was left out for `plan_from_spec`, and it always opened the saved Drive plan.
+- **Fix.** `usage.js` listens to the storage events too. "Open the plan" is under the agent's `plan_from_spec` step and opens the move the agent saved, also when the window had another one chosen.
+- **Regression check.** `tests/desktop_smoke.py`: the storage events have both listeners, and the link shows the agent's folders.
+- **Lesson.** A new kind of move needs a look at every screen that listens to the old ones.
+
+### F-238 · swy's refusal is read from where swy prints it
+
+- **Trigger.** `objects copy` to a destination that is not allowed, with the real `swy` 2.28.5.
+- **Cause.** For a refused call `swy` prints nothing on stdout. Its JSON is one line on stderr, between log lines. The message was the raw log, cut off. The wait time of a speed policy (F-198) was looked for on stdout only, so it was never found.
+- **Fix.** `swy.rs` finds that line in both places: a block names the policy and its message, and a speed policy is waited out.
+- **Regression check.** `swy::tests::a_refusal_is_read_from_the_line_swy_prints_it_on`, and `crates/core/tests/objects_swy.rs` with the real `swy`.
+- **Not covered.** A real speed limit reached with the real `swy`.
+- **Lesson.** The fake `swy` answers on stdout. A fake has to use the same stream as the real thing.
+
+### F-237 · Policies are asked before the agent saves a storage move
+
+- **Trigger.** In chat: copy the same folder to a second bucket that nobody had allowed.
+- **Symptom.** The agent saved the move and planned it. Only the copy itself would have been blocked. The new spec had also replaced the one the person was about to approve.
+- **Cause.** The installed policies were asked only when a batch started.
+- **Fix.** `draft_spec` asks them first with `swy exec --explain`, which sends nothing and is not billed. A destination that is not on the list is refused by `so-approved-destinations`, the refusal goes in the audit log, and the earlier spec stays. The check before every batch is unchanged.
+- **Regression check.** `crates/core/tests/objects_swy.rs` with the real `swy`: refused before the destination is allowed, accepted after, refused again under the same name with other settings.
+- **Lesson.** Ask the policy when a step is planned, not only when it runs.
 
 ### F-236 · ureq 3 for Telegram and the agent gateway
 
