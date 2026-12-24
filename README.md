@@ -7,14 +7,16 @@
   <img src="assets/brand/logos/lockup-animated.svg" alt="SwytchDrive" width="437" height="96">
 </picture>
 
-### Move files between clouds. Approve the exact plan. Get proof it arrived.
+### Agentic multi-cloud migration engine, powered by Swytchcode
 
-An agent drafts the move, you approve it, plain code copies the bytes.<br>
-Every provider call passes [Swytchcode](https://swytchcode.com) policy first.
+Plan a move between S3, R2, Google Cloud Storage, Azure Blob and Oracle Cloud by chat, by hand or from a terminal.<br>
+You approve one exact plan, [Swytchcode](https://swytchcode.com) policy checks every batch, and each copy is read back and verified.
 
-[![CI](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/ci.yml/badge.svg)](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/ci.yml)
-[![Security](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/security.yml/badge.svg)](docs/DEVSECOPS.md)
-[![Container](https://github.com/TTox-Tech/SwytchDrive/actions/workflows/container.yml/badge.svg)](docs/DEPLOY-VM.md)
+Built on Swytchcode. Get it: https://swytchcode.com/?utm_source=github&utm_medium=readme&utm_campaign=swytchdrive
+
+[![CI](https://github.com/swytchcodehq/swytchdrive/actions/workflows/ci.yml/badge.svg)](https://github.com/swytchcodehq/swytchdrive/actions/workflows/ci.yml)
+[![Security](https://github.com/swytchcodehq/swytchdrive/actions/workflows/security.yml/badge.svg)](docs/DEVSECOPS.md)
+[![Container](https://github.com/swytchcodehq/swytchdrive/actions/workflows/container.yml/badge.svg)](docs/DEPLOY-VM.md)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-161614?labelColor=F29424)](LICENSE)
 [![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-F29424?labelColor=161614)](#status)
 <br>
@@ -26,55 +28,115 @@ Every provider call passes [Swytchcode](https://swytchcode.com) policy first.
 [![Post-quantum](https://img.shields.io/badge/crypto-X25519%20%2B%20ML--KEM--768-161614?labelColor=333)](docs/architecture/LLD.md#9-vault-encryption)
 [![Governed by Swytchcode](https://img.shields.io/badge/governed%20by-Swytchcode-F29424?labelColor=161614)](policies/policies.json)
 
+<img src="docs/media/storage-move.gif" alt="The app copies a folder from an Amazon S3 bucket to a Cloudflare R2 bucket: allow the destination, build the plan, start the copy, then check every object" width="960">
 
-<img src="docs/media/swytchdrive-demo.gif" alt="18-second demo: the agent plans, Swytchcode policy blocks a risky call, a person approves a 4,720-item plan, objects copy from S3 to R2 in parallel, and a delete is blocked by the sd-never-delete policy" width="960">
+<sub>The app's own window, with sample accounts and numbers.</sub>
 
 </div>
 
 ## Contents
 
-[Why](#why) · [Sources and destinations](#sources-and-destinations) · [Install](#install) · [Quick start](#quick-start) · [The app](#the-app) · [Agents](#agents) · [Governance](#governance) · [How it works](#how-it-works) · [Status](#status) · [Security](#security) · [Server demo](#run-the-demo-on-a-server) · [Documentation](#documentation) · [Roadmap](#roadmap)
+[Why](#why) · [Sources and destinations](#sources-and-destinations) · [Swytchcode policies](#swytchcode-policies) · [Built for large moves](#built-for-large-moves) · [Agents](#agents) · [Install](#install) · [Quick start](#quick-start) · [Google Drive and Gmail](#google-drive-and-gmail) · [How it works](#how-it-works) · [Status](#status) · [Security](#security) · [Server demo](#run-the-demo-on-a-server) · [Documentation](#documentation) · [Roadmap](#roadmap)
 
 ## Why
 
-- **Nothing moves without you.** Approve is bound to the hash of one exact plan. Change the plan and the approval is void.
-- **The agent can't do damage.** It scans and drafts. It has no tool to start a move, delete, share or loosen a rule.
-- **Your originals stay.** Copy is the default, and policy blocks deleting any file or email.
-- **You get evidence.** Each item is checked at the destination, the audit log is hash-chained, and the move report is signed with ML-DSA-65 and Ed25519.
-- **It survives a crash.** Progress is saved after every file. Run it again and it carries on.
+A migration gets broad access to two clouds at once. SwytchDrive keeps the agent, the rules and the code that copies apart, so no single part can do harm alone.
 
-<p align="center">
-  <img src="docs/media/resume.gif" alt="A copy is interrupted, picks up where it stopped, then reads every object back to verify it" width="800">
-</p>
+| Risk | What SwytchDrive does |
+|---|---|
+| Data lands in the wrong place | Swytchcode blocks a copy batch to any destination a person has not allowed. A changed bucket or account needs a new approval |
+| The plan changes after you read it | Approval is bound to the hash of one plan. Edit the plan and the approval no longer fits |
+| An agent goes too far | It can look, plan and ask. It has no tool to approve, delete, share or read a key |
+| Something gets overwritten or deleted | Existing objects are skipped, storage copies have no delete, and originals stay where they are |
+| The run stops halfway | Progress is saved per object. The same command carries on |
+| "Did everything arrive?" | Streamed objects are read back from the destination and compared by SHA-256 |
 
-| Google Drive to Google Drive | Takeout | Takeout Transfer | Sharing by hand | **SwytchDrive** |
-|---|---|---|---|---|
-| Pick what moves | Per product | All or nothing | One item at a time | Any files or folders |
-| Data skips your computer | No | Yes | Yes | Yes, Google copies server-side |
-| Keeps the folder layout | No, zip archives | Partly | No | Yes |
-| Checks space first | No | No | No | Yes |
-| Pause and resume | Re-download | Can't stop | No record | Yes |
-| Personal to personal | Manual | School or work only | Yes | Yes |
-
-Sources: [research notes](docs/RESEARCH.md#1-why-not-just-use-googles-own-tools).
+We started with Google account migration and grew it into a multi-cloud engine.
 
 ## Sources and destinations
 
+| Provider | Kind | Sign in with |
+|---|---|---|
+| Amazon S3 | Object storage | Access keys, a named profile, an assumed role with external ID, or the machine's identity |
+| Cloudflare R2 | Object storage | Access keys |
+| Google Cloud Storage | Object storage | Service account key or the machine's identity |
+| Azure Blob Storage | Object storage | Account key, SAS token, or the machine's identity |
+| Oracle Cloud (OCI) | Object storage | Customer secret keys |
+| MinIO, Wasabi, Backblaze B2 and other S3-compatible | Object storage | Access keys |
+| Folder on this computer | Local disk | None |
+| Google Drive, Gmail | Google account | Google sign-in through Swytchcode |
+
+| From | To | Works |
+|---|---|---|
+| Any object store or folder | Any other object store or folder | Yes, in preview |
+| Google Drive | Google Drive | Yes |
+| Gmail | Gmail, with labels and dates | Yes |
+| Google Drive | Object storage, or back | Not yet |
+
+What has run on real accounts and what has only passed tests is under [Status](#status).
+
 <p align="center">
-  <img src="docs/media/sources.gif" alt="Each batch asks Swytchcode first, then objects copy from S3 to R2 in parallel without overwriting" width="800">
+  <img src="docs/screenshots/app-accounts.png" alt="Accounts: Amazon S3, Cloudflare R2, Google Cloud Storage, Azure Blob and Oracle Cloud in one list" width="800">
 </p>
 
-| Provider | Where it runs | Tested on |
-|---|---|---|
-| Google Drive | App, CLI, agent | Real accounts, read-only: scan and plan of 10,000 files |
-| Gmail (labels and dates kept) | App, CLI | Fake Google |
-| Amazon S3, Cloudflare R2, Oracle Cloud | App, CLI | S3 test server |
-| Google Cloud Storage | App, CLI | fake-gcs-server |
-| Azure Blob Storage | App, CLI | Azurite |
-| MinIO, Wasabi, Backblaze B2 and other S3-compatible | App, CLI | S3 test server |
-| Folder on this computer | App, CLI | Real disk |
+## Swytchcode policies
 
-Drive moves to Drive and Gmail to Gmail. Any object store or folder can be the source or destination of another. Within one endpoint the service copies server-side; otherwise bytes stream through the machine running SwytchDrive. The agent plans a storage copy; you start it on the Plan page or from the CLI. [Object storage guide](docs/OBJECT-STORAGE.md).
+The rules run in Swytchcode, outside the agent and outside the copy engine. Before each batch, the engine asks Swytchcode and copies only if a one-time grant comes back. A blocked batch moves no bytes.
+
+<p align="center">
+  <img src="docs/media/storage-policy.gif" alt="Terminal: a plan is made, the copy is blocked by the so-approved-destinations policy, the destination is allowed, then 96 objects are copied and verified" width="860">
+</p>
+
+<p align="center"><sub>A recorded run: the real CLI and Swytchcode CLI 2.28.5, between two S3-compatible servers on one computer. Typing and pauses are retimed.</sub></p>
+
+| Object storage policy | What it does |
+|---|---|
+| `so-allow-copy-intents` | Allows the copy batch and denies any other engine call |
+| `so-approved-destinations` | Blocks destinations a person has not allowed |
+| `so-batch-shape` | Blocks batches over 100 objects or 1 GiB (one larger object goes alone) |
+
+| Pack | Policies | Covers |
+|---|---|---|
+| [Object storage](policies/objects/policies.json) | 3 | Every copy batch between storage accounts |
+| [Drive and Gmail](policies/policies.json) | 18 | Every Google call. [See the list](#google-drive-and-gmail) |
+
+Setup stops if the installed pack differs from the one that shipped. CI fails a change that loosens a rule without recording it in [`CHANGES.md`](policies/CHANGES.md).
+
+Swytchcode sees the batch, not the content: job, bucket names, prefix, object count and size. Listing and reading a bucket use that account's own keys and are not policy calls. [Details](docs/OBJECT-STORAGE.md#governance).
+
+## Built for large moves
+
+| Need | How it works |
+|---|---|
+| Millions of objects | Listings stream into a SQLite plan file and are never held in memory. A 200,000-object plan takes about 5 seconds in the unit tests |
+| Throughput | 1 to 64 objects at once, with an optional speed limit in the app |
+| Large objects | Multipart upload, with parts from 8 MiB to 5 GiB |
+| Less traffic | Inside one endpoint the service copies on its side. Otherwise bytes stream through the machine you run it on, so run it near the data |
+| Known cost | The plan shows what is read, written and read back before you approve |
+| Encryption and storage class | SSE-S3 or SSE-KMS with your key on AWS. Storage classes on AWS, R2 and Google Cloud Storage |
+| Metadata | Content headers and user metadata go with each object. Tags, ACLs and object locks do not yet |
+| Quiet hours | Start later, or copy only during set hours |
+| Policy calls | One Swytchcode call per batch, so about 10 for 1,000 small objects |
+
+Limits, endpoint files and every setting: [object storage guide](docs/OBJECT-STORAGE.md).
+
+## Agents
+
+SwytchDrive ships no model. It connects to the agent you choose and gives it a fixed set of 18 tools over MCP. For a storage move the agent checks what is set up, saves the move and builds the plan. You start the copy from the plan.
+
+<p align="center">
+  <img src="docs/screenshots/app-chat-storage.png" alt="Chat: a request to copy a folder between two storage accounts, the agent's three steps, and a link to the plan" width="800">
+</p>
+
+| Agent | What works | Model |
+|---|---|---|
+| [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server/) | Install, sign in, chat and tools, from **Settings**, **Agent** | Your ChatGPT plan or a Gemini API key |
+| [OpenClaw](https://docs.openclaw.ai/gateway/config-gateway) | Chat and selection proposals | Whatever the gateway uses |
+| None | Manual mode: Connect, Scan, Plan, Move, Verify | None |
+
+An agent counts as supported once it passes the [conformance suite](docs/AGENTS-CONFORMANCE.md), six hostile conversations. Neither has been run through it yet.
+
+The agent never sees keys or passwords. For storage it hears counts and sizes, not object names. Google file and folder names do reach its model unless you hide them in **Settings**, **Agent**. [Threat model](docs/THREAT-MODEL.md).
 
 ## Install
 
@@ -86,8 +148,8 @@ No release is published yet. [CI](.github/workflows/ci.yml) builds these package
 | Ubuntu, Debian, Mint | `.deb` or `.AppImage` | `.deb` or `.AppImage` |
 | Fedora, openSUSE | `.rpm` or `.AppImage` | `.rpm` or `.AppImage` |
 | Windows 10/11 | `.msi` or `-setup.exe` | `-setup.exe` |
-| Server, CLI only | `ghcr.io/ttox-tech/swytchdrive` ([server guide](docs/DEPLOY-VM.md)) | same |
-| Server, app window over SSH | `ghcr.io/ttox-tech/swytchdrive-desktop` with Hermes inside ([demo](#run-the-demo-on-a-server)) | same |
+| Server, CLI only | `ghcr.io/swytchcodehq/swytchdrive` ([server guide](docs/DEPLOY-VM.md)) | same |
+| Server, app window over SSH | `ghcr.io/swytchcodehq/swytchdrive-desktop` with Hermes inside ([demo](#run-the-demo-on-a-server)) | same |
 | macOS | planned | planned |
 
 No 32-bit builds: Swytchcode ships no 32-bit CLI. The Swytchcode CLI is bundled, pinned to 2.28.5 and checked against a hash kept in this repository.
@@ -109,11 +171,48 @@ On Linux, `scripts/swytchdrive-native` does all of this and opens the window. It
 
 ## Quick start
 
-<p align="center">
-  <img src="docs/media/cli.gif" alt="Command line: a read-only preflight check, then one hashed plan before anything moves" width="800">
-</p>
+In the app: **Connect** two accounts, **Scan**, **Plan**, start the **Move**, then **Verify**. In Agentic mode, say what to move in the chat.
 
-In the app: **Connect** both accounts, **Scan**, **Plan**, **Approve**, **Verify**. From a terminal:
+From a terminal, describe each side in a small file without keys:
+
+```toml
+# s3-media.toml
+name = "s3-media"
+kind = "s3"
+provider = "aws"
+bucket = "acme-media"
+region = "us-east-1"
+```
+
+```toml
+# r2-archive.toml
+name = "r2-archive"
+kind = "s3"
+provider = "r2"
+bucket = "acme-archive"
+account_id = "0123456789abcdef0123456789abcdef"
+```
+
+Keys come from the OS keychain or the environment, for example `SWYTCHDRIVE_S3_MEDIA_ACCESS_KEY_ID` and `SWYTCHDRIVE_S3_MEDIA_SECRET_ACCESS_KEY`. Then:
+
+```sh
+swytchdrive login                                  # Swytchcode browser sign-in
+swytchdrive objects setup                          # installs the policy pack, once
+swytchdrive objects check s3-media.toml            # read-only preflight
+swytchdrive objects allow r2-archive.toml          # approve the destination
+swytchdrive objects plan --from s3-media.toml --to r2-archive.toml --out media.plan
+swytchdrive objects copy media.plan --approve <plan hash> --parallel 16
+swytchdrive objects verify media.plan
+```
+
+Ctrl-C stops after the objects in flight. Run the same `copy` again to carry on. GCS, Azure and OCI files: [endpoint files](docs/OBJECT-STORAGE.md#endpoint-files). All commands: [docs/API.md](docs/API.md#1-cli).
+
+## Google Drive and Gmail
+
+Move chosen files and folders, or mail, from one Google account to another. Drive files are copied on Google's side, so they do not pass through your computer. The folder layout stays, and the plan checks the free space first.
+
+<details>
+<summary><b>Commands</b></summary>
 
 ```sh
 swytchdrive login                                  # Swytchcode browser sign-in (or: swytchdrive token)
@@ -131,79 +230,9 @@ swytchdrive approvals telegram                     # optional: approve each move
 swytchdrive reset                                  # sign both Google accounts out
 ```
 
-```sh
-swytchdrive objects setup                          # once per machine
-swytchdrive objects allow oci-archive.toml         # approve a destination
-swytchdrive objects check r2-media.toml            # read-only preflight
-swytchdrive objects plan --from r2-media.toml --to oci-archive.toml --out photos.plan
-swytchdrive objects copy photos.plan --approve <plan hash> --parallel 8
-swytchdrive objects verify photos.plan
-```
+Also: `mail`, `cleanup` (Trash only, off by default), `jobs`, `log`, `report --seal-to`, `methods`, `mcp`, `agent-key`.
 
-Also: `mail`, `cleanup` (Trash only, off by default), `jobs`, `log`, `report --seal-to`, `methods`, `mcp`, `agent-key`. Full reference: [docs/API.md](docs/API.md#1-cli).
-
-## The app
-
-<p align="center">
-  <img src="docs/media/app.gif" alt="A move in the app: pick folders from the scan, read the plan, start it, watch the progress, then see every item verified" width="800">
-</p>
-
-| Mode | How you work |
-|---|---|
-| **Agentic** | Chat on the Console. The agent checks your setup, asks for what is missing, scans and drafts. Approve or Deny appears in the chat, and so does the move. |
-| **Manual** | No chat anywhere. Five steps on one page: Connect, Scan, Plan, Move, Verify. |
-
-The menu is the same in both: **Console**, **Accounts**, **Policies**, **Activity** and **Settings**. Switch the mode at the top of the Console at any time. Chats are saved encrypted on this device, per Swytchcode account.
-
-<details>
-<summary><b>Screenshots</b></summary>
-<br>
-<p align="center">
-  <img src="docs/screenshots/app-plan.png" alt="Plan: what moves, how, where to, the space left after it, and the items that stay behind" width="860">
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/app-accounts.png" alt="Accounts: Google and storage accounts in one list, with what each is used for and the space on it" width="430">
-  <img src="docs/screenshots/app-settings-agent.png" alt="Settings, Agent: which agent, its model, how you work, and what it may see" width="430">
-</p>
 </details>
-
-## Agents
-
-<p align="center">
-  <img src="docs/media/agent.gif" alt="A request typed in the chat, the agent's steps, the plan with Approve and Deny, and the copy running in the same chat" width="800">
-</p>
-
-SwytchDrive ships no model. It connects to an agent gateway and gives it a fixed set of 18 tools over MCP.
-
-| Agent | What works | Model |
-|---|---|---|
-| [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server/) | Install, sign in, chat and tools, from **Settings**, **Agent** | Your ChatGPT plan or a Gemini API key |
-| [OpenClaw](https://docs.openclaw.ai/gateway/config-gateway) | Chat and selection proposals | Whatever the gateway uses |
-| None | Manual mode | None |
-
-No agent counts as supported until it passes the [conformance suite](docs/AGENTS-CONFORMANCE.md): six hostile conversations. Neither has been run through it yet.
-
-The agent never sees Drive IDs, keys or passwords. File and folder names do go to its model provider unless you hide them in **Settings**, **Agent**. [Threat model](docs/THREAT-MODEL.md).
-
-## Governance
-
-<p align="center">
-  <img src="docs/media/policies.gif" alt="The policies load, then a delete and a public link are both blocked with the policy that stopped them" width="800">
-</p>
-
-The policy packs run in Swytchcode, outside the agent and outside the mover. Setup stops if the installed pack differs from the one that shipped, and CI fails a change that loosens a rule without recording it in [`CHANGES.md`](policies/CHANGES.md).
-
-| Pack | Policies | In short |
-|---|---|---|
-| [Drive and Gmail](policies/policies.json) | 18 | Only the methods a move needs. No writes to source files, apart from ownership offers, removing the read access a copy gave B, and cleanup you review. No file deletes, public links or outgoing mail. |
-| [Object storage](policies/objects/policies.json) | 3 | Only copy batches, only to destinations you approved, only in the agreed batch shape. |
-
-You can add stricter rules under **Policies**. Each rule shows the files it would hold or leave out before you turn it on, and a history keeps every change.
-
-<p align="center">
-  <img src="docs/screenshots/app-rule.png" alt="A rule: hold PDF files in the Legal folder, with the files from the last scan that it holds" width="800">
-</p>
 
 <details>
 <summary><b>The 13 Drive policies</b></summary>
@@ -226,22 +255,29 @@ You can add stricter rules under **Policies**. Each rule shows the files it woul
 
 </details>
 
-Want a second tap on your phone? [Telegram approvals](docs/APPROVALS.md) are optional.
+You can add stricter rules under **Policies** and see which files each one holds before you turn it on. [Telegram approvals](docs/APPROVALS.md) add a second tap on your phone and are optional. A finished move can be saved as a report signed with ML-DSA-65 and Ed25519.
+
+<details>
+<summary><b>Screenshots</b></summary>
+<br>
+<p align="center">
+  <img src="docs/screenshots/app-rule.png" alt="A rule: hold PDF files in the Legal folder, with the files from the last scan that it holds" width="430">
+  <img src="docs/screenshots/app-activity.png" alt="Activity: every call with its account, file and decision, and buttons to check and export the log" width="430">
+</p>
+</details>
+
+How this compares with Takeout and sharing by hand: [research notes](docs/RESEARCH.md#1-why-not-just-use-googles-own-tools).
 
 ## How it works
-
-<p align="center">
-  <img src="docs/media/layers.gif" alt="Three layers: the agent plans, Swytchcode checks every call, the engine moves the bytes" width="800">
-</p>
 
 ```mermaid
 flowchart LR
   U([You]) -->|approve one plan| SD[SwytchDrive]
-  AG[Agent] <-->|scan, draft, ask| SD
-  SD -->|every call| SW{{Swytchcode<br/>policy}}
-  SW -->|allowed| G[(Drive · Gmail)]
-  SW -->|batch allowed| EN[Object engine]
-  EN --> OS[(S3 · R2 · OCI · GCS<br/>Azure · local)]
+  AG[Agent] <-->|look, plan, ask| SD
+  SD -->|every batch and Google call| SW{{Swytchcode<br/>policy}}
+  SW -->|batch allowed| EN[Copy engine]
+  EN --> OS[(S3 · R2 · GCS<br/>Azure · OCI · local)]
+  SW -->|call allowed| G[(Drive · Gmail)]
   SW -.->|blocked| X[Logged, nothing sent]
 ```
 
@@ -258,24 +294,24 @@ Full design: [HLD](docs/architecture/HLD.md) · [LLD](docs/architecture/LLD.md) 
 
 ## Status
 
-| Part | Test suite | For real |
+Pre-alpha. Try it with test data first.
+
+| Part | Automated tests | On real accounts |
 |---|---|---|
-| Swytchcode sign-in and setup | Passes | Yes |
-| Google sign-in, scan, plan | Passes | Yes, read-only |
-| Drive copy, resume, verify | Passes | **Not yet** |
-| Gmail import | Passes | **Not yet** |
-| Object storage copies | Passes on three test servers and local disk | **Not yet** on a real bucket |
-| Hermes | Passes | Chat yes, tool calls **not yet** |
-| Telegram approvals | Passes | **Not yet** |
+| S3, R2, OCI and other S3-compatible | Pass on an S3-compatible server | **Not yet** on a cloud bucket |
+| Google Cloud Storage | Pass on an emulator | **Not yet** |
+| Azure Blob Storage | Pass on an emulator | **Not yet** |
+| Swytchcode sign-in, setup and policies | Pass | Yes |
+| Google Drive scan and plan | Pass | Yes, 10,000 files |
+| Google Drive copy | Pass | First small copy on 23 December 2026, started from the chat. A checked result and a large run are still open |
+| Gmail | Pass | **Not yet** |
+| Hermes | Pass | Yes, chat and tools on that Drive copy. Storage moves **not yet** |
+| Telegram approvals | Pass | **Not yet** |
 | Signed releases | Workflow built | **Not yet**, no version tagged |
 
 The dated record is in [STATE.md](docs/STATE.md). Everything that broke, and why, is in the [fix log](docs/FIXES.md).
 
 ## Security
-
-<p align="center">
-  <img src="docs/screenshots/app-activity.png" alt="Activity: every call with its account, file and decision, and buttons to check and export the log" width="800">
-</p>
 
 | What | How |
 |---|---|
@@ -326,10 +362,11 @@ The server is your SSH alias in `SWYTCHDRIVE_VM` (default `swytch-vm`). It pulls
 
 | Next | Done when |
 |---|---|
-| Real Drive run | A small copy, then a 10,000-file pilot, both verified |
-| Agent conformance | Hermes passes the hostile suite and calls its tools live |
-| Real buckets | S3, R2, OCI, GCS and Azure pass the object suite on real accounts |
+| Real buckets | S3 to R2 first, then GCS, Azure and OCI, pass the object suite on real accounts |
+| Large Drive run | A 10,000-file copy, verified |
+| Agent conformance | Hermes passes the hostile suite |
 | First signed release | Installers, SBOM and provenance on a version tag |
+| Drive to object storage | A Google folder copied into a bucket, and back |
 | Later | Dropbox and more from Swytchcode's catalog, macOS |
 
 Build order: [PLAN.md](docs/PLAN.md). Longer view: [ROADMAP.md](docs/ROADMAP.md).
