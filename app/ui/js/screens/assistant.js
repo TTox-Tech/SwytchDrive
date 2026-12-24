@@ -263,7 +263,7 @@ export function mountChat(host) {
     thread.classList.toggle("fresh", fresh);
     if (fresh) thread.append(el("div", { className: "starters" },
       el("h2", {}, t("chat.what")), el("p", { className: "quiet" }, t(agentic ? "chat.nothing" : "chat.youStart")),
-      el("ul", {}, ...["copy", "storage", "changed", "rule", "space"].map(k =>
+      el("ul", {}, ...["storage", "copy", "changed", "rule", "space"].map(k =>
         el("li", {}, button(t(`starter.${k}`), () => { ask.value = t(`starter.${k}Ask`); ask.focus(); }, { flat: true }))))));
     if (!C.loaded) thread.append(el("p", { className: "quiet small" }, t("chat.opening")));
     // The steps of a reply are listed in its trace, so their own lines would say it twice.
