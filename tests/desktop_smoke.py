@@ -865,6 +865,12 @@ with sync_playwright() as pl:
     form.get_by_role("button", name="Send answer").click()
     page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Google Drive · a2@example.org (connected)'))")
     page.evaluate("window.retry=null; import('/js/state.js').then(m=>{m.S.accounts.source=window.keptAccounts.source; m.S.accounts.dest=window.keptAccounts.dest})")
+    # The agent knows the service already: the form opens on it and leaves other services out.
+    page.evaluate("window.askReq={question:'Which Cloudflare R2 account should I copy to?',at:'t5',fields:[{id:'dest_account',label:'Destination',kind:'dest_account',options:['r2']}]}")
+    page.get_by_label("Message the agent").fill("to r2")
+    page.get_by_label("Message the agent").press("Enter")
+    page.wait_for_function("document.querySelector('.askform select')?.value === 'r2'")
+    assert not form.get_by_text("Amazon S3 · archive", exact=False).count() and form.get_by_label("Account ID").count()
     # Skip clears the form and sends nothing.
     page.evaluate("window.askReq={question:'Anything else?',at:'t3',fields:[{id:'x',label:'Note',kind:'text',options:[]}]}")
     sent = page.evaluate("window.chatArgs.history.length")

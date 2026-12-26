@@ -1166,7 +1166,7 @@ const en = {
   "agent.seesNames": "The model behind the agent sees your messages, account emails, counts, sizes, and file and folder names. Keys and file contents never reach it.",
   "agent.seesPrivate": "The model behind the agent sees your messages, account emails, counts, sizes and file types. File names, folder names, keys and file contents never reach it.",
   "agent.can": "What it can do",
-  "agent.canText": "Scan, plan, ask, pause and draft rules",
+  "agent.canText": "Scan, study, suggest, plan, ask, pause and draft rules",
   "agent.canLess": "Answer questions and suggest a selection",
   "agent.cannot": "It cannot start a move, approve, delete or read your keys.",
   "agent.pickNote": "Changing it takes effect at once.",

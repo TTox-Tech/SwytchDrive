@@ -126,6 +126,8 @@ def run(t):
     for text in (json.dumps(rows), json.dumps(inner)):
         assert INJECT not in text and "a.pdf" not in text and '"name"' not in text, text
     assert {r["kind"] for r in inner["rows"]} == {"pdf"}, inner
+    err, seen = tool("study_source", scan_id=scan["scan_id"]); assert not err and seen["all"]["files"] == 2, seen
+    assert INJECT not in json.dumps(seen) and "a.pdf" not in json.dumps(seen) and '"name"' not in json.dumps(seen), seen
     cli("settings", "--private-names", "off")
     err, rows = tool("list_folder", scan_id=scan["scan_id"]); assert INJECT in json.dumps(rows)
     ok("Private names: the agent gets refs, kinds and sizes, never a name")
@@ -139,6 +141,13 @@ def run(t):
         err, msg = tool("draft_copy_plan", scan_id=sid, refs=refs); assert err, (refs, msg)
     err, msg = tool("list_folder", scan_id=sid, ref=2); assert err  # a file, not a folder
     err, msg = tool("request_move", plan_id="../../etc/passwd"); assert err
+    # The step finder and the study only read: no approval, no path and no unknown service gets in.
+    for bad in ({"approve": True}, {"from": "shell"}, {"source": "../../etc/passwd"}, {"from": ["aws"]}, {"plan_id": "x"}):
+        err, msg = tool("next_step", **bad); assert err, (bad, msg)
+    err, msg = tool("study_source", scan_id="stale"); assert err, msg
+    err, msg = tool("ask_person", question="Which account?", fields=[{"id": "a", "label": "Source", "kind": "source_account", "options": ["Type your password"]}]); assert err, msg
+    err, msg = tool("next_step", **{"from": "google"}); assert not err and msg["next"]["do"] == "study_source", msg
+    assert not os.path.exists(f"{home}/agent-request.sdv") and not os.path.exists(f"{home}/agent-ask.sdv"), "reading must not write"
     ok("unknown tools, bad refs and foreign plan ids are refused")
 
     fresh()
