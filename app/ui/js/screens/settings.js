@@ -102,6 +102,26 @@ const statusOf = async which => {
 };
 const runs = (h, name) => !h ? chip("quiet", t("agent.unknown", { name })) : !h.installed ? chip("quiet", t("agent.notInstalled")) : h.running ? chip("ok", t("agent.running")) : chip("quiet", t("agent.stopped"));
 
+// The ChatGPT models this version was made for. Another one chosen with `hermes model` is listed too.
+const MODELS = [["gpt-6.3-astra", t("agent.modelAstra")], ["gpt-6.1-sol", t("agent.modelSol")]];
+const chatgpt = h => !!h?.signed_in && !h.gemini && !!h.model;
+/** A list whose choice is saved at once. A running Hermes reads it when it starts, so restart it. */
+function agentPick(label, options, value, save, h, name, out) {
+  const pick = el("select", { ariaLabel: label, onchange: async () => {
+    pick.disabled = true;
+    out.textContent = "";
+    try {
+      await quiet("save_agent_model", save(pick.value));
+      if (h.running) await restartHermes(); else say(t("agent.modelSaved", { name }));
+    } catch (e) { out.textContent = String(e); }
+    pick.disabled = false;
+    if (!out.textContent) again();
+  } }, ...options.map(([id, text]) => el("option", { value: id, selected: id === value }, text)));
+  return pick;
+}
+const models = (h, name, out) => agentPick(t("agent.model"), MODELS.some(([id]) => id === h.model) ? MODELS : [[h.model, h.model], ...MODELS], h.model, model => ({ model }), h, name, out);
+const depth = (h, name, out) => agentPick(t("agent.thinking"), ["low", "medium", "high", "xhigh"].map(v => [v, t(`agent.thinking.${v}`)]), h.thinking, thinking => ({ thinking }), h, name, out);
+
 async function agent(out) {
   const which = S.assistant, name = AGENTS[which], setup = button(t("settings.setup"), () => open("agent", "setup"));
   if (!name) return lines(line(t("setup.agent"), t("agent.none"), t("agent.noneNote"), button(t("agent.choose"), () => open("agent", "setup"))));
@@ -119,7 +139,8 @@ async function agent(out) {
   return lines(
     line(t("setup.agent"), name, runs(h, name), own && h?.running ? act(out, t("agent.restart"), async () => { await restartHermes(); again(); }) : null,
       own && canStart(h) && agenticMode() ? act(out, t("agent.start"), async () => { await startHermes(); again(); }) : null, setup),
-    own ? line(t("agent.model"), modelName(h), t("agent.modelNote"), button(t(h?.gemini ? "settings.change" : "agent.addGemini"), () => h?.gemini ? open("agent", "setup") : askGeminiKey(again))) : null,
+    own ? line(t("agent.model"), chatgpt(h) ? models(h, name, out) : modelName(h), t(chatgpt(h) ? "agent.modelPlan" : "agent.modelNote"), button(t(h?.gemini ? "settings.change" : "agent.addGemini"), () => h?.gemini ? open("agent", "setup") : askGeminiKey(again))) : null,
+    own && h?.model ? line(t("agent.thinking"), depth(h, name, out), t("agent.thinkingNote")) : null,
     line(t("agent.mode"), mode),
     line(t("agent.names"), t("agent.hide"), sees, toggle(t("agent.hide"), S.privateNames, async on => {
       try { await hideNames(on); } catch (e) { out.textContent = t("agent.hideFailed"); throw e; }

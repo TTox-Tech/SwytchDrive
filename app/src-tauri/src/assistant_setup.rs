@@ -2,6 +2,7 @@
 use super::{agent::Agent, blocking, demo_home, R};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use swytchdrive_core::settings::Settings;
 
 fn name(a: Agent) -> &'static str {
     match a {
@@ -149,14 +150,14 @@ fn current_model(text: &str) -> String {
     };
     parsed
         .or_else(from_yaml)
-        .filter(|m| !m.is_empty() && m.len() <= 64 && m.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)))
+        .filter(|m| swytchdrive_core::settings::model_name(m))
         .unwrap_or_else(|| MODEL.to_owned())
 }
 
 /// The whole managed profile, rewritten before every start so edits cannot add tools.
 /// JSON is valid YAML. Chat mode: no tools at all. Agentic mode: only SwytchDrive's own tool
 /// server. Listing mobile_device as known stops Hermes enabling that plugin as "new".
-fn profile_config(provider: Provider, model: &str, agent: Option<&ToolCommand>) -> String {
+fn profile_config(provider: Provider, model: &str, thinking: &str, agent: Option<&ToolCommand>) -> String {
     let model = match provider {
         Provider::ChatGpt => serde_json::json!({"provider": "openai-codex", "default": model}),
         Provider::Gemini => serde_json::json!({"provider": "gemini", "default": model,
@@ -166,6 +167,8 @@ fn profile_config(provider: Provider, model: &str, agent: Option<&ToolCommand>) 
     let mut v = serde_json::json!({
         "gateway": {"standalone": true},
         "model": model,
+        // Hermes thinks at "medium" unless told otherwise, whatever the model can do.
+        "agent": {"reasoning_effort": thinking},
         "platform_toolsets": {"api_server": if agent.is_some() { vec!["swytchdrive"] } else { vec![] }},
         "known_plugin_toolsets": {"api_server": ["mobile_device"]},
         // Hermes would fetch these programs by itself, unpinned. Its tools here don't need them.
@@ -251,7 +254,12 @@ fn profile_home(dir: &Path, own: Option<&Path>) -> PathBuf {
     }
 }
 
-fn write_profile(profile: &Path, provider: Provider, agent: Option<&ToolCommand>) -> R<PathBuf> {
+/// The model of the next start: the one picked in Settings, else the profile's own.
+fn chosen_model(profile: &Path, provider: Provider, chosen: &Settings) -> String {
+    provider.model(chosen.model.clone().unwrap_or_else(|| current_model(&std::fs::read_to_string(profile.join("config.yaml")).unwrap_or_default())))
+}
+
+fn write_profile(profile: &Path, provider: Provider, chosen: &Settings, agent: Option<&ToolCommand>) -> R<PathBuf> {
     let profile = profile.to_path_buf();
     let file = profile.join("config.yaml");
     if !profile.exists() {
@@ -262,9 +270,9 @@ fn write_profile(profile: &Path, provider: Provider, agent: Option<&ToolCommand>
             std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o700)).map_err(super::e)?;
         }
     }
-    let model = provider.model(current_model(&std::fs::read_to_string(&file).unwrap_or_default()));
+    let model = chosen_model(profile.as_path(), provider, chosen);
     let tmp = profile.join("config.yaml.tmp");
-    std::fs::write(&tmp, profile_config(provider, &model, agent)).map_err(super::e)?;
+    std::fs::write(&tmp, profile_config(provider, &model, &chosen.thinking, agent)).map_err(super::e)?;
     std::fs::rename(tmp, file).map_err(super::e)?;
     Ok(profile)
 }
@@ -317,7 +325,7 @@ struct FreshHome(PathBuf);
 impl FreshHome {
     fn new(dir: &Path) -> R<FreshHome> {
         let home = dir.join(format!("hermes-signin-{}", swytchdrive_core::job::new_id()));
-        write_profile(&home, Provider::ChatGpt, None)?;
+        write_profile(&home, Provider::ChatGpt, &Settings::load(dir), None)?;
         Ok(FreshHome(home))
     }
 
@@ -327,7 +335,7 @@ impl FreshHome {
             return Err("Sign-in did not complete. Try again.".into());
         }
         let profile = managed(dir);
-        write_profile(&profile, Provider::ChatGpt, None)?;
+        write_profile(&profile, Provider::ChatGpt, &Settings::load(dir), None)?;
         std::fs::rename(self.0.join("auth.json"), profile.join("auth.json")).map_err(super::e)
     }
 }
@@ -470,7 +478,7 @@ pub async fn start_hermes(agentic: Option<bool>) -> R<()> {
             Provider::ChatGpt => profile_home(&dir, own.as_deref()),
             Provider::Gemini => managed(&dir),
         };
-        let home = write_profile(&home, provider, tools.as_ref())?;
+        let home = write_profile(&home, provider, &Settings::load(&dir), tools.as_ref())?;
         cmd.env("HERMES_HOME", &home);
         // The Gemini key goes to the gateway process only. It is never written to the profile.
         if provider == Provider::Gemini {
@@ -560,6 +568,9 @@ pub struct HermesStatus {
     running: bool,
     /// {"state":"sandboxed"} or {"state":"open","why":…} for the gateway this app started.
     sandbox: Option<serde_json::Value>,
+    /// The model and thinking level of the next start.
+    model: String,
+    thinking: String,
 }
 
 /// Everything onboarding needs to show one line per question. Reads files and a port only.
@@ -568,7 +579,14 @@ pub async fn hermes_status() -> R<HermesStatus> {
     blocking(move || {
         let dir = super::ctx()?.data_dir;
         let own = own_hermes();
+        let (provider, chosen) = (Provider::saved(), Settings::load(&dir));
+        let home = match provider {
+            Provider::ChatGpt => profile_home(&dir, own.as_deref()),
+            Provider::Gemini => managed(&dir),
+        };
         Ok(HermesStatus {
+            model: chosen_model(&home, provider, &chosen),
+            thinking: chosen.thinking,
             installed: installed(Agent::Hermes),
             signed_in: sign_in(&dir, own.as_deref()),
             gemini: vault::secret_get(GEMINI_KEY).ok().flatten().is_some(),
@@ -719,7 +737,7 @@ mod tests {
         assert!(found(Agent::OpenClaw, dirs()));
         assert!(!found(Agent::Hermes, dirs()));
         assert!(Agent::parse("other").is_err());
-        let profile = write_profile(&managed(&root), Provider::ChatGpt, None).unwrap();
+        let profile = write_profile(&managed(&root), Provider::ChatGpt, &Settings::default(), None).unwrap();
         let tool = ToolCommand { exe: "/opt/sd/swytchdrive-app".into(), socket: Some("/run/user/1000/swytchdrive-tools-x/tools.sock".into()) };
         let config = profile.join("config.yaml");
         let chat: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
@@ -727,7 +745,7 @@ mod tests {
         assert!(chat.get("mcp_servers").is_none());
         // A YAML rewrite by `hermes model` keeps the model but not any added tools.
         std::fs::write(&config, "model:\n  provider: openai-codex\n  default: gpt-6-luna\nplatform_toolsets:\n  api_server: [terminal]\n").unwrap();
-        write_profile(&managed(&root), Provider::ChatGpt, Some(&tool)).unwrap();
+        write_profile(&managed(&root), Provider::ChatGpt, &Settings::default(), Some(&tool)).unwrap();
         let agent: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
         assert_eq!(agent["model"]["default"], "gpt-6-luna");
         assert_eq!(agent["platform_toolsets"]["api_server"], serde_json::json!(["swytchdrive"]));
@@ -736,11 +754,11 @@ mod tests {
         // The bridge gets no data folder, passphrase or session bus.
         assert_eq!(agent["mcp_servers"]["swytchdrive"]["env"], serde_json::json!({}));
         let old = ToolCommand { exe: "/opt/sd/swytchdrive-app".into(), socket: None };
-        let direct: serde_json::Value = serde_json::from_str(&profile_config(Provider::ChatGpt, MODEL, Some(&old))).unwrap();
+        let direct: serde_json::Value = serde_json::from_str(&profile_config(Provider::ChatGpt, MODEL, "high", Some(&old))).unwrap();
         assert_eq!(direct["mcp_servers"]["swytchdrive"]["args"], serde_json::json!(["mcp"]));
         assert_eq!(current_model("default: \"$(rm -rf ~)\""), MODEL);
         // Gemini: a ChatGPT model is replaced, tools stay the same, and no key lands on disk.
-        write_profile(&managed(&root), Provider::Gemini, Some(&tool)).unwrap();
+        write_profile(&managed(&root), Provider::Gemini, &Settings::default(), Some(&tool)).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         let gem: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(gem["model"]["provider"], "gemini");
@@ -748,9 +766,17 @@ mod tests {
         assert_eq!(gem["platform_toolsets"]["api_server"], serde_json::json!(["swytchdrive"]));
         assert!(!text.contains("API_KEY="));
         // Back to ChatGPT: a Gemini model must not be sent to the ChatGPT provider.
-        write_profile(&managed(&root), Provider::ChatGpt, None).unwrap();
+        write_profile(&managed(&root), Provider::ChatGpt, &Settings::default(), None).unwrap();
         let back: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
         assert_eq!(back["model"]["default"], MODEL);
+        // What was picked in Settings wins over the profile, except where the provider has no such model.
+        let picked = Settings { model: Some("gpt-6.3-astra".into()), thinking: "xhigh".into(), ..Default::default() };
+        for (provider, model) in [(Provider::ChatGpt, "gpt-6.3-astra"), (Provider::Gemini, GEMINI_MODEL)] {
+            write_profile(&managed(&root), provider, &picked, Some(&tool)).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+            assert_eq!((v["model"]["default"].as_str(), v["agent"]["reasoning_effort"].as_str()), (Some(model), Some("xhigh")));
+            assert_eq!(v["mcp_servers"].as_object().unwrap().len(), 1, "a model choice adds no tools");
+        }
         assert!(gemini_key_ok("AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q"));
         assert!(!gemini_key_ok("AIza key; rm -rf"));
         assert_eq!(device_code("     \u{1b}[94mAB12-CD34\u{1b}[0m").as_deref(), Some("AB12-CD34"));

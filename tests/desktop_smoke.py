@@ -50,6 +50,7 @@ with sync_playwright() as pl:
       if(name==='hermes_status') return {...window.hermes};
       // The app's settings.json, kept in sessionStorage like the chats.
       if(name==='app_settings') return JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic","stored":false}');
+      if(name==='save_agent_model') { window.modelSaved=opts; if(opts.model) window.hermes.model=opts.model; if(opts.thinking) window.hermes.thinking=opts.thinking; return {}; }
       if(name==='save_shared_drives') { window.sharedDrives = opts.on; return {agent:'none',mode:'manual',shared_drives:opts.on}; }
       if(name==='save_private_names') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {...cur, private_names: opts.on, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.privateNames = opts.on; return next; }
       if(name==='save_app_settings') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {agent: opts.agent ?? cur.agent, mode: opts.mode ?? cur.mode, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.savedSettings = next; return next; }
@@ -1122,6 +1123,14 @@ with sync_playwright() as pl:
     # The agent's own program: test it, forget its key, and never keep a typed key in the page.
     page.evaluate("window.hermes={...window.hermes, running:true}")
     page.evaluate(tab, "assistant")
+    # The model and how deeply it thinks are picked here, and a running agent restarts with them.
+    page.evaluate("window.hermes={...window.hermes, signed_in:'app', gemini:false, model:'gpt-6.1-sol', thinking:'high'}; window.stopped=null; import('/js/app.js').then(a=>a.go('settings',{focus:false}))")
+    setrow("Thinking").get_by_role("combobox").select_option("xhigh")
+    page.wait_for_function("window.modelSaved?.thinking === 'xhigh' && window.stopped === true")
+    page.wait_for_function("!document.querySelector('select[aria-label=Model]')?.disabled")
+    setrow("Model").get_by_role("combobox").select_option("gpt-6.3-astra")
+    page.wait_for_function("window.modelSaved?.model === 'gpt-6.3-astra' && document.querySelector('select[aria-label=Model]')?.value === 'gpt-6.3-astra'")
+    assert setrow("Thinking").get_by_role("combobox").input_value() == "xhigh"
     press("Setup", setrow("Agent"))
     press("Test", setrow("Local connection"))
     page.get_by_text("The agent answered.").wait_for()
