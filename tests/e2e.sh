@@ -162,8 +162,18 @@ def tool(tool_name, **args):
     return r["isError"], r.get("structuredContent") or r["content"][0]["text"]
 rpc("initialize", {"protocolVersion": "2025-06-18"})
 names = {t["name"] for t in rpc("tools/list")["tools"]}
-assert names == {"status", "check_accounts", "scan_source", "list_folder", "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset", "list_setups", "ask_person", "job_status", "cancel_job", "get_spec", "draft_spec", "plan_from_spec"}, names
+assert names == {"status", "check_accounts", "scan_source", "list_folder", "preview_copy_all", "draft_copy_plan", "request_move", "pause_move", "verify", "list_policies", "draft_policy_preset", "list_setups", "ask_person", "job_status", "cancel_job", "get_spec", "draft_spec", "plan_from_spec", "next_step", "study_source"}, names
 err, setups = tool("list_setups"); assert not err and setups["google"]["source_a"] and "supported" in setups and setups["saved_endpoints"] == [], setups
+# The app works out the next question: its form is one ask_person takes, and what was said is not asked again.
+err, step = tool("next_step"); assert not err and step["next"]["do"] == "ask_person", step
+err, shown = tool("ask_person", **step["next"]["with"]); assert not err, shown
+err, step = tool("next_step", **{"from": "aws", "to": "r2"}); form = step["next"]["with"]; assert form["fields"][0]["options"] == ["aws"], step
+err, shown = tool("ask_person", **form); assert not err, shown
+err, step = tool("next_step", **{"from": "google", "to": "r2"}); assert step["next"]["do"] == "tell_person", step
+err, step = tool("next_step", **{"from": "google", "to": "google"}); assert step["google_accounts"]["source"] == "a@example.com" and step["next"]["do"] in ("scan_source", "study_source"), step
+# A new turn: the two forms above count as changes, and a turn may make 8.
+p.stdin.close(); assert p.wait() == 0
+p = subprocess.Popen([binary, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 err, msg = tool("ask_person", question="Your API key?", fields=[{"id": "k", "label": "API key", "kind": "text"}]); assert err and "keychain" in msg, msg
 err, msg = tool("ask_person", question="Which?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Only one"]}]); assert err, msg
 err, asked = tool("ask_person", question="Which move?", fields=[{"id": "m", "label": "Move", "kind": "choice", "options": ["Drive to Drive", "Drive to S3"]}, {"id": "b", "label": "Account B", "kind": "dest_account"}]); assert not err and asked["state"] == "shown_to_person", asked
@@ -182,6 +192,7 @@ err, st = tool("status"); assert st["background_jobs"][0]["state"] == "done", st
 # F-215: looking again within 5 minutes asks Google nothing.
 billed = lambda: json.load(open(home + "/usage.json"))["calls"]
 seen = billed(); err, st = tool("status"); assert st["source"] == "a@example.com" and billed() == seen, (st, seen, billed())
+err, seen = tool("study_source", scan_id=scan["scan_id"]); assert not err and seen["all"]["files"] == scan["result"]["files"] and "rootA" not in json.dumps(seen), seen
 assert not re.search(r"\b(rootA|f1)\b", json.dumps(scan).replace(scan["job_id"], "").replace(scan["scan_id"], "")), "Drive IDs must not reach the assistant"
 photos = [r["ref"] for r in scan["top_level"] if r["name"] == "Photos"][0]
 err, msg = tool("draft_copy_plan", scan_id="stale", refs=[photos]); assert err and "scan changed" in msg

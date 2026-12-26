@@ -21,6 +21,7 @@ pub struct AskField {
     /// an endpoint file without keys).
     /// The app picks the control that fits: buttons for a few options, a list for many.
     pub kind: String,
+    /// For an account field: the service the form opens on, if it is known.
     #[serde(default)]
     pub options: Vec<String>,
 }
@@ -95,6 +96,8 @@ impl AskRequest {
                 // The app draws the key card itself and saves the keys in the keychain; the
                 // answer the agent gets says only that they were saved.
                 ensure!(f.options.len() == 1 && plain(&f.options[0], 32), "endpoint_keys takes one option: the saved endpoint's name.");
+            } else if f.kind == "source_account" || f.kind == "dest_account" {
+                ensure!(f.options.len() <= 1 && f.options.iter().all(|o| service_ids().contains(&o.as_str())), "An account field takes at most one option: the service to open the form on, one of {:?}.", service_ids());
             } else {
                 ensure!(f.options.is_empty(), "Only choice and multi have options.");
             }

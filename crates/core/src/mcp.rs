@@ -9,12 +9,14 @@
 //! Every Google call still goes through `swy exec` and the policy pack, and lands in the audit log.
 
 mod ask;
+mod guide;
 mod plans;
 mod policies;
 mod scans;
 pub use ask::{AskField, AskRequest};
 pub use policies::PolicyRequest;
 use ask::*;
+use guide::*;
 use plans::*;
 use policies::*;
 use scans::*;
@@ -111,8 +113,14 @@ impl MoveRequest {
 pub fn tools() -> Value {
     let none = json!({"type": "object", "properties": {}, "additionalProperties": false});
     json!([
-        {"name": "list_setups", "description": "Call this first. What is already set up on this device: the connected Google accounts (source and destination), saved account pairs, object storage destinations a person approved, and which sources and destinations SwytchDrive supports. Read-only.", "inputSchema": none},
-        {"name": "ask_person", "description": "Show the person a short form docked above the chat box, to collect setup you could not find with list_setups (which kind of move, which accounts, which endpoint). Pick the kind that fits the data: choice (pick one of 2-8), multi (pick any of 2-8), toggle (yes/no), text, email, source_account / dest_account (the whole source or destination account: the app offers what already exists or a new one, the provider type, then that provider's standard settings, and connects or saves it; never ask provider fields yourself). Never ask for passwords or keys: they never go through chat. Returns at once; the answer arrives as the person's next message. Ask one thing at a time.", "inputSchema": {"type": "object", "properties": {
+        {"name": "list_setups", "description": "What is already set up on this device: the connected Google accounts (source and destination), saved account pairs, object storage destinations a person approved, and which sources and destinations SwytchDrive supports. Read-only.", "inputSchema": none},
+        {"name": "next_step", "description": "What a move still needs, worked out by the app: the one next question with a ready form for ask_person, the next tool to call, or something to tell the person. Call it as soon as someone wants to move, copy, back up or migrate something, and again after each answer. Pass everything they already said, so nothing is asked twice. Changes nothing.", "inputSchema": {"type": "object", "properties": {
+            "from": {"enum": service_ids(), "description": "Service the files are in now"},
+            "to": {"enum": service_ids(), "description": "Service the copies go to"},
+            "source": {"type": "string", "maxLength": 32, "description": "Name of the saved storage account to copy from. Not for Google."},
+            "destination": {"type": "string", "maxLength": 32, "description": "Name of the saved storage account to copy to. Not for Google."}},
+            "additionalProperties": false}},
+        {"name": "ask_person", "description": "Show the person a short form docked above the chat box, to collect setup you could not find with list_setups (which kind of move, which accounts, which endpoint). Pick the kind that fits the data: choice (pick one of 2-8), multi (pick any of 2-8), toggle (yes/no), text, email, source_account / dest_account (the whole source or destination account: the app offers what already exists or a new one, the provider type, then that provider's standard settings, and connects or saves it; never ask provider fields yourself; one option with a service id from next_step opens the form on that service). Never ask for passwords or keys: they never go through chat. Returns at once; the answer arrives as the person's next message. Ask one thing at a time.", "inputSchema": {"type": "object", "properties": {
             "question": {"type": "string", "maxLength": 200},
             "fields": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "object", "properties": {
                 "id": {"type": "string", "maxLength": 32},
@@ -127,6 +135,7 @@ pub fn tools() -> Value {
         {"name": "job_status", "description": "State of a background job from scan_source or verify: running (with items seen so far), done (with its result), failed (with the reason), cancelled or interrupted (start it again). Waits up to 20 s for a running job to finish before answering.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
         {"name": "cancel_job", "description": "Stop a running scan or verify job. Safe: neither changes Drive files.", "inputSchema": {"type": "object", "properties": {"job_id": {"type": "string", "maxLength": 32}}, "required": ["job_id"], "additionalProperties": false}},
         {"name": "list_folder", "description": "Children of one folder from the saved scan, 200 at a time. Omit ref for the top level. total says how many there are; when next is given, call again with after set to it for the rest. When the person turned on Private names, rows have a kind (folder, image, pdf…) instead of a name: refer to items by ref, kind and size, and never guess names.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "ref": {"type": "integer", "minimum": 0}, "after": {"type": "integer", "minimum": 0}}, "required": ["scan_id"], "additionalProperties": false}},
+        {"name": "study_source", "description": "The finished scan in numbers: biggest folders and files, kinds, files not changed in 3 years, exact duplicates, files other people own, files that cannot be copied, and the Swytchcode calls a full copy needs. Use it before you suggest what to move. Makes no Google call and changes nothing.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}}, "required": ["scan_id"], "additionalProperties": false}},
         {"name": "preview_copy_all", "description": "Count what copying the whole source account to the destination would take after local rules, and whether it fits. Saves nothing.", "inputSchema": none},
         {"name": "draft_copy_plan", "description": "Save a copy plan for 1-200 refs from the saved scan (folders include their contents). Originals stay in the source account. Starts nothing.", "inputSchema": {"type": "object", "properties": {"scan_id": {"type": "string"}, "refs": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1, "maxItems": MAX_REFS}}, "required": ["scan_id", "refs"], "additionalProperties": false}},
         {"name": "get_spec", "description": "The saved migration spec (what moves, from where to where, conflicts, checks, schedule), its one-line summary and spec_hash. Read-only.", "inputSchema": none},
@@ -195,7 +204,7 @@ fn handle(line: &str, call: impl Fn(&str, &Value) -> Result<Value>) -> Option<Va
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "swytchdrive", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "SwytchDrive moves files between Google Drive accounts, and between storage endpoints: S3 and compatible stores, Google Cloud Storage, Azure Blob Storage and folders. Start with list_setups and tell the person what already exists. To pick or add the source or destination account, call ask_person with one source_account or dest_account field: the app itself offers use existing or set up new, with the right fields for each provider. For anything else, ask one step at a time with options. Then inspect, scan, draft a copy plan and request a move. Call the accounts source and destination, or by their email; never A or B. A person must approve every move in the app. Never claim a move is approved or running unless status says so."
+            "instructions": "SwytchDrive moves files between Google Drive accounts, and between storage endpoints: S3 and compatible stores, Google Cloud Storage, Azure Blob Storage and folders. Call next_step with what the person already said, do the one thing it answers, and call it again. It gives the forms for ask_person ready to use. When a scan is done, call study_source and suggest what to move with its numbers. Then draft a copy plan and request a move. Call the accounts source and destination, or by their email; never A or B. A person must approve every move in the app. Never claim a move is approved or running unless status says so."
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -255,6 +264,8 @@ fn run_tool(name: &str, args: &Value) -> Result<Value> {
             check_scan(&items, args)?;
             page(&items, args["ref"].as_u64(), args["after"].as_u64().unwrap_or(0) as usize, private_names(&ctx))
         }
+        "next_step" => next_step(&ctx, args),
+        "study_source" => study_source(&ctx, args),
         "preview_copy_all" => Ok(serde_json::to_value(ctx.preview_all_copies()?)?),
         "draft_copy_plan" => draft(&ctx, args),
         "get_spec" => get_spec(&ctx),
