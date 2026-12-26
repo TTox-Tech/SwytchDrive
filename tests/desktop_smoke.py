@@ -577,15 +577,18 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Stop", exact=True).click()
     # F-189: the usage indicator is in one place, says the number in words, and warns near the limit.
     assert page.locator(".usage").count() == 1
-    page.locator(".composer .usage").get_by_text("Swytchcode 40 calls", exact=True).wait_for()
-    page.evaluate("window.usage={month:'2026-12', used:850, limit:1000, plan:'Free', here:40, reached:false}; events['agent-files'].forEach(f => f({}))")
+    # Only a circle: its numbers are in the name, the tooltip and the card.
     meter = page.locator(".composer .usage > button")
-    meter.get_by_text("Swytchcode 85%", exact=True).wait_for()
+    meter.locator("svg").wait_for()
+    assert meter.inner_text() == "" and meter.get_attribute("title") == "Swytchcode calls: 40 calls"
+    page.evaluate("window.usage={month:'2026-12', used:850, limit:1000, plan:'Free', here:40, reached:false, used_for:[['copy',30],['look',10]]}; events['agent-files'].forEach(f => f({}))")
+    page.wait_for_function("document.querySelector('.composer .usage > button').title === 'Swytchcode calls: 85%'")
     assert meter.get_attribute("aria-label") == "Swytchcode 85%, 850 of 1,000 calls this month. Show details"
     meter.click()
     pop = page.locator(".usagepop")
     pop.get_by_text("Free plan. 40 from this computer. Starts again on 1 January.", exact=True).wait_for()
     pop.get_by_text("Close to the limit.", exact=False).wait_for()
+    assert pop.locator("dl > div").all_inner_texts() == ["Copying and sharing\n30", "Scanning and checking\n10"]
     inside = pop.bounding_box()
     assert inside["x"] >= 0 and inside["y"] >= 0 and inside["y"] + inside["height"] <= meter.bounding_box()["y"], inside
     page.keyboard.press("Escape")

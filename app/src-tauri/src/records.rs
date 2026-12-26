@@ -88,11 +88,25 @@ pub(crate) async fn settings_info() -> R<SettingsInfo> {
     .await
 }
 
-/// Swytchcode calls this month against the plan's limit, for the small indicator (F-189). Reads
-/// two small files: no swy process and no call.
+#[derive(Serialize)]
+pub(crate) struct Usage {
+    #[serde(flatten)]
+    meter: swytchdrive_core::usage::Meter,
+    /// What this computer's calls were for, most first.
+    used_for: Vec<(&'static str, u64)>,
+}
+
+/// Swytchcode calls this month against the plan's limit, for the small circle (F-189). Reads two
+/// small files and what is new in the call log: no swy process and no call.
 #[tauri::command]
-pub(crate) async fn swytchcode_usage() -> R<swytchdrive_core::usage::Meter> {
-    blocking(|| Ok(swytchdrive_core::usage::meter(&ctx()?.data_dir))).await
+pub(crate) async fn swytchcode_usage() -> R<Usage> {
+    blocking(|| {
+        let dir = ctx()?.data_dir;
+        let meter = swytchdrive_core::usage::meter(&dir);
+        let used_for = swytchdrive_core::audit::recent(&dir).map(|log| swytchdrive_core::usage::used_for(&log, &meter.month)).unwrap_or_default();
+        Ok(Usage { meter, used_for })
+    })
+    .await
 }
 
 #[derive(Serialize)]

@@ -1368,7 +1368,7 @@ const en = {
 
   // Swytchcode calls this month: the small indicator and its details.
   "usage.title": "Swytchcode calls",
-  "usage.short": "Swytchcode {value}",
+  "usage.short": "Swytchcode calls: {value}",
   "usage.label": "Swytchcode {value} this month. Show details",
   "usage.of": "{used} of {limit} calls",
   "usage.calls.one": "{n} call",
@@ -1381,6 +1381,11 @@ const en = {
   "usage.daily": "Swytchcode shares the account's total about once a day. Calls made here are added right away.",
   "usage.near": "Close to the limit. A big move may not finish this month.",
   "usage.full": "Limit reached. Swytchcode refuses new calls until the count starts again or the plan changes. Finished files stay done.",
+  "usage.for": "What this computer's calls were for",
+  "usage.for.copy": "Copying and sharing",
+  "usage.for.look": "Scanning and checking",
+  "usage.for.mail": "Gmail",
+  "usage.for.storage": "Storage copies",
   "usage.log": "Every call",
   "plan.calls": "This move needs at least {need} Swytchcode calls. {left} are left this month.",
   "plan.callsText": "The calls run out part way, and the rest can be moved later. Pick fewer folders, or use a bigger Swytchcode plan.",
