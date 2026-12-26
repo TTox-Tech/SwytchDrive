@@ -92,6 +92,28 @@ fn meter_of(u: Usage, p: Option<Plan>) -> Meter {
     }
 }
 
+/// What this month's calls from this computer were for, most first: `storage`, `mail`, `copy` or
+/// `look`. Counted from the call log, so a call a policy stopped is left out.
+pub fn used_for(calls: &[crate::audit::Event], month: &str) -> Vec<(&'static str, u64)> {
+    let mut out = [("copy", 0), ("look", 0), ("mail", 0), ("storage", 0)];
+    for c in calls.iter().rev().take_while(|c| c.at.get(..7).is_none_or(|m| m >= month)).filter(|c| c.decision == "ALLOW") {
+        let what = if c.tool.starts_with("gmail.") {
+            "mail"
+        } else if !c.tool.starts_with("drive.") {
+            "storage"
+        } else if c.tool.ends_with(".list") || c.tool.ends_with(".get") {
+            "look"
+        } else {
+            "copy"
+        };
+        if let Some(n) = out.iter_mut().find(|o| o.0 == what) {
+            n.1 += 1;
+        }
+    }
+    out.sort_by_key(|o| std::cmp::Reverse(o.1));
+    out.into_iter().filter(|o| o.1 > 0).collect()
+}
+
 /// Billed calls this process made.
 pub fn this_run() -> u64 {
     RUN.load(Ordering::Relaxed)
@@ -141,6 +163,21 @@ fn month_now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calls_are_counted_by_what_they_were_for_this_month() {
+        let call = |at: &str, tool: &str, decision: &str| crate::audit::Event { at: at.into(), actor: "A".into(), tool: tool.into(), target: None, decision: decision.into(), result: String::new(), code: None, ms: 1, account: None, prev: None };
+        let log = [
+            call("2026-11-30T10:00:00Z", "drive.file.list", "ALLOW"),
+            call("2026-12-01T10:00:00Z", "drive.file.list", "ALLOW"),
+            call("2026-12-01T10:00:00Z", "drive.file.copy.create", "ALLOW"),
+            call("2026-12-01T10:00:00Z", "drive.file.permissions.create", "ALLOW"),
+            call("2026-12-01T10:00:00Z", "drive.file.copy.create", "BLOCK"),
+            call("2026-12-02T10:00:00Z", "swytchdrive.engine.intent.copy_batch", "ALLOW"),
+        ];
+        assert_eq!(used_for(&log, "2026-12"), [("copy", 2), ("look", 1), ("storage", 1)]);
+        assert!(used_for(&log, "2027-01").is_empty());
+    }
 
     #[test]
     fn calls_add_up_per_month_and_a_new_month_starts_at_zero() {

@@ -1,5 +1,5 @@
 // Swytchcode calls this month against the plan's limit (F-189): one small indicator, shown once
-// on each screen that spends calls. A click opens the details. Reading it spends no call.
+// on each screen that spends calls: a circle that fills up. A click opens the details. Reading it spends no call.
 import { invoke } from "./vendor/tauri/core.js";
 import { el, n, listen } from "./ui.js";
 import { t, plural } from "./strings.js";
@@ -60,12 +60,15 @@ export function usageMeter({ log = true } = {}) {
     const short = pct === null ? usageOf(now) : `${pct}%`;
     box.hidden = false;
     box.dataset.state = state;
-    btn.replaceChildren(pct === null ? "" : ring(pct), el("span", {}, t("usage.short", { value: short })));
+    btn.replaceChildren(ring(pct ?? 0));
+    btn.title = t("usage.short", { value: short });
     btn.setAttribute("aria-label", t("usage.label", { value: pct === null ? short : `${short}, ${usageOf(now)}` }));
+    const parts = now.used_for ?? [];
     pop.replaceChildren(el("div", { className: "usagehead" }, el("strong", {}, t("usage.title")), el("span", { className: "quiet" }, named(day(now.month, 0), { month: "long" }))),
       el("p", { className: "num" }, usageOf(now), pct === null ? "" : el("span", { className: "quiet" }, ` ${t("usage.left", { n: n(left(now)) })}`)),
       pct === null ? "" : el("div", { className: "track", ariaHidden: "true" }, el("div", { className: "fill", style: `width:${pct}%` })),
       state ? el("p", { className: state === "full" ? "bad" : "warn" }, t(state === "full" ? "usage.full" : "usage.near")) : "",
+      parts.length ? el("dl", { className: "compact", ariaLabel: t("usage.for") }, ...parts.map(([what, count]) => el("div", {}, el("dt", {}, t(`usage.for.${what}`)), el("dd", { className: "num" }, n(count))))) : "",
       el("p", { className: "quiet small" }, usageNote(now)), now.limit ? el("p", { className: "quiet small" }, t("usage.daily")) : "",
       log ? el("button", { type: "button", className: "flat link", "data-go": "calls" }, t("usage.log")) : "");
   };
