@@ -40,6 +40,24 @@ pub struct Settings {
     /// Scan also lists the shared drives the source account is a member of (F-214).
     #[serde(default)]
     pub shared_drives: bool,
+    /// The ChatGPT model Hermes uses. None: the one chosen with `hermes model`, or the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// How deeply the model thinks before it answers, one of [`THINKING`].
+    #[serde(default = "thinking")]
+    pub thinking: String,
+}
+
+/// Thinking levels every model we offer accepts.
+pub const THINKING: [&str; 4] = ["low", "medium", "high", "xhigh"];
+
+fn thinking() -> String {
+    "high".into()
+}
+
+/// A model name goes into the agent's own settings file: letters, digits and `._-` only.
+pub fn model_name(m: &str) -> bool {
+    !m.is_empty() && m.len() <= 64 && m.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
 fn none() -> String {
@@ -48,7 +66,7 @@ fn none() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { agent: none(), mode: Mode::Agentic, stored: false, private_names: false, shared_drives: false }
+        Settings { agent: none(), mode: Mode::Agentic, stored: false, private_names: false, shared_drives: false, model: None, thinking: thinking() }
     }
 }
 
@@ -64,7 +82,25 @@ impl Settings {
         let mode = serde_json::from_value(raw["mode"].clone()).unwrap_or_default();
         let private_names = raw["private_names"].as_bool().unwrap_or(false);
         let shared_drives = raw["shared_drives"].as_bool().unwrap_or(false);
-        Settings { agent, mode, stored: true, private_names, shared_drives }
+        let model = raw["model"].as_str().filter(|m| model_name(m)).map(str::to_owned);
+        let thinking = raw["thinking"].as_str().filter(|l| THINKING.contains(l)).map_or_else(thinking, str::to_owned);
+        Settings { agent, mode, stored: true, private_names, shared_drives, model, thinking }
+    }
+
+    /// The agent's model and how deeply it thinks. What is not given stays.
+    pub fn set_model(data: &Path, model: Option<&str>, thinking: Option<&str>) -> Result<Settings> {
+        let mut s = Settings::load(data);
+        if let Some(m) = model {
+            anyhow::ensure!(model_name(m), "that is not a model name");
+            s.model = Some(m.into());
+        }
+        if let Some(l) = thinking {
+            anyhow::ensure!(THINKING.contains(&l), "thinking is one of {}", THINKING.join(", "));
+            s.thinking = l.into();
+        }
+        s.stored = true;
+        s.save(data)?;
+        Ok(s)
     }
 
     /// Turn Private names on or off, keeping everything else.
@@ -119,6 +155,21 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_and_thinking_are_kept_and_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!((Settings::load(dir.path()).model, Settings::load(dir.path()).thinking.as_str()), (None, "high"));
+        Settings::set_model(dir.path(), Some("gpt-6.3-astra"), Some("xhigh")).unwrap();
+        Settings::update(dir.path(), Some("hermes"), None).unwrap();
+        let s = Settings::load(dir.path());
+        assert_eq!((s.model.as_deref(), s.thinking.as_str()), (Some("gpt-6.3-astra"), "xhigh"), "another setting must not reset them");
+        assert!(Settings::set_model(dir.path(), Some("a\nb: c"), None).is_err());
+        assert!(Settings::set_model(dir.path(), None, Some("endless")).is_err());
+        std::fs::write(path(dir.path()), r#"{"model":"$(x)","thinking":"endless"}"#).unwrap();
+        let s = Settings::load(dir.path());
+        assert_eq!((s.model, s.thinking.as_str()), (None, "high"));
+    }
 
     #[test]
     fn defaults_until_saved_then_kept() {
