@@ -4,6 +4,9 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-243 | 2026-12-26 | The usage indicator read as a badge, and did not say what had used the calls | Maintainer |
+| F-242 | 2026-12-26 | The agent always thought at medium depth, and a level set by hand was lost at the next start | Maintainer asked for the full strength of the model |
+| F-241 | 2026-12-26 | The agent rarely asked what kind of move the person wanted, and suggested nothing | Maintainer |
 | F-240 | 2026-12-24 | An image build failed twice, because the base image registry kept refusing for more than half an hour | Image check of the pull request for F-237 |
 | F-239 | 2026-12-24 | During a storage copy the count of Swytchcode calls stood still, and the chat had no link to the storage plan | Rehearsal of the first real storage run |
 | F-238 | 2026-12-24 | A blocked call showed swy's log lines instead of the policy's words, and a speed policy was never waited out | Rehearsal of the first real storage run |
@@ -274,6 +277,27 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 **F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
+
+### F-243 · Only a circle for the usage
+
+- **Fix.** The indicator is a circle that fills up. Its number is in the tooltip and its accessible name. The card also says what this computer's calls were for, from the call log.
+- **Regression check.** `usage::tests::calls_are_counted_by_what_they_were_for_this_month` and `tests/desktop_smoke.py`.
+
+### F-242 · The agent's model and thinking are settings
+
+- **Cause.** SwytchDrive writes Hermes' settings again at every start, and never wrote a thinking level. Hermes then uses medium.
+- **Fix.** Settings, under Agent, has the model and the thinking level. Both are kept in `settings.json` and written at each start. The level is high unless changed. A model name is checked before it goes into the file, and a choice adds no tools.
+- **Not covered.** Which models a ChatGPT plan offers. The person sees that only when the agent answers or refuses.
+- **Regression check.** `settings::tests::model_and_thinking_are_kept_and_checked`, the profile test in `assistant_setup.rs`, `tests/desktop_smoke.py`.
+- **Lesson.** A file we write for another program must hold every setting that matters, or its default wins without a word.
+
+### F-241 · The app knows the next question
+
+- **Cause.** The agent's instructions spoke of one Drive move and listed tool names. Asking for the kind of move was a remark on one tool, and nothing looked at a scan as a whole.
+- **Fix.** `next_step` works out in the app what a move still needs and answers with one form, tool or sentence. `study_source` counts what is in the scan. The instructions say how to work, when to ask and when to decide. The chat sends up to 60 messages, within 60,000 characters, instead of 20 of 4,000.
+- **Safety.** Both tools only read. Private names holds for both. An account form takes a known service and no other option.
+- **Regression check.** `mcp::guide::tests`, `agent::tests::the_agent_is_told_only_about_tools_it_has`, `tests/e2e.sh`, `tests/agent_redteam.py`, `tests/desktop_smoke.py`.
+- **Lesson.** Put the order of the questions in the app, not in the prompt. Then it holds for any model.
 
 ### F-240 · The second image build uses another registry
 
