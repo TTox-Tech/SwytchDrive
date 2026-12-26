@@ -119,6 +119,8 @@ fn short(tool: &str) -> &str {
 pub fn title(tool: &str) -> Option<&'static str> {
     Some(match short(tool) {
         "list_setups" => "Look at what is set up",
+        "next_step" => "Work out the next step",
+        "study_source" => "Study what is there",
         "ask_person" => "Ask you a question",
         "status" => "Check the current state",
         "check_accounts" => "Check both accounts",
@@ -172,6 +174,7 @@ fn outcome(name: &str, v: &Value) -> Option<String> {
     match name {
         "scan_source" | "job_status" | "verify" | "cancel_job" => task(),
         "list_folder" => Some(count(len("rows")?, "item")),
+        "study_source" => Some(format!("{}, {}", count(num(&v["all"], "files")?, "file"), crate::human_bytes(num(&v["all"], "bytes")?))),
         "draft_copy_plan" => plan(&v["plan"]),
         "plan_from_spec" => plan(if v["plan"].is_object() { &v["plan"] } else { &v["objects_plan"] }),
         "status" => {

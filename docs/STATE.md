@@ -1,8 +1,10 @@
 # Current state
 
-Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-24.
+Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-26.
 
 ## Where we are
+
+26 December 2026. The agent asks and suggests (F-241). `next_step` gives it the next question of a move with a ready form, and the account form opens on the service in question. `study_source` puts a finished Drive scan in numbers: biggest folders, old files, exact duplicates, other people's files. The agent has a longer brief and more of the chat. Settings has the model and how deeply it thinks, high unless changed (F-242). The usage indicator is only a circle, and its card says what the calls were for (F-243). What the agent may do has not grown: both new tools only read. Verified with the Rust tests, `tests/e2e.sh`, `tests/agent_redteam.py`, `tests/agent_conformance.py` (built-in agent) and the desktop smoke test (Chromium, mocked IPC). Not verified: a real Hermes with these tools, GPT-6.3 Astra through a ChatGPT plan, Hermes v0.21.5 with that model, the native window. Not built: the same study for storage.
 
 24 December 2026, evening. The README and the design pages say what the engine does: SwytchDrive makes Swytchcode calls, and Swytchcode decides and makes the Drive and Gmail calls through its own integration. For object storage Swytchcode allows or blocks the batch and the copy engine moves the bytes. The README opens with one move from start to finish. Three new clips show the app's real window with sample data (Chromium, mocked IPC) in 3D: a move from the chat to the check, two refused requests, and the layers. The recorded terminal run stays, folded. A new chat suggests a storage move first. Verified with `tests/docs_match.py` and the desktop smoke test. Not verified: a real bucket.
 

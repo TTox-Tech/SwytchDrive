@@ -212,14 +212,15 @@ async function connectGoogle(side, email, out) {
 
 /**
  * The whole account block. `saved` is the list of saved endpoints; `fresh` offers only a new account,
- * and `email` starts it as that Google account. Returns { view, submit },
+ * and `email` starts it as that Google account. `type` offers only the saved accounts of that service and
+ * starts a new one as that. Returns { view, submit },
  * where submit(out) does the connect or save and returns the line for the agent, or throws.
  */
-export function accountField(side, saved, { fresh: newOnly = false, email = "" } = {}) {
+export function accountField(side, saved, { fresh: newOnly = false, email = "", type: service = "" } = {}) {
   const existing = [];
   let place = null;
-  if (S.accounts[side] && !newOnly) existing.push([`google:${S.accounts[side].email}`, `Google Drive · ${S.accounts[side].email}`]);
-  for (const e of saved) existing.push([`endpoint:${e.name}`, `${typeName(e.kind)} · ${e.name}${e.bucket ? ` (${e.bucket}${e.region && e.region !== "auto" ? `, ${e.region}` : ""})` : ""}`]);
+  if (S.accounts[side] && !newOnly && (!service || service === "google")) existing.push([`google:${S.accounts[side].email}`, `Google Drive · ${S.accounts[side].email}`]);
+  for (const e of saved) if (!service || e.kind === service) existing.push([`endpoint:${e.name}`, `${typeName(e.kind)} · ${e.name}${e.bucket ? ` (${e.bucket}${e.region && e.region !== "auto" ? `, ${e.region}` : ""})` : ""}`]);
 
   const fresh = el("div", { className: "askgroup" });
   const type = select(t("acct.chooseType"), TYPES.map(([id, label, soon]) => [id, label, soon]));
@@ -228,7 +229,8 @@ export function accountField(side, saved, { fresh: newOnly = false, email = "" }
   const fields = el("div", { className: "askgroup" });
   type.onchange = () => { current = providerFields(type.value, side); fields.replaceChildren(...current.view); };
   fresh.append(typeRow, fields);
-  if (email) { type.value = "google"; type.onchange(); current.email.value = email; }
+  if (email || service) { type.value = email ? "google" : service; type.onchange(); }
+  if (email) current.email.value = email;
 
   let mode = null, pick = null;
   const view = el("div", { className: "askgroup" });

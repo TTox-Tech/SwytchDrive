@@ -144,7 +144,7 @@ Limits, endpoint files and every setting: [object storage guide](docs/OBJECT-STO
 
 ## Agents
 
-SwytchDrive ships no model. It connects to the agent you choose and gives it a fixed set of 18 tools over MCP. For a storage move the agent checks what is set up, saves the move and builds the plan. You start the copy from the plan.
+SwytchDrive ships no model. It connects to the agent you choose and gives it a fixed set of 20 tools over MCP. The app tells the agent what a move still needs, so it asks one question at a time and opens the right account form. After a scan of a Google Drive it can suggest what to leave out, with numbers. For a storage move the agent checks what is set up, saves the move and builds the plan. You start the copy from the plan.
 
 <p align="center">
   <img src="docs/screenshots/app-chat-storage.png" alt="Chat: a request to copy a folder between two storage accounts, the agent's three steps, and a link to the plan" width="800">

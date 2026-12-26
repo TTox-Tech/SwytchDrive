@@ -50,6 +50,7 @@ with sync_playwright() as pl:
       if(name==='hermes_status') return {...window.hermes};
       // The app's settings.json, kept in sessionStorage like the chats.
       if(name==='app_settings') return JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic","stored":false}');
+      if(name==='save_agent_model') { window.modelSaved=opts; if(opts.model) window.hermes.model=opts.model; if(opts.thinking) window.hermes.thinking=opts.thinking; return {}; }
       if(name==='save_shared_drives') { window.sharedDrives = opts.on; return {agent:'none',mode:'manual',shared_drives:opts.on}; }
       if(name==='save_private_names') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {...cur, private_names: opts.on, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.privateNames = opts.on; return next; }
       if(name==='save_app_settings') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {agent: opts.agent ?? cur.agent, mode: opts.mode ?? cur.mode, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.savedSettings = next; return next; }
@@ -577,15 +578,18 @@ with sync_playwright() as pl:
     page.get_by_role("button", name="Stop", exact=True).click()
     # F-189: the usage indicator is in one place, says the number in words, and warns near the limit.
     assert page.locator(".usage").count() == 1
-    page.locator(".composer .usage").get_by_text("Swytchcode 40 calls", exact=True).wait_for()
-    page.evaluate("window.usage={month:'2026-12', used:850, limit:1000, plan:'Free', here:40, reached:false}; events['agent-files'].forEach(f => f({}))")
+    # Only a circle: its numbers are in the name, the tooltip and the card.
     meter = page.locator(".composer .usage > button")
-    meter.get_by_text("Swytchcode 85%", exact=True).wait_for()
+    meter.locator("svg").wait_for()
+    assert meter.inner_text() == "" and meter.get_attribute("title") == "Swytchcode calls: 40 calls"
+    page.evaluate("window.usage={month:'2026-12', used:850, limit:1000, plan:'Free', here:40, reached:false, used_for:[['copy',30],['look',10]]}; events['agent-files'].forEach(f => f({}))")
+    page.wait_for_function("document.querySelector('.composer .usage > button').title === 'Swytchcode calls: 85%'")
     assert meter.get_attribute("aria-label") == "Swytchcode 85%, 850 of 1,000 calls this month. Show details"
     meter.click()
     pop = page.locator(".usagepop")
     pop.get_by_text("Free plan. 40 from this computer. Starts again on 1 January.", exact=True).wait_for()
     pop.get_by_text("Close to the limit.", exact=False).wait_for()
+    assert pop.locator("dl > div").all_inner_texts() == ["Copying and sharing\n30", "Scanning and checking\n10"]
     inside = pop.bounding_box()
     assert inside["x"] >= 0 and inside["y"] >= 0 and inside["y"] + inside["height"] <= meter.bounding_box()["y"], inside
     page.keyboard.press("Escape")
@@ -862,6 +866,12 @@ with sync_playwright() as pl:
     form.get_by_role("button", name="Send answer").click()
     page.wait_for_function("window.chatArgs.history.some(m=>m[1].includes('Google Drive · a2@example.org (connected)'))")
     page.evaluate("window.retry=null; import('/js/state.js').then(m=>{m.S.accounts.source=window.keptAccounts.source; m.S.accounts.dest=window.keptAccounts.dest})")
+    # The agent knows the service already: the form opens on it and leaves other services out.
+    page.evaluate("window.askReq={question:'Which Cloudflare R2 account should I copy to?',at:'t5',fields:[{id:'dest_account',label:'Destination',kind:'dest_account',options:['r2']}]}")
+    page.get_by_label("Message the agent").fill("to r2")
+    page.get_by_label("Message the agent").press("Enter")
+    page.wait_for_function("document.querySelector('.askform select')?.value === 'r2'")
+    assert not form.get_by_text("Amazon S3 · archive", exact=False).count() and form.get_by_label("Account ID").count()
     # Skip clears the form and sends nothing.
     page.evaluate("window.askReq={question:'Anything else?',at:'t3',fields:[{id:'x',label:'Note',kind:'text',options:[]}]}")
     sent = page.evaluate("window.chatArgs.history.length")
@@ -1113,6 +1123,14 @@ with sync_playwright() as pl:
     # The agent's own program: test it, forget its key, and never keep a typed key in the page.
     page.evaluate("window.hermes={...window.hermes, running:true}")
     page.evaluate(tab, "assistant")
+    # The model and how deeply it thinks are picked here, and a running agent restarts with them.
+    page.evaluate("window.hermes={...window.hermes, signed_in:'app', gemini:false, model:'gpt-6.1-sol', thinking:'high'}; window.stopped=null; import('/js/app.js').then(a=>a.go('settings',{focus:false}))")
+    setrow("Thinking").get_by_role("combobox").select_option("xhigh")
+    page.wait_for_function("window.modelSaved?.thinking === 'xhigh' && window.stopped === true")
+    page.wait_for_function("!document.querySelector('select[aria-label=Model]')?.disabled")
+    setrow("Model").get_by_role("combobox").select_option("gpt-6.3-astra")
+    page.wait_for_function("window.modelSaved?.model === 'gpt-6.3-astra' && document.querySelector('select[aria-label=Model]')?.value === 'gpt-6.3-astra'")
+    assert setrow("Thinking").get_by_role("combobox").input_value() == "xhigh"
     press("Setup", setrow("Agent"))
     press("Test", setrow("Local connection"))
     page.get_by_text("The agent answered.").wait_for()

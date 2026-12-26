@@ -23,6 +23,12 @@ pub async fn save_app_settings(app: tauri::AppHandle, agent: Option<String>, mod
     .await
 }
 
+/// The agent's model and how deeply it thinks. Hermes reads both when it starts.
+#[tauri::command]
+pub async fn save_agent_model(model: Option<String>, thinking: Option<String>) -> R<Settings> {
+    blocking(move || Settings::set_model(&ctx()?.data_dir, model.as_deref(), thinking.as_deref()).map_err(e)).await
+}
+
 /// Private names (SE-7). Takes effect on the agent's next tool call; no restart needed.
 /// Whether the next scan lists shared drives too (F-214).
 #[tauri::command]
