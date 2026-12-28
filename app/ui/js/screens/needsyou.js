@@ -4,6 +4,7 @@ import { el, button, call, quiet, busy, table, dialog, n } from "../ui.js";
 import { S } from "../state.js";
 import { go, refreshChrome } from "../app.js";
 import { splitPath, statusChip } from "./move.js";
+import { showProblem } from "../problem.js";
 import { t, plural } from "../strings.js";
 
 const rowsOf = rows => rows.map(r => { const [name, folder] = splitPath(r.path); return [{ name }, { note: folder }, r]; });
@@ -47,7 +48,7 @@ function ownerCard(rv) {
         d.close();
         out.textContent = plural("needs.accepted", done, { n: n(done) });
         setTimeout(() => out.isConnected && go("move", { focus: false }), 1500);
-      } catch (e) { d.close(); out.textContent = String(e); }
+      } catch (e) { d.close(); showProblem(out, e); }
     }), { primary: true });
     const d = dialog({ title: plural("needs.acceptTitle", k, { n: n(k), to: rv.actor }), body: [el("p", {}, plural("needs.acceptText", k, { n: n(k), to: rv.actor, from: rv.source })), el("p", { className: "quiet" }, t("needs.notNowText", { from: rv.source }))],
       actions: [button(t("needs.notNow"), () => d.close()), yes] });

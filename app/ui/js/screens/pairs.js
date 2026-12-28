@@ -5,6 +5,7 @@ import { S } from "../state.js";
 import { go } from "../app.js";
 import { addAccount } from "../addaccount.js";
 import { freshAccount } from "../movedraft.js";
+import { problem, showProblem } from "../problem.js";
 import { t } from "../strings.js";
 
 const EMAIL = /^[^@\s]+@[^@\s]+$/;
@@ -49,7 +50,7 @@ function fromCsv() {
       d.close();
       await go("pairs", { focus: false });
       added(r);
-    } catch (e) { out.textContent = String(e); }
+    } catch (e) { showProblem(out, e); }
   }), { primary: true, disabled: true });
   file.onchange = () => { add.disabled = !file.files.length; };
   const d = dialog({ title: t("pairs.csv"), body: [el("p", {}, t("pairs.csvText")), el("pre", { className: "cmd" }, el("code", {}, "asha@old.example,asha@new.example\nravi@old.example,ravi@new.example,Ravi")), file, out],
@@ -71,7 +72,7 @@ export default {
       const [to, toRow] = field("connect.to", pair.dest, { type: "email", maxLength: 254 });
       const out = el("p", { role: "status", className: "small bad" });
       const store = (next, at = index) => async ev => busy(ev.currentTarget, async () => {
-        try { await save(at, next()); d.close(); } catch (e) { out.textContent = String(e); }
+        try { await save(at, next()); d.close(); } catch (e) { showProblem(out, e); }
       });
       const typed = () => {
         const next = { name: name.value.trim(), source: from.value.trim(), dest: to.value.trim(), archived: false };
@@ -102,6 +103,6 @@ export default {
     }), t("nav.pairs"))), el("p", { className: "quiet small" }, live.length > 1 ? t("pairs.many") : t("pairs.note")));
     const cells = ([pair], ...last) => [last[0], { note: pair.source }, { note: pair.dest }, last[1]], heads = [t("accounts.name"), t("connect.from"), t("connect.to"), ""];
     if (old.length) main.append(el("details", { className: "stay" }, el("summary", {}, t("pairs.archived")), el("div", { className: "plain" }, table(heads, old.map(x => cells(x, x[0].name,
-      button(t("pairs.restore"), ev => busy(ev.currentTarget, () => save(x[1], { ...x[0], archived: false }).catch(e => say(String(e), true)))))), t("pairs.archived")))));
+      button(t("pairs.restore"), ev => busy(ev.currentTarget, () => save(x[1], { ...x[0], archived: false }).catch(e => say(problem(e), true)))))), t("pairs.archived")))));
   },
 };

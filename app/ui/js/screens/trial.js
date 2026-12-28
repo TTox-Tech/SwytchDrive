@@ -4,6 +4,7 @@ import { S } from "../state.js";
 import { go, currentScreen } from "../app.js";
 import { jobName, splitPath, statusChip } from "./move.js";
 import { alertBox } from "./plan.js";
+import { problem, problemCell } from "../problem.js";
 import { t } from "../strings.js";
 
 export const TRY = 20;
@@ -34,12 +35,12 @@ export async function trialPage(main, failure, again) {
     paint(S.progress ?? v.progress);
     return;
   }
-  main.append(head(jobName(v)), failure ? alertBox("bad", t("move.stopped"), failure, button(t("move.tryAgain"), again))
+  main.append(head(jobName(v)), failure ? alertBox("bad", t("move.stopped"), problem(failure), button(t("move.tryAgain"), again))
     : right === total ? alertBox("ok", t("try.right", { n: n(total) }), t("try.rightText", { to: v.dest }), full)
       : wrong ? alertBox("bad", t("try.wrong", { n: n(total - right), total: n(total) }), t("try.wrongText"), button(t("try.change"), () => go("plan")), full)
         : alertBox("pending", t("try.paused"), t("try.pausedText", { done: n(right), total: n(total) }), button(t("try.goOn"), again, { primary: true })));
   if (total) main.append(el("div", { className: "plain" }, table([t("scan.name"), t("move.folder"), `#${t("scan.size")}`, t("verify.result")], v.rows.map(r => {
     const [name, folder] = splitPath(r.path);
-    return [{ name }, { note: folder }, { num: r.size }, r.status === "verified" ? statusChip("verified", words(r)) : r.note ? { note: r.note } : statusChip(r.status)];
+    return [{ name }, { note: folder }, { num: r.size }, r.status === "verified" ? statusChip("verified", words(r)) : r.note ? { note: problemCell(r.note) } : statusChip(r.status)];
   }), t("try.list"))));
 }

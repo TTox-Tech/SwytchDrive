@@ -1,5 +1,7 @@
 """UI regression test. From repo root run python3 tests/desktop_smoke.py with Playwright and Chromium."""
+import json
 import os
+import re
 from random import Random
 from pathlib import Path
 from shutil import which
@@ -7,6 +9,9 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 root = Path("app/ui").resolve()
+# docs/ERRORS.md has the app's own catalogue (a Rust test keeps the two the same).
+codes = [dict(zip(("code", "title", "fix"), row)) for row in re.findall(r"^\| (E-\d+) \| (.+?) \| (.+?) \|$", Path("docs/ERRORS.md").read_text(), re.M)]
+coded = lambda code, raw: f"{raw}\n{code}: {next(c['fix'] for c in codes if c['code'] == code)}"
 
 def route(request):
     file = (root / urlsplit(request.request.url).path.lstrip("/")).resolve()
@@ -22,6 +27,7 @@ with sync_playwright() as pl:
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_default_timeout(5000)
     page.route("**/*", route)
+    page.add_init_script(f"window.errorCodes = {json.dumps(codes)}")
     page.add_init_script("""
     window.queue = []; window.events = {};
     window.notes = [];
@@ -49,6 +55,7 @@ with sync_playwright() as pl:
       if(name==='hermes_sign_in') {window.loginRequested=true; window.hermes.signed_in='app'; return null;}
       if(name==='hermes_status') return {...window.hermes};
       // The app's settings.json, kept in sessionStorage like the chats.
+      if(name==='error_codes') return window.errorCodes;
       if(name==='app_settings') return JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic","stored":false}');
       if(name==='save_shared_drives') { window.sharedDrives = opts.on; return {agent:'none',mode:'manual',shared_drives:opts.on}; }
       if(name==='save_private_names') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {...cur, private_names: opts.on, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.privateNames = opts.on; return next; }
@@ -257,6 +264,9 @@ with sync_playwright() as pl:
     def press(name, where=page):
         where.get_by_role("button", name=name, exact=True).click()
     popup = page.locator("dialog")
+    def shot(name):
+        if os.environ.get("SMOKE_SHOTS"):
+            page.screenshot(path=os.path.join(os.environ["SMOKE_SHOTS"], f"{name}.png"))
     visit("pairs")
     press("New pair")
     popup.get_by_label("Name").fill("Home")
@@ -320,6 +330,7 @@ with sync_playwright() as pl:
         page.evaluate("e => window.connectError = e", error)
         press("Add", popup)
         popup.get_by_text(shown, exact=False).wait_for()
+        assert ("(E-112)" in popup.inner_text()) == ("E-112" in error)
     # F-234: the workspace can be chosen right there.
     page.evaluate("window.connectError = 'No Swytchcode workspace is chosen for this account.'")
     press("Add", popup)
@@ -1774,6 +1785,48 @@ with sync_playwright() as pl:
     page.evaluate("window.cleanup.groups=[{id:'TR-03',folder:'Photos',review:'R3',files:[{source:'s1',dest:'d1',path:'Photos/pic1.jpg',md5:'0f'}]}]")
     assert not errors, errors
     print("PASS Move lists items and their details, Needs you takes both decisions, clean up asks for each group")
+    # F-244: an error is a title, what to do and a code. The original text waits behind Details.
+    raw = "swy exec drive.files.copy: Google returned HTTP 403: insufficientFilePermissions"
+    page.evaluate("""raw => import('/js/state.js').then(m => { m.S.running = true; window.jobRows[1].note = raw;
+      return import('/js/app.js').then(a => a.go('move')); })""", coded("E-107", raw))
+    page.evaluate("raw => events.failed.forEach(fn => fn({payload: raw}))", coded("E-107", raw))
+    stopped = page.locator("#main .problem")
+    stopped.get_by_text("Google refused access", exact=True).wait_for()
+    assert stopped.get_by_text("E-107", exact=True).is_visible() and not stopped.get_by_text(raw).is_visible()
+    shot("error-move")
+    stopped.get_by_text("Details", exact=True).click()
+    assert stopped.get_by_text(raw).is_visible()
+    shot("error-move-details")
+    page.get_by_role("button", name="Failed", exact=True).click()
+    page.locator("#ledger").get_by_text("Google refused access (E-107)", exact=True).wait_for()
+    page.locator("#ledger").get_by_role("button", name="plan <b>x.docx").click()
+    assert popup.get_by_text("E-107", exact=True).is_visible() and not popup.get_by_text(raw).is_visible()
+    page.keyboard.press("Escape")
+    # A toast has the same parts and stays while its details are open. A plain message is only itself.
+    page.evaluate("e => import('/js/ui.js').then(u => import('/js/problem.js').then(p => u.say(p.problem(e), true)))", coded("E-900", "reading job.db: <b>invalid</b> type"))
+    toast = page.locator("#live")
+    toast.get_by_text("Unexpected error", exact=True).wait_for()
+    assert not toast.get_by_text("invalid", exact=False).is_visible()
+    toast.get_by_text("Details", exact=True).click()
+    assert toast.locator("pre").inner_text() == "reading job.db: <b>invalid</b> type"
+    page.wait_for_timeout(6300)
+    assert toast.locator("pre").is_visible()
+    page.evaluate("import('/js/ui.js').then(u => import('/js/problem.js').then(p => u.say(p.problem('region is required for this provider'), true)))")
+    assert toast.inner_text() == "Region is required for this provider" and not toast.locator("details").count()
+    # Every code is listed in Settings, and can be found by number or word.
+    page.evaluate(tab, "device")
+    press("View", setrow("Error codes"))
+    listed = page.locator("#main tbody tr")
+    listed.first.wait_for()
+    assert "`" not in page.locator("#main tbody").inner_text()
+    assert listed.count() == len(codes) >= 57
+    shot("error-codes")
+    page.get_by_label("Find a code or a word").fill("e-204")
+    assert listed.count() == 1 and "Not enough space" in listed.first.inner_text()
+    page.get_by_label("Find a code or a word").fill("nothing like this")
+    page.get_by_text("No code matches.", exact=True).wait_for()
+    assert not errors, errors
+    print("PASS errors: title, fix and code first, original text behind Details, the list in Settings")
     # UX-8: axe-core (pinned in tests/vendor) checks WCAG 2.2 A and AA on every screen, in the
     # Agentic and Manual views, at 1280 px and at 640 px (what 200% zoom gives a 1280 px window),
     # and on the shortcuts dialog. Any violation fails the run.
@@ -1793,6 +1846,10 @@ with sync_playwright() as pl:
                 page.evaluate(f"import('/js/app.js').then(a => a.go('{screen}'))")
                 page.locator("#main h1").first.wait_for()
                 found += a11y(f"{screen} {view} {width}px")
+            page.evaluate(tab, "device")
+            press("View", setrow("Error codes"))
+            page.locator("#main tbody tr").first.wait_for()
+            found += a11y(f"error codes {view} {width}px")
     page.set_viewport_size({"width": 1280, "height": 800})
     page.locator("#main").focus()
     page.keyboard.press("?")

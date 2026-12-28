@@ -5,6 +5,7 @@ import { S } from "../state.js";
 import { go } from "../app.js";
 import { alertBox } from "./plan.js";
 import { splitPath } from "./move.js";
+import { showProblem } from "../problem.js";
 import { t, plural } from "../strings.js";
 
 let picked = null, report = null;
@@ -36,13 +37,13 @@ export default {
     picked = g.review;
     const keep = button(t("cleanup.keep"), ev => busy(ev.currentTarget, async () => {
       try { const kept = await call("cleanup_keep", { review: g.review }); status.textContent = plural("cleanup.keptNow", kept, { n: n(kept) }); picked = null; setTimeout(() => status.isConnected && render(), 800); }
-      catch (e) { status.textContent = String(e); }
+      catch (e) { showProblem(status, e); }
     }));
     const trash = button(t("cleanup.trash"), () => {
       const yes = button(plural("cleanup.trashN", k, { n: n(k) }), ev => busy(ev.currentTarget, async () => {
         status.textContent = t("cleanup.moving");
         try { report = await call("cleanup_trash", { review: g.review }); d.close(); picked = null; render(); }
-        catch (e) { d.close(); status.textContent = String(e); }
+        catch (e) { d.close(); showProblem(status, e); }
       }), { primary: true });
       const d = dialog({ title: plural("cleanup.trashTitle", k, { n: n(k) }), body: [el("p", {}, t("cleanup.trashText", { from: ci.source })), el("p", { className: "quiet" }, t("cleanup.trashNote"))], actions: [button(t("plan.cancel"), () => d.close()), yes] });
     }, { primary: true, disabled: S.running });

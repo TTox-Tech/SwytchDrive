@@ -3,6 +3,7 @@
 import { el, button, dialog, quiet, n } from "../ui.js";
 import { S } from "../state.js";
 import { D, filtered } from "../movedraft.js";
+import { problem } from "../problem.js";
 import { t, plural } from "../strings.js";
 
 const TYPES = ["documents", "photos", "video", "audio", "archives", "other"];
@@ -31,10 +32,10 @@ export function whichFiles(rerender) {
         const m = await quiet("filter_count", { select: [...S.picked], filter: want });
         text = plural("filter.count", m.items, { n: n(m.items), size: m.size, of: n(m.of) });
         ok = m.items > 0;
-      } catch (e) { text = String(e); }
+      } catch (e) { text = problem(e); }
     }
     if (mine !== turn) return;  // a newer choice is being counted
-    count.textContent = text;
+    count.replaceChildren(text);
     save.disabled = !ok;
   };
   const close = value => { D.filter = value; S.plan = null; d.close(); rerender(); };

@@ -6,6 +6,7 @@ import { go } from "../app.js";
 import { FIELDS, blankRule, validRule, sameName, sameRule, decide, saveRule, forgetRule, turnOn, turnOff } from "../rules.js";
 import { movable } from "../movedraft.js";
 import { splitPath } from "./move.js";
+import { showProblem } from "../problem.js";
 import { t, plural } from "../strings.js";
 
 const back = () => go("rules");
@@ -45,7 +46,7 @@ export const rule = {
       const now = { ...draft, name: draft.name.trim(), folder: draft.folder.trim() };
       if (!validRule(now)) { error.textContent = t("rule.nameFirst"); name.focus(); return; }
       if (library.active.some(r => sameName(r, now) && !(original && sameRule(r, original)))) { error.textContent = t("rule.nameTaken"); name.focus(); return; }
-      try { await run(now); } catch (e) { error.textContent = String(e); }
+      try { await run(now); } catch (e) { showProblem(error, e); }
     };
     const save = button(t("rule.saveDraft"), ev => busy(ev.currentTarget, () => ready(async now => { await saveRule(now, library); say(t(original ? "rule.savedOn" : "rule.saved")); back(); })), { disabled: !library });
     const on = button(t(original ? "rule.saveChanges" : "rule.saveOn"), () => ready(now => { turnOn(now, library, back, { replaces: original, matches }); }), { primary: true, disabled: !library || S.running });

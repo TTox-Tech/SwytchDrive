@@ -9,6 +9,7 @@ import { TRY } from "./trial.js";
 import { confirmStorage, storageStatus, size } from "./storage.js";
 import { H, NONE, inWords, isSet, saveHours } from "../hours.js";
 import { callsLeft } from "../usage.js";
+import { problem } from "../problem.js";
 import { t, plural } from "../strings.js";
 
 let built = null;  // storage plan last built, with the spec hash it came from
@@ -168,7 +169,7 @@ async function storagePlan(main, rerender, opts) {
     if (built?.spec !== v.hash) built = { spec: v.hash, plan: await quiet("objects_plan_from_spec", { hash: v.hash }) };
     p = built.plan;
   } catch (e) {
-    wait.replaceWith(notice(String(e), "error", button(t("plan.again"), rerender)));
+    wait.replaceWith(notice(problem(e), "error", button(t("plan.again"), rerender)));
     return;
   }
   if (!main.isConnected) return;
@@ -207,7 +208,7 @@ export default {
       p = large ? await quiet("plan", { select: [...S.picked], copy: S.mode === "copy", per: S.per, ownedOnly: D.ownedOnly, filter: filtered() ? D.filter : null })
         : await quiet("plan_from_spec", { hash: (await quiet("spec_save", { spec, save: true })).hash, changes: !!opts.changes });
     } catch (e) {
-      if (main.isConnected) main.replaceChildren(head(moveName()), notice(String(e), "error", button(t("plan.chooseAgain"), () => go("inventory")), button(t("plan.again"), rerender)), large ? "" : options(rerender));
+      if (main.isConnected) main.replaceChildren(head(moveName()), notice(problem(e), "error", button(t("plan.chooseAgain"), () => go("inventory")), button(t("plan.again"), rerender)), large ? "" : options(rerender));
       return;
     }
     if (!main.isConnected) return;

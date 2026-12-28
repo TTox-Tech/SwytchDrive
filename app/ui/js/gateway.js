@@ -2,6 +2,7 @@
 // result of one agent is ever shown for the other, and a typed key leaves the page once it is saved.
 import { el, button, chip, quiet, busy, confirm, listen } from "./ui.js";
 import { S, setMode } from "./state.js";
+import { showProblem } from "./problem.js";
 import { t } from "./strings.js";
 
 export const AGENTS = { hermes: "Hermes", openclaw: "OpenClaw" };
@@ -103,7 +104,7 @@ export function connectAgent(which) {
   const key = secret(t("agent.key"));
   const step = (label, run, opts) => button(label, ev => busy(ev.currentTarget, async () => {
     out.textContent = "";
-    try { await run(); await refresh(); out.textContent = ""; } catch (e) { out.textContent = String(e); }
+    try { await run(); await refresh(); out.textContent = ""; } catch (e) { showProblem(out, e); }
   }), opts);
   const install = () => step(t("agent.install", { name }), () => { out.textContent = t("agent.installing"); return installAgent(which); });
   const refresh = async () => {
