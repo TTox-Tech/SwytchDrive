@@ -47,9 +47,8 @@ fn main() {
 }
 
 fn errors(code: Option<&str>) -> Result<()> {
-    use swytchdrive_core::errors::CATALOGUE;
     let want = code.map(|c| c.trim().to_ascii_uppercase());
-    let list: Vec<_> = CATALOGUE.iter().filter(|e| want.as_deref().is_none_or(|w| e.code == w)).collect();
+    let list: Vec<_> = swytchdrive_core::errors::all().filter(|e| want.as_deref().is_none_or(|w| e.code == w)).collect();
     anyhow::ensure!(!list.is_empty(), "No error code {}. Run `swytchdrive errors` for the list.", code.unwrap_or_default());
     for e in list {
         println!("{}  {}\n       {}", e.code, e.title, e.fix);

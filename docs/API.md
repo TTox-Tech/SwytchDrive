@@ -254,9 +254,9 @@ A stale `scan_id`, an unknown tool or a plan that changed after the request is r
 | CLI exit code | Meaning |
 |---|---|
 | 0 | Done, or paused with Ctrl-C (the job is saved; run `move` again to resume) |
-| 1 | Error, with a one-line message |
+| 1 | Error: the message, then a line with its code and the fix |
 
-Common messages:
+All codes are in [ERRORS.md](ERRORS.md). Desktop commands return the same text, and `error_codes` returns the list. Common messages:
 
 | Message | Cause | Fix |
 |---|---|---|
