@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-246 | 2026-12-28 | The security checks failed on every branch: a withdrawn crate, and a zbus vulnerability in code that is never built | CI on PR 124 |
 | F-240 | 2026-12-24 | An image build failed twice, because the base image registry kept refusing for more than half an hour | Image check of the pull request for F-237 |
 | F-239 | 2026-12-24 | During a storage copy the count of Swytchcode calls stood still, and the chat had no link to the storage plan | Rehearsal of the first real storage run |
 | F-238 | 2026-12-24 | A blocked call showed swy's log lines instead of the policy's words, and a speed policy was never waited out | Rehearsal of the first real storage run |
@@ -274,6 +275,15 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 **F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
+
+### F-246 · The keychain no longer brings zbus into the lockfiles
+
+- **Symptom.** `rustsec` and `osv` failed on every branch, with no dependency change of ours.
+- **Cause.** Two unrelated things. `field-offset` 0.3.6 (used by the GTK crates) was withdrawn from crates.io. RUSTSEC-2026-0724 was published for `zbus` 4.4.0. The `keyring` 3 crate lists zbus as an option we never turned on. It was not in any build, but Cargo writes unused options into the lockfile, and the scanner reads the lockfile.
+- **Fix.** `field-offset` is 0.3.8. `vault.rs` uses `keyring-core` with one store per system (Secret Service over libdbus, Windows Credential Manager, macOS Keychain) instead of `keyring`. These are the successors by the same authors. zbus and about 45 other crates left `Cargo.lock`. The three accepted "unmaintained" notices for zbus's helper crates are gone from `osv-scanner.toml`.
+- **Saved secrets.** The entries keep their names, so nobody has to sign in or enter a passphrase again: on Linux the attributes `service`, `username` and `target=default`, on Windows the target name `<name>.swytchdrive`, on macOS service and account.
+- **Regression check.** `tests/keychain.sh` starts a private GNOME Keyring, saves an entry the way `keyring` 3 did, then reads, changes and deletes it with our code and checks a new entry from outside. It runs in CI. By hand, the real `keyring` 3.6.3 wrote an entry that the new code opened, and read one the new code wrote. Not checked: KWallet, a real Windows or macOS keychain (names compared in the source, and the call compiles for both).
+- **Lesson.** An unused option of a dependency still counts in the lockfile. Prefer small crates that carry only what is built.
 
 ### F-240 · The second image build uses another registry
 
