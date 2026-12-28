@@ -113,6 +113,7 @@ with sync_playwright() as pl:
         window.chatArgs={...opts, history:c.messages.map(m=>[m.role,m.text])};
         window.stoppedChat = false; window.liveChat = c.id;
         const finish = reply => { if (window.stoppedChat) throw 'assistant stopped: you stopped this reply'; [d, c] = chatFor(c.id); if (!['CHECK_DRIVE','PREVIEW_COPY_ALL'].includes(reply)) c.messages.push(...(window.stepRows ?? []), {role:'assistant',text:reply,...(window.trace ? {trace:window.trace, took_ms:34000} : {})}); keep(d, c); return {chat:c.id, reply, trace:window.trace ?? [], took_ms:34000, keys_removed: sentText !== opts.text}; };
+        if(window.reply==='FAIL') { c.messages.pop(); keep(d, c); throw window.chatError; }
         if(window.reply==='LIMIT') { c.messages.pop(); keep(d, c); throw 'usage limit: the model provider refused more requests for now'; }
         if(window.reply==='HANG') return new Promise(r=>window.release=r).then(finish);
         return finish(window.reply);
@@ -478,6 +479,12 @@ with sync_playwright() as pl:
     move.get_by_text("1 item is waiting for you. The rest keeps going.", exact=True).wait_for()
     assert move.get_by_role("button", name="Pause", exact=True).is_visible()
     assert page.evaluate("location.hash") == "#/console"
+    # F-245: the fix of a timeout has the words "usage limit"; the chat must not read them as one.
+    page.evaluate("e => { window.chatError = e; window.reply = 'FAIL'; }", coded("E-402", "assistant timed out: no reply in time"))
+    page.get_by_label("Message the agent").fill("status?")
+    page.get_by_label("Message the agent").press("Enter")
+    page.get_by_text("did not reply in time. It may still be working, so look at the plan before you ask again. (E-402)", exact=False).wait_for()
+    assert not page.get_by_text("Your model has reached its limit").count()
     page.evaluate("window.reply='LIMIT'")
     page.get_by_label("Message the agent").fill("status?")
     page.get_by_label("Message the agent").press("Enter")

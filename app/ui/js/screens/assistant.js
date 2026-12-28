@@ -483,7 +483,7 @@ export function mountChat(host) {
       if (turn !== C.turn) return;
       C.history.pop();
       ask.value = text;
-      const why = String(e);
+      const why = reason(e);
       C.limited = why.includes("usage limit");
       C.offline = why.includes("assistant offline");
       C.status = C.limited || C.offline ? "" : withCode(why.includes("scan first") ? t("chat.scanFirst") : why.includes("move running") ? t("chat.moveRunning")
