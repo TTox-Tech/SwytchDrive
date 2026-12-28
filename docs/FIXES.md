@@ -6,6 +6,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 |---|---|---|---|
 | F-245 | 2026-12-28 | A slow agent was reported as a used-up limit, because the chat also read the words of the fix | Review for F-244 |
 | F-244 | 2026-12-28 | The window showed raw errors first, some without a code, and had no list of the codes | Maintainer |
+| F-246 | 2026-12-28 | The security checks failed on every branch: a withdrawn crate, and a zbus vulnerability in code that is never built | CI on PR 124 |
 | F-240 | 2026-12-24 | An image build failed twice, because the base image registry kept refusing for more than half an hour | Image check of the pull request for F-237 |
 | F-239 | 2026-12-24 | During a storage copy the count of Swytchcode calls stood still, and the chat had no link to the storage plan | Rehearsal of the first real storage run |
 | F-238 | 2026-12-24 | A blocked call showed swy's log lines instead of the policy's words, and a speed policy was never waited out | Rehearsal of the first real storage run |
@@ -292,6 +293,14 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 - **Fix.** `problem.js` draws every error: title, fix, code, and the original text behind Details with a Copy button. All commands and events pass through the catalogue. It has 24 more codes: 57 with E-900, which a raw error gets in the window when nobody has catalogued it. A message that is already a plain sentence stays as it is. Settings, This computer, Error codes lists them all with a search.
 - **Regression check.** `errors::tests` (a real message for the new groups, the table in ERRORS.md is the same as the catalogue), desktop smoke test block F-244 with axe, `tests/e2e.sh`.
 - **Lesson.** Decide once how an error looks. Many places that each print a string will each print it differently.
+### F-246 · The keychain no longer brings zbus into the lockfiles
+
+- **Symptom.** `rustsec` and `osv` failed on every branch, with no dependency change of ours.
+- **Cause.** Two unrelated things. `field-offset` 0.3.6 (used by the GTK crates) was withdrawn from crates.io. RUSTSEC-2026-0724 was published for `zbus` 4.4.0. The `keyring` 3 crate lists zbus as an option we never turned on. It was not in any build, but Cargo writes unused options into the lockfile, and the scanner reads the lockfile.
+- **Fix.** `field-offset` is 0.3.8. `vault.rs` uses `keyring-core` with one store per system (Secret Service over libdbus, Windows Credential Manager, macOS Keychain) instead of `keyring`. These are the successors by the same authors. zbus and about 45 other crates left `Cargo.lock`. The three accepted "unmaintained" notices for zbus's helper crates are gone from `osv-scanner.toml`.
+- **Saved secrets.** The entries keep their names, so nobody has to sign in or enter a passphrase again: on Linux the attributes `service`, `username` and `target=default`, on Windows the target name `<name>.swytchdrive`, on macOS service and account.
+- **Regression check.** `tests/keychain.sh` starts a private GNOME Keyring, saves an entry the way `keyring` 3 did, then reads, changes and deletes it with our code and checks a new entry from outside. It runs in CI. By hand, the real `keyring` 3.6.3 wrote an entry that the new code opened, and read one the new code wrote. Not checked: KWallet, a real Windows or macOS keychain (names compared in the source, and the call compiles for both).
+- **Lesson.** An unused option of a dependency still counts in the lockfile. Prefer small crates that carry only what is built.
 
 ### F-240 · The second image build uses another registry
 
