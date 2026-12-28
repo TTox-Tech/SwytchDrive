@@ -4,6 +4,8 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-245 | 2026-12-28 | A slow agent was reported as a used-up limit, because the chat also read the words of the fix | Review for F-244 |
+| F-244 | 2026-12-28 | The window showed raw errors first, some without a code, and had no list of the codes | Maintainer |
 | F-240 | 2026-12-24 | An image build failed twice, because the base image registry kept refusing for more than half an hour | Image check of the pull request for F-237 |
 | F-239 | 2026-12-24 | During a storage copy the count of Swytchcode calls stood still, and the chat had no link to the storage plan | Rehearsal of the first real storage run |
 | F-238 | 2026-12-24 | A blocked call showed swy's log lines instead of the policy's words, and a speed policy was never waited out | Rehearsal of the first real storage run |
@@ -274,6 +276,22 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 **F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
+
+### F-245 · A timeout looked like a used-up limit
+
+- **Symptom.** When the agent did not answer in time, the chat showed the usage limit hint.
+- **Cause.** The app adds the code and the fix to the error. The fix of E-402 has the words "usage limit", and the chat looked for them in the whole text.
+- **Fix.** The window looks for words only in the original text (`reason` in `problem.js`). The catalogue does the same: a message that already ends with its code is not looked up again.
+- **Regression check.** Desktop smoke test, block F-245; `errors::tests::explaining_twice_never_adds_a_second_code`.
+- **Lesson.** Text added for people must not be read back by code.
+
+### F-244 · Errors show a title, a fix and a code
+
+- **Symptom.** A message in the window began with the original error, often technical English from a provider, and the code came last. A stopped Drive or Gmail move and the messages about sign-in had no code at all. Storage and keychain errors were not in the catalogue. Codes were listed only in the CLI.
+- **Cause.** F-118 added the code as a second line to the text and left every screen to print it. Two events and all short messages of the commands went around that step.
+- **Fix.** `problem.js` draws every error: title, fix, code, and the original text behind Details with a Copy button. All commands and events pass through the catalogue. It has 24 more codes: 57 with E-900, which a raw error gets in the window when nobody has catalogued it. A message that is already a plain sentence stays as it is. Settings, This computer, Error codes lists them all with a search.
+- **Regression check.** `errors::tests` (a real message for the new groups, the table in ERRORS.md is the same as the catalogue), desktop smoke test block F-244 with axe, `tests/e2e.sh`.
+- **Lesson.** Decide once how an error looks. Many places that each print a string will each print it differently.
 
 ### F-240 · The second image build uses another registry
 
