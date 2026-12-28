@@ -4,6 +4,7 @@
 import { el, button, quiet, busy } from "./ui.js";
 import { accountField } from "./accountfield.js";
 import { keyInputs, secretInput } from "./keycard.js";
+import { showProblem } from "./problem.js";
 import { t } from "./strings.js";
 
 const EMAIL = /^[^@\s]+@[^@\s]+$/;
@@ -90,7 +91,7 @@ export function askForm(req, { name, onAnswer, onDismiss }) {
           lines.push(`${f.label}: ${await c.account.submit(out)}`);
         } else lines.push(`${f.label}: ${c.value()}`);
       }
-    } catch (e) { if (out.isConnected) out.textContent = e.message === "closed" ? "" : `${String(e.message ?? e)}`; return; }
+    } catch (e) { if (out.isConnected) e.message === "closed" ? out.replaceChildren() : showProblem(out, e); return; }
     out.textContent = "";
     onAnswer(`${req.question}\n${lines.join("\n")}`);
   }), { primary: true });

@@ -1,6 +1,7 @@
 // Shared helpers. Every string from Google, Swytchcode or an assistant goes in with textContent.
 import { invoke } from "./vendor/tauri/core.js";
 import { listen } from "./vendor/tauri/event.js";
+import { problem, reason, showProblem, withCode } from "./problem.js";
 import { t } from "./strings.js";
 
 export const $ = (s, root = document) => root.querySelector(s);
@@ -79,13 +80,15 @@ export async function busy(btn, fn) {
 }
 
 let liveTimer;
-/** Polite status message, held 6 s. Nothing depends on it: critical errors also stay inline. */
+/** Polite status message (text or a node), held 6 s. Nothing depends on it: critical errors also stay inline. */
 export function say(text, error = false) {
   const live = $("#live");
   live.className = error ? "error" : "";
-  live.textContent = text;
+  live.replaceChildren(text);
   clearTimeout(liveTimer);
-  liveTimer = setTimeout(() => (live.textContent = ""), 6000);
+  // An error whose details are being read stays until they are closed.
+  const clear = () => { if (live.querySelector("details[open]")) liveTimer = setTimeout(clear, 6000); else live.replaceChildren(); };
+  liveTimer = setTimeout(clear, 6000);
 }
 
 export { listen };
@@ -113,9 +116,9 @@ for (const prefix of ["", "mail-"]) {
   }
 }
 
-/** Call the Rust core. Errors come back as plain text, shown with say() and rethrown. */
+/** Call the Rust core. An error is shown with say() and rethrown. */
 export async function call(cmd, args) {
-  try { return await quiet(cmd, args); } catch (e) { say(String(e), true); throw e; }
+  try { return await quiet(cmd, args); } catch (e) { say(problem(e), true); throw e; }
 }
 /** Same, without the toast: for polling and checks where failure is expected. */
 export async function quiet(cmd, args) {
@@ -173,7 +176,7 @@ export function confirm({ title, text, note, yes, no = t("page.cancel"), run, ro
   const d = dialog({ title, body: [...[].concat(text).map(x => typeof x === "string" ? el("p", {}, x) : x), note ? el("p", { className: "quiet small" }, note) : null, out].filter(Boolean),
     actions: [button(no, () => d.close()), ...extra, button(yes, ev => busy(ev.currentTarget, async () => {
       out.textContent = "";
-      try { if (await run(out) !== false) d.close(); } catch (e) { out.textContent = e?.message ?? String(e); }
+      try { if (await run(out) !== false) d.close(); } catch (e) { showProblem(out, e); }
     }), { primary: true })] });
   if (roomy) d.classList.add("roomy");
   return d;
@@ -240,7 +243,10 @@ export const n = v => Number(v).toLocaleString("en-US");
 
 /** Never echo a CLI response, login link or OAuth state in a connection error. */
 export function connectionProblem(error, polling = false) {
-  const message = String(error).toLowerCase();
+  const text = connectionText(reason(error).toLowerCase(), polling);
+  return text && withCode(text, error);
+}
+function connectionText(message, polling) {
   if (message.includes("browser launch failed")) return t("signin.noBrowser");
   if (message.includes("setup_required")) return t("signin.setup");
   if (message.includes("plan_limit")) return t("signin.limit");

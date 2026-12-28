@@ -4,6 +4,7 @@ import { S } from "../state.js";
 import { go, currentScreen, refreshChrome } from "../app.js";
 import { eta, speed, stalledFor } from "../eta.js";
 import { askToNotify } from "../notify.js";
+import { problem, problemCell } from "../problem.js";
 import { t, plural } from "../strings.js";
 import { D, nameFrom, openDraft, route } from "../movedraft.js";
 import { storageMove, storageRuns } from "./storage.js";
@@ -100,7 +101,7 @@ function paintProgress() {
 export function itemDetail(r) {
   const [name, folder] = splitPath(r.path);
   const rows = [["scan.status", statusChip(r.status)], ["move.folder", folder || t("move.top")], r.action === "skip" ? null : ["scan.method", t(`method.${r.action}`)], ["scan.size", r.size],
-    ["move.checksum", t(r.checksum ? "move.checksumYes" : "move.checksumNo")], r.note ? ["move.note", r.note] : null, ["move.itemId", el("code", {}, r.id)]].filter(Boolean);
+    ["move.checksum", t(r.checksum ? "move.checksumYes" : "move.checksumNo")], r.note ? ["move.note", problem(r.note)] : null, ["move.itemId", el("code", {}, r.id)]].filter(Boolean);
   const d = dialog({ title: name, body: el("dl", { className: "compact" }, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, t(k)), el("dd", {}, v)))), actions: [button(t("scan.close"), () => d.close())] });
 }
 
@@ -116,7 +117,7 @@ async function loadLedger() {
   const failed = filter === "failed";
   const rows = v.rows.map(r => {
     const [name, folder] = splitPath(r.path);
-    return [el("button", { type: "button", className: "link rowname", title: r.path, onclick: () => itemDetail(r) }, name), { note: folder }, ...(failed ? [{ note: r.note ?? "" }] : [{ num: r.size }]), statusChip(r.status)];
+    return [el("button", { type: "button", className: "link rowname", title: r.path, onclick: () => itemDetail(r) }, name), { note: folder }, ...(failed ? [{ note: problemCell(r.note) }] : [{ num: r.size }]), statusChip(r.status)];
   });
   const more = v.matched > PAGE ? el("div", { className: "underline" }, el("small", {}, t("move.page", { a: n(offset + 1), b: n(Math.min(offset + PAGE, v.matched)), n: n(v.matched) })),
     el("div", { className: "actions" }, button(t("move.prev"), () => { offset = Math.max(0, offset - PAGE); loadLedger(); }, { disabled: offset === 0 }), button(t("move.next"), () => { offset += PAGE; loadLedger(); }, { disabled: offset + PAGE >= v.matched }))) : "";
@@ -197,7 +198,7 @@ export default {
 
     if (held) main.append(waits(() => go("move", { focus: false })));
     if (failure && resumeAt !== null) main.append(alertBox("pending", t("move.limitTitle"), t("move.limitText", { at: localTime(resumeAt) }), button(t("move.noRestart"), cancelAutoResume, { flat: true })));
-    else if (failure) main.append(alertBox("bad", t("move.stopped"), failure, button(t("move.tryAgain"), ev => startOrResume(ev.currentTarget))));
+    else if (failure) main.append(alertBox("bad", t("move.stopped"), problem(failure), button(t("move.tryAgain"), ev => startOrResume(ev.currentTarget))));
     if (!S.running && p.shares_left > 0) main.append(alertBox("pending", plural("move.sharesLeft", p.shares_left, { n: n(p.shares_left), to: S.job.dest }), t("move.sharesText"),
       // Swytchcode needs the method that takes a share back; setup installs it, then the move finishes the job.
       button(t("move.removeAccess"), ev => busy(ev.currentTarget, async () => { await call("setup", { token: null, workspaceName: null }); await call("remove_access"); S.progress = S.job = null; go("move", { focus: false }); }))));

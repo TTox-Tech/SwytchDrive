@@ -5,6 +5,7 @@ import { signInLink, connectionProblem, $, el, button, chip, call, quiet, busy, 
 import { S } from "../state.js";
 import { go, currentScreen } from "../app.js";
 import { alertBox } from "./plan.js";
+import { problem } from "../problem.js";
 import { t, plural } from "../strings.js";
 
 let boxes = null, view = null, running = false, failure = null, cancelled = {};
@@ -127,7 +128,7 @@ export default {
     else if (complete) act = button(t("mail.verify"), ev => busy(ev.currentTarget, async () => { view = await call("mail_verify"); go("mail", { focus: false }); }), { primary: true });
     else if (p?.total && !waits) act = button(t(p.done ? "mail.resume" : "mail.import"), ev => confirmStart(ev.currentTarget), { primary: true });
     main.append(head(t("mail.title"), null, null, back, act), el("p", { className: "quiet lead" }, t("mail.text")));
-    if (failure) main.append(alertBox("bad", t("mail.stopped"), failure, button(t("move.tryAgain"), ev => start(ev.currentTarget))));
+    if (failure) main.append(alertBox("bad", t("mail.stopped"), problem(failure), button(t("move.tryAgain"), ev => start(ev.currentTarget))));
     if (asking) main.append(unsure());
     if (view && (running || p.done || complete)) {
       const stat = (key, id) => el("div", {}, el("span", { className: "label" }, t(key)), el("strong", { id }));

@@ -8,6 +8,7 @@ import { D, moveName, placeName } from "../movedraft.js";
 import { splitPath, waits } from "./move.js";
 import { armed, begin, byHand, disarm, onTime, H } from "../hours.js";
 import { alertBox } from "./plan.js";
+import { problem, problemCell } from "../problem.js";
 import { t, plural } from "../strings.js";
 
 export const size = b => b >= 1e12 ? `${(b / 1e12).toFixed(2)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`;
@@ -72,7 +73,7 @@ const bar = label => [
   el("div", { className: "track", id: "st-bar", role: "progressbar", ariaLabel: label, "aria-valuemin": 0, "aria-valuemax": 100 }, el("div", { className: "fill" }))];
 const pause = () => button(t("chat.pause"), ev => busy(ev.currentTarget, async () => { disarm(); await call("stop_move"); say(t("move.pausing")); }));
 const objects = (rows, title, last) => el("div", { className: "plain" }, table([t("scan.name"), t("move.folder"), ...(last ? [t(last)] : [])],
-  rows.map(([key, why]) => { const [name, folder] = splitPath(key); return [{ name }, { note: folder }, ...(last ? [{ note: why }] : [])]; }), t(title)));
+  rows.map(([key, why]) => { const [name, folder] = splitPath(key); return [{ name }, { note: folder }, ...(last ? [{ note: problemCell(why) }] : [])]; }), t(title)));
 
 export async function storageMove(main) {
   const s = await storageStatus();
@@ -89,7 +90,7 @@ export async function storageMove(main) {
   const again = label => button(label, ev => busy(ev.currentTarget, goOn), { primary: true });
   main.append(head(moveName(), null, null, S.running ? pause() : all ? button(t("move.verify"), () => go("verify"), { primary: true }) : again(onlyFailed ? plural("move.retry", s.failed, { n: n(s.failed) }) : t(held ? "hours.now" : "move.resume"))));
   if (held) main.append(waits(() => go("move", { focus: false })));
-  if (failure && !S.running) main.append(alertBox("bad", t("move.stopped"), failure));
+  if (failure && !S.running) main.append(alertBox("bad", t("move.stopped"), problem(failure)));
   const stat = (key, id) => el("div", {}, el("span", { className: "label" }, t(key)), el("strong", { id }));
   main.append(el("section", { className: "progress", ariaLabel: t("move.progress") }, ...bar(t("move.progress")),
     el("div", { className: "figures" }, stat("storageMove.copied", "st-bytes"), stat("move.speed", "st-speed"), stat("move.failed", "st-failed"), stat("move.now", "st-now"))));
@@ -107,7 +108,7 @@ export async function storageVerify(main) {
   const checking = S.running && live?.phase === "verify", checked = s.verified + s.different;
   const check = button(t(checked ? "verify.again" : "verify.check"), ev => busy(ev.currentTarget, async () => { await run("objects_verify"); go("verify", { focus: false }); }), { primary: checked < s.done, disabled: S.running });
   main.append(head(moveName(), null, null, checking ? pause() : check));
-  if (failure && !S.running) main.append(alertBox("bad", t("storageMove.checkStopped"), failure));
+  if (failure && !S.running) main.append(alertBox("bad", t("storageMove.checkStopped"), problem(failure)));
   if (checking) {
     main.append(el("section", { className: "progress", ariaLabel: t("storageMove.checking") }, ...bar(t("storageMove.checking")), el("p", { className: "quiet small" }, t("storageMove.checkingText"))));
     paint();

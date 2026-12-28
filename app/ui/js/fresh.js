@@ -2,6 +2,7 @@
 // or session connects their own. Files in Google and local records are not touched.
 import { el, button, quiet, dialog, say, n } from "./ui.js";
 import { S } from "./state.js";
+import { reason, showProblem, withCode } from "./problem.js";
 import { t } from "./strings.js";
 
 /** Confirm, then sign out. `onDone(signedOut)` runs only when it finished. */
@@ -25,7 +26,7 @@ export function offerFreshStart({ unfinished = false, onDone }) {
       if (note) say(note);
       onDone?.(signOut.checked);
     } catch (e) {
-      out.textContent = String(e).startsWith("Not fully reset") || String(e).startsWith("Device busy") ? String(e) : t("fresh.failed");
+      if (/^(Not fully reset|Device busy)/.test(reason(e))) showProblem(out, e); else out.textContent = withCode(t("fresh.failed"), e);
       fresh.disabled = false;
     }
   }, { primary: true });

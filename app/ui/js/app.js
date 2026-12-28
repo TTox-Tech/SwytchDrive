@@ -21,6 +21,7 @@ import { welcome } from "./fresh.js";
 import { newChat } from "./screens/assistant.js";
 import { chatOn, autoStartHermes } from "./gateway.js";
 import { usageMeter } from "./usage.js";
+import { loadCodes, problem } from "./problem.js";
 import { t, applyStrings } from "./strings.js";
 
 const SCREENS = { console: consoleScreen, setup, welcome, connect, inventory, plan, people, move, verify, cleanup, mail, accounts, account, pairs,
@@ -148,6 +149,7 @@ document.addEventListener("keydown", ev => {
 
 async function start() {
   buildChrome();
+  loadCodes();
   // Read before anything navigates: go() rewrites the address.
   const routed = location.hash.replace(/^#\//, "").split("/")[0];
   S.doctor = await quiet("doctor").catch(() => ({ cli: null, token: false }));
@@ -195,5 +197,5 @@ async function welcomeBack(open) {
   });
   return true;
 }
-window.addEventListener("unhandledrejection", e => { e.preventDefault(); if (!$("#live").textContent) say(String(e.reason), true); });
+window.addEventListener("unhandledrejection", e => { e.preventDefault(); if (!$("#live").textContent) say(problem(e.reason), true); });
 start();

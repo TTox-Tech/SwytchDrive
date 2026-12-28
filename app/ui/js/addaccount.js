@@ -4,6 +4,7 @@ import { el, button, quiet, busy, dialog, confirm, signInLink, connectionProblem
 import { S } from "./state.js";
 import { accountField } from "./accountfield.js";
 import { workspaceField } from "./workspace.js";
+import { problem, showProblem } from "./problem.js";
 import { t } from "./strings.js";
 
 /** `side` fixes what it is for; without one the person picks. done(place) runs once it is saved. */
@@ -23,9 +24,9 @@ export function addAccount({ side = null, email = "", done }) {
     try { await field.submit(out); } catch (e) {
       const text = e.message ?? String(e);
       if (text === "closed") return;
-      out.replaceChildren(el("p", { className: "bad" }, text));
-      if (text === connectionProblem("setup_required")) out.append(button(t("google.allow"), allowGoogle));
-      if (text === connectionProblem("no swytchcode workspace")) await pickWorkspace(out, () => add.click());
+      out.replaceChildren(el("div", { className: "bad" }, problem(e)));
+      if (text.startsWith(t("signin.setup"))) out.append(button(t("google.allow"), allowGoogle));
+      if (text.startsWith(t("signin.noWorkspace"))) await pickWorkspace(out, () => add.click());
       return;
     }
     if (!out.isConnected) return;
@@ -41,9 +42,9 @@ export function addAccount({ side = null, email = "", done }) {
 async function pickWorkspace(out, next) {
   const has = await quiet("workspaces").catch(() => null);
   if (!has) return;
-  const field = workspaceField(has.names, has.current), problem = el("p", { className: "bad" });
-  out.append(field.view, problem, button(t("workspace.use"), ev => busy(ev.currentTarget, async () => {
-    try { await quiet("change_workspace", field.value()); } catch (e) { problem.textContent = String(e); return; }
+  const field = workspaceField(has.names, has.current), wrong = el("div", { className: "bad", role: "status" });
+  out.append(field.view, wrong, button(t("workspace.use"), ev => busy(ev.currentTarget, async () => {
+    try { await quiet("change_workspace", field.value()); } catch (e) { showProblem(wrong, e); return; }
     next();
   })));
 }
