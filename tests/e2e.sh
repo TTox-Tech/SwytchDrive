@@ -571,7 +571,7 @@ ok "app log: 0600, rotating, redacted (no emails, names, passphrase or home), ta
 if $BIN spec --check "$T/bad-spec.json" > "$T/err.txt" 2>&1; then echo "FAIL: bad spec passed"; exit 1; fi
 grep -q "^E-303: Check it against docs/schema" "$T/err.txt"
 $BIN errors E-204 > "$T/errs.txt"; grep -q "^E-204  Not enough space" "$T/errs.txt"
-[ "$($BIN errors | grep -c '^E-')" -ge 28 ]
+[ "$($BIN errors | grep -c '^E-')" -ge 57 ]; $BIN errors e-900 > "$T/errs.txt"; grep -q "Unexpected error" "$T/errs.txt"
 if $BIN errors E-999 >/dev/null 2>&1; then echo "FAIL: unknown error code listed"; exit 1; fi
 ok "errors: a failing command names its code and fix; errors lists the catalogue"
 # Gate R script: the whole real path on one small folder, in a fresh home, answering y on a terminal.
