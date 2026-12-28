@@ -94,7 +94,13 @@ pub async fn objects_status() -> R<Option<objects_plan::Status>> {
     blocking(move || {
         let c = ctx()?;
         match spec::load(&c.data_dir).map_err(e)? {
-            Some(s) => objects_plan::status(&c.data_dir, &s).map_err(e),
+            Some(s) => {
+                let mut status = objects_plan::status(&c.data_dir, &s).map_err(e)?;
+                for (_, why) in status.iter_mut().flat_map(|x| x.failures.iter_mut()) {
+                    *why = swytchdrive_core::errors::explain(why);
+                }
+                Ok(status)
+            }
             None => Ok(None),
         }
     })

@@ -18,6 +18,19 @@ pub(crate) struct Doctor {
     session: Option<String>,
 }
 
+#[derive(Serialize)]
+pub(crate) struct ErrorCode {
+    code: &'static str,
+    title: &'static str,
+    fix: &'static str,
+}
+
+/// The error catalogue, for the messages in the window and the list in Settings.
+#[tauri::command]
+pub(crate) fn error_codes() -> Vec<ErrorCode> {
+    swytchdrive_core::errors::all().map(|x| ErrorCode { code: x.code, title: x.title, fix: x.fix }).collect()
+}
+
 /// First run: is the Swytchcode CLI there, and is a key saved?
 #[tauri::command]
 pub(crate) async fn doctor() -> R<Doctor> {
