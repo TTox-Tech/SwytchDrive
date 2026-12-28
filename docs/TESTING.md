@@ -233,7 +233,10 @@ node scripts/fetch-swy.mjs              # once: bundled Swytchcode sidecar
 cargo clippy --workspace -- -D warnings
 cargo test --workspace
 cargo build -p swytchdrive && tests/e2e.sh
+tests/keychain.sh                       # Linux: needs gnome-keyring, libsecret-tools, dbus-run-session
 ```
+
+`tests/keychain.sh` uses a private GNOME Keyring in a temporary home. It checks that secrets saved by older versions still open (F-246).
 
 ### Offline bulk fixture
 
