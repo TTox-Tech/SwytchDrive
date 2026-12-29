@@ -1,0 +1,29 @@
+# Every change on main also goes to the public repository, swytchcodehq/swytchdrive (F-247).
+# The copy of this file there does nothing: the job runs only in the development repository.
+name: sync-public
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+# One at a time and never cancelled halfway. A waiting run takes everything that is on main by then.
+concurrency:
+  group: sync-public
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.repository == 'TTox-Tech/SwytchDrive' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Its two secrets can be read only by a job on main.
+    environment: public-sync
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: main, fetch-depth: 0, persist-credentials: false }
+      - run: scripts/sync-public.sh
+        env:
+          SYNC_DEPLOY_KEY: ${{ secrets.SYNC_DEPLOY_KEY }}
+          SYNC_SIGNING_KEY: ${{ secrets.SYNC_SIGNING_KEY }}

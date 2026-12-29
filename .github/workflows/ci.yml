@@ -167,6 +167,7 @@ jobs:
           if git grep -nE "^(<<<<<<<|>>>>>>>) "; then exit 1; fi
       - run: bash tests/vm_update.sh
       - run: bash tests/assistant_install.sh
+      - run: bash tests/sync_public.sh
       # UX-9: the vendored Tauri API matches its SHA256SUMS and the package published on npm.
       - run: python3 scripts/check_vendor.py --fetch
       # UX-9: window text comes from strings.js; screens not moved yet can only shrink.
