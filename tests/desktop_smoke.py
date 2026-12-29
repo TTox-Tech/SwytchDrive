@@ -57,7 +57,7 @@ with sync_playwright() as pl:
       // The app's settings.json, kept in sessionStorage like the chats.
       if(name==='error_codes') return window.errorCodes;
       if(name==='app_settings') return JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic","stored":false}');
-      if(name==='save_agent_model') { window.modelSaved=opts; if(opts.model) window.hermes.model=opts.model; if(opts.thinking) window.hermes.thinking=opts.thinking; return {}; }
+      if(name==='save_agent_model') { if(window.modelFails) throw window.modelFails; window.modelSaved=opts; if(opts.model) window.hermes.model=opts.model; if(opts.thinking) window.hermes.thinking=opts.thinking; return {}; }
       if(name==='save_shared_drives') { window.sharedDrives = opts.on; return {agent:'none',mode:'manual',shared_drives:opts.on}; }
       if(name==='save_private_names') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {...cur, private_names: opts.on, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.privateNames = opts.on; return next; }
       if(name==='save_app_settings') { const cur = JSON.parse(sessionStorage.getItem('settings') || '{"agent":"none","mode":"agentic"}'); const next = {agent: opts.agent ?? cur.agent, mode: opts.mode ?? cur.mode, stored: true}; sessionStorage.setItem('settings', JSON.stringify(next)); window.savedSettings = next; return next; }
@@ -1149,6 +1149,14 @@ with sync_playwright() as pl:
     setrow("Model").get_by_role("combobox").select_option("gpt-6.3-astra")
     page.wait_for_function("window.modelSaved?.model === 'gpt-6.3-astra' && document.querySelector('select[aria-label=Model]')?.value === 'gpt-6.3-astra'")
     assert setrow("Thinking").get_by_role("combobox").input_value() == "xhigh"
+    # A failed save looks like every other error: the code, and the original text only in Details.
+    page.evaluate("window.modelFails='disk said no\\nE-900: Try again.'")
+    setrow("Thinking").get_by_role("combobox").select_option("low")
+    page.locator(".setbody .problem > code", has_text="E-900").wait_for()
+    assert not page.get_by_text("disk said no").is_visible()
+    page.evaluate("window.modelFails=null")
+    setrow("Thinking").get_by_role("combobox").select_option("xhigh")
+    page.wait_for_function("!document.querySelector('.setbody .problem')")
     press("Setup", setrow("Agent"))
     press("Test", setrow("Local connection"))
     page.get_by_text("The agent answered.").wait_for()
