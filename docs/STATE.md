@@ -1,8 +1,10 @@
 # Current state
 
-Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-26.
+Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-29.
 
 ## Where we are
+
+28 December 2026. The security checks pass again (F-246). The keychain code uses `keyring-core` and one store per system instead of the `keyring` crate, so the vulnerable `zbus` is no longer in the lockfiles. Secrets saved by earlier versions still open. Verified with a real GNOME Keyring (`tests/keychain.sh`, and the old crate and the new code reading each other's entries), the Rust tests and `cargo deny`. Not verified: KWallet, a real Windows or macOS keychain.
 
 26 December 2026. The agent asks and suggests (F-241). `next_step` gives it the next question of a move with a ready form, and the account form opens on the service in question. `study_source` puts a finished Drive scan in numbers: biggest folders, old files, exact duplicates, other people's files. The agent has a longer brief and more of the chat. Settings has the model and how deeply it thinks, high unless changed (F-242). The usage indicator is only a circle, and its card says what the calls were for (F-243). What the agent may do has not grown: both new tools only read. Verified with the Rust tests, `tests/e2e.sh`, `tests/agent_redteam.py`, `tests/agent_conformance.py` (built-in agent) and the desktop smoke test (Chromium, mocked IPC). Not verified: a real Hermes with these tools, GPT-6.3 Astra through a ChatGPT plan, Hermes v0.21.5 with that model, the native window. Not built: the same study for storage.
 
@@ -11,8 +13,6 @@ Update this page in every PR that changes what works or what we know. Newest fir
 24 December 2026. The README presents a multi-cloud engine, with object storage first and Google accounts as one source. The eight old clips are gone: they showed the earlier window, made-up terabyte counts and a Drive delete rule on a storage copy. The two new ones are the app's real window with sample data (Chromium, mocked IPC), and a recorded terminal run. That run used the real CLI and `swy` 2.28.5, not signed in, between two local S3-compatible servers: the first copy was blocked by `so-approved-destinations`, then 96 objects (250 MB) were copied in one Swytchcode call and all 96 verified. Not verified: a real bucket.
 
 23 December 2026, first real Google Drive copy. The maintainer started a small copy between two real accounts from the chat on the VM, and the copies appeared in the destination's Drive. Not recorded: the number of files and the result of Verify.
-
-28 December 2026. The security checks pass again (F-246). The keychain code uses `keyring-core` and one store per system instead of the `keyring` crate, so the vulnerable `zbus` is no longer in the lockfiles. Secrets saved by earlier versions still open. Verified with a real GNOME Keyring (`tests/keychain.sh`, and the old crate and the new code reading each other's entries), the Rust tests and `cargo deny`. Not verified: KWallet, a real Windows or macOS keychain.
 
 24 December 2026. The public repository is `swytchcodehq/swytchdrive`, with the full history. Work lands first on `main` of `TTox-Tech/SwytchDrive` and is merged from there into the public repository about once a day. The README and this page are the same in both. Links in the other files, image names, the update address and the signer the VM scripts accept name the repository they are in. Verified with `tests/vm_update.sh` and `tests/latest_json.py`. Not verified: running the first image published by the public repository.
 

@@ -114,7 +114,7 @@ function agentPick(label, options, value, save, h, name, out) {
     try {
       await quiet("save_agent_model", save(pick.value));
       if (h.running) await restartHermes(); else say(t("agent.modelSaved", { name }));
-    } catch (e) { out.textContent = String(e); }
+    } catch (e) { showProblem(out, e); }
     pick.disabled = false;
     if (!out.textContent) again();
   } }, ...options.map(([id, text]) => el("option", { value: id, selected: id === value }, text)));
