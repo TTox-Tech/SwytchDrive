@@ -9,7 +9,8 @@ How a SwytchDrive release is built, signed and checked. Gap OPS-2 and OPS-3 in t
 - [3. Check a download](#3-check-a-download)
 - [4. Container images](#4-container-images)
 - [5. Updates from inside the app](#5-updates-from-inside-the-app)
-- [6. Not done yet](#6-not-done-yet)
+- [6. The public repository](#6-the-public-repository)
+- [7. Not done yet](#7-not-done-yet)
 
 ## 1. Cut a release
 
@@ -83,7 +84,22 @@ One-time setup, by the maintainer:
 
 From then on a tag's release also holds `latest.json`, with a signature for every installer. The release fails if an installer has no signature, or one from another key or for another version. An app installs a file only if it is signed for exactly the version that was announced, so an old release can't be passed off as a new one.
 
-## 6. Not done yet
+## 6. The public repository
+
+Work lands on `main` of `TTox-Tech/SwytchDrive`. The workflow `sync-public` then merges it into `main` of `swytchcodehq/swytchdrive` with one signed commit (F-247). The public history is never rewritten, and the links and image names of each repository stay its own. It does not wait for the other checks, so land only what passed them.
+
+The job reads two secrets of the environment `public-sync`, which only a job on `main` can use:
+
+| Secret | What it is | What it can do |
+|---|---|---|
+| `SYNC_DEPLOY_KEY` | Private SSH key; the public half is a deploy key with write access on the public repository | Write to that one repository |
+| `SYNC_SIGNING_KEY` | Private SSH key without a passphrase; the public half is a signing key of the maintainer's account | Sign commits as the maintainer. It cannot sign in |
+
+To replace or withdraw a key, delete its public half on GitHub, under the public repository's deploy keys or the account's SSH keys, and save a new one. Deleting a signing key makes the commits it signed unverified.
+
+If both repositories changed the same lines, the job fails and pushes nothing. Merge once by hand, then it works again. After fixing the cause of any failure, start it again under Actions, `sync-public`, Run workflow.
+
+## 7. Not done yet
 
 - **macOS** builds and notarisation.
 - **Windows code signing** (Authenticode). Windows shows an unknown-publisher warning until a certificate is bought.

@@ -13,6 +13,7 @@ cargo build --locked -p swytchdrive
 python3 tests/migration_safety.py
 python3 tests/migration_gaps.py
 bash tests/vm_update.sh
+bash tests/sync_public.sh
 # Optional, with Python Playwright and Chromium
 python3 tests/desktop_smoke.py
 python3 tests/webvnc_page.py

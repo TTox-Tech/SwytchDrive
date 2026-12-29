@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-247 | 2026-12-29 | A change reached the public repository only when someone ran the sync by hand | Maintainer |
 | F-246 | 2026-12-28 | The security checks failed on every branch: a withdrawn crate, and a zbus vulnerability in code that is never built | CI on PR 124 |
 | F-245 | 2026-12-28 | A slow agent was reported as a used-up limit, because the chat also read the words of the fix | Review for F-244 |
 | F-244 | 2026-12-28 | The window showed raw errors first, some without a code, and had no list of the codes | Maintainer |
@@ -280,6 +281,13 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 **F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
+
+### F-247 · The public repository follows by itself
+
+- **Cause.** The merge into `swytchcodehq/swytchdrive` was a long command on one laptop, about once a day.
+- **Fix.** The workflow `sync-public` runs `scripts/sync-public.sh` on every push to `main`: one signed merge, no rewritten history, and nothing pushed on a conflict. Its two keys can only write to the public repository and sign. See [RELEASE.md](RELEASE.md#6-the-public-repository).
+- **Not covered.** The first run on GitHub with the real keys.
+- **Regression check.** `tests/sync_public.sh`, in CI.
 
 ### F-246 · The keychain no longer brings zbus into the lockfiles
 

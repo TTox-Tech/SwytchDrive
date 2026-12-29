@@ -4,6 +4,8 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 ## Where we are
 
+29 December 2026. Every push to `main` is merged into the public repository by the workflow `sync-public` (F-247). It needs two keys, see [RELEASE.md](RELEASE.md#6-the-public-repository). Verified on local copies (`tests/sync_public.sh`). Not verified: a run on GitHub with the real keys.
+
 28 December 2026. The security checks pass again (F-246). The keychain code uses `keyring-core` and one store per system instead of the `keyring` crate, so the vulnerable `zbus` is no longer in the lockfiles. Secrets saved by earlier versions still open. Verified with a real GNOME Keyring (`tests/keychain.sh`, and the old crate and the new code reading each other's entries), the Rust tests and `cargo deny`. Not verified: KWallet, a real Windows or macOS keychain.
 
 26 December 2026. The agent asks and suggests (F-241). `next_step` gives it the next question of a move with a ready form, and the account form opens on the service in question. `study_source` puts a finished Drive scan in numbers: biggest folders, old files, exact duplicates, other people's files. The agent has a longer brief and more of the chat. Settings has the model and how deeply it thinks, high unless changed (F-242). The usage indicator is only a circle, and its card says what the calls were for (F-243). What the agent may do has not grown: both new tools only read. Verified with the Rust tests, `tests/e2e.sh`, `tests/agent_redteam.py`, `tests/agent_conformance.py` (built-in agent) and the desktop smoke test (Chromium, mocked IPC). Not verified: a real Hermes with these tools, GPT-6.3 Astra through a ChatGPT plan, Hermes v0.21.5 with that model, the native window. Not built: the same study for storage.
@@ -14,7 +16,7 @@ Update this page in every PR that changes what works or what we know. Newest fir
 
 23 December 2026, first real Google Drive copy. The maintainer started a small copy between two real accounts from the chat on the VM, and the copies appeared in the destination's Drive. Not recorded: the number of files and the result of Verify.
 
-24 December 2026. The public repository is `swytchcodehq/swytchdrive`, with the full history. Work lands first on `main` of `TTox-Tech/SwytchDrive` and is merged from there into the public repository about once a day. The README and this page are the same in both. Links in the other files, image names, the update address and the signer the VM scripts accept name the repository they are in. Verified with `tests/vm_update.sh` and `tests/latest_json.py`. Not verified: running the first image published by the public repository.
+24 December 2026. The public repository is `swytchcodehq/swytchdrive`, with the full history. Work lands first on `main` of `TTox-Tech/SwytchDrive` and is merged from there into the public repository (since F-247 by a workflow). The README and this page are the same in both. Links in the other files, image names, the update address and the signer the VM scripts accept name the repository they are in. Verified with `tests/vm_update.sh` and `tests/latest_json.py`. Not verified: running the first image published by the public repository.
 
 24 December 2026. When the base image registry refuses, an image build is tried once more with the same images from `mirror.gcr.io` (F-240).
 
