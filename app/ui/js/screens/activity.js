@@ -5,6 +5,7 @@ import { S } from "../state.js";
 import { nameFrom } from "../movedraft.js";
 import { itemDetail, jobName, splitPath, statusChip } from "./move.js";
 import { alertBox } from "./plan.js";
+import { reason, withCode } from "../problem.js";
 import { t } from "../strings.js";
 
 const PAGE = 50;
@@ -74,7 +75,7 @@ export const moves = {
     const earlier = (past ?? []).map(m => {
       const out = el("small", { role: "status", className: "bad" });
       return line(m, m.mail ? mailName(m) : nameFrom(m.names, m.dest), m.mail ? null : () => go("files", { past: m }), m.resumable ? el("span", {}, button(t("fresh.resume"), ev => busy(ev.currentTarget, async () => {
-        try { await quiet("resume_past", { id: m.id }); } catch (e) { out.textContent = t(String(e).includes("is busy") ? "moves.busy" : "moves.notResumed"); return; }
+        try { await quiet("resume_past", { id: m.id }); } catch (e) { out.textContent = withCode(t(reason(e).includes("is busy") ? "moves.busy" : "moves.notResumed"), e); return; }
         if (m.mail) return go("mail");
         S.job = await job("all", "", 0, 1);
         go("move");

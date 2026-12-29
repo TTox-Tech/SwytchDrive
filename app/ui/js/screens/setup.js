@@ -6,12 +6,13 @@ import { S, setAssistant, setMode } from "../state.js";
 import { AGENTS, connectAgent, autoStartHermes, chatOn, hideNames, seesLine } from "../gateway.js";
 import { go } from "../app.js";
 import { workspaceField } from "../workspace.js";
+import { problem, reason, showProblem, withCode } from "../problem.js";
 import { t } from "../strings.js";
 
 const signedIn = d => !!(d?.session || d?.token || d?.environment);
 // These come from the app in plain words. Anything else could carry details, so it is not shown.
 const SAFE = /^(Workspace selection failed|Check the API key format|Project setup failed|Check the project workspace|Tenant status failed|Unlock credential storage|Device busy)\./;
-export const setupProblem = e => SAFE.test(String(e)) || String(e) === t("setup.incomplete") ? String(e) : t("setup.prepFailed");
+export const setupProblem = e => SAFE.test(String(e)) || String(e) === t("setup.incomplete") ? String(e) : withCode(t("setup.prepFailed"), e);
 
 export default {
   // `browser`: from Settings, sign in with the browser in place of the saved key.
@@ -53,7 +54,7 @@ export default {
     const choose = () => {
       const out = el("p", { role: "status", className: "small bad" });
       const use = (keep, label, primary) => button(t(label), ev => busy(ev.currentTarget, async () => {
-        try { await quiet("keep_sign_in", { keep }); location.reload(); } catch (e) { out.textContent = t(String(e).includes("is busy") ? "signin.busy" : "setup.whichFailed"); }
+        try { await quiet("keep_sign_in", { keep }); location.reload(); } catch (e) { out.textContent = withCode(t(reason(e).includes("is busy") ? "signin.busy" : "setup.whichFailed"), e); }
       }), { primary });
       show("setup.whichTitle", t("setup.whichText"),
         el("dl", {}, el("div", {}, el("dt", {}, t("setup.whichBrowser")), el("dd", {}, S.doctor.session)),
@@ -104,9 +105,9 @@ export default {
     const failed = () => show("setup.failTitle", t("setup.failText"),
       button(t("setup.again"), ev => busy(ev.currentTarget, waitForBrowser), { primary: true }), button(t("setup.useKey"), apiKey));
 
-    const apiKey = (problem = "") => {
+    const apiKey = (why = "") => {
       const key = el("input", { id: "sc-key", type: "password", autocomplete: "off", spellcheck: false });
-      const out = el("p", { role: "status", className: "small bad" }, typeof problem === "string" ? problem : "");
+      const out = el("p", { role: "status", className: "small bad" }, typeof why === "string" && why ? problem(why) : "");
       const next = button(t("setup.continue"), ev => busy(ev.currentTarget, async () => {
         const token = key.value.trim();
         if (!token) { out.textContent = t("setup.keyEmpty"); key.setAttribute("aria-invalid", "true"); key.focus(); return; }
@@ -134,18 +135,18 @@ export default {
         mode();
       } catch (e) {
         const why = String(e);
-        if (ready && !/not signed in|refused/i.test(why)) return mode();
+        if (ready && !/not signed in|refused/i.test(reason(why))) return mode();
         if (why.startsWith("Policy pack differs.")) return rules(token);
         const text = setupProblem(why);
         if (token) return apiKey(text);
-        show("setup.prepFailTitle", text, button(t("setup.again"), () => prepare(null), { primary: true }), button(t("setup.otherAccount"), signOut, { flat: true }));
+        show("setup.prepFailTitle", problem(text), button(t("setup.again"), () => prepare(null), { primary: true }), button(t("setup.otherAccount"), signOut, { flat: true }));
       }
     };
     const workspace = (token, names) => {
       const pick = workspaceField(names), out = el("p", { role: "status", className: "small bad" });
       show("workspace.title", t("workspace.text"), pick.view,
         button(t("setup.continue"), ev => busy(ev.currentTarget, async () => {
-          try { await prepare(token, pick.value()); } catch (e) { out.textContent = String(e); }
+          try { await prepare(token, pick.value()); } catch (e) { showProblem(out, e); }
         }), { primary: true }), out, foot(t("workspace.later")));
     };
     // The installed policy is from another version, or was edited. It is never replaced silently.
@@ -153,7 +154,7 @@ export default {
       const out = el("p", { role: "status", className: "small" });
       show("setup.rulesTitle", t("setup.rulesText"),
         button(t("setup.rulesUse"), ev => busy(ev.currentTarget, async () => {
-          try { await quiet("replace_policy_pack"); } catch (e) { out.textContent = String(e); return; }
+          try { await quiet("replace_policy_pack"); } catch (e) { showProblem(out, e); return; }
           await prepare(token);
         }), { primary: true }), out, foot(t("setup.rulesNote")));
     };
@@ -168,7 +169,7 @@ export default {
             await refresh();
             d.close();
             signedIn(S.doctor) ? first() : signIn();
-          } catch (e) { out.textContent = String(e); }
+          } catch (e) { showProblem(out, e); }
         }), { primary: true })] });
     };
 
@@ -204,7 +205,7 @@ export default {
       const agent = connectAgent(which), out = el("p", { role: "status", className: "small bad" });
       show(which === "hermes" ? "setup.hermesTitle" : "setup.openclawTitle", t(which === "hermes" ? "setup.hermesText" : "setup.openclawText"), agent.view, out,
         button(t("setup.open"), ev => busy(ev.currentTarget, async () => {
-          try { await agent.save(); } catch (e) { out.textContent = String(e); return; }
+          try { await agent.save(); } catch (e) { showProblem(out, e); return; }
           finish(which);
         }), { primary: true }), button(t("setup.back"), mode, { flat: true }), foot(t("setup.later")));
     };

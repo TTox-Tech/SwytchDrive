@@ -52,9 +52,10 @@ impl Inventory {
 }
 
 type R<T> = Result<T, String>;
-/// Every error the window shows carries its code and fix when the catalogue knows it (B6b).
+/// Every raw error the window shows carries its code and fix (B6b); the window keeps the text
+/// itself behind Details.
 fn e<E: std::fmt::Display>(x: E) -> String {
-    let msg = swytchdrive_core::errors::explain(&format!("{x:#}"));
+    let msg = swytchdrive_core::errors::explain_in_window(&format!("{x:#}"));
     swytchdrive_core::applog::warn(format!("command failed: {msg}"));
     msg
 }
@@ -76,7 +77,8 @@ fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
 
 /// Run blocking work (model calls, `swy`, Drive) on the blocking pool, never on a worker.
 pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
-    tauri::async_runtime::spawn_blocking(work).await.map_err(e)?
+    // A command's own plain messages come here without `e`, so they get their code here.
+    tauri::async_runtime::spawn_blocking(work).await.map_err(e)?.map_err(|why| swytchdrive_core::errors::explain_in_window(&why))
 }
 fn ctx() -> R<Ctx> {
     Ctx::open().map_err(e)
@@ -164,7 +166,7 @@ fn main() {
             studio::studio_library, studio::studio_validate, studio::studio_update, studio::studio_preview, studio::studio_suggest,
             account::assistant_copy_preview, account::drive_preflight, account::drive_pairs, account::save_drive_pair, account::pair_progress, account::add_drive_pairs, account::has_token, account::clear_token, account::replace_policy_pack, account::workspaces, account::check_workspace, assistant::agent_ask, assistant::agent_ask_clear, storage::list_endpoints, storage::endpoint_test, storage::endpoint_destination, storage::endpoint_remove, storage::save_endpoint, storage::save_endpoint_keys, storage::forget_endpoint_keys, account::swytchcode_logout, account::keep_sign_in, account::change_workspace, account::operator_login, account::swytchcode_login, account::swytchcode_session, account::setup, account::connect, account::confirm, account::disconnect, account::start_fresh, planning::scan, planning::scan_saved, planning::children, planning::plan, planning::filter_count, assistant::agent_pick, assistant::agent_key_status, assistant::forget_agent_key, assistant::test_agent, assistant::agent_port_open, chat::agent_chat, chat::chat_list, chat::chat_open, chat::chat_note, chat::chat_delete, chat::chat_rename, chat::chat_stop, live::app_settings, live::save_app_settings, live::save_private_names, live::save_agent_model, live::save_shared_drives, live::readiness, assistant::agent_request, assistant::agent_request_decide, assistant::policy_request, assistant::policy_request_decide, moving::start_move, moving::stop_move, moving::verify, moving::copy_again, moving::remove_access, moving::share_people, moving::share_again, specs::spec_current, specs::spec_save, specs::plan_from_spec, specs::objects_plan_from_spec, specs::objects_status, specs::objects_start, specs::objects_verify,
             assistant_setup::start_hermes, assistant_setup::hermes_status, assistant_setup::stop_hermes, assistant_setup::hermes_sign_in, assistant_setup::save_gemini_key, assistant_setup::gemini_key_status, assistant_setup::forget_gemini_key, assistant_setup::assistant_cli, assistant_setup::assistant_install, power::console, moving::job_view, moving::mail_line, moving::past_moves, moving::resume_past, records::doctor, account::accounts, records::rules, records::settings_info, records::swytchcode_usage, records::export_audit, assistant::save_agent_key,
-            records::calls, records::export_calls, records::audit_integrity, records::data_key, records::rotate_data_key, records::signed_report, records::export_diagnostics, moving::ownership_review, moving::accept_ownership,
+            records::error_codes, records::calls, records::export_calls, records::audit_integrity, records::data_key, records::rotate_data_key, records::signed_report, records::export_diagnostics, moving::ownership_review, moving::accept_ownership,
             updates::updates_offered, updates::update_check, updates::update_install, updates::update_continues,
             cleanup::cleanup_info, cleanup::cleanup_enable, cleanup::cleanup_keep, cleanup::cleanup_trash,
             mail::mail_accounts, mail::mail_connect, mail::mail_confirm, mail::mail_plan, mail::mail_status, mail::mail_start, mail::mail_verify, mail::mail_settle
@@ -186,7 +188,7 @@ mod tests {
     /// main thread, so only instant ones may stay sync.
     #[test]
     fn commands_never_block_the_window() {
-        const SYNC_OK: &[&str] = &["start_move", "stop_move", "rules", "mail_start", "assistant_cli", "objects_start", "objects_verify"];
+        const SYNC_OK: &[&str] = &["start_move", "stop_move", "rules", "error_codes", "mail_start", "assistant_cli", "objects_start", "objects_verify"];
         // agent_pick takes the lease and reads the scan first (quick), then calls the model via blocking().
         for src in [include_str!("main.rs"), include_str!("chat.rs"), include_str!("assistant_setup.rs"), include_str!("studio.rs"), include_str!("power.rs"), include_str!("live.rs"), include_str!("account.rs"), include_str!("assistant.rs"), include_str!("cleanup.rs"), include_str!("mail.rs"), include_str!("moving.rs"), include_str!("planning.rs"), include_str!("records.rs"), include_str!("specs.rs"), include_str!("storage.rs"), include_str!("updates.rs")] {
             for (at, _) in src.match_indices("#[tauri::command]\n") {

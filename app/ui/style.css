@@ -230,6 +230,12 @@ dialog.wide { width: min(950px, 96vw); }
 .content { padding: 12px 20px; display: grid; gap: 14px; overflow-wrap: anywhere; }
 #live { position: fixed; bottom: 20px; right: 24px; max-width: min(460px, 90vw); z-index: 50; }
 #live:not(:empty) { padding: 12px 16px; background: var(--p); border: 1px solid var(--b); border-radius: var(--r-lg); box-shadow: var(--lift); }
+/* An error: title, what to do, code; the original text behind Details */
+.problem { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; color: var(--t); }
+.problem strong, .problem > span { flex-basis: 100%; } .bad .problem strong { color: var(--bad); }
+.problem code { color: var(--q); } .problem details { flex: 1; min-width: 0; font-size: 13px; }
+.problem summary { cursor: pointer; color: var(--q); width: fit-content; min-height: 24px; }
+.problem details[open] { flex-basis: 100%; } .problem pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; }
 #live.error:not(:empty) { border-color: var(--bad); }
 .shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; align-items: center; }
 

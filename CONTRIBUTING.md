@@ -100,7 +100,7 @@ npx @tauri-apps/cli@2.13.0 dev -c app/src-tauri/tauri.conf.json   # desktop app
 
 | Area | Rule |
 |---|---|
-| Rust | `rustfmt` defaults; errors via `anyhow` with plain-English context |
+| Rust | `rustfmt` defaults; errors via `anyhow` with plain-English context; one a person can meet gets a code ([how](docs/ERRORS.md#add-a-code)) |
 | UI | Plain HTML/JS, no framework; Hanken Grotesk + IBM Plex Mono; dark only (Swytchcode palette: #161614 ground, #EFECE7 text, #F29424 actions) |
 | Copy | Short, plain, specific. See [UX copy rules](docs/UX-FLOWS.md#5-copy-rules) |
 

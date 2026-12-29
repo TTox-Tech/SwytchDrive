@@ -10,6 +10,7 @@ import { askToNotify } from "../notify.js";
 import { setupProblem } from "./setup.js";
 import { go, showShortcuts } from "../app.js";
 import { readUsage, usageOf, usageNote } from "../usage.js";
+import { fixText, loadCodes, reason, showProblem, withCode } from "../problem.js";
 import { t } from "../strings.js";
 
 const SECTIONS = ["swytchcode", "agent", "approvals", "data", "device", "advanced"];
@@ -22,7 +23,7 @@ const open = (name, page = null) => { section = name; sub = page; again(); };
 /** Run an action behind a button. Its error stays on the page, above the rows. */
 const act = (out, label, run, opts = {}) => button(label, ev => busy(ev.currentTarget, async () => {
   out.textContent = "";
-  try { await run(); } catch (e) { out.textContent = e?.message ?? String(e); }
+  try { await run(); } catch (e) { showProblem(out, e); }
 }), opts);
 const guard = () => { if (S.running) throw t("settings.moveFirst"); };
 const text = (key, props = {}) => el("input", { type: "text", autocomplete: "off", spellcheck: false, ariaLabel: t(key), ...props });
@@ -37,7 +38,7 @@ export default {
     const body = el("section", { className: "setbody", ariaLabelledby: "set-title" }, el("h2", { id: "set-title" }, t(sub ? `settings.${sub}` : `settings.${section}`)),
       sub ? el("div", {}, el("button", { type: "button", className: "link quiet", onclick: () => open(section) }, t("settings.back", { name: t(`settings.${section}`) }))) : null, out);
     main.append(head(t("place.settings")), el("div", { className: "settings" }, list, body));
-    const view = await (sub === "setup" ? agentSetup(out) : sub === "log" ? appLog(out) : PAGES[section](out));
+    const view = await (sub === "setup" ? agentSetup(out) : sub === "log" ? appLog(out) : sub === "codes" ? errorCodes() : PAGES[section](out));
     if (body.isConnected) body.append(...[].concat(view));
     if (sub === "log") body.querySelector("#activity").onactivity();
   },
@@ -131,7 +132,7 @@ async function agent(out) {
     const from = S.view;
     out.textContent = "";
     mode.disabled = true;
-    try { await changeMode(mode.value, which === "hermes" && h?.running); } catch (e) { out.textContent = String(e); }
+    try { await changeMode(mode.value, which === "hermes" && h?.running); } catch (e) { showProblem(out, e); }
     mode.disabled = false;
     if (from !== S.view && !out.textContent) again();
   } }, ...["agentic", "manual"].map(v => el("option", { value: v, selected: v === (agenticMode() ? "agentic" : "manual") }, t(`agent.mode.${v}`))));
@@ -216,7 +217,7 @@ async function checkUpdates(out) {
       state.textContent = "";
       say(t("update.loading"));
       try { await quiet("update_install", { drive: !!S.running }); }
-      catch (e) { throw t(String(e).includes("not paused yet") ? "update.notPaused" : "update.notInstalled"); }
+      catch (e) { throw withCode(t(reason(e).includes("not paused yet") ? "update.notPaused" : "update.notInstalled"), e); }
     },
   });
 }
@@ -230,7 +231,22 @@ async function device() {
     line(t("device.signIn"), t(d.demo ? d.relay ? "device.signInRelay" : "device.signInLink" : "device.signInHere"), d.demo && !d.relay ? t("device.signInLinkNote") : null),
     line(t("device.motion"), t("device.motionText")),
     line(t("device.keyboard"), t("shortcuts.title"), null, button(t("device.view"), showShortcuts)),
-    line(t("device.diagnostics"), t("device.diagnosticsText"), t("device.diagnosticsNote"), button(t("device.view"), () => open("device", "log"))));
+    line(t("device.diagnostics"), t("device.diagnosticsText"), t("device.diagnosticsNote"), button(t("device.view"), () => open("device", "log"))),
+    line(t("settings.codes"), t("device.codesText"), t("device.codesNote"), button(t("device.view"), () => open("device", "codes"))));
+}
+
+/** Every error code with its title and fix: the list `swytchdrive errors` prints. */
+async function errorCodes() {
+  const codes = await loadCodes();
+  const find = el("input", { type: "search", autocomplete: "off", spellcheck: false, ariaLabel: t("codes.find"), placeholder: t("codes.find") });
+  const list = el("div", { className: "plain", role: "status" });
+  const paint = () => {
+    const want = find.value.trim().toLowerCase(), hits = codes.filter(c => `${c.code} ${c.title} ${c.fix}`.toLowerCase().includes(want));
+    list.replaceChildren(hits.length ? table([t("codes.code"), t("codes.what"), t("codes.fix")], hits.map(c => [el("code", {}, c.code), c.title, { note: el("span", {}, ...fixText(c.fix)) }]), t("settings.codes")) : el("p", { className: "empty quiet" }, t("codes.none")));
+  };
+  find.oninput = paint;
+  paint();
+  return [find, list];
 }
 
 /** What the window asked the app to do since it opened. Operation names and counts only. */
@@ -254,7 +270,7 @@ function advanced() {
     answer = `${command}\n${t("advanced.running")}`;
     paint();
     let got;
-    try { got = await quiet("console", { input: command }); } catch (e) { got = t(String(e).startsWith("Another task is running") ? "advanced.busy" : "advanced.failed"); }
+    try { got = await quiet("console", { input: command }); } catch (e) { got = withCode(t(reason(e).startsWith("Another task is running") ? "advanced.busy" : "advanced.failed"), e); }
     running = false;
     answer = `${command}\n${got}`;
     if (shown.isConnected) paint(); else if (document.querySelector("#command-output")) again();

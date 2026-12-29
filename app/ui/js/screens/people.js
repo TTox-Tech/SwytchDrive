@@ -3,6 +3,7 @@
 import { el, button, quiet, head, notice, table, n } from "../ui.js";
 import { go } from "../app.js";
 import { D, moveName, openDraft } from "../movedraft.js";
+import { problem } from "../problem.js";
 import { t } from "../strings.js";
 
 const MOST = 200;
@@ -16,7 +17,7 @@ export default {
     main.append(head(moveName(), null, null, back), wait);
     let rows;
     try { rows = await quiet("share_people"); } catch (e) {
-      if (main.isConnected) wait.replaceWith(notice(String(e), "error", button(t("plan.again"), () => go("people"))));
+      if (main.isConnected) wait.replaceWith(notice(problem(e), "error", button(t("plan.again"), () => go("people"))));
       return;
     }
     if (!main.isConnected) return;

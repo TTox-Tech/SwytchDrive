@@ -7,6 +7,7 @@ import { jobName, splitPath } from "./move.js";
 import { alertBox } from "./plan.js";
 import { openDraft, route } from "../movedraft.js";
 import { storageRuns, storageVerify } from "./storage.js";
+import { problemCell } from "../problem.js";
 import { t, plural } from "../strings.js";
 
 function outcome(g) {
@@ -42,7 +43,7 @@ async function mismatches(v) {
   return [alertBox("bad", plural("verify.mismatch", p.mismatch, { n: n(p.mismatch) }), t("verify.mismatchText", { to: v.dest }), again),
     bad?.rows.length ? el("div", { className: "sectionhead" }, el("h2", {}, t("verify.wrong"))) : "", bad?.rows.length ? el("div", { className: "plain" }, rowsTable(bad.rows, "verify.wrong")) : ""];
 }
-const rowsTable = (rows, title) => table([t("scan.name"), t("move.folder"), t("verify.different")], rows.slice(0, 50).map(r => { const [name, folder] = splitPath(r.path); return [{ name }, { note: folder }, { note: r.note ?? t("verify.notChecked") }]; }), t(title));
+const rowsTable = (rows, title) => table([t("scan.name"), t("move.folder"), t("verify.different")], rows.slice(0, 50).map(r => { const [name, folder] = splitPath(r.path); return [{ name }, { note: folder }, { note: r.note ? problemCell(r.note) : t("verify.notChecked") }]; }), t(title));
 
 // Google or a rule said no: who, which copy, and the reason as it was given.
 function noAccess(rows) {

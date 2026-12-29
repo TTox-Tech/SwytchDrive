@@ -10,6 +10,7 @@ import { statusPanel } from "./specstatus.js";
 import { eta } from "../eta.js";
 import { liveTrace, savedTrace } from "../trace.js";
 import { usageMeter } from "../usage.js";
+import { brief, reason, withCode } from "../problem.js";
 import { t, plural } from "../strings.js";
 
 /** Decimal units, like Drive's storage page. */
@@ -81,7 +82,7 @@ listen("agent-files", () => { for (const w of [...watchers]) w(); });
 async function startAgent(name) {
   C.status = t("agent.starting", { name }); paintAll();
   try { await startHermes(); C.offline = false; H.state = "running"; C.status = t("agent.started", { name }); }
-  catch (e) { C.status = String(e); }
+  catch (e) { C.status = brief(e); }
   paintAll();
 }
 // What each agent tool did lives on one screen: a work item links there (UX-5).
@@ -373,9 +374,9 @@ export function mountChat(host) {
       }
     } catch (e) {
       if (!C.request) { C.status = t("chat.notStarted"); paintAll(); return; }  // approved, but the start failed
-      if (String(e).includes("replaced its request")) { C.request = null; C.status = t("chat.replaced"); return checkRequest(); }
+      if (reason(e).includes("replaced its request")) { C.request = null; C.status = t("chat.replaced"); return checkRequest(); }
       C.request = null;
-      C.status = String(e).includes("plan changed") ? t("chat.planChanged") : t("chat.noAnswer");
+      C.status = withCode(reason(e).includes("plan changed") ? t("chat.planChanged") : t("chat.noAnswer"), e);
       paintAll();
     }
   });
@@ -384,8 +385,8 @@ export function mountChat(host) {
       const count = await quiet("policy_request_decide", { activate, seen });
       note(activate ? plural("chat.rulesOn", count) : t("chat.rulesDenied"), true);
     } catch (e) {
-      if (String(e).includes("replaced its request")) { C.policy = null; C.status = t("chat.replaced"); return checkRequest(); }
-      C.status = String(e).includes("changed") ? t("chat.rulesStale") : t("chat.rulesNoAnswer");
+      if (reason(e).includes("replaced its request")) { C.policy = null; C.status = t("chat.replaced"); return checkRequest(); }
+      C.status = withCode(reason(e).includes("changed") ? t("chat.rulesStale") : t("chat.rulesNoAnswer"), e);
     }
     C.policy = null;
     paintAll();
@@ -482,13 +483,13 @@ export function mountChat(host) {
       if (turn !== C.turn) return;
       C.history.pop();
       ask.value = text;
-      const why = String(e);
+      const why = reason(e);
       C.limited = why.includes("usage limit");
       C.offline = why.includes("assistant offline");
-      C.status = C.limited || C.offline ? "" : why.includes("scan first") ? t("chat.scanFirst") : why.includes("move running") ? t("chat.moveRunning")
+      C.status = C.limited || C.offline ? "" : withCode(why.includes("scan first") ? t("chat.scanFirst") : why.includes("move running") ? t("chat.moveRunning")
         : why.includes("assistant timed out") ? t("chat.timedOut", { name })
         : why.includes("key refused") || why.includes("API key first") ? t("chat.keyRefused", { name })
-        : t("chat.failedSend");
+        : t("chat.failedSend"), e);
     }
     done();
   };

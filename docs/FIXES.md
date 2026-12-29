@@ -4,6 +4,9 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-245 | 2026-12-28 | A slow agent was reported as a used-up limit, because the chat also read the words of the fix | Review for F-244 |
+| F-244 | 2026-12-28 | The window showed raw errors first, some without a code, and had no list of the codes | Maintainer |
+| F-246 | 2026-12-28 | The security checks failed on every branch: a withdrawn crate, and a zbus vulnerability in code that is never built | CI on PR 124 |
 | F-243 | 2026-12-26 | The usage indicator read as a badge, and did not say what had used the calls | Maintainer |
 | F-242 | 2026-12-26 | The agent always thought at medium depth, and a level set by hand was lost at the next start | Maintainer asked for the full strength of the model |
 | F-241 | 2026-12-26 | The agent rarely asked what kind of move the person wanted, and suggested nothing | Maintainer |
@@ -278,6 +281,29 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
 
+### F-245 · A timeout looked like a used-up limit
+
+- **Symptom.** When the agent did not answer in time, the chat showed the usage limit hint.
+- **Cause.** The app adds the code and the fix to the error. The fix of E-402 has the words "usage limit", and the chat looked for them in the whole text.
+- **Fix.** The window looks for words only in the original text (`reason` in `problem.js`). The catalogue does the same: a message that already ends with its code is not looked up again.
+- **Regression check.** Desktop smoke test, block F-245; `errors::tests::explaining_twice_never_adds_a_second_code`.
+- **Lesson.** Text added for people must not be read back by code.
+
+### F-244 · Errors show a title, a fix and a code
+
+- **Symptom.** A message in the window began with the original error, often technical English from a provider, and the code came last. A stopped Drive or Gmail move and the messages about sign-in had no code at all. Storage and keychain errors were not in the catalogue. Codes were listed only in the CLI.
+- **Cause.** F-118 added the code as a second line to the text and left every screen to print it. Two events and all short messages of the commands went around that step.
+- **Fix.** `problem.js` draws every error: title, fix, code, and the original text behind Details with a Copy button. All commands and events pass through the catalogue. It has 24 more codes: 57 with E-900, which a raw error gets in the window when nobody has catalogued it. A message that is already a plain sentence stays as it is. Settings, This computer, Error codes lists them all with a search.
+- **Regression check.** `errors::tests` (a real message for the new groups, the table in ERRORS.md is the same as the catalogue), desktop smoke test block F-244 with axe, `tests/e2e.sh`.
+- **Lesson.** Decide once how an error looks. Many places that each print a string will each print it differently.
+### F-246 · The keychain no longer brings zbus into the lockfiles
+
+- **Symptom.** `rustsec` and `osv` failed on every branch, with no dependency change of ours.
+- **Cause.** Two unrelated things. `field-offset` 0.3.6 (used by the GTK crates) was withdrawn from crates.io. RUSTSEC-2026-0724 was published for `zbus` 4.4.0. The `keyring` 3 crate lists zbus as an option we never turned on. It was not in any build, but Cargo writes unused options into the lockfile, and the scanner reads the lockfile.
+- **Fix.** `field-offset` is 0.3.8. `vault.rs` uses `keyring-core` with one store per system (Secret Service over libdbus, Windows Credential Manager, macOS Keychain) instead of `keyring`. These are the successors by the same authors. zbus and about 45 other crates left `Cargo.lock`. The three accepted "unmaintained" notices for zbus's helper crates are gone from `osv-scanner.toml`.
+- **Saved secrets.** The entries keep their names, so nobody has to sign in or enter a passphrase again: on Linux the attributes `service`, `username` and `target=default`, on Windows the target name `<name>.swytchdrive`, on macOS service and account.
+- **Regression check.** `tests/keychain.sh` starts a private GNOME Keyring, saves an entry the way `keyring` 3 did, then reads, changes and deletes it with our code and checks a new entry from outside. It runs in CI. By hand, the real `keyring` 3.6.3 wrote an entry that the new code opened, and read one the new code wrote. Not checked: KWallet, a real Windows or macOS keychain (names compared in the source, and the call compiles for both).
+- **Lesson.** An unused option of a dependency still counts in the lockfile. Prefer small crates that carry only what is built.
 ### F-243 · Only a circle for the usage
 
 - **Fix.** The indicator is a circle that fills up. Its number is in the tooltip and its accessible name. The card also says what this computer's calls were for, from the call log.

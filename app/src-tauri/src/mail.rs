@@ -148,7 +148,7 @@ pub(crate) fn mail_start(plan: String, app: tauri::AppHandle, state: State<'_, A
         running.store(false, Ordering::SeqCst);
         let _ = match result {
             Ok(job) => app.emit("mail-finished", mail_view(&job)),
-            Err(err) => app.emit("mail-failed", format!("{err:#}")),
+            Err(err) => app.emit("mail-failed", e(format!("{err:#}"))),
         };
     });
     Ok(())

@@ -70,6 +70,19 @@ fn secret_file(name: &str) -> Result<std::path::PathBuf> {
     Ok(base.join("secrets").join(name))
 }
 
+/// The keychain entry of a secret. The names are the ones the `keyring` 3 crate used, so entries
+/// saved by older versions still open: on Linux the attributes service, username and
+/// target=default, on Windows the target name "<name>.swytchdrive".
+fn keychain(name: &str) -> keyring_core::Result<keyring_core::Entry> {
+    use keyring_core::api::CredentialStoreApi;
+    #[cfg(target_os = "linux")]
+    return dbus_secret_service_keyring_store::Store::new()?.build(SERVICE, name, Some(&[("target", "default")].into()));
+    #[cfg(windows)]
+    return windows_native_keyring_store::Store::new()?.build(SERVICE, name, None);
+    #[cfg(target_os = "macos")]
+    return apple_native_keyring_store::keychain::Store::new()?.build(SERVICE, name, None);
+}
+
 pub fn secret_get(name: &str) -> Result<Option<String>> {
     if passphrase().is_some() {
         return match std::fs::read(secret_file(name)?) {
@@ -78,9 +91,9 @@ pub fn secret_get(name: &str) -> Result<Option<String>> {
             Err(e) => Err(e.into()),
         };
     }
-    match keyring::Entry::new(SERVICE, name)?.get_password() {
+    match keychain(name).and_then(|e| e.get_password()) {
         Ok(s) => Ok(Some(s)),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(keyring_core::Error::NoEntry) => Ok(None),
         Err(e) => Err(anyhow!("keychain: {e}")),
     }
 }
@@ -94,7 +107,7 @@ pub fn secret_set(name: &str, value: &str) -> Result<()> {
         std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
         return crate::files::write(&path, &lock_v1(value.as_bytes())?);
     }
-    keyring::Entry::new(SERVICE, name)?.set_password(value).map_err(|e| anyhow!("keychain: {e}"))
+    keychain(name).and_then(|e| e.set_password(value)).map_err(|e| anyhow!("keychain: {e}"))
 }
 
 pub fn secret_delete(name: &str) -> Result<()> {
@@ -104,8 +117,8 @@ pub fn secret_delete(name: &str) -> Result<()> {
             _ => Ok(()),
         };
     }
-    match keyring::Entry::new(SERVICE, name)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+    match keychain(name).and_then(|e| e.delete_credential()) {
+        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
         Err(e) => Err(anyhow!("keychain: {e}")),
     }
 }
@@ -528,6 +541,21 @@ mod tests {
         std::env::remove_var("SWYTCHDRIVE_PASSPHRASE");
         assert_eq!(opened.unwrap(), b"locked before the crypto crate upgrade");
         assert!(wrong.is_err());
+    }
+
+    /// Run by tests/keychain.sh, which starts a private GNOME Keyring and saves `kept` in it the
+    /// way the `keyring` 3 crate did.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs a Secret Service; run tests/keychain.sh"]
+    fn the_keychain_opens_entries_from_older_versions() {
+        assert_eq!(secret_get("kept").unwrap().as_deref(), Some("from keyring 3"));
+        secret_set("kept", "changed").unwrap(); // the same entry, not a second one
+        assert_eq!(secret_get("kept").unwrap().as_deref(), Some("changed"));
+        secret_delete("kept").unwrap();
+        assert_eq!(secret_get("kept").unwrap(), None);
+        secret_delete("kept").unwrap(); // already gone is fine
+        secret_set("new", "saved now").unwrap(); // the script looks for it from outside
     }
 
     #[test]

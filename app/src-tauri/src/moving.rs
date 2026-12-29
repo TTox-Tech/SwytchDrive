@@ -49,8 +49,8 @@ pub(crate) fn start_move(plan: String, first: Option<usize>, app: tauri::AppHand
             // At Google's daily copy limit the window says when it can go on, and starts again
             // by itself then if it is still open.
             Err(err) => match err.downcast_ref::<swytchdrive_core::job::DailyLimit>() {
-                Some(limit) => app.emit("paused-until", serde_json::json!({ "until": limit.until, "message": swytchdrive_core::errors::explain(&format!("{err:#}")) })),
-                None => app.emit("failed", format!("{err:#}")),
+                Some(limit) => app.emit("paused-until", serde_json::json!({ "until": limit.until, "message": swytchdrive_core::errors::explain_in_window(&format!("{err:#}")) })),
+                None => app.emit("failed", e(format!("{err:#}"))),
             },
         };
     });
@@ -269,7 +269,8 @@ pub(crate) async fn job_view(filter: String, query: String, offset: usize, limit
                 path: x.path.clone(),
                 action: action_name(&x.action),
                 status: x.status,
-                note: x.note.clone(),
+                // Only a failure is an error; other notes are remarks.
+                note: x.note.as_deref().map(|n| if x.status == Status::Failed { swytchdrive_core::errors::explain(n) } else { n.into() }),
                 size: human_bytes(x.item.bytes),
                 checksum: x.item.md5.is_some(),
             })

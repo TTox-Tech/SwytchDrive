@@ -141,7 +141,7 @@ Read against main on 20 December 2026 and kept current through the Build status 
 
 | ID | Sev | Plan promised | What exists (evidence) | Build around it | Batch |
 |---|---|---|---|---|---|
-| EH-1 | High | Recovery contract with exact copy: token expired, B full, 429 per service, policy unreachable, unknown write result (UX spec #13) | Chat errors are being named in PR 50; Move and Verify still show raw text | One error catalogue (code, message, fix button) used by every screen, the CLI and the agent | B6 |
+| EH-1 | High | Recovery contract with exact copy: token expired, B full, 429 per service, policy unreachable, unknown write result (UX spec #13) | Every screen shows a title, the fix and a code, with the original text behind Details (F-244). Still open: a button that does the fix, and an exact message for an unknown write result | One error catalogue (code, message, fix button) used by every screen, the CLI and the agent | B6 |
 | EH-2 | Medium | Crash leaves no plaintext mail on disk (v1 A13) | Gmail import may leave a temp file after a crash | Keep in memory or seal, sweep orphans at start | B7 |
 | EH-3 | Medium | An approval is only valid for the plan it names (approve.rs) and should not wait forever | Agent requests have no expiry (no expiry in `mcp.rs`) | 24 h expiry, “expired, ask again” card state, cleared on New chat and Start fresh | B2 |
 
