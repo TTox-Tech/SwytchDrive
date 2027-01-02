@@ -40,33 +40,65 @@ pub fn project_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("swy-objects")
 }
 
-/// Install the provider, the method and the rule pack (idempotent). Never replaces a rule pack
-/// that differs from this build's.
+/// One of SwytchDrive's own Swytchcode providers: its definition, its tools and its rule pack.
+pub(crate) struct Provider {
+    pub name: &'static str,
+    /// Its folder under `.swytchcode/integrations/`, without the version.
+    pub library: &'static str,
+    pub version: &'static str,
+    pub wrekenfile: &'static str,
+    pub methods: &'static str,
+    pub tools: &'static [&'static str],
+    pub policies: &'static str,
+    pub lists: &'static [&'static str],
+}
+
+const ENGINE: Provider = Provider {
+    name: PROVIDER,
+    library: "swytchdrive/engine",
+    version: VERSION,
+    wrekenfile: WREKENFILE,
+    methods: METHODS,
+    tools: &[TOOL],
+    policies: POLICIES,
+    lists: &[DEST_LIST],
+};
+
 pub fn setup(swy: &Swy) -> Result<()> {
-    swy.check_existing_pack(POLICIES)?;
+    install(swy, &ENGINE)
+}
+
+/// Install the provider, its methods and the rule pack (idempotent). Never replaces a rule pack
+/// that differs from this build's.
+pub(crate) fn install(swy: &Swy, p: &Provider) -> Result<()> {
+    swy.check_existing_pack(p.policies)?;
     swy.init_project()?;
-    let lib = swy.policy_file(&format!("swytchdrive/engine/{VERSION}"));
+    let lib = swy.policy_file(&format!("{}/{}", p.library, p.version));
     std::fs::create_dir_all(&lib)?;
-    std::fs::write(lib.join("wrekenfile.yaml"), WREKENFILE)?;
-    std::fs::write(lib.join("methods.json"), METHODS)?;
-    merge_json(&swy.policy_file("manifest.json"), &[PROVIDER], json!({
-        "version": VERSION,
+    std::fs::write(lib.join("wrekenfile.yaml"), p.wrekenfile)?;
+    std::fs::write(lib.join("methods.json"), p.methods)?;
+    merge_json(&swy.policy_file("manifest.json"), &[p.name], json!({
+        "version": p.version,
         // Port 9 (discard): if the per-run base URL is ever missing, the call fails instead of
         // reaching anything.
         "sandbox_endpoint": "http://127.0.0.1:9",
         "production_endpoint": "http://127.0.0.1:9",
-        "methods": 1,
+        "methods": p.tools.len(),
         "auth": {"type": "none"}
     }))?;
-    merge_json(&swy.project.join(".swytchcode/tooling.json"), &["integrations", PROVIDER], json!({"version": VERSION}))?;
-    swy.run(&["add", "method", TOOL])?;
-    ensure!(swy.missing_methods(&[TOOL]).is_empty(), "Swytchcode did not enable {TOOL}");
+    merge_json(&swy.project.join(".swytchcode/tooling.json"), &["integrations", p.name], json!({"version": p.version}))?;
+    for tool in p.tools {
+        swy.run(&["add", "method", tool])?;
+        ensure!(swy.missing_methods(&[tool]).is_empty(), "Swytchcode did not enable {tool}");
+    }
     let pack = swy.policy_file("policies.json");
     if !pack.exists() {
-        std::fs::write(&pack, POLICIES)?;
+        std::fs::write(&pack, p.policies)?;
     }
-    if !swy.policy_file(DEST_LIST).exists() {
-        swy.set_list(DEST_LIST, &[])?;
+    for list in p.lists {
+        if !swy.policy_file(list).exists() {
+            swy.set_list(list, &[])?;
+        }
     }
     swy.run(&["policy", "validate"])?;
     Ok(())
@@ -150,7 +182,8 @@ pub fn check(swy: &Swy, src: &Endpoint, dst: &Endpoint) -> Result<()> {
 
 #[derive(Default)]
 struct Slot {
-    expected: Option<Value>,
+    /// The path and body of the one request it may answer.
+    expected: Option<(&'static str, Value)>,
     grant: Option<String>,
 }
 
@@ -179,8 +212,8 @@ impl Listener {
         format!("http://{}", self.addr)
     }
 
-    fn expect(&self, body: Value) {
-        *self.slot.lock().expect("slot") = Slot { expected: Some(body), grant: None };
+    fn expect(&self, path: &'static str, body: Value) {
+        *self.slot.lock().expect("slot") = Slot { expected: Some((path, body)), grant: None };
     }
 
     fn take_grant(&self) -> Option<String> {
@@ -208,12 +241,13 @@ fn serve(conn: TcpStream, slot: &Mutex<Slot>) -> Result<()> {
         }
     }
     let (status, reply) = match len {
-        Some(n) if n <= MAX_BODY && line.starts_with(&format!("POST {PATH} ")) => {
+        Some(n) if n <= MAX_BODY && line.starts_with("POST /v1/intents/") => {
             let mut body = vec![0; n];
             r.read_exact(&mut body)?;
             let got: Option<Value> = serde_json::from_slice(&body).ok();
+            let path = line.split(' ').nth(1).unwrap_or_default();
             let mut s = slot.lock().expect("slot");
-            if got.is_some() && got == s.expected && s.grant.is_none() {
+            if s.grant.is_none() && matches!((&got, &s.expected), (Some(g), Some((p, e))) if g == e && *p == path) {
                 let mut b = [0u8; 32];
                 OsRng.fill_bytes(&mut b);
                 let g: String = b.iter().map(|x| format!("{x:02x}")).collect();
@@ -253,26 +287,28 @@ impl SwyGate {
 
 impl Gate for SwyGate {
     fn allow(&mut self, intent: &Intent) -> Result<()> {
-        let body = serde_json::to_value(intent)?;
-        self.listener.expect(body.clone());
-        let r = self.swy.exec(TOOL, TENANT, &Call { body: Some(body), ..Default::default() });
-        let issued = self.listener.take_grant();
-        match r {
-            Ok(v) => {
-                let returned = v.get("grant").and_then(Value::as_str);
-                match (issued, returned) {
-                    (Some(a), Some(b)) if a == b => Ok(()),
-                    _ => bail!("Swytchcode answered, but not with this batch's grant; nothing was copied"),
-                }
-            }
-            // swy reports its anonymous quota with the same exit code as a policy block.
-            Err(SwyError::Blocked(m)) if m.contains("anonymous use is limited") => {
-                Err(anyhow!("Swytchcode needs a sign-in or API key for more checks: run `swytchdrive login` or `swytchdrive token`"))
-            }
-            Err(SwyError::Blocked(m)) => Err(anyhow!("blocked by Swytchcode policy: {m}")),
-            Err(SwyError::NeedsApproval(m)) => Err(anyhow!("waiting for approval in Swytchcode: {m}. Run the copy again once it is approved")),
-            Err(e) => Err(anyhow!("the Swytchcode policy check did not complete: {e}")),
+        ask(&self.swy, &self.listener, TOOL, TENANT, PATH, serde_json::to_value(intent)?)
+    }
+}
+
+/// Ask Swytchcode about one step: Ok only if every policy allowed it and this step's own grant
+/// came back through `swy`. `swy` must have the listener as the provider's base URL.
+pub(crate) fn ask(swy: &Swy, listener: &Listener, tool: &str, tenant: &str, path: &'static str, body: Value) -> Result<()> {
+    listener.expect(path, body.clone());
+    let r = swy.exec(tool, tenant, &Call { body: Some(body), ..Default::default() });
+    let issued = listener.take_grant();
+    match r {
+        Ok(v) => match (issued, v.get("grant").and_then(Value::as_str)) {
+            (Some(a), Some(b)) if a == b => Ok(()),
+            _ => bail!("Swytchcode answered, but not with this step's grant; nothing was done"),
+        },
+        // swy reports its anonymous quota with the same exit code as a policy block.
+        Err(SwyError::Blocked(m)) if m.contains("anonymous use is limited") => {
+            Err(anyhow!("Swytchcode needs a sign-in or API key for more checks: run `swytchdrive login` or `swytchdrive token`"))
         }
+        Err(SwyError::Blocked(m)) => Err(anyhow!("blocked by Swytchcode policy: {m}")),
+        Err(SwyError::NeedsApproval(m)) => Err(anyhow!("waiting for approval in Swytchcode: {m}. Run it again once it is approved")),
+        Err(e) => Err(anyhow!("the Swytchcode policy check did not complete: {e}")),
     }
 }
 
@@ -293,7 +329,9 @@ mod tests {
         let l = Listener::start().unwrap();
         let addr = l.base_url().trim_start_matches("http://").to_string();
         assert!(post(&addr, r#"{"dest":"x"}"#).starts_with("HTTP/1.1 409"), "nothing expected yet");
-        l.expect(json!({"dest": "x", "bytes": 1}));
+        l.expect("/v1/intents/other", json!({"dest": "x", "bytes": 1}));
+        assert!(post(&addr, r#"{"dest":"x","bytes":1}"#).starts_with("HTTP/1.1 409"), "another step's path");
+        l.expect(PATH, json!({"dest": "x", "bytes": 1}));
         assert!(post(&addr, r#"{"dest":"y","bytes":1}"#).starts_with("HTTP/1.1 409"));
         let ok = post(&addr, r#"{"bytes":1,"dest":"x"}"#);
         assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
@@ -306,7 +344,7 @@ mod tests {
     #[test]
     fn listener_refuses_other_paths_and_big_bodies() {
         let l = Listener::start().unwrap();
-        l.expect(json!({}));
+        l.expect(PATH, json!({}));
         let addr = l.base_url().trim_start_matches("http://").to_string();
         let mut c = TcpStream::connect(&addr).unwrap();
         write!(c, "POST /other HTTP/1.1\r\nContent-Length: 2\r\n\r\n{{}}").unwrap();
