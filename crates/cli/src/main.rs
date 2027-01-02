@@ -3,10 +3,12 @@
 mod args;
 mod cleanup;
 mod mail;
+mod daytona;
 mod objects;
 use args::*;
 use cleanup::cleanup_cmd;
 use mail::mail_cmd;
+use daytona::daytona;
 use objects::objects;
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -191,6 +193,9 @@ fn run(cli: Cli) -> Result<()> {
     }
     if let Cmd::Objects(c) = cli.cmd {
         return objects(c);
+    }
+    if let Cmd::Daytona(c) = cli.cmd {
+        return daytona(c);
     }
     if let Cmd::Errors { code } = &cli.cmd {
         return errors(code.as_deref());
@@ -745,7 +750,7 @@ fn run(cli: Cli) -> Result<()> {
             approve::Telegram::forget()?;
             println!("Approvals off.");
         }
-        Cmd::Mcp | Cmd::Objects(_) | Cmd::Errors { .. } => unreachable!("served before opening the context"),
+        Cmd::Mcp | Cmd::Objects(_) | Cmd::Daytona(_) | Cmd::Errors { .. } => unreachable!("served before opening the context"),
         Cmd::AgentKey { agent: name } => {
             let a = agent::Agent::parse(&name)?;
             vault::secret_set(a.key_name(), &read_stdin_secret("Agent API key: ")?)?;
