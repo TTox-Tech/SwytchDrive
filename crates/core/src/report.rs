@@ -88,7 +88,7 @@ pub fn verify(s: &Signed, expected: Option<&str>) -> Result<Value> {
     let ed_sig = ed25519_dalek::Signature::from_bytes(&<[u8; 64]>::try_from(unb64(&s.ed25519)?.as_slice()).context("bad Ed25519 signature")?);
     ed_vk.verify_strict(&[CONTEXT, s.body.as_bytes()].concat(), &ed_sig).context("the Ed25519 signature does not match")?;
     let v: Value = serde_json::from_str(&s.body)?;
-    ensure!(v["format"] == FORMAT, "not a SwytchDrive move report");
+    ensure!(v["format"] == FORMAT || v["format"] == crate::daytona::REPORT, "not a SwytchDrive move report");
     Ok(v)
 }
 

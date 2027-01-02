@@ -546,3 +546,57 @@ fn network(x: &Settings, rules: Option<&Rules>, out: &mut Vec<String>) -> Option
     }
     None
 }
+
+// ---------- the report ----------
+
+pub const REPORT: &str = "swytchdrive-daytona-report/1";
+
+/// What is left for a person, for one sandbox.
+pub fn by_hand(e: &Entry) -> Vec<String> {
+    let p = &e.progress;
+    let Some(id) = &p.sandbox_id else { return vec![] };
+    let mut out = vec![];
+    if p.existing {
+        out.push("The names of its secret variables are unknown: Daytona gives them only once. Look them up on the v0 sandbox.".into());
+        out.push(format!("It was there before this import's answer arrived, so it was not stopped. Look at {id} on the dashboard."));
+    } else if !p.secret_env_vars.is_empty() {
+        out.push(format!("Set these secrets again: {}.", p.secret_env_vars.join(", ")));
+    }
+    if !p.v0_labeled {
+        out.push("Daytona v0 did not take the migrated-to label. The copy is fine.".into());
+    }
+    out.extend(p.warnings.iter().map(|w| format!("Daytona: {w}")));
+    out.extend(e.notes.iter().cloned());
+    out.extend(p.differences.iter().cloned());
+    out
+}
+
+/// The report's text. Unlike the Drive report it names each sandbox, because the work left is per
+/// sandbox. It holds names of secrets, never values.
+pub fn report(data: &Path, hash: &str, plan: &Plan) -> Result<String> {
+    let audit = crate::audit::verify(data)?;
+    let list: Vec<Value> = plan
+        .entries
+        .iter()
+        .map(|e| {
+            let p = &e.progress;
+            json!({ "v0_id": e.sandbox.v0_id, "name": e.sandbox.name, "status": p.status, "sandbox_id": p.sandbox_id, "last_backup_at": e.sandbox.last_backup_at,
+                    "stopped": p.stopped, "skipped": e.skip, "error": p.error, "secret_env_vars": p.secret_env_vars, "by_hand": by_hand(e) })
+        })
+        .collect();
+    let body = json!({
+        "format": REPORT,
+        "generated_at": crate::audit::now(),
+        "app_version": env!("CARGO_PKG_VERSION"),
+        "plan": { "hash": hash, "made_at": plan.made_at },
+        "policy_pack_sha256": crate::pack_sha256(POLICIES),
+        "sandboxes": { "planned": plan.to_import(), "verified": plan.count(Status::Verified), "imported_not_checked": plan.count(Status::Imported),
+                       "failed": plan.count(Status::Failed), "skipped": plan.count(Status::Skipped) },
+        "complete": plan.to_import() > 0 && plan.count(Status::Verified) == plan.to_import(),
+        "checked": "The new sandbox started, and its size, labels, user, idle time and network rules were compared. Files were not compared.",
+        "for_every_sandbox": GENERAL_NOTES,
+        "items": list,
+        "audit_log": { "lines": audit.lines, "intact": audit.intact(), "head_sha256": audit.head },
+    });
+    Ok(serde_json::to_string_pretty(&body)?)
+}
