@@ -17,6 +17,21 @@ pub struct Entry {
 }
 
 pub const CATALOGUE: &[Entry] = &[
+    // 7xx: Daytona. First, because its messages also hold words of the entries below.
+    Entry { code: "E-701", matches: &["no daytona key is saved", "daytona http 401"], title: "Daytona key missing or refused",
+        fix: "Save a key of the organization's default project: `swytchdrive daytona key`." },
+    Entry { code: "E-702", matches: &["daytona http 403"], title: "Daytona refused access",
+        fix: "The key needs read:sandboxes and write:sandboxes, and must be of the default project." },
+    Entry { code: "E-703", matches: &["daytona http 402", "daytona http 429: limit_exceeded"], title: "Daytona limit or credit reached",
+        fix: "Look at the plan and wallet on the Daytona dashboard, then run the same import again." },
+    Entry { code: "E-704", matches: &["daytona http 429", "daytona http 5", "daytona did not answer", "daytona's answer broke off"], title: "Daytona is busy or out of reach",
+        fix: "Wait a little, then run the same import again. It goes on where it stopped." },
+    Entry { code: "E-705", matches: &["daytona http 409", "daytona http 404", "daytona http 400"], title: "Daytona could not use this sandbox",
+        fix: "It changed or is gone. Plan again to see its state now." },
+    Entry { code: "E-706", matches: &["daytona's answer does not have the expected form", "daytona gave the same page twice"], title: "Unexpected answer from Daytona",
+        fix: "Update SwytchDrive. If it comes back, report this code." },
+    Entry { code: "E-707", matches: &["no saved plan for daytona", "no saved plan has this hash"], title: "No Daytona plan yet",
+        fix: "Make one with `swytchdrive daytona plan`." },
     // 1xx: Swytchcode and Google
     Entry { code: "E-101", matches: &["swytchcode cli not found", "cannot start swy"], title: "Swytchcode CLI missing",
         fix: "Reinstall SwytchDrive (it bundles swy), or set SWYTCHDRIVE_SWY to the swy binary." },

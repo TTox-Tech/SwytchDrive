@@ -3,7 +3,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BIN=${BIN:-$ROOT/target/debug/swytchdrive}
-T=$(mktemp -d); TG_PID=""; trap '[ -n "$TG_PID" ] && kill "$TG_PID"; rm -rf "$T"' EXIT
+T=$(mktemp -d); TG_PID=""; DT_PID=""; trap 'for p in $TG_PID $DT_PID; do kill "$p" 2>/dev/null || true; done; rm -rf "$T"' EXIT
 export SWYTCHDRIVE_HOME=$T/home SWYTCHDRIVE_PASSPHRASE=test-pass FAKE_STATE=$T/state.json
 printf '#!/bin/sh\nexec python3 -I %s "$@"\n' "$ROOT/tests/fake_swy.py" > "$T/swy"; chmod +x "$T/swy"
 export SWYTCHDRIVE_SWY=$T/swy
@@ -737,4 +737,33 @@ grep -q "^2 pairs added" "$T/pairs.txt" && grep -q "line 4: needs two email addr
 $BIN pairs > "$T/pairs.txt"
 grep -qE "^waiting +- +asha@old.example -> asha@new.example" "$T/pairs.txt" && ! grep -qE "^waiting .*a@example.com -> b@" "$T/pairs.txt" || { cat "$T/pairs.txt"; exit 1; }
 ok "pairs: a CSV list is added, wrong lines are named, and each account says where it stands"
+
+# Daytona v0 to the new Daytona (F-248), against a stand-in for both of its APIs.
+python3 -I "$ROOT/tests/fake_daytona.py" "$T/dt.json" > "$T/dt.port" & DT_PID=$!
+for _ in $(seq 50); do [ -s "$T/dt.port" ] && break; sleep 0.1; done
+export SWYTCHDRIVE_DAYTONA_URL="http://127.0.0.1:$(cat "$T/dt.port")"
+if $BIN daytona plan > "$T/dt.txt" 2>&1; then echo "FAIL: planned before setup"; exit 1; fi
+grep -q "daytona setup" "$T/dt.txt"
+$BIN daytona setup > /dev/null
+echo "dtn_e2e_0123456789abcdef" | $BIN daytona key > /dev/null
+$BIN daytona plan > "$T/dt.txt" 2>/dev/null || { cat "$T/dt.txt"; exit 1; }
+grep -q "^2 to import, 1 left out. Nothing changed yet.$" "$T/dt.txt" && grep -q "The volume at /data is not carried over" "$T/dt.txt" || { cat "$T/dt.txt"; exit 1; }
+DT_HASH=$(sed -n 's/^Plan hash //p' "$T/dt.txt")
+if $BIN daytona import --approve "$(printf '0%.0s' $(seq 64))" > "$T/dt.txt" 2>&1; then echo "FAIL: imported with a wrong hash"; exit 1; fi
+grep -q "No saved plan has this hash" "$T/dt.txt" || { cat "$T/dt.txt"; exit 1; }
+[ ! -e "$T/dt.json" ] || { echo "FAIL: something was written to Daytona"; exit 1; }
+$BIN daytona import --approve "$DT_HASH" > "$T/dt.txt" || { cat "$T/dt.txt"; exit 1; }
+grep -q "^2 of 2 imported and checked." "$T/dt.txt" || { cat "$T/dt.txt"; exit 1; }
+$BIN daytona import --approve "$DT_HASH" > /dev/null
+python3 -I - "$T/dt.json" <<'PY'
+import json, sys
+log = json.load(open(sys.argv[1]))
+assert sorted(log) == ["import ci-runner", "import old-agent", "stop sbx_ci-runner", "stop sbx_old-agent"], log
+PY
+$BIN daytona report --out "$T/dt-report.json" > "$T/dt.txt"
+grep -q "Set these secrets again: GITHUB_TOKEN" "$T/dt.txt" || { cat "$T/dt.txt"; exit 1; }
+$BIN report --verify "$T/dt-report.json" > "$T/dt.txt"
+grep -q "swytchdrive-daytona-report/1" "$T/dt.txt"
+if grep -rqa "value-that-must-not-be-kept\|dtn_e2e_0123" "$SWYTCHDRIVE_HOME" "$T/dt-report.json"; then echo "FAIL: a Daytona value or key was saved in the clear"; exit 1; fi
+ok "daytona: one plan, one approval, two imports checked and stopped, no second import, signed report"
 echo "all e2e tests passed"

@@ -60,9 +60,16 @@ Every error a person is likely to meet carries a short title, a code and the fix
 | E-602 | Saved file can't be opened | It was changed, or belongs to another key or computer. Restore it from a backup or start that step again. |
 | E-603 | This computer's disk is full | Free some space, then try again. A move picks up where it stopped. |
 | E-604 | No access to a file on this computer | Check the permissions of the data folder (Settings, under Data and privacy), then try again. |
+| E-701 | Daytona key missing or refused | Save a key of the organization's default project: `swytchdrive daytona key`. |
+| E-702 | Daytona refused access | The key needs read:sandboxes and write:sandboxes, and must be of the default project. |
+| E-703 | Daytona limit or credit reached | Look at the plan and wallet on the Daytona dashboard, then run the same import again. |
+| E-704 | Daytona is busy or out of reach | Wait a little, then run the same import again. It goes on where it stopped. |
+| E-705 | Daytona could not use this sandbox | It changed or is gone. Plan again to see its state now. |
+| E-706 | Unexpected answer from Daytona | Update SwytchDrive. If it comes back, report this code. |
+| E-707 | No Daytona plan yet | Make one with `swytchdrive daytona plan`. |
 | E-900 | Unexpected error | Try again. If it comes back, report this code with the details and `swytchdrive diagnostics`. |
 
-Codes 1xx come from Swytchcode or Google, 2xx from plans and moves, 3xx from the migration spec, 4xx from the agent, 5xx from object storage and 6xx from this computer. E-900 is any raw error in the app that nobody has catalogued yet: report it with its details and `swytchdrive diagnostics`.
+Codes 1xx come from Swytchcode or Google, 2xx from plans and moves, 3xx from the migration spec, 4xx from the agent, 5xx from object storage, 6xx from this computer and 7xx from Daytona. E-900 is any raw error in the app that nobody has catalogued yet: report it with its details and `swytchdrive diagnostics`.
 
 ## How an error is shown
 

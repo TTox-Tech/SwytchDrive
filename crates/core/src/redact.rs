@@ -203,6 +203,7 @@ fn key_like(w: &str) -> bool {
     // Google access and refresh tokens.
     let google = (w.starts_with("ya29.") && w.len() >= 30) || (w.starts_with("1//0") && w.len() >= 40) || rest_ok("GOCSPX-", 20);
     let tokens = rest_ok("sk-", 20)
+        || rest_ok("dtn_", 20)
         || rest_ok("sk_live_", 20)
         || rest_ok("rk_live_", 20)
         || rest_ok("ghs_", 30)
@@ -247,7 +248,7 @@ mod tests {
         ] {
             assert_eq!(redact(kept), (kept.to_string(), false), "{kept}");
         }
-        for token in ["sk-proj-abcdefghijklmnopqrstuvwx", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "AIzaSyA1234567890abcdefghijklmnopqrstuvw"] {
+        for token in ["sk-proj-abcdefghijklmnopqrstuvwx", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "dtn_0123456789abcdef0123456789abcdef", "AIzaSyA1234567890abcdefghijklmnopqrstuvw"] {
             assert_eq!(redact(&format!("token: {token}")).0, "token: [key removed]", "{token}");
         }
     }

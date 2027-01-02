@@ -4,6 +4,7 @@ Every fix, newest first: what broke, why, what changed, and what we learned. Add
 
 | # | Date | Area | Found by |
 |---|---|---|---|
+| F-248 | 2027-01-02 | Archived Daytona v0 sandboxes had to be imported one row at a time, with nothing written down | Request from Swytchcode |
 | F-246 | 2026-12-28 | The security checks failed on every branch: a withdrawn crate, and a zbus vulnerability in code that is never built | CI on PR 124 |
 | F-245 | 2026-12-28 | A slow agent was reported as a used-up limit, because the chat also read the words of the fix | Review for F-244 |
 | F-244 | 2026-12-28 | The window showed raw errors first, some without a code, and had no list of the codes | Maintainer |
@@ -280,6 +281,13 @@ Settings has "Check for updates". It asks GitHub only when pressed, lists the ch
 **F-226.** Review ids have 64 bits. The VNC password uses 56 letters and digits instead of 16; the protocol reads only 8 characters. A background scan keeps its lock until it is saved.
 
 **Not covered:** `swy` keeps its own record of calls on the computer. [THREAT-MODEL.md](THREAT-MODEL.md) says what is in it.
+
+### F-248 · Daytona v0 sandboxes move with one plan and one approval
+
+- **Symptom.** Daytona's dashboard imports archived sandboxes one by one. Secret names are shown once, and volumes, proxies and timers are left behind.
+- **Fix.** `swytchdrive daytona` plans all of them, says what will be missing, imports after one approval, compares each copy with v0 and signs a report. Its own rule pack blocks forced imports, sandboxes outside the plan and stopping other sandboxes.
+- **Regression check.** `daytona::tests`, `crates/core/tests/daytona_swy.rs` with the real `swy`, and the Daytona block in `tests/e2e.sh`.
+- **Lesson.** v0's `/sandbox/{id}/secrets` answers with the decrypted values, so it is never called. An answer that comes only once is saved before the next step.
 
 ### F-246 · The keychain no longer brings zbus into the lockfiles
 

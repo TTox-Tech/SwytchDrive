@@ -1,0 +1,1 @@
+{"methods": [{"canonical_id": "swytchdrive.daytona.intent.scan", "summary": "Ask to list the Daytona v0 sandboxes"}, {"canonical_id": "swytchdrive.daytona.intent.import_sandbox", "summary": "Ask to import one Daytona v0 sandbox"}, {"canonical_id": "swytchdrive.daytona.intent.stop_sandbox", "summary": "Ask to stop one imported sandbox"}]}

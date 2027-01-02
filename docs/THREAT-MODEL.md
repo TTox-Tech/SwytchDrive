@@ -57,6 +57,8 @@ The mouse selection is never sent. `SWYTCHDRIVE_CLIPBOARD=off` stops TigerVNC fr
 | Assistant key | Spends the user's model credits | OS keyring |
 | Data key (and retired keys) | Opens every local state file | OS keyring, or a passphrase-sealed secret file when headless |
 | Storage endpoint keys | Read and write buckets | OS keyring (never in endpoint files or chat) |
+| Daytona API key | Read and make sandboxes in one organization | OS keyring; sent only to Daytona, never to Swytchcode |
+| Values in v0 environment variables | May hold secrets | Dropped while the answer is read; only the names are saved |
 | Saved chats | The person's words, check results, agent replies | `chats/<id>.sdv` (SDV2, bound to the chat id) |
 | Telegram bot token and bound chat | Approve or deny moves | Vault secrets |
 | Report-signing seed | Proves a move report is ours | OS keyring |

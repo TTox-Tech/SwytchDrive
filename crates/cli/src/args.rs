@@ -249,6 +249,51 @@ pub(crate) enum Cmd {
     /// never deletes. Every batch is checked by Swytchcode policy first.
     #[command(subcommand)]
     Objects(ObjCmd),
+    /// Preview: bring archived Daytona v0 sandboxes to the new Daytona. One plan and one approval
+    /// for all of them. Every import is checked by Swytchcode policy first. Nothing is deleted.
+    #[command(subcommand)]
+    Daytona(DaytonaCmd),
+}
+
+#[derive(Subcommand)]
+pub(crate) enum DaytonaCmd {
+    /// Install the Swytchcode provider and rule pack that check every import. Run once.
+    Setup,
+    /// Save a Daytona API key in the OS keychain (read from stdin), or --forget it. It needs
+    /// read:sandboxes and write:sandboxes in the organization's default project, nothing more.
+    Key { #[arg(long)] forget: bool },
+    /// List every v0 sandbox and whether it can be imported. Read-only.
+    Scan,
+    /// Show what an import would carry over and what not, and print the plan hash to approve.
+    Plan {
+        /// Only these v0 sandbox ids. Default: all.
+        #[arg(long = "select")]
+        select: Vec<String>,
+    },
+    /// Import what the plan lists, one at a time: import, check, stop. --approve must be the plan
+    /// hash from `daytona plan`. Ctrl-C stops safely; run it again to go on.
+    Import {
+        #[arg(long)]
+        approve: String,
+        /// Leave the new sandboxes running after the check. Daytona bills running sandboxes.
+        #[arg(long)]
+        keep_running: bool,
+    },
+    /// Check the imported sandboxes again and finish checks that were cut short.
+    Verify { #[arg(long)] plan: Option<String> },
+    /// Show what is done and what is left to do by hand, and write it to a signed file with --out
+    /// (check that with `swytchdrive report --verify FILE`).
+    Report { #[arg(long)] plan: Option<String>, #[arg(long)] out: Option<std::path::PathBuf> },
+    /// Ask the installed policies whether this import would be allowed now. Sends nothing.
+    Explain {
+        v0_id: String,
+        /// The plan hash. Default: the latest plan.
+        #[arg(long)]
+        plan: Option<String>,
+        /// Ask about a forced import, which would make a duplicate. Always refused.
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 #[derive(Subcommand)]

@@ -11,6 +11,7 @@ pub mod audit;
 pub mod bg;
 pub mod chats;
 pub mod cleanup;
+pub mod daytona;
 pub mod diagnostics;
 pub mod draft;
 pub mod lease;
@@ -71,7 +72,7 @@ pub fn pack_sha256(pack: &str) -> String {
 mod pack_tests {
     #[test]
     fn packs_match_their_pinned_hashes() {
-        for (file, pack) in [("policies.json", super::POLICIES), ("objects/policies.json", crate::objects_gate::POLICIES)] {
+        for (file, pack) in [("policies.json", super::POLICIES), ("objects/policies.json", crate::objects_gate::POLICIES), ("daytona/policies.json", crate::daytona::POLICIES)] {
             let pinned = super::PACK_PINS.lines().find_map(|l| l.split_once("  ").filter(|(_, f)| *f == file).map(|(h, _)| h));
             assert_eq!(pinned, Some(super::pack_sha256(pack).as_str()), "update policies/PACK.sha256 for {file} (and say why in policies/CHANGES.md if it loosens a rule)");
         }
@@ -151,13 +152,16 @@ impl Ctx {
 
     /// A Swytchcode handle for the separate object storage project.
     pub fn objects_swy(&self) -> swy::Swy {
-        swy::Swy {
-            bin: self.swy.bin.clone(),
-            project: objects_gate::project_dir(&self.data_dir),
-            token: self.swy.token.clone(),
-            audit_dir: Some(self.data_dir.clone()),
-            env: vec![],
-        }
+        self.swy_in(objects_gate::project_dir(&self.data_dir))
+    }
+
+    /// The same for the Daytona project.
+    pub fn daytona_swy(&self) -> swy::Swy {
+        self.swy_in(daytona::project_dir(&self.data_dir))
+    }
+
+    fn swy_in(&self, project: PathBuf) -> swy::Swy {
+        swy::Swy { bin: self.swy.bin.clone(), project, token: self.swy.token.clone(), audit_dir: Some(self.data_dir.clone()), env: vec![] }
     }
 
     pub fn drive(&self) -> Drive<'_> {

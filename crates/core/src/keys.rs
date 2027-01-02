@@ -68,6 +68,7 @@ fn collect(dir: &Path) -> Result<Vec<(std::path::PathBuf, String, Kind)>> {
         }
     }
     out.extend(crate::history::sealed(dir).into_iter().map(|(p, purpose)| (p, purpose, Kind::Whole)));
+    out.extend(crate::daytona::sealed(dir).into_iter().map(|(p, purpose)| (p, purpose, Kind::Whole)));
     if let Ok(owners) = std::fs::read_dir(dir.join("chats")) {
         for owner in owners.flatten().filter(|o| o.path().is_dir()) {
             for f in std::fs::read_dir(owner.path())?.flatten() {

@@ -1,0 +1,136 @@
+{
+  "version": 2,
+  "defaults": {
+    "on_no_match": "deny",
+    "timezone": "UTC"
+  },
+  "lists": {
+    "daytona_sandboxes": {
+      "file": "lists/daytona_sandboxes.txt"
+    },
+    "daytona_imported": {
+      "file": "lists/daytona_imported.txt"
+    }
+  },
+  "policies": [
+    {
+      "id": "sdt-allow-daytona-intents",
+      "description": "Fail-closed allowlist: list, import and stop are the only Daytona steps. There is no delete.",
+      "target": [
+        "swytchdrive.daytona.*"
+      ],
+      "when": {
+        "field": "$tool",
+        "operator": "in",
+        "value": [
+          "swytchdrive.daytona.intent.scan",
+          "swytchdrive.daytona.intent.import_sandbox",
+          "swytchdrive.daytona.intent.stop_sandbox"
+        ]
+      },
+      "action": {
+        "type": "ALLOW"
+      },
+      "tests": [
+        {
+          "tool": "swytchdrive.daytona.intent.scan",
+          "args": {
+            "limit": 200
+          },
+          "expect": "allow"
+        },
+        {
+          "tool": "swytchdrive.daytona.intent.delete_sandbox",
+          "args": {
+            "sandbox": "v0-sandbox@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "sdt-never-force",
+      "description": "A forced import makes a second copy of a sandbox that was already imported. SwytchDrive never asks for one.",
+      "target": [
+        "swytchdrive.daytona.intent.import_sandbox"
+      ],
+      "when": {
+        "field": "force",
+        "operator": "!=",
+        "value": false
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "A forced import would make a duplicate sandbox",
+        "hint": "Import without force. An earlier import is found and kept."
+      },
+      "tests": [
+        {
+          "tool": "swytchdrive.daytona.intent.import_sandbox",
+          "args": {
+            "sandbox": "v0-sandbox@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "force": true
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "sdt-only-approved-sandboxes",
+      "description": "Only sandboxes of the plan a person approved, and only while that import runs. Each entry is <sandbox id>@<plan hash>.",
+      "target": [
+        "swytchdrive.daytona.intent.import_sandbox"
+      ],
+      "when": {
+        "field": "sandbox",
+        "operator": "not_in",
+        "value": {
+          "$list": "daytona_sandboxes"
+        }
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "This sandbox is not in the approved plan",
+        "hint": "Make a plan and approve it: swytchdrive daytona plan"
+      },
+      "tests": [
+        {
+          "tool": "swytchdrive.daytona.intent.import_sandbox",
+          "args": {
+            "sandbox": "another@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "force": false
+          },
+          "expect": "block"
+        }
+      ]
+    },
+    {
+      "id": "sdt-stop-only-our-imports",
+      "description": "Only a sandbox this import just made may be stopped.",
+      "target": [
+        "swytchdrive.daytona.intent.stop_sandbox"
+      ],
+      "when": {
+        "field": "sandbox",
+        "operator": "not_in",
+        "value": {
+          "$list": "daytona_imported"
+        }
+      },
+      "action": {
+        "type": "POLICY_BLOCKED",
+        "message": "This sandbox was not made by this import",
+        "hint": "Stop it yourself on the Daytona dashboard."
+      },
+      "tests": [
+        {
+          "tool": "swytchdrive.daytona.intent.stop_sandbox",
+          "args": {
+            "sandbox": "sbx_other"
+          },
+          "expect": "block"
+        }
+      ]
+    }
+  ]
+}

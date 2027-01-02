@@ -10,7 +10,7 @@ FAKE_DROP_OFFER_EVERY=N withdraws every Nth ownership offer;
 FAKE_SPEED_LIMIT_EVERY=N answers every Nth exec like a RATE_LIMITED policy (exit 6, retry_after 1);
 FAKE_BAD_COPY=id,id damages the first copy of these files.
 """
-import fcntl, hashlib, json, os, sys, uuid
+import fcntl, hashlib, json, os, sys, urllib.request, uuid
 
 STATE = os.environ["FAKE_STATE"]
 EMAILS = {"swytchdrive-source": os.environ.get("FAKE_A", "a@example.com"),
@@ -108,6 +108,17 @@ def workspace(s, args):
     sys.exit(0)
 
 
+def daytona_intent(step, body):
+    """The two list rules of policies/daytona, then the call to SwytchDrive's listener."""
+    lists = os.path.join(".swytchcode", "integrations", "lists")
+    for name, file in (("import_sandbox", "daytona_sandboxes"), ("stop_sandbox", "daytona_imported")):
+        if step == name and (body["sandbox"] not in open(os.path.join(lists, file + ".txt")).read().split() or body.get("force")):
+            out({"error": f'blocked by policy: {body["sandbox"]} is not in {file}'}, 6)
+    url = os.environ["SWYTCHCODE_BASE_URL_SWYTCHDRIVE_DAYTONA_PRODUCTION"] + "/v1/intents/" + step.replace("_", "-")
+    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    out({"data": json.load(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10))})
+
+
 def main():
     argv = sys.argv[1:]
     # SwytchDrive runs several swy calls at once: one call at a time touches the state.
@@ -179,7 +190,7 @@ def main():
     if argv[:2] == ["add", "method"]:
         # Like real swy: only ids in the fetched bundle can be added; added ids land in tooling.json.
         tool = argv[2]
-        missing = tool not in DRIVE_ACTIONS and not tool.startswith("gmail.")
+        missing = tool not in DRIVE_ACTIONS and not tool.startswith(("gmail.", "swytchdrive.daytona."))
         # FAKE_NO_DELETE=1: a catalog without the permission delete (F-158).
         if missing or (os.getenv("FAKE_NO_DELETE") and tool == "drive.file.permissions.delete"):
             print(f'Error: canonical ID "{tool}" not found in any fetched providers.')
@@ -197,7 +208,7 @@ def main():
         if os.getenv("FAKE_BAD_SCHEMA"):
             properties.pop("trashed", None)
         body = {"LOCATION": "body", "schema": {"properties": {k: {"type": v} for k, v in properties.items()}}}
-        cfg["tools"][tool] = {"inputs": [{"body": body}]}
+        cfg.setdefault("tools", {})[tool] = {"inputs": [{"body": body}]}
         json.dump(cfg, open(tj, "w"))
         sys.exit(0)
     if argv[0] != "exec":
@@ -207,6 +218,8 @@ def main():
     if tool not in s["methods"]:
         out({"error": f'tool "{tool}" is not configured in this project\'s tooling.json', "category": "not_found"}, 2)
     f = flags(argv[2:])
+    if tool.startswith("swytchdrive.daytona.intent."):
+        daytona_intent(tool.rsplit(".", 1)[1], f["body"])
     t = f["tenant"]
     me = s["connected"].get(t)
     if not me:

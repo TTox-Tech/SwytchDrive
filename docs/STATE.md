@@ -1,8 +1,10 @@
 # Current state
 
-Update this page in every PR that changes what works or what we know. Newest first. Last update: 2026-12-29.
+Update this page in every PR that changes what works or what we know. Newest first. Last update: 2027-01-02.
 
 ## Where we are
+
+2 January 2027. `swytchdrive daytona` brings archived Daytona v0 sandboxes to the new Daytona (F-248): plan, one approval, import, check, stop, signed report. CLI only. Verified with the Rust tests and `tests/e2e.sh` against stand-ins for both Daytona APIs. The rule pack was checked with the real `swy` 2.28.5 (`--explain`), and a real scan call went through it. Not verified: a real Daytona organization, and an import or stop call through a signed-in `swy`. See [Daytona](DAYTONA.md).
 
 28 December 2026. The security checks pass again (F-246). The keychain code uses `keyring-core` and one store per system instead of the `keyring` crate, so the vulnerable `zbus` is no longer in the lockfiles. Secrets saved by earlier versions still open. Verified with a real GNOME Keyring (`tests/keychain.sh`, and the old crate and the new code reading each other's entries), the Rust tests and `cargo deny`. Not verified: KWallet, a real Windows or macOS keychain.
 
