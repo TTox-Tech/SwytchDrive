@@ -600,3 +600,6 @@ pub fn report(data: &Path, hash: &str, plan: &Plan) -> Result<String> {
     });
     Ok(serde_json::to_string_pretty(&body)?)
 }
+
+#[cfg(test)]
+mod tests;
