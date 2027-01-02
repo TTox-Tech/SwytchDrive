@@ -11,6 +11,7 @@ pub mod audit;
 pub mod bg;
 pub mod chats;
 pub mod cleanup;
+pub mod daytona;
 pub mod diagnostics;
 pub mod draft;
 pub mod lease;
