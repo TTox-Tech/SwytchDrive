@@ -22,7 +22,7 @@ import json
 import subprocess
 import sys
 
-PACKS = ["policies/policies.json", "policies/objects/policies.json"]
+PACKS = ["policies/policies.json", "policies/objects/policies.json", "policies/daytona/policies.json"]
 LOG = "policies/CHANGES.md"
 
 

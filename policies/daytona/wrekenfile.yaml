@@ -1,0 +1,49 @@
+# SwytchDrive's own Swytchcode provider for Daytona migrations. It carries no Daytona key and no
+# sandbox data: the endpoint is a listener inside the running import, and the base URL is set per
+# run through SWYTCHCODE_BASE_URL_SWYTCHDRIVE_DAYTONA_PRODUCTION. Each call names one step, so
+# Swytchcode policies can allow or block it before Daytona is asked.
+VERSION: "2.0.1"
+PROJECT: swytchdrive
+LIBRARY: daytona
+METHODS:
+  swytchdrive.daytona.intent.scan:
+    SUMMARY: Ask to list the Daytona v0 sandboxes
+    HTTP:
+      METHOD: POST
+      ENDPOINT: /v1/intents/scan
+    INPUTS:
+      - {name: limit, type: INT, location: body, required: true}
+    RETURNS:
+      - RETURNTYPE: STRUCT(Grant)
+        RETURNVAR: grant
+        CODE: "200"
+    SECURITY: []
+  swytchdrive.daytona.intent.import_sandbox:
+    SUMMARY: Ask to import one Daytona v0 sandbox
+    HTTP:
+      METHOD: POST
+      ENDPOINT: /v1/intents/import-sandbox
+    INPUTS:
+      - {name: sandbox, type: STRING, location: body, required: true}
+      - {name: force, type: BOOL, location: body, required: true}
+    RETURNS:
+      - RETURNTYPE: STRUCT(Grant)
+        RETURNVAR: grant
+        CODE: "200"
+    SECURITY: []
+  swytchdrive.daytona.intent.stop_sandbox:
+    SUMMARY: Ask to stop one imported sandbox
+    HTTP:
+      METHOD: POST
+      ENDPOINT: /v1/intents/stop-sandbox
+    INPUTS:
+      - {name: sandbox, type: STRING, location: body, required: true}
+    RETURNS:
+      - RETURNTYPE: STRUCT(Grant)
+        RETURNVAR: grant
+        CODE: "200"
+    SECURITY: []
+STRUCTS:
+  Grant:
+    - name: grant
+      type: STRING

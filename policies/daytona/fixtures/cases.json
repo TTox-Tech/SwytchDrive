@@ -1,0 +1,21 @@
+{
+  "sdt-only-approved-sandboxes": [
+    {
+      "tool": "swytchdrive.daytona.intent.import_sandbox",
+      "args": {
+        "sandbox": "v0-sandbox@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "force": false
+      },
+      "expect": "allow"
+    }
+  ],
+  "sdt-stop-only-our-imports": [
+    {
+      "tool": "swytchdrive.daytona.intent.stop_sandbox",
+      "args": {
+        "sandbox": "sbx_ours"
+      },
+      "expect": "allow"
+    }
+  ]
+}
