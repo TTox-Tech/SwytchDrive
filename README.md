@@ -121,6 +121,7 @@ The rules run in Swytchcode, outside the agent and outside the copy engine. Befo
 |---|---|---|
 | [Object storage](policies/objects/policies.json) | 3 | Every copy batch between storage accounts |
 | [Drive and Gmail](policies/policies.json) | 18 | Every Drive and Gmail call Swytchcode makes. [See the list](#google-drive-and-gmail) |
+| [Daytona](policies/daytona/policies.json) | 4 | Every sandbox import and stop. [Guide](docs/DAYTONA.md) |
 
 Setup stops if the installed pack differs from the one that shipped. CI fails a change that loosens a rule without recording it in [`CHANGES.md`](policies/CHANGES.md).
 
@@ -339,6 +340,7 @@ Pre-alpha. Try it with test data first.
 | Google Drive scan and plan | Pass | Yes, 10,000 files |
 | Google Drive copy | Pass | First small copy on 23 December 2026, started from the chat. A checked result and a large run are still open |
 | Gmail | Pass | **Not yet** |
+| Daytona v0 sandboxes to the new Daytona (CLI) | Pass on a stand-in for its APIs | **Not yet** |
 | Hermes | Pass | Yes, chat and tools on that Drive copy. Storage moves **not yet** |
 | Telegram approvals | Pass | **Not yet** |
 | Signed releases | Workflow built | **Not yet**, no version tagged |
@@ -384,6 +386,7 @@ The server is your SSH alias in `SWYTCHDRIVE_VM` (default `swytch-vm`). It pulls
 | [API](docs/API.md) | CLI, desktop IPC, Swytchcode calls, agent protocol |
 | [Data model](docs/DATA-MODEL.md) | Files, keyring entries, byte layouts |
 | [Object storage](docs/OBJECT-STORAGE.md) | Endpoints, AWS roles, encryption, storage classes |
+| [Daytona](docs/DAYTONA.md) | Archived v0 sandboxes to the new Daytona, preview |
 | [UX flows](docs/UX-FLOWS.md) | Screens, edge states, copy rules |
 | [Threat model](docs/THREAT-MODEL.md) · [DevSecOps](docs/DEVSECOPS.md) | STRIDE, agent threats, the vulnerability gate |
 | [Testing](docs/TESTING.md) · [VM acceptance](docs/VM-ACCEPTANCE.md) | Test layers and the real-run checklist |

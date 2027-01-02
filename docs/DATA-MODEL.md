@@ -27,6 +27,8 @@ SwytchDrive has no database. A move needs one job record and one scan, so it use
 | Workspace of each account | `<data>/workspaces.sdv`, account hash to workspace name | same | Yes |
 | Past moves | `<data>/moves/<account>/<id>.sdv` (Gmail: `<id>.mail.sdv`) and `<id>.head.sdv`, specs beside them as `spec-<time>.sdv` | same | Yes |
 | Swytchcode project | `<data>/swy-project/` | same | No (rules and lists only) |
+| Daytona plans | `<data>/daytona-plans/<hash>.sdv`: settings without values, and what happened to each sandbox | same | Yes (SDV2) |
+| Daytona Swytchcode project | `<data>/swy-daytona/` | same | No (rules and lists only) |
 | Settings | `<data>/settings.json` (0600): `agent`, `mode`, `private_names` | same | No (no secrets) |
 | Agent requests | `<data>/agent-request.sdv`, `policy-request.sdv`, `agent-ask.sdv`: what the agent asked for, one day at most | same | Yes (SDV2) |
 | Endpoints | `<data>/endpoints/<name>.toml` (0600): settings, never a key | same | No (a person can edit them) |
@@ -53,6 +55,7 @@ Service name: `swytchdrive`.
 | `endpoint-swytchdrive-<name>-access-key-id`, `endpoint-swytchdrive-<name>-secret-access-key` | access key for a saved storage endpoint (the env variable name lowercased, `_` as `-`); beats the environment variables | account form / key card / `objects keys NAME` | `objects keys NAME --forget` / user |
 | `agent-key-hermes` | Hermes API key | `agent-key hermes` / Pick screen | user |
 | `agent-key-openclaw` | OpenClaw gateway token | `agent-key openclaw` / Pick screen | user |
+| `daytona-key` | Daytona API key | `daytona key` | `daytona key --forget` |
 
 Headless machines (no keychain, `SWYTCHDRIVE_PASSPHRASE` set): the same entries are files in `$SWYTCHDRIVE_HOME/secrets/<entry>`, each an SDV1 blob with key type `2`, mode 0600 in a 0700 folder. The data key is one of these files too, so state files have the same format on every machine and rotation works the same way. Before B8a, headless state files were sealed with the passphrase key directly (SDV1 type 2); they still open.
 

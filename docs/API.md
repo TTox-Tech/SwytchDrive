@@ -52,6 +52,11 @@ SwytchDrive has no network server. It has four interfaces: the CLI, the desktop 
 | `methods` | `--mail` includes Gmail, missing IDs exit nonzero | Checks that the needed Swytchcode method ids exist | No |
 | `disconnect [source\|dest]` | | Logs out one or both accounts | Disconnects |
 | `settings` | `--agent none\|hermes\|openclaw`, `--mode agentic\|manual`, `--private-names on\|off` | Shows or changes the app's settings. Private names keeps file and folder names from the agent (F-138) | No |
+| `daytona setup` · `daytona key` | stdin, or `--forget` | Installs the Daytona rule pack · saves the Daytona API key in the keyring | Local only |
+| `daytona scan` · `daytona plan` | `--select <id>`… | Lists the v0 sandboxes · saves a plan and prints its hash | Local only |
+| `daytona import` | `--approve <hash>` · `--keep-running` | Imports, checks and stops each planned sandbox; run it again to go on ([guide](DAYTONA.md)) | **Yes, on Daytona** |
+| `daytona verify` | `--plan <hash>` | Checks the imported sandboxes again | Stops one whose check was cut short |
+| `daytona report` · `daytona explain <v0 id>` | `--plan <hash>` · `--out <file>` · `--force` | Shows or signs what is done and left · asks the policies without a call | No |
 | `mcp` | stdio | Serves the assistant tools over MCP (JSON-RPC on stdin/stdout). The desktop binary does the same with `swytchdrive-app mcp`; `swytchdrive-app mcp --socket <path>` is only a bridge to the tools the running app serves on its private socket (what Hermes uses on Linux, F-136). See §5.1 | Local only; `request_move` only asks; 40 calls and 8 changes per message (F-137) |
 
 `move`, `verify` and `approve` take `writer.lock` in the data folder: if the desktop app is running the move, the CLI says so and stops, and the other way round.
@@ -244,6 +249,8 @@ A stale `scan_id`, an unknown tool or a plan that changed after the request is r
 | `SWYTCHDRIVE_HOME` | core | Put all data and config in one folder (tests, portable use) |
 | `SWYTCHDRIVE_PASSPHRASE_FILE` | vault | A file holding the passphrase, used when the variable below is not set. The VM container mounts one |
 | `SWYTCHDRIVE_PASSPHRASE` | vault | Encrypt state with Argon2id instead of the keyring (headless) |
+| `DAYTONA_API_KEY` | daytona | The Daytona key, used when none is saved |
+| `SWYTCHDRIVE_DAYTONA_URL` | daytona | A stand-in for Daytona's APIs in tests. Only `http://127.0.0.1:<port>` is accepted |
 | `SWYTCHDRIVE_MANUAL_LOGIN` | desktop | Exactly `1` skips automatic launch for device, operator, Drive and Gmail, even with a demo relay. Unset to restore defaults. |
 | `SWYTCHDRIVE_SWY` | swy | Path to a specific `swy` binary |
 | `SWYTCHCODE_TOKEN` | set for `swy` | Taken from the keyring |

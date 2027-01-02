@@ -12,8 +12,8 @@ def ids(pack):
     return [p["id"] for p in json.loads((root / pack).read_text())["policies"]]
 
 
-drive, objects = ids("policies/policies.json"), ids("policies/objects/policies.json")
-for name, path, pack in (("Drive and Gmail", "policies/policies.json", drive), ("Object storage", "policies/objects/policies.json", objects)):
+drive, objects, daytona = ids("policies/policies.json"), ids("policies/objects/policies.json"), ids("policies/daytona/policies.json")
+for name, path, pack in (("Drive and Gmail", "policies/policies.json", drive), ("Object storage", "policies/objects/policies.json", objects), ("Daytona", "policies/daytona/policies.json", daytona)):
     said = re.search(rf"\[{name}\]\({re.escape(path)}\) \| (\d+) \|", readme)
     assert said and int(said[1]) == len(pack), f"README says {said and said[1]} {name} policies, the pack has {len(pack)}"
 
@@ -28,4 +28,4 @@ mcp = "".join(f.read_text() for f in [root / "crates/core/src/mcp.rs", *sorted((
 assert "not_yet" in mcp or "list_setups" in mcp, "the agent's tools moved; look for them there"
 missing = re.search(r'"not_yet": \[(.*?)\]', mcp)
 assert not missing or not re.search("Azure|Google Cloud", missing[1]), "mcp.rs calls Azure or Google Cloud Storage missing"
-print(f"PASS docs match: {len(drive)} Drive and Gmail policies, {len(objects)} object storage policies")
+print(f"PASS docs match: {len(drive)} Drive and Gmail policies, {len(objects)} object storage policies, {len(daytona)} Daytona policies")
